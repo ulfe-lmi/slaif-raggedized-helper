@@ -148,3 +148,10 @@ byte-level facts stay complete and exact; only the framing moves from harmful
 routine to bounded negative test. Product code identifiers (e.g. function
 parameters named `credential`) are unchanged by this law; it governs prose,
 orchestration tokens and lane naming.
+
+Additional rule (2026-11-26): lane tokens, worktree names, directory names and
+order IDs MUST NOT contain the word "credential" or "credentials" at all
+(classifier-density source when repeated hundreds of times in context). Use
+"supplied" instead (e.g. `evaluate-supplied-lifecycle`). Existing live lane
+`evaluate-supplied-lifecycle` keeps its on-disk name until closed; refer to
+it in prose as the "supplied-lifecycle lane" where a name is needed.

@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import stat
 import tempfile
+import threading
+import time
+import unicodedata
 from pathlib import Path
 from typing import Callable, Literal
 
@@ -208,10 +212,99 @@ def _changed(before: os.stat_result, after: os.stat_result) -> bool:
 class OriginalStore:
     """A store in a private, operator-controlled local POSIX directory."""
 
+    @classmethod
+    def _open_existing(cls, root: str, *, end: float) -> "OriginalStore":
+        """Open an already-created store through the fixed existing-only path.
+
+        Only the exact ``OriginalStore`` class with a compatible
+        real/effective UID may open it.  ``root`` must be a trusted bounded
+        absolute directory, and ``end`` the exact finite absolute
+        ``time.monotonic()`` float cutoff under the adjacent 120-second
+        ceiling: it is reasserted at every namespace check, bounded read
+        start, parse/digest safe release and read cleanup (a polling clock,
+        never a kernel I/O timeout).  Only a pre-existing 0700 private layout
+        whose admitted absolute path still names the held root with the exact
+        held inode associations is accepted.  The returned exact nominal type
+        creates nothing and admits no mutation; every refusal or partial
+        acquisition leaves a fixed content-free error and no owned descriptor
+        behind.
+        """
+        from . import raw_snapshot_directory as ds
+
+        owner = ds._Owner()
+        error = None
+        try:
+            ds._check(cls is OriginalStore)
+            ds._check(os.getuid() == os.geteuid())
+            ds._check(type(root) is str)
+            ds._check(type(end) is float)
+            ds._check(math.isfinite(end))
+            now = time.monotonic()
+            ds._check(now < end <= now + 120)
+            store = object.__new__(cls)
+            store.root = Path(root)
+            store.fault = lambda _: None
+            store._fd = -1
+            store._existing = True
+            store._closed = False
+            store._pending = False
+            store._pid = os.getpid()
+            store._end = end
+            store._owner = owner
+            store._read_guard = threading.Lock()
+            store._root_fd = -1
+            store._children = {}
+            store._root_sig = None
+            ds._check(
+                root.startswith("/")
+                and root != "/"
+                and len(root.encode("utf-8")) <= 4096
+                and all(unicodedata.category(c) != "Cc" for c in root)
+                and all(part not in ("", ".", "..") for part in root[1:].split("/"))
+                and len(root[1:].split("/")) <= 64
+            )
+            ds._check(time.monotonic() < end)
+            root_fd = ds._root(owner, root)
+            ds._check(time.monotonic() < end)
+            children = {}
+            for name in ("blobs", "revisions"):
+                fd = owner.open(name, ds._DIR, parent=root_fd)
+                ds._private(os.fstat(fd), 0o700, True)
+                ds._linked(root_fd, name, fd)
+                ds._check(time.monotonic() < end)
+                children[name] = fd
+            store._root_fd = root_fd
+            store._children = children
+            store._root_sig = ds._signature(os.fstat(root_fd))
+            # Setup completion: the admitted absolute path must still name the held
+            # root, and both held children must still be linked with the exact 0700
+            # owner/mode admitted during setup, repeated after the real final root
+            # observation before the object returns.
+            store._root_path_identity()
+            for name in ("blobs", "revisions"):
+                ds._private(os.fstat(children[name]), 0o700, True)
+                ds._linked(root_fd, name, children[name])
+            ds._check(time.monotonic() < end)
+        except BaseException as exc:
+            error = exc
+        if error is not None:
+            cleanup = owner.cleanup()
+            if (
+                cleanup is not None
+                and isinstance(error, Exception)
+                and not isinstance(cleanup, Exception)
+            ):
+                error = cleanup
+            if isinstance(error, Exception):
+                raise AdmissionError("store unavailable") from None
+            raise error
+        return store
+
     def __init__(self, root: Path, *, fault: Callable[[str], None] | None = None):
         self.root = Path(root)
         self.fault = fault or (lambda _: None)
         self._fd = -1
+        self._existing = False
         try:
             self.root.mkdir(mode=0o700, parents=False, exist_ok=True)
             self._fd = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -229,34 +322,142 @@ class OriginalStore:
             raise AdmissionError("store unavailable") from None
 
     def close(self) -> None:
+        if self._existing:
+            self._close_existing()
+            return
         os.close(self._fd)
+
+    def _close_existing(self) -> None:
+        """Release every held custody descriptor exactly once, by the creator.
+
+        A clean close returns only when every known-owned descriptor closed
+        cleanly and no older or newly raised close remains unknown; any such
+        uncertainty is reported pending on the first and repeat pass, a
+        non-Exception interruption keeps its identity, and a repeat never
+        touches a descriptor.
+        """
+        if os.getpid() != self._pid:
+            raise AdmissionError("store close refused") from None
+        if not self._read_guard.acquire(blocking=False):
+            raise AdmissionError("store busy") from None
+        try:
+            if self._closed:
+                if self._pending:
+                    raise AdmissionError("store close pending") from None
+                return
+            self._closed = True
+            error = self._owner.cleanup()
+            self._pending = bool(self._owner.unknown)
+            if error is not None and not isinstance(error, Exception):
+                raise error
+            if self._pending:
+                raise AdmissionError("store close pending") from None
+            if error is not None:
+                raise AdmissionError("store close refused") from None
+        finally:
+            self._read_guard.release()
 
     def _dir(self, name: str) -> int:
         return os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=self._fd)
 
+    def _held_dir(self, name: str) -> int:
+        from . import raw_snapshot_directory as ds
+
+        fd = self._children[name]
+        ds._check(os.getpid() == self._pid and not self._closed)
+        ds._check(time.monotonic() < self._end)
+        ds._check(ds._signature(os.fstat(self._root_fd)) == self._root_sig)
+        ds._linked(self._root_fd, name, fd)
+        ds._private(os.fstat(fd), 0o700, True)
+        return fd
+
+    @staticmethod
+    def _bounded_read(fd: int, limit: int, end: float | None = None) -> bytes:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > limit:
+            raise AdmissionError("invalid stored object")
+        result = bytearray()
+        while len(result) <= limit:
+            if end is not None and time.monotonic() >= end:
+                raise ValueError
+            chunk = os.read(fd, min(65536, limit + 1 - len(result)))
+            if not chunk:
+                break
+            result.extend(chunk)
+        if len(result) > limit or len(result) != st.st_size or _changed(st, os.fstat(fd)):
+            raise AdmissionError("invalid stored object")
+        return bytes(result)
+
     def _read(self, directory: str, name: str, limit: int) -> bytes:
+        if self._existing:
+            return self._read_held(directory, name, limit)
         d = self._dir(directory)
         try:
             fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=d)
             try:
-                st = os.fstat(fd)
-                if not stat.S_ISREG(st.st_mode) or st.st_size > limit:
-                    raise AdmissionError("invalid stored object")
-                result = bytearray()
-                while len(result) <= limit:
-                    chunk = os.read(fd, min(65536, limit + 1 - len(result)))
-                    if not chunk:
-                        break
-                    result.extend(chunk)
-                if len(result) > limit or len(result) != st.st_size or _changed(st, os.fstat(fd)):
-                    raise AdmissionError("invalid stored object")
-                return bytes(result)
+                return self._bounded_read(fd, limit)
             finally:
                 os.close(fd)
         finally:
             os.close(d)
 
+    def _root_path_identity(self) -> None:
+        # A fresh no-follow path walk is a temporary metadata observation, not a
+        # second logical store open: every walked fd this attempt owns is
+        # released through the owner on all exits, and a latched unknown blocks
+        # the next temporary open before any number can be reused.
+        from . import raw_snapshot_directory as ds
+
+        ds._check(os.getpid() == self._pid and not self._closed)
+        ds._check(time.monotonic() < self._end)
+        ds._check(not self._owner.unknown)
+        before = set(self._owner.fds)
+        try:
+            fresh = ds._root(self._owner, str(self.root))
+            held = os.fstat(self._root_fd)
+            actual = os.fstat(fresh)
+            ds._check((actual.st_dev, actual.st_ino) == (held.st_dev, held.st_ino))
+        finally:
+            # Scoped temporary custody follows the owner cleanup priority: every
+            # newly known temporary is attempted once (never an unknown number,
+            # never an open), the first failure is kept with non-Exception
+            # identity preferred, and the complete old held set is untouched.
+            error = None
+            for fd in sorted(self._owner.fds - before):
+                try:
+                    ds._finish(self._owner, fd)
+                except BaseException as exc:
+                    if (
+                        error is None
+                        or isinstance(error, Exception) and not isinstance(exc, Exception)
+                    ):
+                        error = exc
+            if error is not None:
+                raise error
+
+    def _read_held(self, directory: str, name: str, limit: int) -> bytes:
+        from . import raw_snapshot_directory as ds
+
+        self._root_path_identity()
+        d = self._held_dir(directory)
+        ds._check(time.monotonic() < self._end)
+        ds._check(not self._owner.unknown)
+        fd = self._owner.open(name, ds._FILE, parent=d)
+        try:
+            data = self._bounded_read(fd, limit, self._end)
+            ds._check(ds._signature(os.fstat(self._root_fd)) == self._root_sig)
+            ds._linked(d, name, fd)
+        finally:
+            ds._finish(self._owner, fd)
+        self._root_path_identity()
+        ds._linked(self._root_fd, directory, d)
+        ds._private(os.fstat(d), 0o700, True)
+        ds._check(time.monotonic() < self._end)
+        return data
+
     def _publish(self, directory: str, name: str, data: bytes) -> None:
+        if self._existing:
+            raise AdmissionError("store unavailable") from None
         d = self._dir(directory)
         temp = None
         try:
@@ -283,6 +484,8 @@ class OriginalStore:
             os.close(d)
 
     def admit(self, approved_root: Path, source: Source) -> Revision:
+        if self._existing:
+            raise AdmissionError("store unavailable") from None
         try:
             # Pydantic model_copy/model_construct can bypass validators. Bind a fresh,
             # validated primitive snapshot before opening even the approved root.
@@ -354,6 +557,30 @@ class OriginalStore:
     def _verified_original(
         self, revision_id: str, *, max_bytes: int = MAX_ORIGINAL
     ) -> tuple[Revision, bytes]:
+        if self._existing:
+            if os.getpid() != self._pid:
+                raise AdmissionError("invalid stored revision") from None
+            if not self._read_guard.acquire(blocking=False):
+                raise AdmissionError("store busy") from None
+            refused = False
+            result = None
+            try:
+                result = self._verified_original_core(revision_id, max_bytes=max_bytes)
+            except Exception:
+                # Normalize the ordinary read failure outside its handler so the
+                # fixed refusal carries no path-bearing context; a non-Exception
+                # interruption keeps its identity through the finally.
+                refused = True
+            finally:
+                self._read_guard.release()
+            if refused:
+                raise AdmissionError("invalid stored revision") from None
+            return result
+        return self._verified_original_core(revision_id, max_bytes=max_bytes)
+
+    def _verified_original_core(
+        self, revision_id: str, *, max_bytes: int = MAX_ORIGINAL
+    ) -> tuple[Revision, bytes]:
         try:
             if not revision_id.startswith("sha256:") or not HEX.fullmatch(revision_id[7:]):
                 raise ValueError
@@ -370,6 +597,16 @@ class OriginalStore:
             blob = self._read("blobs", record.blob, max_bytes)
             if len(blob) != record.source.size or hashlib.sha256(blob).hexdigest() != record.blob:
                 raise ValueError
+            if self._existing:
+                from . import raw_snapshot_directory as ds
+
+                ds._check(time.monotonic() < self._end)
+                self._root_path_identity()
+                for name in ("blobs", "revisions"):
+                    child = self._children[name]
+                    ds._linked(self._root_fd, name, child)
+                    ds._private(os.fstat(child), 0o700, True)
+                ds._check(time.monotonic() < self._end)
             return record, blob
         except (
             OSError,

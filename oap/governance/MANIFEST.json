@@ -6,7 +6,7 @@
   "OAP-COMMUNICATION-coding-agent.md": 10000,
   "oap/coding-instructions/AGENTS.md": 12000
  },
- "coding_byte_ceiling": 52000,
+ "coding_byte_ceiling": 52500,
  "coding_read_set": [
   "AGENTS.md",
   "oap/coding-instructions/AGENTS.md",
@@ -48,12 +48,12 @@
   "oap/bin/verify_human_disposition.py": "c92e459c6ea869ba0c2eabc06b15e3e1fbcfe5e7674200fc4e935ed1e6716a31",
   "oap/bin/verify_report.py": "fcfe6a755e7cd1b3f6f19c6f02aa1a33335705567f824d2742e1b80662fa8b08",
   "oap/bootstrap-sources.lock.json": "1998590c77b84c7ca5f231abc870ba26767a698038316f69044f5f4e4198dee7",
-  "oap/coding-instructions/AGENTS.md": "b17e6133a8f1027cfb6172c728d6e023993ab84cbba4424d0bf1e17189a2cb04",
-  "oap/governance/CONTEXT-BUDGET.md": "ae410e3239e0e31d2c0a3cdea7abdbb355945f9a760a7d77d55755f836e43306",
-  "oap/governance/DISTILLATION-MAP.md": "caf6dfaec2133b52a1a55b5363bfa82a68cf7697244b655aa1bade2615b8a7f8",
+  "oap/coding-instructions/AGENTS.md": "84225fc3f5ab524d0089678287d9b8b504aaaf21952b258b3fee7ca99a775635",
+  "oap/governance/CONTEXT-BUDGET.md": "b6db9a04dab5b00ba1588b301faf7acc8358f37e9f1ffe372b619f6a30b37f01",
+  "oap/governance/DISTILLATION-MAP.md": "8385a452cc96b26ba689b568af0acbd906fac82779ba118f16bfb74dd3a4b9ea",
   "oap/prompts/coding-startup.txt": "41afe88aa473905c6496b8179aa3e2b87a04a8b0c88662b3214481634d3f8464",
   "oap/prompts/strategic-startup.txt": "37d551ca8be7cbb679236f4aa9eac456110bd97f0b6b592bc2a4c5a61eed5676",
-  "oap/strategic-instructions/AGENTS.md": "606a2f91ef4465f7812a99170ab51a6919b381d878e2ccbf9451919d40f0d7a2",
+  "oap/strategic-instructions/AGENTS.md": "59e0b3c45c8ed9186a1f7c900e7cdea5b1541dda54650f907b6dd9a90601135b",
   "oap/strategic-instructions/INITIAL-ROADMAP.md": "a8aac2aa2be6739a9c17524de51f994de860089f274fa92a1ea8d88989b53ce7",
   "oap/strategic-instructions/OAP-COMMUNICATION-strategic.md": "d17c9fe175f0988c504f555246bde1a423bcb5a79518fb05a4a966cc982397ab",
   "oap/strategic-instructions/initial-orders/000-a-bootstrap-governance.md": "25725746b0f651116e84e6d14fb548fe4cc90d0c7ef62da230cd4b67effe0294",
@@ -85,7 +85,7 @@
   "oap/templates/order.md": "4d55f18dae128a75136d498db2bbd25c7d0f2c1dad30785364eebd29618010f2",
   "oap/templates/report.md": "e1065ec9af381a94132a07e077af0c81d323e9221c0050a253944e7260101f84",
   "oap/templates/review.md": "df87efe8fec918821c0a75072dbcf176605318fe68698aaf2340ea14204e2e7d",
-  "tests/oap/test_harness.py": "d745fdb03124972c1c4b82ade6bcbcf2e5a46098028865f167107f8ea0b3549d"
+  "tests/oap/test_harness.py": "1ed4ac0d1930b57c10ed54db9805ab5df893c40a41b600bc101d95883d08e803"
  },
  "schema": 1
 }
