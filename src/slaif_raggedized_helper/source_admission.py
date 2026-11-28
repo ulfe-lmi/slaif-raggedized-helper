@@ -412,28 +412,49 @@ class OriginalStore:
         ds._check(time.monotonic() < self._end)
         ds._check(not self._owner.unknown)
         before = set(self._owner.fds)
+        # The actual operation primary is tracked explicitly: an active
+        # unrelated caller exception is not this operation's error and cannot
+        # stand in for it.
+        primary = None
         try:
             fresh = ds._root(self._owner, str(self.root))
             held = os.fstat(self._root_fd)
             actual = os.fstat(fresh)
             ds._check((actual.st_dev, actual.st_ino) == (held.st_dev, held.st_ino))
+            # Both actual root observations must still name the exact private
+            # 0700 directory owned by this caller; a late mode or owner change
+            # refuses.
+            ds._private(held, 0o700, True)
+            ds._private(actual, 0o700, True)
+        except BaseException as exc:
+            primary = exc
+            raise
         finally:
             # Scoped temporary custody follows the owner cleanup priority: every
             # newly known temporary is attempted once (never an unknown number,
-            # never an open), the first failure is kept with non-Exception
-            # identity preferred, and the complete old held set is untouched.
+            # never an open), and the complete old held set is untouched. The
+            # close is attempted on the owner directly and the finally
+            # arbitrates the actual operation primary against the
+            # independently attempted closes, preserving the first local
+            # non-Exception by identity; a usable return requires exactly the
+            # old held set with no unknown reservation.
             error = None
             for fd in sorted(self._owner.fds - before):
                 try:
-                    ds._finish(self._owner, fd)
+                    self._owner.close(fd)
                 except BaseException as exc:
                     if (
                         error is None
                         or isinstance(error, Exception) and not isinstance(exc, Exception)
                     ):
                         error = exc
-            if error is not None:
+            if error is not None and (
+                primary is None
+                or isinstance(primary, Exception) and not isinstance(error, Exception)
+            ):
                 raise error
+            if primary is None and error is None:
+                ds._check(self._owner.fds == before and not self._owner.unknown)
 
     def _read_held(self, directory: str, name: str, limit: int) -> bytes:
         from . import raw_snapshot_directory as ds
@@ -443,12 +464,30 @@ class OriginalStore:
         ds._check(time.monotonic() < self._end)
         ds._check(not self._owner.unknown)
         fd = self._owner.open(name, ds._FILE, parent=d)
+        # The read primary is tracked explicitly: an active unrelated caller
+        # exception is not this operation's error and cannot stand in for it.
+        primary = None
+        close_error = None
         try:
             data = self._bounded_read(fd, limit, self._end)
             ds._check(ds._signature(os.fstat(self._root_fd)) == self._root_sig)
             ds._linked(d, name, fd)
+        except BaseException as exc:
+            primary = exc
+            raise
         finally:
-            ds._finish(self._owner, fd)
+            # The held-file close is this operation's own custody work,
+            # arbitrated against the tracked read primary so the first local
+            # non-Exception keeps its identity.
+            try:
+                self._owner.close(fd)
+            except BaseException as exc:
+                close_error = exc
+            if close_error is not None and (
+                primary is None
+                or isinstance(primary, Exception) and not isinstance(close_error, Exception)
+            ):
+                raise close_error
         self._root_path_identity()
         ds._linked(self._root_fd, directory, d)
         ds._private(os.fstat(d), 0o700, True)

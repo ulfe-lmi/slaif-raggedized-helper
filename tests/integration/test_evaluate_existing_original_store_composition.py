@@ -678,5 +678,202 @@ def test_refusals_keep_descriptor_custody(tmp_path, monkeypatch):
             fresh_reader.close()
         assert fd_count() == setup_base
         assert fresh_reader._owner.fds == set() and fresh_reader._owner.unknown == set()
+
+        # Final root permission change: the real private root mode is changed
+        # after the real final walk returns, before the final held and rewalked
+        # observations of a fresh open, and the setup admission must refuse
+        # before the object returns; the restored layout opens and serves
+        # cleanly again.
+        mode_base = fd_count()
+        mode_changes = []
+        mode_real_root = raw_ds._root
+
+        def mode_window_root(owner, path):
+            descriptor = mode_real_root(owner, path)
+            if len(mode_changes) == 1:
+                os.chmod(str(path), 0o750)
+            mode_changes.append(1)
+            return descriptor
+
+        with monkeypatch.context() as patch:
+            patch.setattr(raw_ds, "_root", mode_window_root)
+            with pytest.raises(AdmissionError, match=UNAVAILABLE):
+                OriginalStore._open_existing(store_root, end=time.monotonic() + 60)
+        assert len(mode_changes) == 2
+        assert os.stat(store_root).st_mode & 0o777 == 0o750
+        assert fd_count() == mode_base
+        # The mutated layout still refuses an unpatched open.
+        with pytest.raises(AdmissionError, match=UNAVAILABLE):
+            OriginalStore._open_existing(store_root, end=time.monotonic() + 60)
+        os.chmod(store_root, 0o700)
+        mode_fresh = OriginalStore._open_existing(store_root, end=time.monotonic() + 60)
+        try:
+            assert mode_fresh.read_original(revision_id) == TEXT
+        finally:
+            mode_fresh.close()
+        assert fd_count() == mode_base
+        assert mode_fresh._owner.fds == set() and mode_fresh._owner.unknown == set()
+
+        # Caller recovery with a true close followed by uncertainty: under an
+        # active unrelated caller exception, the final temporary root close is
+        # physically closed and then reports uncertainty; setup must refuse with
+        # the fixed error, retain a fresh pending-owner identity, and release no
+        # usable reader.
+        recovery_base = fd_count()
+        recovery_walks = []
+        recovery_faulted = []
+        recovery_owner = []
+        recovery_real_root = raw_ds._root
+        recovery_real_close = os.close
+        recovery_pending_before = list(raw_ds._pending)
+
+        def recovery_observe(owner, path):
+            recovery_owner.append(owner)
+            descriptor = recovery_real_root(owner, path)
+            recovery_walks.append(descriptor)
+            return descriptor
+
+        def recovery_close(fd):
+            recovery_real_close(fd)
+            if len(recovery_walks) == 2 and fd == recovery_walks[-1] and not recovery_faulted:
+                recovery_faulted.append(fd)
+                raise OSError(5, "synthetic close uncertainty")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(raw_ds, "_root", recovery_observe)
+            patch.setattr(os, "close", recovery_close)
+            try:
+                raise ValueError("synthetic caller recovery")
+            except ValueError:
+                with pytest.raises(AdmissionError, match=UNAVAILABLE):
+                    OriginalStore._open_existing(store_root, end=time.monotonic() + 60)
+        assert recovery_owner and recovery_owner[0] is recovery_owner[-1]
+        assert len(recovery_walks) == 2
+        assert len(recovery_faulted) == 1 and recovery_faulted[0] == recovery_walks[-1]
+        owner = recovery_owner[0]
+        assert owner not in recovery_pending_before and owner in raw_ds._pending
+        assert owner.unknown == set(recovery_faulted) and owner.fds == set()
+        assert owner.pid == os.getpid()
+        assert not os.path.exists(f"/proc/self/fd/{recovery_faulted[0]}")
+        assert fd_count() == recovery_base
+
+        # First actual interruption with a later ordinary close: the real
+        # second walk acquires its temporary descriptor and then raises its
+        # interruption; the true close of that temporary reports ordinary
+        # uncertainty afterwards; the first interruption keeps its identity
+        # through the owned temporary teardown and the fresh pending-owner
+        # identity remains truthful.
+        interrupt_base = fd_count()
+        interrupt_sentinel = KeyboardInterrupt("synthetic scoped interruption")
+        interrupt_walks = []
+        interrupt_closed = []
+        interrupt_owner = []
+        interrupt_real_root = raw_ds._root
+        interrupt_real_close = os.close
+        interrupt_pending_before = list(raw_ds._pending)
+
+        def interrupt_observe(owner, path):
+            interrupt_owner.append(owner)
+            descriptor = interrupt_real_root(owner, path)
+            interrupt_walks.append(descriptor)
+            if len(interrupt_walks) == 2:
+                raise interrupt_sentinel
+            return descriptor
+
+        def interrupt_close(fd):
+            interrupt_real_close(fd)
+            if len(interrupt_walks) == 2 and fd == interrupt_walks[-1] and not interrupt_closed:
+                interrupt_closed.append(fd)
+                raise OSError(5, "synthetic close uncertainty")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(raw_ds, "_root", interrupt_observe)
+            patch.setattr(os, "close", interrupt_close)
+            with pytest.raises(KeyboardInterrupt) as excinfo:
+                OriginalStore._open_existing(store_root, end=time.monotonic() + 60)
+        assert excinfo.value is interrupt_sentinel
+        assert interrupt_owner and interrupt_owner[0] is interrupt_owner[-1]
+        assert len(interrupt_walks) == 2
+        assert len(interrupt_closed) == 1 and interrupt_closed[0] == interrupt_walks[-1]
+        interrupt_obj = interrupt_owner[0]
+        assert interrupt_obj not in interrupt_pending_before and interrupt_obj in raw_ds._pending
+        assert interrupt_obj.unknown == set(interrupt_closed) and interrupt_obj.fds == set()
+        assert not os.path.exists(f"/proc/self/fd/{interrupt_closed[0]}")
+        assert fd_count() == interrupt_base
+
+        # Read release under caller recovery: a healthy reader performs the
+        # genuine revision and blob data custody work, then its actual final
+        # read-release rewalk close is physically closed and reports
+        # uncertainty under an active unrelated caller exception; no result is
+        # released after the real data work, the fresh pending-owner identity is
+        # retained with the held set intact, and the latched owner refuses the
+        # next observation before any open and the close reports pending.
+        reader = OriginalStore._open_existing(store_root, end=time.monotonic() + 60)
+        try:
+            held = {reader._root_fd, reader._children["blobs"], reader._children["revisions"]}
+            release_base = fd_count()
+            release_walks = []
+            release_faulted = []
+            release_real_root = raw_ds._root
+            release_real_close = os.close
+            release_pending_before = list(raw_ds._pending)
+
+            def release_observe(owner, path):
+                descriptor = release_real_root(owner, path)
+                release_walks.append(descriptor)
+                return descriptor
+
+            def release_close(fd):
+                release_real_close(fd)
+                if len(release_walks) == 4 and fd == release_walks[-1] and not release_faulted:
+                    release_faulted.append(fd)
+                    raise OSError(5, "synthetic close uncertainty")
+
+            with monkeypatch.context() as patch:
+                patch.setattr(raw_ds, "_root", release_observe)
+                patch.setattr(os, "close", release_close)
+                try:
+                    raise ValueError("synthetic caller recovery")
+                except ValueError:
+                    with pytest.raises(AdmissionError, match="invalid stored revision"):
+                        reader.read_original(revision_id)
+            assert len(release_walks) == 4
+            assert len(release_faulted) == 1 and release_faulted[0] == release_walks[-1]
+            assert reader._owner not in release_pending_before
+            assert reader._owner in raw_ds._pending
+            assert reader._owner.unknown == set(release_faulted) and reader._owner.fds == held
+            assert not os.path.exists(f"/proc/self/fd/{release_faulted[0]}")
+            assert fd_count() == release_base
+            latch_opens = []
+            real_open = os.open
+
+            def latch_open(*args, **kwargs):
+                latch_opens.append(1)
+                return real_open(*args, **kwargs)
+
+            with monkeypatch.context() as patch:
+                patch.setattr(os, "open", latch_open)
+                with pytest.raises(AdmissionError, match="invalid stored revision"):
+                    reader.read_original(revision_id)
+            assert latch_opens == []
+            held_attempts = []
+
+            def held_close(fd):
+                held_attempts.append(fd)
+                return release_real_close(fd)
+
+            with monkeypatch.context() as patch:
+                patch.setattr(os, "close", held_close)
+                with pytest.raises(AdmissionError, match="store close pending"):
+                    reader.close()
+            assert sorted(held_attempts) == sorted(held)
+            assert reader._owner.fds == set() and reader._owner.unknown == set(release_faulted)
+        finally:
+            # A latched pending refusal is the only close state left after the fault.
+            if not reader._closed:
+                try:
+                    reader.close()
+                except AdmissionError:
+                    pass
     finally:
         writer.close()

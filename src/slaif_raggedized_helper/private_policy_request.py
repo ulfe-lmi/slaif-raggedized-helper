@@ -64,6 +64,7 @@ invocation, no dispatch.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 import os
 import threading
 import time
@@ -253,26 +254,17 @@ def _build_admission(reader, captured, policy, match, end):
     return admission
 
 
-def request_current_view(reader, credential, *, deadline_ms):
-    """Admit one private current-view request under one bounded deadline.
-
-    The trusted operator-owned ``reader`` is admitted by this private entry
-    only: exact ``PolicyCaptureReader`` type, nothing else.  One absolute
-    creator-process deadline established on entry spans capture, pure
-    decode, match and the final fresh reread, and is carried through every
-    later recheck of the yielded admission; the exact selected publication
-    must still match before any admission is yielded.  The raw credential
-    is used only for the bounded initial match and is cleared from this
-    entry's own retained frame on success and failure; it is not retained
-    in the admission record, errors or diagnostics (not a zeroization
-    claim).
+def _admit_current_view(reader, credential, end):
+    """One actual phase body shared by both entries under one exact
+    absolute end: the real capture, the pure decode, the genuine match
+    for the exact required operations, the actual fresh selected reread,
+    the exact captured bytes equality, the record assembly and the final
+    time check.  Every observed phase reuses the same original cutoff,
+    the relative reader calls keep their capped floors, and the reader
+    still computes its own cooperative relative inner cutoff, so this
+    body makes no new hard I/O interruption claim.
     """
     try:
-        if type(reader) is not PolicyCaptureReader:
-            raise PolicyRequestError() from None
-        if not _deadline_accepted(deadline_ms):
-            raise PolicyRequestError() from None
-        end = time.monotonic() + deadline_ms / 1000
         error = None
         result = None
         try:
@@ -297,8 +289,67 @@ def request_current_view(reader, credential, *, deadline_ms):
             raise error
         return result
     finally:
+        # The raw credential is cleared from this shared body's own
+        # retained frame on success and on every failure, without
+        # changing the fixed content-free error or the identity
+        # propagation of a non-Exception BaseException.
+        credential = None
+
+
+def request_current_view(reader, credential, *, deadline_ms):
+    """Admit one private current-view request under one bounded deadline.
+
+    The trusted operator-owned ``reader`` is admitted by this private entry
+    only: exact ``PolicyCaptureReader`` type, nothing else.  One absolute
+    creator-process deadline established on entry spans capture, pure
+    decode, match and the final fresh reread, and is carried through every
+    later recheck of the yielded admission; the exact selected publication
+    must still match before any admission is yielded.  The raw credential
+    is used only for the bounded initial match and is cleared from this
+    entry's own retained frame on success and failure; it is not retained
+    in the admission record, errors or diagnostics (not a zeroization
+    claim).
+    """
+    try:
+        if type(reader) is not PolicyCaptureReader:
+            raise PolicyRequestError() from None
+        if not _deadline_accepted(deadline_ms):
+            raise PolicyRequestError() from None
+        return _admit_current_view(
+            reader, credential, time.monotonic() + deadline_ms / 1000)
+    finally:
         # The raw credential is cleared from this entry's own retained
         # frame on success and on every failure, without changing the
         # fixed content-free error, the shared matcher or the identity
         # propagation of a non-Exception BaseException.
+        credential = None
+
+
+def _request_current_view_fixed_end(reader, credential, *, end):
+    """Fixed private end entry for the one trusted operator-owned
+    reader: the caller pre-establishes the exact absolute monotonic end
+    before any credential or metadata work, and the exact nominal
+    reader, the exact finite float end and the remaining budget within
+    the existing whole-request ceiling are all admitted before any
+    reader call.  The same exact end is stored on the returned
+    admission, with no relative reset; a remaining budget too short for
+    the existing 1 ms floor refuses without I/O at the first reader
+    call bound.  This entry adds no public callable, no credential
+    reference reader, no environment, mode, callback or provider; the
+    legacy relative entry keeps its exact type and deadline checks and
+    1..30000 ms behavior.
+    """
+    try:
+        if type(reader) is not PolicyCaptureReader:
+            raise PolicyRequestError() from None
+        if type(end) is not float or not math.isfinite(end):
+            raise PolicyRequestError() from None
+        if not 0.0 < end - time.monotonic() <= _MAX_DEADLINE_MS / 1000.0:
+            raise PolicyRequestError() from None
+        return _admit_current_view(reader, credential, end)
+    finally:
+        # The raw credential is cleared from this entry's own retained
+        # frame on success and on every failure, without changing the
+        # fixed content-free error or the identity propagation of a
+        # non-Exception BaseException.
         credential = None
