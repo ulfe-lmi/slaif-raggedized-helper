@@ -1,0 +1,76 @@
+{
+  "at": "2026-11-28T20:29:19.403058+00:00",
+  "identifier": "009-bb",
+  "PR": 11,
+  "main": "5a7b41cc512cf883b5b2cb92d87554b4d24e685b",
+  "head": "5ed896b7b747a0093080f2d3de5754431174863a",
+  "implementation": "49cbbfae14028b8d86b267c40e8f654bdf4fb8fe",
+  "run": 46184150001,
+  "attempt": 1,
+  "per_product": {
+    "ordered_units": [
+      1440,
+      2000
+    ],
+    "integrations": 1012
+  },
+  "decision": "ACCEPT_EXACT_RECEIVING_SCOPE_CONTINUATION_ONLY",
+  "scope": "The exact eight product objects resolve the observed originals/raw final release failures and carry the narrowly scoped fixed policy end and pure named declaration. Independent exact local owner, mode, first-interruption and final release cases passed. The exact named schema and fixed-end policies match their reviewed local donors. Actual hosted execution verified all five required jobs and steps and both ordered inventories. Earlier governance and product preimages match.",
+  "strongest_reason_to_hold_merge": "The current objective remains incomplete. Derived existing-store release, supplied policy ingress and the command setup/wiring are still in scoped continuation. Full representative evaluation remains unrun. The exact accepted development subset is ready as a dependency for the remaining bounded work.",
+  "next_scope": "Receive the exact supplied adapter and eventual corrected derived scope after source and active pane reconciliation. Encoder staging and bounded input reader continue in isolated lanes.",
+  "evidence": [
+    {
+      "path": "audit/009-bb-combined-receiving/Root-consumed-response-reconciliation.json",
+      "bytes": 1894,
+      "sha256": "839e825b1a5701b588b0c340df30bfe05d041b8d7bc7db8c9cc42ee72a211199"
+    },
+    {
+      "path": "audit/009-bb-combined-receiving/Root-exact-commit.json",
+      "bytes": 2692,
+      "sha256": "1f5d31332f84823d2f693b6469a1065ed1fdcfe22792fa5e97ba1f71d0a126a6"
+    },
+    {
+      "path": "audit/009-bb-combined-receiving/Root-exact-preview.json",
+      "bytes": 2742,
+      "sha256": "25677d0075251905bbe6c705b0600af0d0e3aea432a5590bb2e2eae6106af0ab"
+    },
+    {
+      "path": "audit/009-bb-combined-receiving/Root-terminal-pr.json",
+      "bytes": 1767,
+      "sha256": "8d010c3e44d0d5d13eb6920942fcb63f5154d70c26f0fed21b41d4ba7c828f1c"
+    },
+    {
+      "path": "audit/009-bb-combined-receiving/Root-terminal-review-state.json",
+      "bytes": 262,
+      "sha256": "749e221f18448c00cf507c54bf2a2c053aa9b2140a08ff9a340aafa13941303a"
+    },
+    {
+      "path": "audit/009-bb-combined-receiving/Root-terminal-refs.txt",
+      "bytes": 137,
+      "sha256": "0b894f166f608cf6cc3ada78d44ff16cf7fa2c902069163a0c1cbd337f6f6531"
+    },
+    {
+      "path": "audit/009-bb-combined-receiving/Root-terminal-run-api.json",
+      "bytes": 15035,
+      "sha256": "732ea3523a3d57eecfd643bcf348f4d8102bd60a0077236791b7f611b7e21f3f"
+    },
+    {
+      "path": "audit/009-bb-combined-receiving/Root-terminal-jobs-api.json",
+      "bytes": 18018,
+      "sha256": "1a57fa09ec8eddbccfe932824d2d400e603341edfde8c72694f7fda4c6ca0b58"
+    },
+    {
+      "path": "audit/009-bb-combined-receiving/Root-terminal-required-jobs.json",
+      "bytes": 1263,
+      "sha256": "8b7a8d4f0558bfc55ac61d4e9f5c042f1ac5db36a44bf299b8655ebe797da4f3"
+    },
+    {
+      "path": "audit/009-bb-combined-receiving/Root-terminal-unit-inventory.json",
+      "bytes": 3385,
+      "sha256": "87111dfc5bdda40654f87d6a9d9842e38ecf6b63a747ed86edc37548429efed6"
+    }
+  ],
+  "whole_009": "PARTIAL",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}
