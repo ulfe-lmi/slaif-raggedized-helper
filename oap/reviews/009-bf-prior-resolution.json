@@ -1,0 +1,138 @@
+{
+  "at": "2026-11-29T02:13:32.692329+00:00",
+  "identifier": "009-be",
+  "PR": 11,
+  "main": "5a7b41cc512cf883b5b2cb92d87554b4d24e685b",
+  "head": "620effb5c46b4adfeea05ffccaab8d07f2289295",
+  "last_qualified": "1cc5f5eb99713b3e27bcb7e40aa3b85696c7d3a8",
+  "run": 46212743039,
+  "attempt": 1,
+  "decision": "WITHHOLD_009BE_ACCEPTANCE_CONTINUE_SAME_OBJECTIVE_REPAIR_ONLY",
+  "products": [
+    {
+      "job": 141189871933,
+      "version": "3.14",
+      "log": {
+        "path": "audit/009-be-encoder-startup-receiving/Root-product-314-job-141189871933.log",
+        "bytes": 655515,
+        "sha256": "3b9acdcd4c2aaa86f1869069bdbb979112524f7bf31969f2f39ccbf10d3d9ea8"
+      },
+      "successful_integration_marks": 1010,
+      "failed_integration_marks": 6,
+      "blocked_steps": [
+        "Integration test suite (owned loopback HTTP/SSE)",
+        "OAP test suite",
+        "OAP governance check",
+        "Console help (offline)",
+        "Doctor example (honest issues, offline)",
+        "Post Set up Python 3.14"
+      ]
+    },
+    {
+      "job": 141189871952,
+      "version": "3.12",
+      "log": {
+        "path": "audit/009-be-encoder-startup-receiving/Root-product-312-job-141189871952.log",
+        "bytes": 655106,
+        "sha256": "014668d451142587fb0c223ac2f8e023467bee301ce625b1367ef20d391d5524"
+      },
+      "successful_integration_marks": 1010,
+      "failed_integration_marks": 6,
+      "blocked_steps": [
+        "Integration test suite (owned loopback HTTP/SSE)",
+        "OAP test suite",
+        "OAP governance check",
+        "Console help (offline)",
+        "Doctor example (honest issues, offline)",
+        "Post Set up Python 3.12"
+      ]
+    }
+  ],
+  "ordered_unit_inventory_each": [
+    1444,
+    2004
+  ],
+  "common_failed_native_nodes": [
+    "tests/integration/test_isolated_cpu_embedding_composition.py::test_owned_composition",
+    "tests/integration/test_isolated_cpu_embedding_composition.py::test_failed_constructor_retains_owned_child_and_stage",
+    "tests/integration/test_isolated_cpu_embedding_composition.py::test_context_exit_interrupt_after_actual_encode",
+    "tests/integration/test_query_embedding_composition.py::test_resident_composition",
+    "tests/integration/test_query_embedding_composition.py::test_owned_boundary_preserves_hostile_interruption[native]",
+    "tests/integration/test_query_embedding_composition.py::test_owned_boundary_preserves_hostile_interruption[cpu]"
+  ],
+  "source": "Public stage returns an outer generator after 009-be. The actual stage_path belongs to the inner owner. The five existing observation sites read the returned generator's frame directly in six original native ownership tests.",
+  "independent_proof": "A real owned synthetic stage exposes its verified path through the public generator at the last qualified head. At the failed exact head the same path is absent from the outer frame. Both stages actually release the owned files.",
+  "remediation": "Repair the one existing staging module so public legacy stage returns the single actual owned context. Preserve lazy relative admission, fixed absolute admission, exact scoped proof and every existing native witness. Rerun full hosted evidence on a fresh same-PR suffix.",
+  "report_erratum": {
+    "paragraph": "Acceptance evidence 1",
+    "observation": "The report associates two initial clock observations with stage-local-release.log.",
+    "verified": "The staging log instead records one-attempt parent-walk retirement, release of the newly owned descriptor, and first interruption priority across fresh rewalk and new stage directory. The initial ordinary and interrupted clock observations are in tokenizer.log. Both bound logs passed in Root's independent exact preview.",
+    "evidence": [
+      {
+        "path": "/dev/shm/oap-root-be-receive.7D61Eo5v/stage-local-release.log",
+        "bytes": 319,
+        "sha256": "8e607b11fa9b1e816ee898dbfa5fa63019d3cc3b35d48cf7e47c1336190eef70"
+      },
+      {
+        "path": "/dev/shm/oap-root-be-receive.7D61Eo5v/tokenizer.log",
+        "bytes": 298,
+        "sha256": "d8ea6b043ac42a901a73cce7d701c0c3ebfef1005177ac14cc5b226c3587b3c5"
+      }
+    ]
+  },
+  "evidence": [
+    {
+      "path": "audit/009-be-encoder-startup-receiving/Root-consumed-response-reconciliation.json",
+      "bytes": 3814,
+      "sha256": "d831b1b51fc795d9dfbeeb0748b3262dcd2870038ae3bfb33cdd5058f38958c9"
+    },
+    {
+      "path": "audit/009-be-encoder-startup-receiving/Root-terminal-run-api.json",
+      "bytes": 15093,
+      "sha256": "f8b515f78c6cdd2e77e2ee65cb82b63714e81841ad8b1e4c14d3276630374dde"
+    },
+    {
+      "path": "audit/009-be-encoder-startup-receiving/Root-terminal-jobs-api.json",
+      "bytes": 18018,
+      "sha256": "a4c85bd85d3a0a40b46b11867c008c15eaed595ab6e996e4ec1a8d3e58584f9b"
+    },
+    {
+      "path": "audit/009-be-encoder-startup-receiving/Root-terminal-refs.txt",
+      "bytes": 137,
+      "sha256": "337d9dc23c918e355ca0b3d729a3191e2a143aeea0418ec70c03c6914354ba64"
+    },
+    {
+      "path": "audit/009-be-encoder-startup-receiving/Root-terminal-review-state.json",
+      "bytes": 390,
+      "sha256": "ce968c0ddde20319ec8e11a0e8a9f76e503851f7a70b9edb4cf532c3596f3cc2"
+    },
+    {
+      "path": "audit/009-be-encoder-startup-receiving/Root-terminal-unit-inventory.json",
+      "bytes": 3399,
+      "sha256": "0ba603147ecdef9eb274e43df35ca64b4f089a9319479a9a03b75bbdb903093d"
+    },
+    {
+      "path": "audit/009-be-encoder-startup-receiving/Root-exact-native-inventory.json",
+      "bytes": 547,
+      "sha256": "83fbd000493a0b2ba0185f642c3bd99b25c390fd89777ee77bd6d294dadcee61"
+    },
+    {
+      "path": "audit/009-bf-stage-context-repair/Root-check-legacy-stage-owner.py",
+      "bytes": 1378,
+      "sha256": "38b66ca9fb96f2d27b63a8cd7bd4e52fb16f74041307f71df81bc84128ddc724"
+    },
+    {
+      "path": "audit/009-bf-stage-context-repair/Root-legacy-stage-old.log",
+      "bytes": 152,
+      "sha256": "8fc4ded875e2a7cfdbb9508faa2ca89529c69895f7795fc445137ccb7c3f27b8"
+    },
+    {
+      "path": "audit/009-bf-stage-context-repair/Root-legacy-stage-current.log",
+      "bytes": 153,
+      "sha256": "67513006ebbe609a39f18e844c481183dbf1879ec9a93826e0d88ad95773afd8"
+    }
+  ],
+  "whole_009": "PARTIAL",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}
