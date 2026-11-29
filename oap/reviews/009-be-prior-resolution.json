@@ -1,0 +1,92 @@
+{
+  "at": "2026-11-29T01:00:50.321011+00:00",
+  "identifier": "009-bd",
+  "PR": 11,
+  "main": "5a7b41cc512cf883b5b2cb92d87554b4d24e685b",
+  "base": "44ee78dcbae228b0a89377cd3d5288d318d53164",
+  "head": "1cc5f5eb99713b3e27bcb7e40aa3b85696c7d3a8",
+  "implementation": "73193c06c3e698bd6929e1fabefa032ac92b4877",
+  "transcript": "f615bb493da09e95c2452f4b603f14f6beb75755",
+  "report_sha256": "c3571a3d80bfcae51cf2f07d8287edda3c5e733141ebcae9456d2c58cbd6157f",
+  "run": 46206902214,
+  "attempt": 1,
+  "product_objects": 4,
+  "protected_preimages": 74,
+  "products": {
+    "ordered_units": [
+      1440,
+      2004
+    ],
+    "integration_pass_marks_each": 1016,
+    "native_cases_added": [],
+    "ordered_mask_each": {
+      "A": 1,
+      "B": 0
+    }
+  },
+  "decision": "ACCEPT_EXACT_RECEIVING_SCOPE_CONTINUATION_ONLY",
+  "scope": "Exact bounded named input file and genuine Plan concordance software, with scoped continuation on PR 11.",
+  "strongest_counterargument": "The exact added modules are pure byte and nominal record prerequisites. Even successful hosted integration gives no actual named command wiring, installed encoder outcome, selected-source authority, or representative baseline. Four exact product objects and 74 verified protected preimages support the narrower receipt.",
+  "review_note": "All five required jobs and every step succeeded. The normalized ordered unit inventories match on both Products, with the prior allowed synthetic parameter mask. The unchanged native selector completed 1,016 quiet aggregate pass marks on each. Exact terminal refs and report bytes reconcile. There are zero unresolved review threads.",
+  "evidence": [
+    {
+      "path": "audit/009-bd-named-input-receiving/Root-consumed-response-reconciliation.json",
+      "bytes": 2170,
+      "sha256": "3e94da9b596ef25063a16d9195417f9b4caff560470875f781b90593adb2337a"
+    },
+    {
+      "path": "audit/009-bd-named-input-receiving/Root-exact-commit.json",
+      "bytes": 1634,
+      "sha256": "c7fa3d943298a62fae32ff6b1fb6303c7aa4db90bed5a9cb3a03de5b4b2e91f8"
+    },
+    {
+      "path": "audit/009-bd-named-input-receiving/Root-terminal-refs.txt",
+      "bytes": 137,
+      "sha256": "1da767dfe1e45aaa8046743b1bb738d7a44884c035f137b195a0efeff8e25f41"
+    },
+    {
+      "path": "audit/009-bd-named-input-receiving/Root-terminal-remote-report.sha256",
+      "bytes": 68,
+      "sha256": "3b83828268a7fc7dab1f672341e871a1009a03e994a51431bb6b84cf87648df3"
+    },
+    {
+      "path": "audit/009-bd-named-input-receiving/Root-terminal-review-state.json",
+      "bytes": 387,
+      "sha256": "fbb98753bb64e2cc0a99a1ec3ffd4bd8a650164cc58085c34c92f24007138f22"
+    },
+    {
+      "path": "audit/009-bd-named-input-receiving/Root-terminal-run-api.json",
+      "bytes": 14964,
+      "sha256": "88bc98ef346e82efb58b2f99b9a11de911125ebffdbfd5074a47a727f5c0d094"
+    },
+    {
+      "path": "audit/009-bd-named-input-receiving/Root-terminal-jobs-api.json",
+      "bytes": 18018,
+      "sha256": "9d32dfc1b8c9dbfb13255ef914a75a73ec20a800e010b18c633344c241d1833e"
+    },
+    {
+      "path": "audit/009-bd-named-input-receiving/Root-terminal-required-jobs.json",
+      "bytes": 1269,
+      "sha256": "b0511e1bf2368ccfac741bab3bf632e82bd34ade829b6a20c71b142ac3811377"
+    },
+    {
+      "path": "audit/009-bd-named-input-receiving/Root-terminal-unit-inventory.json",
+      "bytes": 3391,
+      "sha256": "12df52d16179110b893aab6a064c84fc0417b9debab34ff664ec0064b3cf606b"
+    },
+    {
+      "path": "audit/009-bd-named-input-receiving/Root-exact-preview.json",
+      "bytes": 6453,
+      "sha256": "eb5a54c6b2296348c6a0e7523d92edb169eb85b3acd66f19d48571d59f5b858a"
+    },
+    {
+      "path": "audit/009-bc-combined-receiving/Root-exact-native-inventory.json",
+      "bytes": 1416,
+      "sha256": "2e2ff7d875ba998ee884795cf6354c52d6c296d306287ab3185af2451fb69989"
+    }
+  ],
+  "remaining": "Continued named command assembly, runtime and held-out gates. PR 11 remains open.",
+  "whole_009": "PARTIAL",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}
