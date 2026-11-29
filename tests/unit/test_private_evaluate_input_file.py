@@ -1,7 +1,7 @@
 """Bounded named input file reader evidence; no source, native, model or network.
 
 Fully default-collected and offline.  The positive node drives ordinary
-owned synthetic reads through all three admitted kinds, both admitted leaf
+owned synthetic reads through all five admitted kinds, both admitted leaf
 modes and the inclusive one-byte and per-kind cap boundaries, and proves
 byte identity, current known closure of every opened descriptor and the
 one shared original cutoff.  The refusal node proves malformed and expired
@@ -31,7 +31,8 @@ from slaif_raggedized_helper import private_evaluate_input_file as mod
 from slaif_raggedized_helper import raw_snapshot_directory as directory
 
 _MESSAGE = "private named evaluate input file refused"
-_CAPS = (("declaration", 65536), ("plan", 8388608), ("dataset", 16777216))
+_CAPS = (("declaration", 65536), ("plan", 8388608), ("dataset", 16777216),
+         ("encoder_declaration", 65536), ("embedding_manifest", 262144))
 
 
 def _payload(kind, size):
@@ -255,6 +256,32 @@ def test_bounded_refusal_proves_zero_work_and_late_gates(tmp_path, monkeypatch):
     open_events.clear()
     fixed_refusal(lambda: mod.read("plan", str(big_plan), time.monotonic() + 10.0))
     no_leaf_open()
+
+    big_encoder_declaration = root / "encoder_declaration-big"
+    big_encoder_declaration.write_bytes(_payload("encoder_declaration", 65537))
+    big_encoder_declaration.chmod(0o400)
+    open_events.clear()
+    close_events.clear()
+    fixed_refusal(lambda: mod.read("encoder_declaration",
+                                   str(big_encoder_declaration),
+                                   time.monotonic() + 10.0))
+    no_leaf_open()
+    # The refusal is the probe metadata gate, and the walk's known
+    # descriptors are released.
+    assert len(close_events) == len(open_events)
+
+    big_embedding_manifest = root / "embedding_manifest-big"
+    big_embedding_manifest.write_bytes(_payload("embedding_manifest", 262145))
+    big_embedding_manifest.chmod(0o400)
+    open_events.clear()
+    close_events.clear()
+    fixed_refusal(lambda: mod.read("embedding_manifest",
+                                   str(big_embedding_manifest),
+                                   time.monotonic() + 10.0))
+    no_leaf_open()
+    # The refusal is the probe metadata gate, and the walk's known
+    # descriptors are released.
+    assert len(close_events) == len(open_events)
 
     hard_dataset = root / "dataset-hard"
     hard_dataset.write_bytes(_payload("dataset", 8))
