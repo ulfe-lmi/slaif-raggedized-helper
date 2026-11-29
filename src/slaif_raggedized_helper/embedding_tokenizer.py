@@ -109,50 +109,116 @@ class TokenIDSession:
         self._calls = self._input = self._output = 0
         started = time.monotonic()
         try:
-            if policy is not None and type(policy) is not Policy:
-                raise ValueError
-            self._policy = Policy() if policy is None else Policy(**policy.__dict__)
-            self._deadline = started + self._policy.lifetime_seconds
-            d = definition
-            if (type(d) is not native.Definition or type(runtime) is not native.Runtime
-                    or type(d.sha256) is not str or not re.fullmatch('[0-9a-f]{64}', d.sha256)
-                    or d.backend_version != '0.21.4' or type(d.backend_version) is not str
-                    or d.role != 'bge_representation' or type(d.role) is not str
-                    or type(d.model_revision) is not str
-                    or not re.fullmatch('[0-9a-f]{40}', d.model_revision)
-                    or type(d.preprocessing) is not str or d.preprocessing != 'identity'):
-                raise ValueError
-            self._definition = d
-            raw = native._read_artifact(d.artifact, self._policy.max_artifact_bytes)
-            if hashlib.sha256(raw).hexdigest() != d.sha256:
-                raise ValueError
-            self._tmp = tempfile.TemporaryDirectory(prefix='embedding-tokenizer-')
-            artifact = Path(self._tmp.name) / 'artifact.json'
-            artifact.write_bytes(raw)
-            del raw
-            argv = native._argv(runtime, artifact, artifact)
-            i = argv.index('--ro-bind', argv.index('/artifact.json') + 1)
-            del argv[i:i + 3]
-            i = argv.index('/worker.py')
-            argv[i - 1] = str(Path(__file__).with_name('embedding_tokenizer_worker.py')
-                              .resolve(strict=True))
-            argv[1:3] = ['--as=1073741824', '--cpu=30']
-            argv = ['/usr/bin/timeout', '--signal=KILL',
-                    str(self._policy.lifetime_seconds) + 's'] + argv
-            argv.append('/artifact.json')
-            if subprocess.Popen is not _POPEN:
-                raise ValueError
-            self._child = _POPEN.__new__(_POPEN)
-            _POPEN.__init__(self._child, argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            stderr=subprocess.DEVNULL, close_fds=True)
-            os.set_blocking(self._child.stdin.fileno(), False)
-            os.set_blocking(self._child.stdout.fileno(), False)
-            startup_deadline = min(self._deadline, started + self._policy.startup_seconds)
-            if (self._parse(self._read(startup_deadline)) != {'ready': '0.21.4'}
-                    or time.monotonic() >= startup_deadline):
-                raise ValueError
+            self._prepare(definition, runtime, policy, started)
+            # Legacy shape: the original startup phase end and this lifetime
+            # bound the shared genuine startup body.
+            self._start_body(runtime, min(self._deadline,
+                                          started + self._policy.startup_seconds),
+                             observe_end_boundaries=False)
         except BaseException as error:
             self._refuse(error)
+
+    def _prepare(self, definition, runtime, policy, started):
+        # Nominal validation shared by the legacy constructor and the private
+        # fixed startup entry; the exact prompt-independent tokenizer identity
+        # checks stay at their current contract.
+        if policy is not None and type(policy) is not Policy:
+            raise ValueError
+        self._policy = Policy() if policy is None else Policy(**policy.__dict__)
+        self._deadline = started + self._policy.lifetime_seconds
+        d = definition
+        if (type(d) is not native.Definition or type(runtime) is not native.Runtime
+                or type(d.sha256) is not str or not re.fullmatch('[0-9a-f]{64}', d.sha256)
+                or d.backend_version != '0.21.4' or type(d.backend_version) is not str
+                or d.role != 'bge_representation' or type(d.role) is not str
+                or type(d.model_revision) is not str
+                or not re.fullmatch('[0-9a-f]{40}', d.model_revision)
+                or type(d.preprocessing) is not str or d.preprocessing != 'identity'):
+            raise ValueError
+        self._definition = d
+
+    def _start_fixed_end(self, definition, runtime, op_end, policy=None):
+        # Explicit private fixed startup entry for the admitted operation,
+        # callable on this exact owner without creating an alternate process
+        # or runtime type.  The caller's original exact finite float end is
+        # required, never None or a stand-in, with positive remaining time
+        # at most 30 seconds.
+        self._check_creator()
+        if self._initialized:
+            raise native.TokenizerError('tokenizer session refused')
+        self._initialized = True
+        self._child = None
+        self._tmp = None
+        self._buffer = bytearray()
+        self._calls = self._input = self._output = 0
+        try:
+            # The first genuine monotonic observation is inside the owned
+            # error/cleanup guard; one-shot ownership registers only once it
+            # is real, and a known-empty owner is released by the refusal.
+            started = time.monotonic()
+            _OWNERS.add(self)
+            if (type(op_end) is not float or not math.isfinite(op_end)
+                    or not 0 < op_end - time.monotonic() <= 30):
+                raise ValueError
+            self._prepare(definition, runtime, policy, started)
+            # The genuine boundary is the earliest of the original caller end,
+            # the original tokenizer startup phase end and this lifetime.
+            boundary = min(op_end, started + self._policy.startup_seconds,
+                           self._deadline)
+            self._start_body(runtime, boundary, observe_end_boundaries=True)
+        except BaseException as error:
+            self._refuse(error)
+
+    def _start_body(self, runtime, boundary, observe_end_boundaries):
+        # Shared genuine bounded startup body: one actual artifact read, one
+        # owned temporary copy, one child and the readiness line, all bounded
+        # by the one absolute monotonic boundary.  Cooperative phase checks
+        # only; the source gives no kernel-interruption claim.
+        d = self._definition
+
+        def remaining():
+            if boundary - time.monotonic() <= 0:
+                raise ValueError
+
+        if observe_end_boundaries:
+            # Before the first actual bounded artifact access.
+            remaining()
+        raw = native._read_artifact(d.artifact, self._policy.max_artifact_bytes)
+        if hashlib.sha256(raw).hexdigest() != d.sha256:
+            raise ValueError
+        if observe_end_boundaries:
+            # After the actual bounded artifact read, before private temp setup.
+            remaining()
+        self._tmp = tempfile.TemporaryDirectory(prefix='embedding-tokenizer-')
+        artifact = Path(self._tmp.name) / 'artifact.json'
+        artifact.write_bytes(raw)
+        del raw
+        argv = native._argv(runtime, artifact, artifact)
+        i = argv.index('--ro-bind', argv.index('/artifact.json') + 1)
+        del argv[i:i + 3]
+        i = argv.index('/worker.py')
+        argv[i - 1] = str(Path(__file__).with_name('embedding_tokenizer_worker.py')
+                          .resolve(strict=True))
+        argv[1:3] = ['--as=1073741824', '--cpu=30']
+        argv = ['/usr/bin/timeout', '--signal=KILL',
+                str(self._policy.lifetime_seconds) + 's'] + argv
+        argv.append('/artifact.json')
+        if observe_end_boundaries:
+            # Before actual child creation.
+            remaining()
+        if subprocess.Popen is not _POPEN:
+            raise ValueError
+        self._child = _POPEN.__new__(_POPEN)
+        _POPEN.__init__(self._child, argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                        stderr=subprocess.DEVNULL, close_fds=True)
+        os.set_blocking(self._child.stdin.fileno(), False)
+        os.set_blocking(self._child.stdout.fileno(), False)
+        if observe_end_boundaries:
+            # After child setup, immediately before the readiness read.
+            remaining()
+        if (self._parse(self._read(boundary)) != {'ready': '0.21.4'}
+                or time.monotonic() >= boundary):
+            raise ValueError
 
     @staticmethod
     def _parse(data):
