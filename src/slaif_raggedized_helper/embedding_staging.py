@@ -151,8 +151,19 @@ def _cleanup(entries):
 
 @contextmanager
 def _stage_at_deadline(manifest_bytes, artifact_root, definition, tokenizer_definition,
-                       expected_inventory_id, parent, deadline, *, observe_end_boundaries):
-    """Shared owned stage implementation bound to one admitted absolute deadline."""
+                       expected_inventory_id, *, parent=None, timeout=None, end=None,
+                       observe_end_boundaries):
+    """Shared owned staging context bound to one lazily admitted deadline."""
+    try:
+        if end is None:
+            if (type(timeout) not in (int, float) or not math.isfinite(timeout)
+                    or not 0 < timeout <= 120):
+                raise ValueError
+            deadline = time.monotonic() + timeout
+        else:
+            deadline = end
+    except Exception:
+        raise StagingRefused("staging refused") from None
     entries = []
     parent_fd = root = None
     local_failure = None
@@ -309,21 +320,13 @@ def _stage_at_deadline(manifest_bytes, artifact_root, definition, tokenizer_defi
     raise selected
 
 
-@contextmanager
 def stage(manifest_bytes, artifact_root, definition, tokenizer_definition,
           expected_inventory_id, *, parent=None, timeout=120):
     """Yield a verified private copy for the lifetime of this context."""
-    try:
-        if (type(timeout) not in (int, float) or not math.isfinite(timeout)
-                or not 0 < timeout <= 120):
-            raise ValueError
-        deadline = time.monotonic() + timeout
-    except Exception:
-        raise StagingRefused("staging refused") from None
-    with _stage_at_deadline(manifest_bytes, artifact_root, definition, tokenizer_definition,
-                            expected_inventory_id, parent, deadline,
-                            observe_end_boundaries=False) as staged:
-        yield staged
+    return _stage_at_deadline(manifest_bytes, artifact_root, definition,
+                              tokenizer_definition, expected_inventory_id,
+                              parent=parent, timeout=timeout,
+                              observe_end_boundaries=False)
 
 
 @contextmanager
@@ -338,6 +341,6 @@ def _stage_fixed_end(manifest_bytes, artifact_root, definition, tokenizer_defini
     except Exception:
         raise StagingRefused("staging refused") from None
     with _stage_at_deadline(manifest_bytes, artifact_root, definition, tokenizer_definition,
-                            expected_inventory_id, parent, end,
+                            expected_inventory_id, parent=parent, end=end,
                             observe_end_boundaries=True) as staged:
         yield staged
