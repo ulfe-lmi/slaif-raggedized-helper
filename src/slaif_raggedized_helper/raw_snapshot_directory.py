@@ -269,6 +269,12 @@ def load_directory(originals, derived, store_root, snapshot_id):
         error is None or isinstance(error, Exception) and not isinstance(cleanup, Exception)
     ):
         error = cleanup
+    if error is None and (owner.fds or owner.unknown):
+        # The current owner's own pending/known fields are the release gate: a
+        # retained reservation (an uncertain close) must never release the
+        # detached result, however clean the remaining known closes were, and
+        # the owner keeps its truthful retained state.
+        error = DirectoryError("snapshot directory refused")
     if error is not None:
         if isinstance(error, Exception):
             raise DirectoryError("snapshot directory refused") from None
