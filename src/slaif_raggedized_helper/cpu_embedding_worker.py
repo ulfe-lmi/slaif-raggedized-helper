@@ -270,187 +270,383 @@ class CPUEmbeddingWorker:
         self._input = self._output = self._calls = 0
         self._buffer = bytearray()
         try:
-            if policy is not None and type(policy) is not Policy:
-                raise ValueError
-            self.policy = (
-                Policy()
-                if policy is None
-                else Policy(
-                    **{
-                        field.name: getattr(policy, field.name)
-                        for field in dataclasses.fields(Policy)
+            self._prepare(
+                manifest_bytes,
+                private_artifact_root,
+                definition,
+                tokenizer_definition,
+                expected_inventory_id,
+                runtime,
+                policy,
+            )
+            # Legacy shape: the shared genuine startup body keeps its
+            # original clock call order; no startup boundary is computed
+            # before preparation.
+            self._start_body(
+                manifest_bytes,
+                private_artifact_root,
+                definition,
+                tokenizer_definition,
+                expected_inventory_id,
+                runtime,
+                None,
+                observe_end_boundaries=False,
+            )
+        except BaseException as error:
+            self._refuse(error)
+
+    def _prepare(
+        self,
+        manifest_bytes,
+        private_artifact_root,
+        definition,
+        tokenizer_definition,
+        expected_inventory_id,
+        runtime,
+        policy,
+    ):
+        # Nominal validation shared by the legacy constructor and the
+        # private fixed startup entry; the exact prompt-independent worker
+        # identity checks stay at their current contract.
+        if policy is not None and type(policy) is not Policy:
+            raise ValueError
+        self.policy = (
+            Policy()
+            if policy is None
+            else Policy(
+                **{
+                    field.name: getattr(policy, field.name)
+                    for field in dataclasses.fields(Policy)
+                }
+            )
+        )
+        if (
+            type(self.policy) is not Policy
+            or type(manifest_bytes) is not bytes
+            or len(manifest_bytes) > 2 * 1024**2
+        ):
+            raise ValueError
+        if (
+            type(definition) is not EmbeddingDefinition
+            or type(tokenizer_definition) is not native_tokenizers.Definition
+            or type(expected_inventory_id) is not str
+            or len(expected_inventory_id) != 64
+            or not isinstance(private_artifact_root, (str, Path))
+            or type(runtime) is not native_tokenizers.Runtime
+            or runtime.python != "python3.12"
+            or any(
+                not isinstance(p, (str, Path))
+                or not 1 <= len(str(p)) <= 4096
+                or not os.path.isabs(p)
+                or os.path.normpath(str(p)) != str(p)
+                for p in (private_artifact_root, runtime.root, runtime.packages)
+            )
+            or not isinstance(tokenizer_definition.artifact, Path)
+            or len(str(tokenizer_definition.artifact)) > 4096
+            or (
+                definition.query_prefix is not None
+                and (
+                    type(definition.query_prefix) is not str
+                    or len(definition.query_prefix) > 128
+                )
+            )
+        ):
+            raise ValueError
+        metadata_strings = (
+            definition.model_name,
+            definition.checkpoint_revision,
+            definition.checkpoint_sha256,
+            definition.tokenizer_revision,
+            definition.pooling,
+            tokenizer_definition.sha256,
+            tokenizer_definition.backend_version,
+            tokenizer_definition.role,
+            tokenizer_definition.model_revision,
+            tokenizer_definition.preprocessing,
+        )
+        if any(type(value) is not str or len(value) > 256 for value in metadata_strings):
+            raise ValueError
+        if (
+            definition.model_name != "BAAI/bge-m3"
+            or definition.pooling != "cls"
+            or definition.normalize is not True
+            or definition.query_prefix is not None
+            or type(definition.dimensions) is not int
+            or definition.dimensions != 1024
+            or not re.fullmatch(r"[0-9a-f]{40}", definition.checkpoint_revision)
+            or definition.tokenizer_revision != definition.checkpoint_revision
+            or not re.fullmatch(r"[0-9a-f]{64}", definition.checkpoint_sha256)
+            or not re.fullmatch(r"[0-9a-f]{64}", expected_inventory_id)
+            or not re.fullmatch(r"[0-9a-f]{64}", tokenizer_definition.sha256)
+            or tokenizer_definition.backend_version != "0.21.4"
+            or tokenizer_definition.role != "bge_representation"
+            or tokenizer_definition.model_revision != definition.checkpoint_revision
+            or tokenizer_definition.preprocessing != "identity"
+        ):
+            raise ValueError
+        # Bound serializable metadata before filesystem admission or process startup.
+        if (
+            len(
+                _json(
+                    {
+                        "definition": definition.model_dump(),
+                        "tokenizer": dataclasses.asdict(tokenizer_definition)
+                        | {"artifact": ""},
+                        "inventory": expected_inventory_id,
                     }
                 )
             )
+            > 65536
+        ):
+            raise ValueError
+
+    def _start_fixed_end(
+        self,
+        manifest_bytes,
+        private_artifact_root,
+        definition,
+        tokenizer_definition,
+        expected_inventory_id,
+        runtime,
+        op_end,
+        policy=None,
+    ):
+        # Explicit private fixed startup entry for the admitted operation,
+        # callable on this exact owner without creating an alternate process
+        # or runtime type.  The caller's original exact finite float end is
+        # required, never None or a stand-in, with positive remaining time
+        # at most 30 seconds.
+        self._child = None
+        self._guard = threading.Lock()
+        self._close_guard = threading.Lock()
+        self._timer = None
+        self._input = self._output = self._calls = 0
+        self._buffer = bytearray()
+        try:
+            # The first genuine monotonic observation is inside the owned
+            # error/cleanup guard, before any runtime, artifact or child
+            # work; known empty ownership is released by the fixed ordinary
+            # refusal or the actual interruption identity.
+            started = time.monotonic()
             if (
-                type(self.policy) is not Policy
-                or type(manifest_bytes) is not bytes
-                or len(manifest_bytes) > 2 * 1024**2
+                type(op_end) is not float
+                or not math.isfinite(op_end)
+                or not 0 < op_end - started <= 30
             ):
                 raise ValueError
-            if (
-                type(definition) is not EmbeddingDefinition
-                or type(tokenizer_definition) is not native_tokenizers.Definition
-                or type(expected_inventory_id) is not str
-                or len(expected_inventory_id) != 64
-                or not isinstance(private_artifact_root, (str, Path))
-                or type(runtime) is not native_tokenizers.Runtime
-                or runtime.python != "python3.12"
-                or any(
-                    not isinstance(p, (str, Path))
-                    or not 1 <= len(str(p)) <= 4096
-                    or not os.path.isabs(p)
-                    or os.path.normpath(str(p)) != str(p)
-                    for p in (private_artifact_root, runtime.root, runtime.packages)
-                )
-                or not isinstance(tokenizer_definition.artifact, Path)
-                or len(str(tokenizer_definition.artifact)) > 4096
-                or (
-                    definition.query_prefix is not None
-                    and (
-                        type(definition.query_prefix) is not str
-                        or len(definition.query_prefix) > 128
-                    )
-                )
-            ):
-                raise ValueError
-            metadata_strings = (
-                definition.model_name,
-                definition.checkpoint_revision,
-                definition.checkpoint_sha256,
-                definition.tokenizer_revision,
-                definition.pooling,
-                tokenizer_definition.sha256,
-                tokenizer_definition.backend_version,
-                tokenizer_definition.role,
-                tokenizer_definition.model_revision,
-                tokenizer_definition.preprocessing,
+            self._prepare(
+                manifest_bytes,
+                private_artifact_root,
+                definition,
+                tokenizer_definition,
+                expected_inventory_id,
+                runtime,
+                policy,
             )
-            if any(type(value) is not str or len(value) > 256 for value in metadata_strings):
+            # The genuine boundary is the earliest of the original caller
+            # end, the original worker startup phase end and this lifetime.
+            boundary = min(
+                op_end,
+                started + self.policy.startup_seconds,
+                started + self.policy.lifetime_seconds,
+            )
+            self._start_body(
+                manifest_bytes,
+                private_artifact_root,
+                definition,
+                tokenizer_definition,
+                expected_inventory_id,
+                runtime,
+                boundary,
+                observe_end_boundaries=True,
+            )
+        except BaseException as error:
+            self._refuse(error)
+
+    def _start_body(
+        self,
+        manifest_bytes,
+        private_artifact_root,
+        definition,
+        tokenizer_definition,
+        expected_inventory_id,
+        runtime,
+        boundary,
+        observe_end_boundaries,
+    ):
+        # Shared genuine bounded startup body: one profile lock, the real
+        # space and artifact verifiers, one child and the readiness
+        # handshake.  The legacy path keeps its original shape; the fixed
+        # path cooperatively observes the one absolute monotonic boundary,
+        # giving no kernel-interruption claim.
+        def remaining():
+            if boundary - time.monotonic() <= 0:
                 raise ValueError
-            if (
-                definition.model_name != "BAAI/bge-m3"
-                or definition.pooling != "cls"
-                or definition.normalize is not True
-                or definition.query_prefix is not None
-                or type(definition.dimensions) is not int
-                or definition.dimensions != 1024
-                or not re.fullmatch(r"[0-9a-f]{40}", definition.checkpoint_revision)
-                or definition.tokenizer_revision != definition.checkpoint_revision
-                or not re.fullmatch(r"[0-9a-f]{64}", definition.checkpoint_sha256)
-                or not re.fullmatch(r"[0-9a-f]{64}", expected_inventory_id)
-                or not re.fullmatch(r"[0-9a-f]{64}", tokenizer_definition.sha256)
-                or tokenizer_definition.backend_version != "0.21.4"
-                or tokenizer_definition.role != "bge_representation"
-                or tokenizer_definition.model_revision != definition.checkpoint_revision
-                or tokenizer_definition.preprocessing != "identity"
-            ):
+
+        def slice():
+            current = boundary - time.monotonic()
+            if current <= 0:
                 raise ValueError
-            # Bound serializable metadata before filesystem admission or process startup.
-            if (
-                len(
-                    _json(
-                        {
-                            "definition": definition.model_dump(),
-                            "tokenizer": dataclasses.asdict(tokenizer_definition)
-                            | {"artifact": ""},
-                            "inventory": expected_inventory_id,
-                        }
-                    )
-                )
-                > 65536
-            ):
-                raise ValueError
-            root = Path(private_artifact_root)
-            lock = _profile_path()
-            if type(runtime) is not native_tokenizers.Runtime or runtime.python != "python3.12":
-                raise ValueError
-            self.profile = _profile(lock, runtime.packages)
-            self.code_fingerprint = _code_identity()
-            self.policy_fingerprint = _policy_identity(self.policy)
+            return min(current, 30)
+
+        if observe_end_boundaries:
+            # Before the first actual runtime or artifact access.
+            remaining()
+        root = Path(private_artifact_root)
+        lock = _profile_path()
+        if type(runtime) is not native_tokenizers.Runtime or runtime.python != "python3.12":
+            raise ValueError
+        if observe_end_boundaries:
+            # After the genuine profile-lock selection's actual return,
+            # before the package profile scan.
+            remaining()
+        self.profile = _profile(lock, runtime.packages)
+        if observe_end_boundaries:
+            # After the genuine package profile, before the source identity
+            # reads.
+            remaining()
+        self.code_fingerprint = _code_identity()
+        self.policy_fingerprint = _policy_identity(self.policy)
+        if observe_end_boundaries:
+            # The genuine space verifier receives the current positive
+            # slice capped by its existing 30-second bound.
+            self.space = embedding_space.admit(
+                manifest_bytes, root, definition, tokenizer_definition, expected_inventory_id,
+                timeout=slice(),
+            )
+        else:
             self.space = embedding_space.admit(
                 manifest_bytes, root, definition, tokenizer_definition, expected_inventory_id
             )
+        if observe_end_boundaries:
+            # The subsequent artifact verifier receives the current
+            # positive slice capped by its existing 30-second bound.
+            inv = embedding_artifacts.verify_artifacts(manifest_bytes, root, timeout=slice())
+        else:
             inv = embedding_artifacts.verify_artifacts(manifest_bytes, root)
-            cpu_embedding_backend._closed_tree(root, inv.files)
-            config = _parse(native_tokenizers._read_artifact(root / "config.json", 1048576))
-            vocab = config.get("vocab_size") if type(config) is dict else None
-            if type(vocab) is not int or not 1 <= vocab <= 10000000:
+        if observe_end_boundaries:
+            # After the actual artifact verifiers, before the next real
+            # setup phase.
+            remaining()
+        cpu_embedding_backend._closed_tree(root, inv.files)
+        if observe_end_boundaries:
+            # After the genuine closed-tree scan, before the config read.
+            remaining()
+        config = _parse(native_tokenizers._read_artifact(root / "config.json", 1048576))
+        vocab = config.get("vocab_size") if type(config) is dict else None
+        if type(vocab) is not int or not 1 <= vocab <= 10000000:
+            raise ValueError
+        if observe_end_boundaries:
+            # After the actual artifact work, before actual child work.
+            remaining()
+        startup = {
+            "manifest": manifest_bytes.decode("utf-8"),
+            "definition": definition.model_dump(),
+            "tokenizer": {
+                k: v
+                for k, v in dataclasses.asdict(tokenizer_definition).items()
+                if k != "artifact"
+            },
+            "inventory": expected_inventory_id,
+            "space": self.space.space_id,
+            "profile": self.profile,
+            "policy": dataclasses.asdict(self.policy),
+            "policy_id": self.policy_fingerprint,
+            "code_id": self.code_fingerprint,
+        }
+        argv = _argv(runtime, root, lock, self.policy)
+        created = time.monotonic()
+        if observe_end_boundaries:
+            # The actual creation sample immediately before child creation
+            # also establishes the unchanged lifetime cutoff; no later
+            # locally observed sample may launch the child.
+            if boundary - created <= 0:
                 raise ValueError
-            startup = {
-                "manifest": manifest_bytes.decode("utf-8"),
-                "definition": definition.model_dump(),
-                "tokenizer": {
-                    k: v
-                    for k, v in dataclasses.asdict(tokenizer_definition).items()
-                    if k != "artifact"
-                },
-                "inventory": expected_inventory_id,
-                "space": self.space.space_id,
-                "profile": self.profile,
-                "policy": dataclasses.asdict(self.policy),
-                "policy_id": self.policy_fingerprint,
-                "code_id": self.code_fingerprint,
-            }
-            argv = _argv(runtime, root, lock, self.policy)
-            self._deadline = time.monotonic() + self.policy.lifetime_seconds
-            self._child = subprocess.Popen(
-                argv,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                close_fds=True,
-            )
-            self._timer = threading.Timer(self.policy.lifetime_seconds, self._shutdown)
-            self._timer.daemon = True
-            self._timer.start()
-            os.set_blocking(self._child.stdin.fileno(), False)
-            os.set_blocking(self._child.stdout.fileno(), False)
+        self._deadline = created + self.policy.lifetime_seconds
+        self._child = subprocess.Popen(
+            argv,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+        )
+        if observe_end_boundaries:
+            # Immediately after recording the acquired child, before any
+            # startup pipe configuration; the genuine cleanup preserves
+            # the attached child and its first error.
+            remaining()
+        self._timer = threading.Timer(self.policy.lifetime_seconds, self._shutdown)
+        self._timer.daemon = True
+        self._timer.start()
+        os.set_blocking(self._child.stdin.fileno(), False)
+        os.set_blocking(self._child.stdout.fileno(), False)
+        if observe_end_boundaries:
+            # After child setup, immediately before the startup handshake.
+            remaining()
+        if observe_end_boundaries:
+            # The genuine handshake uses the same caller end capped by the
+            # existing startup phase and worker lifetime.
+            reply = self._exchange(startup, self.policy.startup_seconds, op_end=boundary)
+        else:
             reply = self._exchange(startup, self.policy.startup_seconds)
-            if (
-                type(reply) is not dict
-                or set(reply)
-                != {
-                    "ready",
-                    "space",
-                    "definition",
-                    "profile",
-                    "vocab",
-                    "contract",
-                    "policy_id",
-                    "code_id",
-                }
-                or reply["ready"] is not True
-                or reply["space"] != self.space.space_id
-                or reply["definition"] != self.space.definition_fingerprint
-                or reply["profile"] != self.profile
-                or reply["policy_id"] != self.policy_fingerprint
-                or reply["code_id"] != self.code_fingerprint
-                or reply["contract"] != "cpu-fp32-cls"
-                or type(reply["vocab"]) is not int
-                or reply["vocab"] != vocab
-            ):
-                raise ValueError
-            self.vocab_size = reply["vocab"]
-        except BaseException as error:
-            try:
-                self._shutdown()
-            except BaseException as cleanup_error:
-                if not isinstance(error, Exception):
-                    _note_cleanup(error)
-                elif not isinstance(cleanup_error, Exception):
-                    raise
-            if not isinstance(error, Exception):
-                raise
-            raise WorkerRefused("worker refused") from None
+        if (
+            type(reply) is not dict
+            or set(reply)
+            != {
+                "ready",
+                "space",
+                "definition",
+                "profile",
+                "vocab",
+                "contract",
+                "policy_id",
+                "code_id",
+            }
+            or reply["ready"] is not True
+            or reply["space"] != self.space.space_id
+            or reply["definition"] != self.space.definition_fingerprint
+            or reply["profile"] != self.profile
+            or reply["policy_id"] != self.policy_fingerprint
+            or reply["code_id"] != self.code_fingerprint
+            or reply["contract"] != "cpu-fp32-cls"
+            or type(reply["vocab"]) is not int
+            or reply["vocab"] != vocab
+        ):
+            raise ValueError
+        if observe_end_boundaries:
+            # The genuine reply and identity check finished under the end
+            # before any usable result.
+            remaining()
+        self.vocab_size = reply["vocab"]
+
+    def _refuse(self, error):
+        # One fixed ordinary failure at the owning boundary: the genuine
+        # shutdown runs first, a retained child or timer keeps the
+        # unresolved state, and the first actual non-Exception identity
+        # outranks the fixed ordinary refusal.
+        cleanup_error = None
+        try:
+            self._shutdown()
+        except BaseException as caught:
+            cleanup_error = caught
+        if not isinstance(error, Exception):
+            if cleanup_error is not None:
+                _note_cleanup(error)
+            raise error
+        if cleanup_error is not None and not isinstance(cleanup_error, Exception):
+            raise cleanup_error
+        raise WorkerRefused("worker refused") from None
 
     def _exchange(self, value, timeout, admission=None, op_end=None):
-        # Legacy calls and the startup handshake keep the original unguarded
-        # two-argument delegation shape; a real exact
+        # Legacy calls keep the original unguarded two-argument delegation
+        # shape; a real exact
         # PolicyRequestAdmission, when threaded by a guarded forward,
         # tightens this exchange's deadline against the one bounded
         # operation end and adds one genuine selected observation
-        # immediately before the first real forward write.
+        # immediately before the first real forward write.  The private
+        # fixed startup entry threads only the one bounded startup end,
+        # capping the same selector waits and handshake I/O, with a
+        # readiness re-check before dispatching that startup write.
         wire = _json(value) + b"\n"
         if (
             len(wire) > self.policy.request_bytes
@@ -458,7 +654,7 @@ class CPUEmbeddingWorker:
         ):
             raise ValueError
         deadline = min(self._deadline, time.monotonic() + timeout)
-        if admission is not None:
+        if op_end is not None:
             # Tighten the per-child wait against the one bounded operation
             # end; it can only shorten, never extend.
             deadline = min(deadline, op_end)
@@ -476,16 +672,17 @@ class CPUEmbeddingWorker:
                     raise ValueError
                 for key, _ in events:
                     if key.fileobj is child.stdin:
-                        if admission is not None:
+                        if admission is not None or op_end is not None:
                             # Real remaining after genuine write readiness,
-                            # before any guarded write.  The first selected
-                            # read stays after that readiness and fires once;
-                            # resumed partial writes re-check remaining only,
-                            # without a second selected observation.
+                            # before any bounded startup or guarded write.
+                            # The first selected read stays after that
+                            # readiness and fires once; resumed partial
+                            # writes re-check remaining only, without a
+                            # second selected observation.
                             remaining = deadline - time.monotonic()
                             if remaining <= 0:
                                 raise ValueError
-                            if sent == 0:
+                            if sent == 0 and admission is not None:
                                 # One genuine selected observation immediately
                                 # before the first real forward token-ID
                                 # os.write; the fresh remaining is clamped to
@@ -506,6 +703,13 @@ class CPUEmbeddingWorker:
                             sel.unregister(child.stdin)
                             self._input += sent
                     else:
+                        if admission is None and op_end is not None:
+                            # Reobserve the same startup end immediately
+                            # before each startup read, as for the startup
+                            # write; the guarded forward keeps its own
+                            # cadence and the legacy shape is untouched.
+                            if deadline - time.monotonic() <= 0:
+                                raise ValueError
                         part = os.read(
                             child.stdout.fileno(),
                             min(65536, self.policy.response_bytes + 1 - len(self._buffer)),
