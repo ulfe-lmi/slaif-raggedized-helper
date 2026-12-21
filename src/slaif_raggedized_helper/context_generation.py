@@ -1,12 +1,22 @@
-"""Bounded whole-parent contextualization request construction (010-a).
+"""Bounded whole-parent contextualization request construction (010-a/010-b).
 
 This module constructs ONE annotation :class:`GeneratorRequest` per target
-chunk over a stable whole-parent view (architecture A12/V2-04; order 010-a):
+chunk over a stable whole-parent view (architecture A12/V2-04; orders
+010-a/010-b):
 
 - the parent view is the ordered original block records of one exact
-  revision + extraction (structurally validated structured text), serialized
-  deterministically and bound by a versioned canonical internal parent
-  fingerprint over the original view;
+  revision + extraction (structurally validated structured text) and MUST
+  be the complete verified registry selection for the target's exact
+  revision + extraction (the complete approved extraction). The builder
+  compares the supplied ordered view against that complete selection
+  reusing the registry's exact revision/extraction identity semantics
+  before constructing any usable parent input: a contiguous subset —
+  including one that omits a target original or one that contains the
+  target but omits another original block — is refused. The complete view
+  includes every target fragment; same-revision blocks from other
+  extractions are not part of the selection and remain ineligible. The
+  view is serialized deterministically and bound by a versioned canonical
+  internal parent fingerprint over the original view;
 - the target chunk must bind through ``Registry.bind_chunk`` and pass the
   existing all-labels reader scope check (explicit caller grants and
   restrictions) BEFORE any generation input is serialized; scope rejection
@@ -21,11 +31,16 @@ chunk over a stable whole-parent view (architecture A12/V2-04; order 010-a):
   annotation template, sampling). The parent digest is stable across
   targets; a changed original view invalidates the parent identity and a
   changed generation dependency invalidates the generation identity;
-- the input budget is inspectable UTF-8 bytes bounded by the existing schema
-  limits, with an explicit finite deadline and a capped requested output.
-  Byte budgets are not token observations; supplied chunk counts keep their
-  SUPPLIED_UNVERIFIED provenance and installed token accounting is a
-  separate gate;
+- the input budget is the EXACT UTF-8 byte count of the complete parent
+  serialization, checked against ``max_parent_bytes`` (bounded by the
+  existing schema limits) with an explicit finite deadline and a capped
+  requested output. The serialization is built incrementally so that
+  materialization work and memory are bounded to the configured cap plus
+  one individually bounded original block and its marker: a byte over the
+  cap is rejected, and the exact authorized successful view keeps the
+  stable serialization unchanged. Byte budgets are not token
+  observations; supplied chunk counts keep their SUPPLIED_UNVERIFIED
+  provenance and installed token accounting is a separate gate;
 - no previously generated output becomes source: the target serialization is
   built only from the bound chunk's original source fragments and text.
 
@@ -171,6 +186,46 @@ def parent_serialization(revision_id: str, extraction_id: str, blocks: tuple[p.B
         )
         lines.append(block.text)
     return "\n".join(lines)
+
+
+def bounded_parent_serialization(
+    revision_id: str, extraction_id: str, blocks: tuple[p.Block, ...], max_bytes: int
+) -> tuple[str, int]:
+    """Build the complete v1 serialization with a bounded materialization.
+
+    Returns ``(serialization, exact UTF-8 byte count)`` when the complete
+    serialization fits ``max_bytes``; the returned text is byte-identical
+    to :func:`parent_serialization` for the same ordered view. If the exact
+    running byte count goes over ``max_bytes``, raises
+    :class:`ContextualizationError` ("parent budget exceeded") after
+    materializing at most the configured cap plus one individually bounded
+    original block and its marker.
+    """
+    lines = [
+        f"slaif-parent-v{PARENT_SERIALIZATION_VERSION}",
+        f"revision_id={revision_id}",
+        f"extraction_id={extraction_id}",
+        f"block_count={len(blocks)}",
+    ]
+    byte_sum = 0
+    for line in lines:
+        byte_sum += len(line.encode("utf-8"))
+    for block in blocks:
+        marker = (
+            "---"
+            f" order={block.order}"
+            f" kind={block.kind}"
+            f" anchor={block.anchor}"
+            f" block_id={block.block_id}"
+            "---"
+        )
+        for line in (marker, block.text):
+            byte_sum += len(line.encode("utf-8"))
+            lines.append(line)
+            if byte_sum + len(lines) - 1 > max_bytes:
+                raise ContextualizationError("parent budget exceeded")
+    serialization = "\n".join(lines)
+    return serialization, byte_sum + len(lines) - 1
 
 
 def target_serialization(chunk: p.Chunk) -> str:
@@ -342,8 +397,11 @@ class ParentRequestBuilder:
         """Build one bounded whole-parent annotation request for ``chunk``.
 
         The target binds through the registry and passes the all-labels scope
-        check BEFORE any generation input is serialized; any refusal raises
-        :class:`ContextualizationError` and returns no usable request.
+        check, and the supplied ordered view must equal the complete
+        verified registry selection for the target's exact revision and
+        extraction, BEFORE any generation input is serialized; any refusal
+        raises :class:`ContextualizationError` and returns no usable
+        request.
         """
         try:
             return self._build_request(revision_id, extraction_id, blocks, chunk)
@@ -378,13 +436,11 @@ class ParentRequestBuilder:
             raise ContextualizationError("scope refused") from None
         if not allowed:
             raise ContextualizationError("scope refused")
-        self._check_parent_window(revision_id, extraction_id, blocks)
-        serialization = parent_serialization(revision_id, extraction_id, blocks)
-        serialization_bytes = len(serialization.encode("utf-8"))
-        if (
-            serialization_bytes > self._max_parent_bytes
-            or len(serialization) > MAX_INPUT_CHARS
-        ):
+        self._check_complete_parent_view(revision_id, extraction_id, blocks)
+        serialization, serialization_bytes = bounded_parent_serialization(
+            revision_id, extraction_id, blocks, self._max_parent_bytes
+        )
+        if len(serialization) > MAX_INPUT_CHARS:
             raise ContextualizationError("parent budget exceeded")
         target_text = target_serialization(chunk)
         if (
@@ -427,21 +483,36 @@ class ParentRequestBuilder:
             parent=view, request=request, generation_fingerprint=gen_fp
         )
 
-    def _check_parent_window(
+    def _check_complete_parent_view(
         self, revision_id: str, extraction_id: str, blocks: tuple[p.Block, ...]
     ) -> None:
+        """Require the complete approved extraction at the whole-parent entry.
+
+        The registry's exact revision/extraction identity selects every
+        verified block of the target's exact revision + extraction (the
+        complete verified registry selection). The supplied ordered view
+        must equal that complete selection: every block present in the
+        registry order, each record registry-identical. A contiguous subset
+        is refused — including one that omits a target original and one
+        that contains the target but omits another original block. Because
+        ``bind_chunk`` already verified every target fragment against the
+        same exact revision/extraction blocks, the complete view includes
+        every target fragment. Same-revision blocks from other extractions
+        are not in the selection and remain ineligible.
+        """
         if not 1 <= len(blocks) <= 4096:
             raise ContextualizationError("parent block window out of bounds")
-        expected_order = None
-        for block in blocks:
-            if type(block) is not p.Block:
-                raise ContextualizationError("invalid parent block")
-            if (block.revision_id, block.extraction_id) != (revision_id, extraction_id):
-                raise ContextualizationError("parent block outside revision")
-            if self._registry._blocks.get(block.block_id) != block:
-                raise ContextualizationError("parent block not in registry")
-            if expected_order is None:
-                expected_order = block.order
-            elif block.order != expected_order:
-                raise ContextualizationError("parent blocks not contiguous")
-            expected_order += 1
+        selected = sorted(
+            (
+                block
+                for block in self._registry._blocks.values()
+                if (block.revision_id, block.extraction_id)
+                == (revision_id, extraction_id)
+            ),
+            key=lambda block: block.order,
+        )
+        if len(blocks) != len(selected):
+            raise ContextualizationError("parent view incomplete")
+        for supplied, expected in zip(blocks, selected):
+            if type(supplied) is not p.Block or supplied != expected:
+                raise ContextualizationError("parent view incomplete")
