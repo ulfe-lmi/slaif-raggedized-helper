@@ -15,8 +15,8 @@ command component inputs (trusted declaration loading and trusted
 command reconstruction) as separately gated component inputs.
 It is a contract excerpt, not the full architecture (A05–A12,
 V2-02/V2-04). The reviewed whole-parent operator command over these
-components is documented in the operator section below; the public
-section command selection stays a separate dependent scope.
+components, and the reviewed explicit section command selection on
+the same normal entry, are documented in the operator section below.
 
 ## Source and scope preconditions
 
@@ -144,9 +144,8 @@ supplied plan's exact wire format selects the established whole-parent
 entry or the admitted section entry; a data-only plan or digest grants
 no source authority, because the mode and the view are always read
 from the builder's actual reconstruction, never from the supplied
-plan. The v3 section handling and its explicit resume/CLI assembly are
-a separately gated composition; the first whole-parent program is v2
-only.
+plan. The v3 section handling's explicit resume and its explicit CLI
+selection are reviewed and documented in the operator section below.
 
 ## Identity and fingerprints
 
@@ -456,8 +455,9 @@ publish closure, and the independent call allowances are the
 caller's. No config, file, store, journal or transport activity
 happens in the command; a refusal provisions no owner and produces no
 request for dispatch, with the closed fixed codes identity, expired,
-plan, request, scope and output. The v3 section handling and the CLI
-orchestration stay outside this component; the reviewed whole-parent
+plan, request, scope and output. The v3 section handling stays
+outside this v2 component (its reviewed section counterpart is
+documented in the operator section below); the reviewed whole-parent
 operator command that composes it is the ARCHITECTURE 20.2 entry
 documented in the operator section below.
 
@@ -470,45 +470,59 @@ reuse.
 ## Reviewed whole-parent operator command
 
 The reviewed normal entry (ARCHITECTURE 20.2) composes the reviewed
-components above into one bounded operator command, cited at its exact
-source commit `e45bcc7742ba48b9b0a40769664957447a9d1b28`:
-`src/slaif_raggedized_helper/cli.py` and
-`src/slaif_raggedized_helper/context_command.py`, with the owned CLI
+components above into one bounded operator command. The whole-parent
+composition is cited at its exact reviewed source commit
+`e45bcc7742ba48b9b0a40769664957447a9d1b28`, with the owned CLI
 witness `tests/integration/test_contextualize_cli.py` at the same
-commit. Whole 010 PARTIAL and baseline NOT_RUN: no installed
-rendering, cache or token-efficiency claim attaches to this section,
-and installed token and prefix-efficiency claims require the real
-qualification of the final section.
+commit; the current normal entry — that same whole-parent composition
+with its v2 route unchanged, plus the reviewed explicit section
+command selection documented in the section selection below — is
+cited at its exact reviewed source commit
+`3b6ab14743e33764738b6cbb937e5a8d3c8811ba`:
+`src/slaif_raggedized_helper/cli.py` and
+`src/slaif_raggedized_helper/context_command.py`. Whole 010 PARTIAL
+and baseline NOT_RUN: no installed rendering, cache or token-
+efficiency claim attaches to this section, and installed token and
+prefix-efficiency claims require the real qualification of the final
+section.
 
 **Interface and offline help.**
 
     raggedized contextualize --resume --declaration FILE \
-        --job ID --deadline-seconds N
+        --job ID --deadline-seconds N [--construction C]
 
-All four arguments are required. `--resume` explicitly requests the
-resume/reconcile of the one named whole-parent annotation job.
-`--declaration` selects the trusted named `schema` 1 declaration file;
-its covered field set is the declaration above — the actual stored
-bare bundle selector, the separate parent-view digest, the original
-private paths and the distinct pre-existing output and journal
-directories. `--job` is the expected job ID in the exact
-`sha256:<64 lowercase hex>` digest form and must be the prepared v2
-one-target job's identity; a wrong expected job is refused at the
-declaration boundary with zero transport and no journal created.
+The four required arguments are unchanged; `--construction` is the
+optional explicit construction selection with the exact choices
+`whole_parent` and `section_plus_references`, omitted by default.
+`--resume` explicitly requests the resume/reconcile of the one named
+annotation job selected by the construction choice (whole-parent by
+default, or the explicit section selection). `--declaration` selects
+the trusted named declaration file: the `schema` 1 declaration for
+the omitted selection and explicit `whole_parent` (its covered field
+set is the declaration above — the actual stored bare bundle
+selector, the separate parent-view digest, the original private paths
+and the distinct pre-existing output and journal directories), and
+the `schema` 2 section declaration for the explicit section
+selection, documented in the section selection below. `--job` is the
+expected job ID in the exact `sha256:<64 lowercase hex>` digest form
+and must be the prepared one-target job's identity for the selected
+construction; a wrong expected job is refused at the declaration
+boundary with zero transport and no journal created.
 `--deadline-seconds` is a positive finite duration of at most 30 s,
 the existing cooperative input/verified-bundle bound; a non-finite,
 non-positive or over-bound value is refused at the parser boundary.
 Help and import stay offline, and the top-level help lists
-`contextualize` as "run/reconcile one bounded named whole-parent
-annotation job over the explicitly selected trusted declaration
-(fixed content-free machine receipt)".
+`contextualize` as "run/reconcile one bounded named annotation job
+(the established whole-parent route by default, or the explicit
+section_plus_references selection) over the explicitly selected
+trusted declaration (fixed content-free machine receipt)".
 
 The subcommand's offline help is `raggedized contextualize --help`.
 
-**What one invocation runs.** One bounded named whole-parent v2 job.
-The section annotation is already available through the bound v3
-components documented above; the public explicit section command
-selection is a separate dependent scope.
+**What one invocation runs.** One bounded named whole-parent v2 job
+by default, or — with the explicit `--construction
+section_plus_references` selection — one bounded named v3 section
+job, as documented in the section selection below.
 Under one monotonic end established at command entry from the
 deadline and used through every phase without being extended or
 reset, the command admits the declaration and the prepared plan,
@@ -588,6 +602,90 @@ fault, or the end is observed expired at the final read or across the
 normal owned release: the intact receipt stays in stdout with the
 available route and usage facts and the genuine cleanup state,
 together with the fixed issue line.
+
+## Reviewed explicit section command selection
+
+The reviewed explicit section command selection (ARCHITECTURE
+10.1–10.4, 20.2 and 21.1) is the same normal `contextualize` entry
+with the optional `--construction` flag, cited at its exact reviewed
+source commit `3b6ab14743e33764738b6cbb937e5a8d3c8811ba`
+(`src/slaif_raggedized_helper/cli.py` and
+`src/slaif_raggedized_helper/context_command.py`). This section
+documents the actual normal-entry scope only: the entry selects the
+shipped section component triple — the section declaration input
+loader, the section command reconstruction and the section owned
+resume — as one exact set, while those component APIs remain
+separately gated components. The established v2 whole-parent route is
+unchanged: the omitted flag and explicit `whole_parent` keep the
+`schema` 1 declaration, the v2 plan admission and the v2 owned
+resume documented above.
+
+**Selection and declaration.**
+
+    raggedized contextualize --resume --declaration FILE \
+        --job ID --deadline-seconds N \
+        --construction section_plus_references
+
+The same four required arguments apply and the flag is omitted by
+default. The section choice admits the `schema` 2 declaration with
+the explicit `section_plus_references` construction,
+`section_view_fingerprint` in place of the parent-view field, the
+same four pinned paths and prepared plan, the actual stored bare
+bundle selector (still distinct from the view fingerprint), the same
+grants/restrictions and policy/runtime admission and the same
+allowances; its prepared plan is the v3 one-target section job plan
+and its expected `--job` is that prepared v3 section job's identity.
+The transport `mode` in the declaration independently selects
+gateway or direct, and the section data alone grants no source or
+route authority. Each entry admits its own exact declaration and
+plan: a `schema` 1 declaration or a v2 plan at the section entry, a
+`schema` 2 declaration or a v3 plan at the whole-parent entry. The
+refusals are separate and fixed: an invalid `--construction`
+argument is refused at the parser boundary with no file work; a
+declaration shape or version mismatch is refused with the fixed
+declaration issue after the declaration read and before the plan
+read; and a plan version mismatch is refused with the fixed
+declaration issue after the chosen plan read, always before the
+journal is acquired and before any transport call. A refusal never
+changes the mode or falls back to the other construction, and the
+entry's own construction selection is exact: the omitted selection
+and the two exact choice strings are admitted, and any other
+direct-call value refuses with the fixed declaration issue before
+the end is established and before any read or loader observation.
+The section-plus-references
+construction and its default-cap behavior are the v3 construction
+and the established structural budget documented above, which this
+section points to rather than repeats, and the same bounded
+ownership, root admission, reverse release semantics and fixed
+machine receipt and exit meanings of the operator section apply
+without change.
+
+**Reviewed normal-entry evidence.** Over privately owned genuine
+published synthetic source with the default parent cap — 87,308
+bytes of owned original source, whose serialized whole parent
+exceeds the 65,536-byte default cap and selects the admitted
+section, whose actual serialization is 12,392 bytes — the exact
+normal entry was exercised in fresh CLI processes:
+
+- one genuine default-cap dispatch with a valid original-reference
+  support: a single transport call, the accepted publication bound
+  to the retained verified locator and the durable COMPLETE;
+- a verified no-call fresh-process reopen at zero adapter allowance
+  re-verifies the same resulting locator with no new transport
+  invocation;
+- a retained rejection for an unexposed original block: the terminal
+  rejected job stays retained, and a later reopen with allowance to
+  call inspects with no new transport invocation;
+- a retained uncertain completion: the ambiguous dispatch stays
+  under the durable UNKNOWN_COMPLETION with the actual usage
+  absence null, and a later reopen with allowance to call makes no
+  second transport invocation.
+
+All evidence is synthetic and offline: no installed token,
+model-execution, cache or capability qualification attaches to this
+section, and whole 010 stays PARTIAL with the baseline NOT_RUN. The
+separate witness lane's committed section CLI tests and the exact
+hosted receiving qualify product delivery separately.
 
 ## Verification
 

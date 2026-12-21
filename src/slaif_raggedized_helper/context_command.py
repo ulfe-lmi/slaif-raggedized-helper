@@ -1,4 +1,4 @@
-"""Bounded operator entry for the first whole-parent contextualize command.
+"""Bounded operator entry for the first contextualize command.
 
 Order PAR-010-CONTEXTUALIZE-COMMAND-A (ARCHITECTURE 8.2-8.4, 10.1-10.4,
 17, 20.2, 21.1): the shipped bounded command input, the established
@@ -8,6 +8,15 @@ owner, the trusted command reconstruction, the explicit writable output
 store and the owned annotation resume are composed into one operator
 command:
 
+- the explicit construction selection selects the exact shipped entry
+  triple before any read: the omitted selection and explicit
+  whole_parent keep the established v2 whole-parent input,
+  reconstruction and owned resume, and explicit
+  section_plus_references selects the shipped v3 section input (schema
+  2 with section_view_fingerprint), reconstruction and owned resume;
+  the selection never falls back to another construction, and both
+  selections run the same bounded lifecycle below with the same fixed
+  receipt;
 - one monotonic end is established at command entry and used through
   every phase (declaration and plan capture, bounded regular config
   capture, typed configuration, route preparation, verified bundle
@@ -100,6 +109,10 @@ _CODE_REBUILD = "rebuild"
 _CODE_STORE = "store"
 _CODE_RESUME = "resume"
 
+#: The explicit construction selection admitted by this entry.
+_CONSTRUCTION_WHOLE_PARENT = "whole_parent"
+_CONSTRUCTION_SECTION = "section_plus_references"
+
 
 class _CommandRefusal(Exception):
     """Internal fixed-code ordinary refusal (never escapes the module)."""
@@ -119,6 +132,39 @@ def _admit_deadline(deadline_seconds):
         or not 0.0 < deadline_seconds <= _MAX_DEADLINE_SECONDS
     ):
         raise _CommandRefusal(_CODE_DEADLINE)
+
+
+def _admit_construction(construction):
+    """The explicit construction selection, or the established v2 default.
+
+    The omitted selection and explicit ``whole_parent`` select the
+    shipped v2 whole-parent input loader, reconstruction and owned
+    resume; explicit ``section_plus_references`` selects the shipped
+    v3 section counterparts (schema 2 with
+    ``section_view_fingerprint``, v3 section plan, section
+    reconstruction and section owned resume).  Every provided
+    selection must have the exact ``str`` type before any equality or
+    entry selection: a ``str`` subclass and every other value
+    (including a value whose equality fails) refuse before the end is
+    established and before any read or loader observation with the
+    fixed declaration code, and a selection never falls back to
+    another construction.
+    """
+    if construction is not None and type(construction) is not str:
+        raise _CommandRefusal(_CODE_DECLARATION)
+    if construction is None or construction == _CONSTRUCTION_WHOLE_PARENT:
+        return (
+            cci.load_command_input,
+            ccb.rebuild_command,
+            cr.owned_annotation_resume,
+        )
+    if construction == _CONSTRUCTION_SECTION:
+        return (
+            cci.load_section_command_input,
+            ccb.rebuild_section_command,
+            cr.owned_section_annotation_resume,
+        )
+    raise _CommandRefusal(_CODE_DECLARATION)
 
 
 def _real_under(child, parent):
@@ -237,8 +283,20 @@ def _refuse(code, cleanup):
     print(line, file=sys.stderr)
 
 
-def run_command(declaration_path, job_id, deadline_seconds) -> int:
-    """One bounded named whole-parent annotation job over the declaration.
+def run_command(declaration_path, job_id, deadline_seconds,
+                construction=None) -> int:
+    """One bounded named annotation job over the declaration.
+
+    ``construction`` is the explicit construction selection: the
+    omitted selection and explicit ``whole_parent`` keep the
+    established v2 whole-parent route, and explicit
+    ``section_plus_references`` selects the shipped v3 section route
+    (schema 2 section declaration with
+    ``section_view_fingerprint``, v3 section plan, section
+    reconstruction and section owned resume); any other selection
+    refuses before any read, and neither selection falls back to the
+    other.  Both selections run the same bounded lifecycle with the
+    same fixed receipt below.
 
     Returns the fixed exit meaning: 0 for the one fixed content-free
     machine receipt (complete or honestly retained durable
@@ -266,10 +324,14 @@ def run_command(declaration_path, job_id, deadline_seconds) -> int:
     close_fault = None
     try:
         _admit_deadline(deadline_seconds)
+        # The explicit construction selection (or the established v2
+        # default), admitted before the end is established and before
+        # any read.
+        load_input, rebuild, resume_entry = _admit_construction(construction)
         # The one monotonic end at command entry, used through
         # everything and never reset.
         end = time.monotonic() + deadline_seconds
-        ci = cci.load_command_input(declaration_path, job_id, end)
+        ci = load_input(declaration_path, job_id, end)
         if not time.monotonic() < end:
             raise _CommandRefusal(_CODE_DEADLINE)
         # The bounded regular config capture with the existing named
@@ -314,7 +376,7 @@ def run_command(declaration_path, job_id, deadline_seconds) -> int:
             else:
                 reserve = config.direct_generation.max_output_tokens
             try:
-                builder = ccb.rebuild_command(
+                builder = rebuild(
                     bundle,
                     ci.plan_bytes,
                     model=client.identity,
@@ -333,7 +395,7 @@ def run_command(declaration_path, job_id, deadline_seconds) -> int:
                 raise _CommandRefusal(_CODE_STORE) from None
             body_error = None
             try:
-                with cr.owned_annotation_resume(
+                with resume_entry(
                     ci.journal,
                     ci.plan_bytes,
                     builder,
