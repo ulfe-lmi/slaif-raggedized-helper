@@ -1,0 +1,72 @@
+{
+  "at": "2026-12-21T21:10:43.892401+00:00",
+  "decision": "MERGED",
+  "scope_decision": "ACCEPTED_010_CONTEXTUALIZATION_SOFTWARE_WITH_EXACT_MERGED_SOURCE_ICA",
+  "objective": "010",
+  "pr": 12,
+  "accepted_head": "e5321b79b2824957b8a65f9bbdf72a286502c508",
+  "premerge_main": "bc927a5f65cb78946fc1a5be8754683d7db4fa98",
+  "merge_commit": "89a62ba6ad2991803b1862270bcf09ac6dc6c1a3",
+  "merge_tree": "593694b9bf0e43477c9cc86f6d0a5779c0917715",
+  "merge_tree_matches_head": true,
+  "exact_merge_evidence": {
+    "path": "audit/contextualization-order-preparation/Root-010-exact-software-merge-resolution.json",
+    "bytes": 1902,
+    "sha256": "9007f0ffe103821c5aa629fd66c70b087548b7c80b5e65a18cea74e05a9afb9d"
+  },
+  "verified_main_checks": {
+    "path": "audit/contextualization-order-preparation/main-50891737030/resolution.json",
+    "bytes": 1363,
+    "sha256": "935184863d9a2280b529811c442088193e4c6fe00fbdce9730baaa9029c2355f"
+  },
+  "merged_source_ICA": [
+    {
+      "path": "audit/contextualization-order-preparation/Root-ica-010-request-validation-local-resolution.json",
+      "bytes": 2970,
+      "sha256": "517f783841296eae00a82c524998f481e44c297a079177cafc0b50e2194bde7b"
+    },
+    {
+      "path": "audit/contextualization-order-preparation/Root-ica-010-durable-lifecycle-local-resolution.json",
+      "bytes": 2227,
+      "sha256": "7d75d8480e67bb8451eff80067b3fb7e61ffb04eb9b71b62d99b2e38d0614880"
+    },
+    {
+      "path": "audit/contextualization-order-preparation/Root-ica-010-normal-entry-local-resolution.json",
+      "bytes": 2389,
+      "sha256": "5b9e472be3f029b4f19eb886066d823c3758ff14f5c195328e3a69c26b60e639"
+    }
+  ],
+  "readiness_preparation": [
+    {
+      "path": "audit/contextualization-order-preparation/Root-audit-enrichment-source-handoff-local-resolution.json",
+      "bytes": 1621,
+      "sha256": "100cc996dd1a511873f1fef5c2dc813c656ea819e2de13999194045b464cff0e"
+    },
+    {
+      "path": "audit/contextualization-order-preparation/Root-audit-enrichment-comparison-handoff-local-resolution.json",
+      "bytes": 1690,
+      "sha256": "fba0dfe71b129f0309702850b5728e52b4d4c1ce2d113028a72c9e4b574c1f24"
+    },
+    {
+      "path": "audit/contextualization-order-preparation/Root-audit-enrichment-owner-witness-local-resolution.json",
+      "bytes": 2288,
+      "sha256": "94331555da4bb7bfc02b1b12f663618c1d6047dcfc1178dbca6ac3af1c0f66b0"
+    },
+    {
+      "path": "audit/contextualization-order-preparation/Root-audit-enrichment-native-consumers-local-resolution.json",
+      "bytes": 2228,
+      "sha256": "8b9c5a5a8e8360126a285e12cdb314dc8aa6b6ab4feaeebcf7074b5d79b53fa1"
+    },
+    {
+      "path": "audit/contextualization-order-preparation/Root-audit-enrichment-variant-publication-local-resolution.json",
+      "bytes": 2524,
+      "sha256": "3df76731a4d8f0976d84d3310d8bfc1c5c2c122cfc05da997dbace814fea0448"
+    }
+  ],
+  "closed_software_scope": "Structured-text whole-parent and section contextualization request, explicit v2/v3 CLI lifecycle, source-and-scope validation, durable acceptance, safe refusal, bounded resume and exact no-call reuse. Independent reviewers worked in fresh contexts with per-function authorship disclosure and their own exact-source observations. Both required PR and main runs succeeded with 5 jobs and 78 steps.",
+  "remaining_evidence_limits": "Actual near-budget model rendering, vision overhead, installed prefix-cache/correctness and human annotation/source-quality review are unproven. Representative baseline remains NOT_RUN. The independent audit found a historical guide citation detail and no focused journal 16-attempt/64-event boundary exercise in its test perimeter; neither was an observed behavior defect.",
+  "software_scope_replan": "Continue with owner-verified enriched representation and fixed comparison software under objective 011. Actual representative comparisons require approved human questions and corpus, current selection/policy and qualified actual encoder/runtime. Carry live evaluation to the authorized qualification program and make no installed or release claim.",
+  "installed_runtime": "UNPROVEN",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}
