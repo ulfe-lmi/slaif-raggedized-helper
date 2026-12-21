@@ -336,61 +336,165 @@ class IsolatedCPUEmbeddingSession:
             if self._state != "new":
                 raise SessionRefused()
             try:
-                self._validate_state()
-                manifest, root, definition, token, inventory, parent = self._args
-                self._stage = embedding_staging.stage(
-                    manifest, root, definition, token, inventory, parent=parent
+                return self._enter_body(None)
+            except BaseException as error:
+                self._fail(error)
+        finally:
+            self._lock.release()
+
+    def _enter_fixed_end(self, op_end):
+        # Explicit private fixed session entry for a new exact owner: the
+        # caller's original exact finite float monotonic end is required,
+        # never None or a stand-in, with 0 < remaining <= 30 seconds.  Every
+        # refused admission surfaces the fixed ordinary refusal through the
+        # owned guard, so a refused entry yields no usable session.
+        self._acquire()
+        try:
+            if self._state != "new":
+                raise SessionRefused()
+            try:
+                if (
+                    type(op_end) is not float
+                    or not math.isfinite(op_end)
+                    or not 0 < op_end - time.monotonic() <= 30
+                ):
+                    raise SessionRefused() from None
+                return self._enter_body(op_end)
+            except BaseException as error:
+                self._fail(error)
+        finally:
+            self._lock.release()
+
+    def _observe_op_end(self, op_end):
+        # Genuine end observation on the shared entry body: the original
+        # end is never reset or extended, and a late phase surfaces the
+        # fixed ordinary refusal through the owned cleanup.
+        if time.monotonic() >= op_end:
+            raise ValueError
+
+    def _enter_body(self, op_end):
+        self._validate_state()
+        manifest, root, definition, token, inventory, parent = self._args
+        if op_end is None:
+            self._stage = embedding_staging.stage(
+                manifest, root, definition, token, inventory, parent=parent
+            )
+        else:
+            self._observe_op_end(op_end)
+            self._stage = embedding_staging._stage_fixed_end(
+                manifest, root, definition, token, inventory, end=op_end, parent=parent
+            )
+        try:
+            staged = self._stage.__enter__()
+        except BaseException as error:
+            if (
+                type(error) is embedding_staging.StagingRefused
+                and "staging cleanup failed" not in getattr(error, "__notes__", ())
+            ):
+                self._stage = None
+            else:
+                self._stage_failed = True
+            raise
+        if op_end is not None:
+            self._observe_op_end(op_end)
+        self._token_definition = dataclasses.replace(
+            token, artifact=staged.path / "tokenizer.json"
+        )
+        if op_end is None:
+            self._tokenizer = embedding_tokenizer.TokenIDSession.__new__(
+                embedding_tokenizer.TokenIDSession
+            )
+            embedding_tokenizer.TokenIDSession.__init__(
+                self._tokenizer, self._token_definition, self._native_runtime
+            )
+        else:
+            # The allocation-boundary observation runs while the allocated
+            # bare object is still local and owns nothing; the exact owner
+            # is then adopted on the session inside the startup guard
+            # before the actual startup call, and the same guard classifies
+            # a known-empty fixed owner after adoption.
+            tokenizer = embedding_tokenizer.TokenIDSession.__new__(
+                embedding_tokenizer.TokenIDSession
+            )
+            self._observe_op_end(op_end)
+            try:
+                self._tokenizer = tokenizer
+                embedding_tokenizer.TokenIDSession._start_fixed_end(
+                    tokenizer, self._token_definition, self._native_runtime, op_end
                 )
-                try:
-                    staged = self._stage.__enter__()
-                except BaseException as error:
-                    if (
-                        type(error) is embedding_staging.StagingRefused
-                        and "staging cleanup failed" not in getattr(error, "__notes__", ())
-                    ):
-                        self._stage = None
-                    else:
-                        self._stage_failed = True
-                    raise
-                self._token_definition = dataclasses.replace(
-                    token, artifact=staged.path / "tokenizer.json"
-                )
-                self._tokenizer = embedding_tokenizer.TokenIDSession.__new__(
-                    embedding_tokenizer.TokenIDSession
-                )
-                embedding_tokenizer.TokenIDSession.__init__(
-                    self._tokenizer, self._token_definition, self._native_runtime
-                )
-                self._worker = cpu.CPUEmbeddingWorker.__new__(cpu.CPUEmbeddingWorker)
-                cpu.CPUEmbeddingWorker.__init__(
-                    self._worker,
+            except BaseException:
+                # A genuine startup failure before the mandatory child and
+                # temp initialization finished leaves only the known-empty
+                # fixed-start owner: detach that exact holder before the
+                # common legacy teardown.
+                if not (hasattr(tokenizer, "_child") and hasattr(tokenizer, "_tmp")):
+                    if self._tokenizer is tokenizer:
+                        self._tokenizer = None
+                raise
+            self._observe_op_end(op_end)
+        if op_end is None:
+            self._worker = cpu.CPUEmbeddingWorker.__new__(cpu.CPUEmbeddingWorker)
+            cpu.CPUEmbeddingWorker.__init__(
+                self._worker,
+                staged.manifest_bytes,
+                staged.path,
+                definition,
+                self._token_definition,
+                inventory,
+                self._cpu_runtime,
+                self._policy,
+            )
+        else:
+            # The allocation-boundary observation runs while the allocated
+            # bare object is still local and owns nothing; the exact owner
+            # is then adopted on the session inside the startup guard
+            # before the actual startup call, and the same guard classifies
+            # a known-empty fixed owner after adoption.
+            worker = cpu.CPUEmbeddingWorker.__new__(cpu.CPUEmbeddingWorker)
+            self._observe_op_end(op_end)
+            try:
+                self._worker = worker
+                self._worker._start_fixed_end(
                     staged.manifest_bytes,
                     staged.path,
                     definition,
                     self._token_definition,
                     inventory,
                     self._cpu_runtime,
+                    op_end,
                     self._policy,
                 )
-                self.space = staged.space
-                if (
-                    self._worker.space != self.space
-                    or self.space.definition_fingerprint != definition.fingerprint()
+            except BaseException:
+                # A genuine startup failure before the mandatory close
+                # guard and timer initialization finished leaves only the
+                # known-empty fixed-start owner: detach that exact holder
+                # before the common legacy teardown.
+                if not (
+                    hasattr(worker, "_guard")
+                    and hasattr(worker, "_close_guard")
+                    and hasattr(worker, "_timer")
                 ):
-                    raise ValueError
-                self._identity = self._worker_identity()
-                self._native_policy_snapshot = _native_values(self._tokenizer._policy)
-                self.execution_record, self.execution_fingerprint = cpu_execution_contract._record(
-                    self.space, definition, token, self._identity, self._tokenizer._policy
-                )
-                self._record_snapshot = self.execution_record
-                self._fingerprint_snapshot = self.execution_fingerprint
-                self._state = "open"
-                return self
-            except BaseException as error:
-                self._fail(error)
-        finally:
-            self._lock.release()
+                    if self._worker is worker:
+                        self._worker = None
+                raise
+            self._observe_op_end(op_end)
+        self.space = staged.space
+        if (
+            self._worker.space != self.space
+            or self.space.definition_fingerprint != definition.fingerprint()
+        ):
+            raise ValueError
+        self._identity = self._worker_identity()
+        self._native_policy_snapshot = _native_values(self._tokenizer._policy)
+        self.execution_record, self.execution_fingerprint = cpu_execution_contract._record(
+            self.space, definition, token, self._identity, self._tokenizer._policy
+        )
+        if op_end is not None:
+            self._observe_op_end(op_end)
+        self._record_snapshot = self.execution_record
+        self._fingerprint_snapshot = self.execution_fingerprint
+        self._state = "open"
+        return self
 
     def _worker_identity(self):
         w = self._worker
