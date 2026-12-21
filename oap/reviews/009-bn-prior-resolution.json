@@ -1,0 +1,56 @@
+{
+  "at": "2026-12-21T06:58:20.146981+00:00",
+  "identifier": "009-bm",
+  "PR": 11,
+  "report_head": "1a496b822214c362bc7b7b70edf526fb4626c37d",
+  "implementation": "7509b2f3089d99fc2d6e7b7285a28442a9b6067a",
+  "run": 50743338815,
+  "attempt": 1,
+  "decision": "FAILED_EXACT_HOSTED_GATE_CONTINUE_SAME_009",
+  "cause": "Both real named CLI tests failed during the fixture finally block after invoking the same fixture release earlier in the test. The preparatory original store uses the ordinary non-idempotent close. The exact local helper with an owned ordinary store confirms the second release raises EBADF. A test-owned one-shot release registration confirms one release before CLI work or on an earlier interruption.",
+  "expected_integration_ids": [
+    "test_named_evaluate_cli_publishes_and_repeated_existing",
+    "test_named_evaluate_cli_guarded_selection_refusal"
+  ],
+  "test_preimage": {
+    "path": "tests/integration/test_named_evaluate_cli_composition.py",
+    "bytes": 25002,
+    "sha256": "fa31dff635392ad68da07472a3367416be36caa06d541b9872b2b90771cf4de5"
+  },
+  "evidence": [
+    {
+      "path": "audit/009-named-cli-receiving-preview/Root-failed-jobs-api.json",
+      "sha256": "dc663f0085b5d84fdc359f8560f53ca05e75056c06a203700194a63bbe358f97",
+      "bytes": 18018
+    },
+    {
+      "path": "audit/009-named-cli-receiving-preview/Root-failed-product-job-156583403912.log",
+      "sha256": "34b205ee8cfa00c87eb9601e3371525cdcc6979bc12c6e37c72635a7304f364d",
+      "bytes": 661974
+    },
+    {
+      "path": "audit/009-named-cli-receiving-preview/Root-failed-product-job-156583403305.log",
+      "sha256": "fa2582cca01ef1368a43480d42e4ece78211d9c1e1a07c02ce3e6bae8564c447",
+      "bytes": 661972
+    },
+    {
+      "path": "audit/009-named-cli-receiving-preview/Root-consumed-response-reconciliation.json",
+      "sha256": "2b69160566e8d5b0d646c0eb205d68f49f002b326703e04f57d4c0c5f5bbc272",
+      "bytes": 1424
+    },
+    {
+      "path": "audit/009-named-cli-fixture-release/Root-causal-probe.json",
+      "sha256": "398979c7cb73dc0040a90dab1655651e3ba1ed693dae5fd78c9f27089d1ddf42",
+      "bytes": 141
+    },
+    {
+      "path": "audit/009-named-cli-receiving-preview/Root-local-implementation-preview.log",
+      "sha256": "f6430b1b445c80aacb7872562f909e42c810b485445c49a0e99e6d10785fd382",
+      "bytes": 300
+    }
+  ],
+  "required_gate": "New exact report head at the same PR, five successful jobs with all expected steps. Each Product leg retains the exact 1462 and 2061 units and executes all 1023 integrations successfully.",
+  "whole_009": "PARTIAL",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}
