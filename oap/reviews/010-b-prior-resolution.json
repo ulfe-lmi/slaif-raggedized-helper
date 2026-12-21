@@ -1,0 +1,70 @@
+{
+  "at": "2026-12-21T09:04:42.905758+00:00",
+  "identifier": "010-a",
+  "PR": 12,
+  "head": "1627c3a4075043c6146b2fa2ac89c1d2bae53222",
+  "implementation": "81ec125811bc2696e1809c1605a05ef01a129ec3",
+  "transcript": "e82e9ea60e44d308a39b2b0de930d041e746fc81",
+  "main": "bc927a5f65cb78946fc1a5be8754683d7db4fa98",
+  "report_sha256": "3e276439632dbb51477c64122a9b7463d824b445fa4e754de06d6af6d2568562",
+  "receipt_at": "2026-12-21T09:03:45.169517+00:00",
+  "decision": "PARTIAL_KNOWN_APPROVED_PARENT_COMPLETENESS_GAP_CONTINUE_SAME_010",
+  "observed_run": {
+    "id": 50765285452,
+    "attempt": 1,
+    "status": "in_progress",
+    "conclusion": null
+  },
+  "finding": "The intended whole-parent entry returned a request for a contiguous subset that omitted the target's original block. The independent owned proof used no transport call. The exact candidate's four focused tests and Ruff passed, which do not prove complete view admission.",
+  "attribution": "The report's publication timing and partial finding came from a strategic clarification under the activated mandate. The known implementation gap warrants routine correction.",
+  "gate": "The exact 010-a case is partial independent of the hosted outcome. Preserve the observed report and run and require the complete unchanged hosted gate on the next exact corrected report head. No merge or qualified 010 claim.",
+  "evidence": [
+    {
+      "path": ".oap-state/response-send-010-a.json",
+      "sha256": "f32aaa50173fde900c9c84f8de7d4dab1ad228af1d1f69fcf81f0c3bc52eebda",
+      "bytes": 346
+    },
+    {
+      "path": ".oap-state/response-consumed-010-a.json",
+      "sha256": "182ca426342b84732d7367b2a6e840260edade4d51ae5faf927b524f727fa249",
+      "bytes": 346
+    },
+    {
+      "path": "audit/contextualization-order-preparation/Root-010-a-transcript-review.json",
+      "sha256": "cd92a8580d1f0c5e87c2d28b9786b097257b030d6fb72eb94e12624e76a62c00",
+      "bytes": 1215
+    },
+    {
+      "path": "audit/contextualization-order-preparation/Root-010-a-remote-report.md",
+      "sha256": "3e276439632dbb51477c64122a9b7463d824b445fa4e754de06d6af6d2568562",
+      "bytes": 11163
+    },
+    {
+      "path": "audit/contextualization-order-preparation/Root-010-a-refs.txt",
+      "sha256": "225117c7127032a7262cd0cb822e2ab8d0bb357063c4e073861e8f2adff72602",
+      "bytes": 199
+    },
+    {
+      "path": "audit/contextualization-order-preparation/Root-010-a-report-run-api.json",
+      "sha256": "43035713cedda7f6841de25df07e0eab790bf12f046f2578734e8ac246623bfd",
+      "bytes": 13979
+    },
+    {
+      "path": "audit/contextualization-order-preparation/Root-010-a-review-state.json",
+      "sha256": "722d24cb54f0612cb642474216f8f18da018133c304012ad57ea4e815efd3503",
+      "bytes": 376
+    },
+    {
+      "path": "audit/contextualization-order-preparation/Root-parent-checkpoint-81ec125811bc2696e1809c1605a05ef01a129ec3.log",
+      "sha256": "1cedb6aa3fa8c5a027798e17414fc60298acc0b5728684c2847e74bbf59afba1",
+      "bytes": 156
+    },
+    {
+      "path": "audit/contextualization-order-preparation/Root-parent-incomplete-view-finding.json",
+      "sha256": "1b71071fbf7148622ea4233a97e484d3a4c9d55d660ce3b5c8c8d3e5beb84498",
+      "bytes": 376
+    }
+  ],
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}
