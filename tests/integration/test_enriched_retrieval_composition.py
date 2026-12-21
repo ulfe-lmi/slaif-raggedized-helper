@@ -1,0 +1,635 @@
+"""Owned owner-to-render composition witness (PAR-011-OWNED-RENDERING-A).
+
+ONE actual combined seam: the verified 011-a owner-verified source
+handoff (``context_worker._owned_source_handoff`` over the reopened
+verified COMPLETE evidence) composed with the verified private enriched
+render/count seam (``retrieval_representation._build_enriched``) through
+the smallest adapter (``enriched_retrieval._owned_enriched_render``):
+the exact owner path re-verifies the durable accepted evidence inside
+its live ownership, and the adapter renders the versioned enriched text
+in Architecture 11.1 order (trusted title, trusted heading path,
+validated contextual description, original chunk text) and counts it
+while the exact owner remains open.
+
+Acceptance coverage (order PAR-011-OWNED-RENDERING-A):
+
+- one real positive construction on an owned synthetic source (the
+  established v2 whole-parent plan): completion -> publication -> the
+  actual owner reopen over the verified evidence -> the enriched
+  representation with the exact text order/bytes, the actual
+  accepted-member digest as annotation provenance, the restrictive
+  scope and the exact count receipt on the isolated cached native
+  fixture, with a counted no-new-transport observation; the current
+  annotation policy is observed by the owner gate on the same live
+  path (the bounded observation before reusable data is returned) and
+  the identity is the route-attested model of the durably verified
+  record the same owner yielded;
+- focused parity across the established v3 section mode (explicitly
+  controlled receipt): the same adapter, the same 11.1 render order
+  and identity formula, the current reader gate re-applied at the
+  moment of representation use immediately before the count worker,
+  and the raw/enriched variant separation;
+- bounded fixed refusals: a terminal rejected job and stale current
+  policy owner evidence refuse before any tokenizer invocation with no
+  new transport and no alteration of the original text or the durable
+  accepted evidence; the current reader gate refuses a scope the
+  supplied grants do not cover before any tokenizer invocation;
+- the emitted representation carries the actual accepted-member digest
+  (the digest of the canonical re-encoding of the accepted member from
+  the exact owner) and it changes the representation identity; a real
+  count overflow (the declared bounded token policy at max_tokens=1
+  against the actual fixture count) refuses through the same actual
+  owned adapter after the owner reopen, with identical durable accepted
+  bytes, the unchanged complete original, no new annotation transport
+  and the fixed refusal (the pre-worker character/byte caps are covered
+  by the existing frozen renderer tests).
+
+All synthetic and offline: owned 127.0.0.1 loopback, unique synthetic
+canary key, no external network, product services, real keys, GPU or
+model downloads.  No raw entry changes, no encoder dispatch, no row or
+snapshot admission, no CLI wiring or representative claim.  DHA NONE.
+"""
+
+import hashlib
+import json
+import sys
+from dataclasses import asdict
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "unit"))
+from test_native_tokenizers import make_native  # noqa: E402
+
+import test_contextualization_owned_reuse as v2  # noqa: E402
+import test_contextualization_section_owned_worker as v3  # noqa: E402
+from slaif_raggedized_helper import context_artifacts as ca  # noqa: E402
+from slaif_raggedized_helper import context_job_plan  # noqa: E402
+from slaif_raggedized_helper import context_worker as cw  # noqa: E402
+from slaif_raggedized_helper import derived_store, jobs  # noqa: E402
+from slaif_raggedized_helper import enriched_retrieval as er  # noqa: E402
+from slaif_raggedized_helper import native_tokenizers as nt  # noqa: E402
+from slaif_raggedized_helper import provenance_records as p  # noqa: E402
+from slaif_raggedized_helper import retrieval_representation as rr  # noqa: E402
+
+
+def _rendered_text(title, heading_path, description, chunk_text):
+    """The exact Architecture 11.1 render order (donor seam formula)."""
+    parts = [title, *heading_path, description, chunk_text]
+    return "\n\n".join([x for x in parts[:-1] if x] + [parts[-1]])
+
+
+def _identity(value, annotation_digest):
+    """The pinned separate enriched identity formula (donor seam)."""
+    identity = dict(
+        revision_id=value.revision_id,
+        extraction_id=value.extraction_id,
+        chunk_id=value.chunk_id,
+        source=value.source.model_dump(mode="json"),
+        scope=value.scope.model_dump(mode="json"),
+        variant="enriched",
+        provenance=rr.ENRICHMENT_PROVENANCE,
+        annotation_digest=annotation_digest,
+        policy=asdict(rr.EnrichedPolicy()),
+        rendered_sha256=value.rendered_sha256,
+    )
+    return hashlib.sha256(
+        json.dumps(identity, sort_keys=True, ensure_ascii=True,
+                   separators=(",", ":")).encode()
+    ).hexdigest()
+
+
+def _controlled_definition():
+    return rr.native_tokenizers.Definition(
+        Path("/unused"), "a" * 64, "0.21.4",
+        "bge_representation", "revision", "raw",
+    )
+
+
+def _controlled_runtime():
+    return rr.native_tokenizers.Runtime(Path("/unused"), Path("/unused"))
+
+
+def _fake_session(monkeypatch, definition, count_value=4):
+    """Explicitly controlled receipt: records worker order, no native run."""
+    order = []
+
+    class FakeSession:
+        def __init__(self, *args):
+            pass
+
+        def __enter__(self):
+            order.append("session")
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def count(self, role, text):
+            digest = hashlib.sha256(
+                json.dumps([text, None], ensure_ascii=True,
+                           separators=(",", ":")).encode()
+            ).hexdigest()
+            return rr.native_tokenizers.Count(
+                count_value, definition.sha256, definition.backend_version, role,
+                definition.model_revision, definition.preprocessing, digest, "single",
+            )
+
+    monkeypatch.setattr(rr, "Session", FakeSession)
+    return order
+
+
+def _forbidden_session(monkeypatch):
+    reached = []
+
+    def forbidden(*args, **kwargs):
+        reached.append(True)
+        raise AssertionError("tokenizer worker reached")
+
+    monkeypatch.setattr(rr, "Session", forbidden)
+    return reached
+
+
+def test_owned_enriched_render_real_positive(tmp_path, server):
+    """One real positive construction: the actual owner reopen over the
+    verified evidence renders and counts the accepted enrichment on the
+    isolated cached native fixture while the exact owner remains open."""
+    (store, rev_a, rev_b, struct_a, struct_b, registry, blocks, extraction_id,
+     target1, target2, result_a, result_b) = v2._journey(tmp_path)
+    try:
+        support = v2._widest_source_fragment(target1)
+        ctx1 = v2._grounded_context(support)
+        srv = server(v2._completed_scenario(
+            [v2._message_item("m_eo", v2._annotation_json(ctx1, [support.block_id]))]))
+        generator, _ = v2.make_generator(srv.url)
+        builder = v2.make_builder(registry, model=v2.MODEL_ROUTE)
+        built1, plan1 = v2._plan_for(builder, rev_a, extraction_id, blocks, target1)
+        journal_root = v2._journal_root(tmp_path, "journal-owned-render")
+        store_root = v2._store_root(tmp_path, "store-owned-render")
+        store_pub = derived_store.Store(store_root)
+        try:
+            with v2._dispatch(journal_root, plan1.plan_bytes, builder, generator,
+                              rev_a=rev_a, registry=registry, blocks=blocks,
+                              target=target1) as outcome:
+                assert outcome.status == "RUNNING"
+                with outcome.publish(store_pub):
+                    pass
+        finally:
+            store_pub.close()
+        assert srv.count("/v1/responses") == 1
+        # The annotation provenance expected from the exact owner: the
+        # sha256 of the canonical re-encoding of the durably verified
+        # accepted member.
+        expected_digest = hashlib.sha256(ca.encode_accepted(outcome.accepted)).hexdigest()
+
+        paths, runtime, make = make_native(tmp_path)
+        definition = make(paths[0], "bge_representation")
+        observed = {"policies": []}
+
+        def observe():
+            observed["policies"].append(v2.POLICY)
+            return v2.POLICY
+
+        store_reuse = derived_store.Store(store_root)
+        try:
+            value = er._owned_enriched_render(
+                journal_root, plan1.plan_bytes, builder,
+                original=rev_a, registry=registry, approved_blocks=blocks,
+                target=target1, grants=v2.GRANTS_OK, restrictions=None,
+                template_id=v2.TEMPLATE_ID, policy=v2.POLICY,
+                policy_observation=observe, store=store_reuse,
+                definition=definition, native_runtime=runtime,
+            )
+        finally:
+            store_reuse.close()
+
+        # Exact Architecture 11.1 text order/bytes: the same admitted
+        # original's source title (None in this fixture), the handoff
+        # target's exact heading path, the same accepted record's
+        # description and the complete original chunk text.
+        expected_text = _rendered_text(rev_a.source.title, target1.heading_path,
+                                       ctx1, target1.text)
+        assert value.text == expected_text
+        assert value.rendered_sha256 == hashlib.sha256(
+            expected_text.encode("utf-8")).hexdigest()
+        # The same admitted original's source record and the same
+        # accepted record's restrictive scope.
+        assert value.source == rev_a.source
+        assert value.scope == outcome.accepted.enriched_scope
+        assert value.scope == registry.bind_chunk(target1)
+        # The actual accepted-member digest attached as provenance and
+        # bound into the representation identity.
+        assert value.annotation_digest == expected_digest
+        assert value.variant == "enriched"
+        assert value.provenance == rr.ENRICHMENT_PROVENANCE
+        assert value.revision_id == rev_a.revision_id == target1.revision_id
+        assert value.extraction_id == extraction_id
+        assert value.chunk_id == target1.chunk_id
+        assert value.representation_id == _identity(value, expected_digest)
+        # The exact count receipt on the isolated cached native fixture:
+        # parity with an independent one-shot native count of the exact
+        # rendered text.
+        direct = nt.count(definition, runtime, value.text)
+        assert value.count == direct
+        assert value.count.count > 0
+        assert value.count.input_sha256 == hashlib.sha256(
+            json.dumps([value.text, None], ensure_ascii=True,
+                       separators=(",", ":")).encode()).hexdigest()
+        # Recorded exactly where the current policy and identity were
+        # observed: the bounded current-policy observation ran on the
+        # same live owner path before reusable data was returned, and
+        # the identity is the route-attested model of the durably
+        # verified record the same owner yielded.
+        assert observed["policies"] and set(observed["policies"]) == {v2.POLICY}
+        assert outcome.accepted.model.name == v2.MODEL_NAME
+        assert outcome.accepted.model.adapter == "gateway-responses"
+
+        # Deterministic repetition on the verified evidence.
+        store_again = derived_store.Store(store_root)
+        try:
+            again = er._owned_enriched_render(
+                journal_root, plan1.plan_bytes, builder,
+                original=rev_a, registry=registry, approved_blocks=blocks,
+                target=target1, grants=v2.GRANTS_OK, restrictions=None,
+                template_id=v2.TEMPLATE_ID, policy=v2.POLICY,
+                policy_observation=observe, store=store_again,
+                definition=definition, native_runtime=runtime,
+            )
+        finally:
+            store_again.close()
+        assert again == value
+        # Counted no-new-transport observation: the composition issued
+        # no annotation call beyond the one dispatch invocation.
+        assert srv.count("/v1/responses") == 1
+        v2._assert_raw_available(store, rev_a, blocks)
+    finally:
+        store.close()
+
+
+def test_owned_enriched_render_section_mode_parity(tmp_path, server, monkeypatch):
+    """Focused parity on the established v3 section mode: the same
+    adapter, the same 11.1 render order and identity formula, the reader
+    gate re-applied immediately before the count worker, and the raw and
+    enriched variants staying separate (explicitly controlled receipt)."""
+    store_a, store_b, rev_a, rev_b, struct_a, struct_b, registry = v3._journey(tmp_path)
+    try:
+        blocks, note, target, builder, adapted = v3._section_request(
+            registry, rev_a, struct_a)
+        warm_decl = v3.block_by_prefix(blocks, '<a id="warmup">')
+        ctx = v3._grounded_context(note)
+        plan = context_job_plan.build_section_job_plan(
+            adapted, target, template_id=v3.TEMPLATE_ID, policy=v3.POLICY)
+        srv = server(v3._completed_scenario(
+            [v3._message_item("m_eo_sec", v3._annotation_json(
+                ctx, [note.block_id, warm_decl.block_id]))]))
+        generator, _ = v3.make_generator(srv.url)
+        journal_root = v3._journal_root(tmp_path, "journal-owned-render-sec")
+        store_root = v3._store_root(tmp_path, "store-owned-render-sec")
+        store_pub = derived_store.Store(store_root)
+        try:
+            with v3._dispatch(journal_root, plan.plan_bytes, builder, generator,
+                              rev_a=rev_a, registry=registry, blocks=blocks,
+                              target=target) as outcome:
+                assert outcome.status == "RUNNING"
+                with outcome.publish(store_pub):
+                    pass
+        finally:
+            store_pub.close()
+        assert srv.count("/v1/responses") == 1
+        expected_digest = hashlib.sha256(ca.encode_accepted(outcome.accepted)).hexdigest()
+
+        definition = _controlled_definition()
+        order = _fake_session(monkeypatch, definition, count_value=4)
+        real_allows = p.reader_allows
+
+        def observing_allows(scope, grants, restrictions=None):
+            order.append("gate")
+            return real_allows(scope, grants, restrictions)
+
+        monkeypatch.setattr(p, "reader_allows", observing_allows)
+
+        store_reuse = derived_store.Store(store_root)
+        try:
+            value = er._owned_enriched_render(
+                journal_root, plan.plan_bytes, builder,
+                original=rev_a, registry=registry, approved_blocks=blocks,
+                target=target, grants=v3.GRANTS_OK, restrictions=None,
+                template_id=v3.TEMPLATE_ID, policy=v3.POLICY,
+                store=store_reuse, definition=definition,
+                native_runtime=_controlled_runtime(),
+            )
+        finally:
+            store_reuse.close()
+
+        # Same Architecture 11.1 render order and identity formula on
+        # the section construction's exact target.
+        expected_text = _rendered_text(rev_a.source.title, target.heading_path,
+                                       ctx, target.text)
+        assert value.text == expected_text
+        assert value.rendered_sha256 == hashlib.sha256(
+            expected_text.encode("utf-8")).hexdigest()
+        assert value.source == rev_a.source
+        assert value.scope == outcome.accepted.enriched_scope
+        assert value.scope == registry.bind_chunk(target)
+        assert value.annotation_digest == expected_digest
+        assert value.representation_id == _identity(value, expected_digest)
+        assert value.count.count == 4
+        assert value.count.input_sha256 == hashlib.sha256(
+            json.dumps([expected_text, None], ensure_ascii=True,
+                       separators=(",", ":")).encode()).hexdigest()
+        # The current reader gate was re-applied at the moment of
+        # representation use, immediately before the count worker.
+        assert order.count("session") == 1
+        assert order[-2:] == ["gate", "session"]
+        # The pinned separate enriched variant stays distinct from the
+        # raw variant on the same chunk, source, scope and rendered
+        # bytes.
+        raw_identity = dict(
+            revision_id=value.revision_id,
+            extraction_id=value.extraction_id,
+            chunk_id=value.chunk_id,
+            source=value.source.model_dump(mode="json"),
+            scope=value.scope.model_dump(mode="json"),
+            variant="raw",
+            policy=asdict(rr.Policy()),
+            rendered_sha256=value.rendered_sha256,
+        )
+        raw_id = hashlib.sha256(
+            json.dumps(raw_identity, sort_keys=True, ensure_ascii=True,
+                       separators=(",", ":")).encode()).hexdigest()
+        assert raw_id != value.representation_id
+        # No new annotation transport on the composition path.
+        assert srv.count("/v1/responses") == 1
+    finally:
+        store_a.close()
+        store_b.close()
+
+
+def test_owned_enriched_render_refuses_stale_or_rejected_owner_evidence(
+        tmp_path, server, monkeypatch):
+    """Bounded fixed refusals before any tokenizer invocation: a
+    terminal rejected job (rejected owner evidence) and a verified
+    COMPLETE journal whose current-policy observation is stale.  The
+    stale refusal leaves the original text and the durable accepted
+    evidence unaltered, with no new transport."""
+    (store, rev_a, rev_b, struct_a, struct_b, registry, blocks, extraction_id,
+     target1, target2, result_a, result_b) = v2._journey(tmp_path)
+    try:
+        builder = v2.make_builder(registry, model=v2.MODEL_ROUTE)
+        support = v2._widest_source_fragment(target1)
+        ctx1 = v2._grounded_context(support)
+
+        # (a) A terminal rejected job: the review-required fixture
+        #     persists the fixed terminal raw-only state; the
+        #     composition refuses before any tokenizer invocation with
+        #     no new transport.
+        srv_ref = server(v2._completed_scenario(
+            [v2._message_item("m_eo_ref", v2._annotation_json(
+                ctx1, [support.block_id], needs_review=True))]))
+        generator_ref, _ = v2.make_generator(srv_ref.url)
+        built1, plan1 = v2._plan_for(builder, rev_a, extraction_id, blocks, target1)
+        journal_ref = v2._journal_root(tmp_path, "journal-owned-render-ref")
+        store_ref = derived_store.Store(v2._store_root(tmp_path, "store-owned-render-ref"))
+        reached = _forbidden_session(monkeypatch)
+        try:
+            with v2._dispatch(journal_ref, plan1.plan_bytes, builder, generator_ref,
+                              rev_a=rev_a, registry=registry, blocks=blocks,
+                              target=target1) as out:
+                assert out.status == "REJECTED"
+                assert out.accepted is None
+                event = out.journal.read()[0]["events"][-1]
+                assert event["attempt"]["diagnostic_code"] == "CONTEXT_NEEDS_REVIEW"
+            with pytest.raises(cw.ContextWorkerError) as refused:
+                er._owned_enriched_render(
+                    journal_ref, plan1.plan_bytes, builder,
+                    original=rev_a, registry=registry, approved_blocks=blocks,
+                    target=target1, grants=v2.GRANTS_OK, restrictions=None,
+                    template_id=v2.TEMPLATE_ID, policy=v2.POLICY,
+                    store=store_ref, definition=_controlled_definition(),
+                    native_runtime=_controlled_runtime(),
+                )
+            assert refused.value.code == "retry"
+            assert not reached
+        finally:
+            store_ref.close()
+        assert srv_ref.count("/v1/responses") == 1
+
+        # (b) Stale current policy: the verified COMPLETE evidence with
+        #     a current-policy observation that no longer matches the
+        #     bound plan refuses before any tokenizer invocation,
+        #     leaving the original text and the durable accepted
+        #     evidence unaltered.
+        srv_ok = server(v2._completed_scenario(
+            [v2._message_item("m_eo_ok", v2._annotation_json(
+                ctx1, [support.block_id]))]))
+        generator_ok, _ = v2.make_generator(srv_ok.url)
+        journal_ok = v2._journal_root(tmp_path, "journal-owned-render-stale")
+        store_root = v2._store_root(tmp_path, "store-owned-render-stale")
+        store_pub = derived_store.Store(store_root)
+        try:
+            with v2._dispatch(journal_ok, plan1.plan_bytes, builder, generator_ok,
+                              rev_a=rev_a, registry=registry, blocks=blocks,
+                              target=target1) as out:
+                assert out.status == "RUNNING"
+                with out.publish(store_pub):
+                    pass
+        finally:
+            store_pub.close()
+        assert srv_ok.count("/v1/responses") == 1
+
+        def durable_evidence(store):
+            handle = jobs.AnnotationJournal(journal_ok).own(plan1.plan_bytes)
+            with handle:
+                envelope, _ = handle.read()
+                output = handle.verified_output(store)
+                data = store.load(output.ref[7:]).members[0].data
+            return envelope, data
+
+        pre_store = derived_store.Store(store_root)
+        try:
+            before_envelope, before_bytes = durable_evidence(pre_store)
+        finally:
+            pre_store.close()
+        original_text = target1.text
+
+        store_reuse = derived_store.Store(store_root)
+        try:
+            with pytest.raises(cw.ContextWorkerError) as refused:
+                er._owned_enriched_render(
+                    journal_ok, plan1.plan_bytes, builder,
+                    original=rev_a, registry=registry, approved_blocks=blocks,
+                    target=target1, grants=v2.GRANTS_OK, restrictions=None,
+                    template_id=v2.TEMPLATE_ID, policy=v2.POLICY,
+                    policy_observation=lambda: v2.POLICY_OTHER,
+                    store=store_reuse, definition=_controlled_definition(),
+                    native_runtime=_controlled_runtime(),
+                )
+            assert refused.value.code == "retry"
+            assert not reached
+        finally:
+            store_reuse.close()
+
+        post_store = derived_store.Store(store_root)
+        try:
+            after_envelope, after_bytes = durable_evidence(post_store)
+        finally:
+            post_store.close()
+        assert (after_envelope, after_bytes) == (before_envelope, before_bytes)
+        assert target1.text == original_text
+        assert srv_ok.count("/v1/responses") == 1
+        v2._assert_raw_available(store, rev_a, blocks)
+    finally:
+        store.close()
+
+
+def test_owned_enriched_render_reader_gate_refuses_before_tokenizer(
+        tmp_path, server, monkeypatch):
+    """The current reader gate on the record's restrictive scope: a
+    reader whose grants do not cover the scope is refused before any
+    tokenizer invocation and no new transport is issued, with the
+    verified evidence and raw availability intact."""
+    (store, rev_a, rev_b, struct_a, struct_b, registry, blocks, extraction_id,
+     target1, target2, result_a, result_b) = v2._journey(tmp_path)
+    try:
+        builder = v2.make_builder(registry, model=v2.MODEL_ROUTE)
+        support = v2._widest_source_fragment(target1)
+        ctx1 = v2._grounded_context(support)
+        srv = server(v2._completed_scenario(
+            [v2._message_item("m_eo_gate", v2._annotation_json(
+                ctx1, [support.block_id]))]))
+        generator, _ = v2.make_generator(srv.url)
+        built1, plan1 = v2._plan_for(builder, rev_a, extraction_id, blocks, target1)
+        journal_root = v2._journal_root(tmp_path, "journal-owned-render-gate")
+        store_root = v2._store_root(tmp_path, "store-owned-render-gate")
+        store_pub = derived_store.Store(store_root)
+        try:
+            with v2._dispatch(journal_root, plan1.plan_bytes, builder, generator,
+                              rev_a=rev_a, registry=registry, blocks=blocks,
+                              target=target1) as outcome:
+                assert outcome.status == "RUNNING"
+                with outcome.publish(store_pub):
+                    pass
+        finally:
+            store_pub.close()
+        assert srv.count("/v1/responses") == 1
+
+        # A reader whose grants do not cover the record's restrictive
+        # scope (the corpus is outside the grants).
+        restricted = p.Grants(schema_version=1, corpora=("other",), versions=("1",),
+                              labels=("internal",))
+        restricted_builder = v2.make_builder(registry, grants=restricted,
+                                             model=v2.MODEL_ROUTE)
+        assert not p.reader_allows(outcome.accepted.enriched_scope, restricted, None)
+        reached = _forbidden_session(monkeypatch)
+        store_reuse = derived_store.Store(store_root)
+        try:
+            with pytest.raises(cw.ContextWorkerError) as refused:
+                er._owned_enriched_render(
+                    journal_root, plan1.plan_bytes, restricted_builder,
+                    original=rev_a, registry=registry, approved_blocks=blocks,
+                    target=target1, grants=restricted, restrictions=None,
+                    template_id=v2.TEMPLATE_ID, policy=v2.POLICY,
+                    store=store_reuse, definition=_controlled_definition(),
+                    native_runtime=_controlled_runtime(),
+                )
+            assert refused.value.code == "request"
+            assert not reached
+        finally:
+            store_reuse.close()
+        assert srv.count("/v1/responses") == 1
+        v2._assert_raw_available(store, rev_a, blocks)
+    finally:
+        store.close()
+
+
+def test_owned_enriched_render_count_overflow_refuses_after_owner_reopen(
+        tmp_path, server):
+    """Bounded count overflow through the same actual owned adapter.
+
+    Reuses the existing verified COMPLETE fixture and a durable-evidence
+    observation: the declared bounded token policy (max_tokens=1)
+    against the actual cached native fixture count of the rendered
+    text triggers the fixed refusal after the owner reopen, with
+    identical durable accepted bytes, the unchanged complete original
+    and no new annotation transport.  The pre-worker character/byte
+    caps are covered by the existing frozen renderer tests.
+    """
+    (store, rev_a, rev_b, struct_a, struct_b, registry, blocks, extraction_id,
+     target1, target2, result_a, result_b) = v2._journey(tmp_path)
+    try:
+        support = v2._widest_source_fragment(target1)
+        ctx1 = v2._grounded_context(support)
+        srv = server(v2._completed_scenario(
+            [v2._message_item("m_eo_ovf", v2._annotation_json(
+                ctx1, [support.block_id]))]))
+        generator, _ = v2.make_generator(srv.url)
+        builder = v2.make_builder(registry, model=v2.MODEL_ROUTE)
+        built1, plan1 = v2._plan_for(builder, rev_a, extraction_id, blocks, target1)
+        journal_root = v2._journal_root(tmp_path, "journal-owned-render-ovf")
+        store_root = v2._store_root(tmp_path, "store-owned-render-ovf")
+        store_pub = derived_store.Store(store_root)
+        try:
+            with v2._dispatch(journal_root, plan1.plan_bytes, builder, generator,
+                              rev_a=rev_a, registry=registry, blocks=blocks,
+                              target=target1) as outcome:
+                assert outcome.status == "RUNNING"
+                with outcome.publish(store_pub):
+                    pass
+        finally:
+            store_pub.close()
+        assert srv.count("/v1/responses") == 1
+
+        # The durable accepted evidence observation before the refused
+        # render: the verified COMPLETE journal envelope and the exact
+        # canonical member bytes.
+        def durable_evidence(store):
+            handle = jobs.AnnotationJournal(journal_root).own(plan1.plan_bytes)
+            with handle:
+                envelope, _ = handle.read()
+                output = handle.verified_output(store)
+                data = store.load(output.ref[7:]).members[0].data
+            return envelope, data
+
+        pre_store = derived_store.Store(store_root)
+        try:
+            before_envelope, before_bytes = durable_evidence(pre_store)
+        finally:
+            pre_store.close()
+        original_text = target1.text
+
+        # The actual fixture count of the exact rendered text exceeds
+        # the declared bounded token policy (max_tokens=1).
+        paths, runtime, make = make_native(tmp_path)
+        definition = make(paths[0], "bge_representation")
+        rendered_text = _rendered_text(rev_a.source.title, target1.heading_path,
+                                       ctx1, target1.text)
+        assert nt.count(definition, runtime, rendered_text).count > 1
+
+        store_reuse = derived_store.Store(store_root)
+        try:
+            with pytest.raises(rr.RepresentationError,
+                               match="^enriched representation refused$"):
+                er._owned_enriched_render(
+                    journal_root, plan1.plan_bytes, builder,
+                    original=rev_a, registry=registry, approved_blocks=blocks,
+                    target=target1, grants=v2.GRANTS_OK, restrictions=None,
+                    template_id=v2.TEMPLATE_ID, policy=v2.POLICY,
+                    store=store_reuse, definition=definition, native_runtime=runtime,
+                    enriched_policy=rr.EnrichedPolicy(max_tokens=1),
+                )
+        finally:
+            store_reuse.close()
+
+        # Identical durable accepted bytes and the unchanged complete
+        # original; no new annotation transport was issued.
+        post_store = derived_store.Store(store_root)
+        try:
+            after_envelope, after_bytes = durable_evidence(post_store)
+        finally:
+            post_store.close()
+        assert (after_envelope, after_bytes) == (before_envelope, before_bytes)
+        assert target1.text == original_text
+        assert srv.count("/v1/responses") == 1
+        v2._assert_raw_available(store, rev_a, blocks)
+    finally:
+        store.close()
