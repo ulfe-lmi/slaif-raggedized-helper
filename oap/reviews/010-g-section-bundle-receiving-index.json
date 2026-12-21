@@ -1,0 +1,181 @@
+{
+  "base": "cb01904245126c14a818ac7204795cea6724e88c",
+  "donors": {
+    "contextualization-section-job-plan": {
+      "implementation": "7b61b51ac63b767d665048f6ccf6dbb656054681",
+      "implementation_parent": "913369f1dc89fbf02d7989f557fe11eca41d99f1",
+      "report": "1f580b52bf02b6e6dc816f899a1c7bb0fcf82cba",
+      "report_sha256": "cf17e767b5150556eb0755071afad24b4216d89a1a5b8698983d3ce6bca29f81",
+      "receipt": {
+        "path": "parallel/contextualization-section-job-plan/response-consumed.json",
+        "bytes": 739,
+        "sha256": "d911f11925ae973a6d405c7142a174fa2a42fdd16abfebaa901437755bd87d87"
+      }
+    },
+    "contextualization-section-owned-worker": {
+      "implementation": "164fa4dbe5d37b8b3fffb32a44667c1167f6277d",
+      "implementation_parent": "89d178ba2252de684bb945f75bd208fe038f55be",
+      "report": "eeeddf957c6fef3cc580e6fc7d503bdc451159f8",
+      "report_sha256": "00199390285acb48a86ab462de4d3001cd2effe604112fa3237f8ffe64c57ff6",
+      "receipt": {
+        "path": "parallel/contextualization-section-owned-worker/response-consumed.json",
+        "bytes": 710,
+        "sha256": "e49a53032d00782ffbaaf70cd1292cef8005048503d0d8ce0de3ba57ee271617"
+      },
+      "independent_review": {
+        "path": "audit/contextualization-order-preparation/Root-section-owned-worker-local-resolution.json",
+        "bytes": 2192,
+        "sha256": "644edb6e9808828b5b96c8205e283895b17219e68f54c62862c48f36c7149315"
+      }
+    },
+    "contextualization-bundle-input": {
+      "implementation": "7e53b55fbf551e38deaf82e8893a6ff0cd96f7c2",
+      "implementation_parent": "313295f9bd04610b214e86ec4baeff2067878bc1",
+      "report": "6b38ade4a7f526e46d8f4f7f34dae45e74be9f5f",
+      "report_sha256": "3f8fd9e0cf48a3e5d85a99c4234931fe5b5da5b6fca528c2b37f95bf31040bad",
+      "receipt": {
+        "path": "parallel/contextualization-bundle-input/response-consumed.json",
+        "bytes": 714,
+        "sha256": "fc3d6a95ec5b271b72bd427a2f2d76eaa983b636b63c52b584909ead965e5497"
+      }
+    },
+    "contextualization-owned-resume": {
+      "implementation": "ab1c477c9fd2db24fd8a0fda270bbffaaac51d65",
+      "implementation_parent": "98e85013e41c9aacf5eb69a2503e10150f207772",
+      "report": "64542cd068f0a65884bc40e1da0c5874eefd3e62",
+      "report_sha256": "6e0a8ea9b367af90aa5fd6cb71438c805ad7035788044f3293caf71ebb5d4ab7",
+      "receipt": {
+        "path": "parallel/contextualization-owned-resume/response-consumed.json",
+        "bytes": 678,
+        "sha256": "d0b609a967323f7e507a2df67e365fd8a658f34d0aa226fdced096198ab9adea"
+      },
+      "independent_review": {
+        "path": "audit/contextualization-order-preparation/Root-owned-resume-local-resolution.json",
+        "bytes": 2055,
+        "sha256": "058592eade36e2b6aa7f4dcf660ed70f868d3977dd18d01d5721ef6b48be50cc"
+      }
+    }
+  },
+  "objects": {
+    "src/slaif_raggedized_helper/context_job_plan.py": {
+      "lane": "contextualization-section-job-plan",
+      "donor_report": "1f580b52bf02b6e6dc816f899a1c7bb0fcf82cba",
+      "preimage": "2027aff804c0805d6d7316b9050936bf97195672",
+      "blob": "84d95c2aa166e33bb9126b9d2f3dbd7951a6a53a",
+      "sha256": "6367bae1b9c6ac46553bd3a3e7affc627c7fa9328d987cc05e5f0df25e27b54d",
+      "bytes": 18803
+    },
+    "src/slaif_raggedized_helper/jobs.py": {
+      "lane": "contextualization-section-job-plan",
+      "donor_report": "1f580b52bf02b6e6dc816f899a1c7bb0fcf82cba",
+      "preimage": "cec48734210fa81b193adbd637d7a400086f9a5d",
+      "blob": "6dc59fb4785c927e8153e35101090f2b8a1e4c4d",
+      "sha256": "b0fc44e7896e6d2646b2c36fcd3f2cf27f8566cbfac22ec1c5464ac709f39fe2",
+      "bytes": 54326
+    },
+    "tests/integration/test_contextualization_section_job_plan.py": {
+      "lane": "contextualization-section-job-plan",
+      "donor_report": "1f580b52bf02b6e6dc816f899a1c7bb0fcf82cba",
+      "preimage": "ABSENT",
+      "blob": "8d13fc89c67db332a59b26051f9b10e5746aa1e9",
+      "sha256": "b30a33160db4e55cc50de5a7e7111e7f4e29883d2fb86ce8a146eff89db04e49",
+      "bytes": 24050
+    },
+    "src/slaif_raggedized_helper/context_worker.py": {
+      "lane": "contextualization-section-owned-worker",
+      "donor_report": "eeeddf957c6fef3cc580e6fc7d503bdc451159f8",
+      "preimage": "4db7cee149c218f4e97bc2c2ec94d340c86b1caa",
+      "blob": "03acc3e16a53369082cd3690d6e0f48680b33b2f",
+      "sha256": "f347e355420f9b06ee8973c6b7b2186d909b795b6ff818653a3a13810a358524",
+      "bytes": 51879
+    },
+    "tests/integration/test_contextualization_section_owned_worker.py": {
+      "lane": "contextualization-section-owned-worker",
+      "donor_report": "eeeddf957c6fef3cc580e6fc7d503bdc451159f8",
+      "preimage": "ABSENT",
+      "blob": "9008e22955dadc2c8b46344c7f36954c2c4dab66",
+      "sha256": "be453714bf1002e41d2e5857da335696f4c7d0ecce8dfc2770e8135510742efa",
+      "bytes": 30884
+    },
+    "src/slaif_raggedized_helper/context_bundle_inputs.py": {
+      "lane": "contextualization-bundle-input",
+      "donor_report": "6b38ade4a7f526e46d8f4f7f34dae45e74be9f5f",
+      "preimage": "ABSENT",
+      "blob": "e3895bda4c41b428a96d0d9b4b6271932f0cafcf",
+      "sha256": "2e315fd4b66497d773d1fdb58a8a72c3673587d77f1493cf6841635e922eace4",
+      "bytes": 7675
+    },
+    "tests/integration/test_contextualization_bundle_inputs.py": {
+      "lane": "contextualization-bundle-input",
+      "donor_report": "6b38ade4a7f526e46d8f4f7f34dae45e74be9f5f",
+      "preimage": "ABSENT",
+      "blob": "89ecaa183cb564c5582be0dc666e3b0925760fd4",
+      "sha256": "9c3e54188c4f7f0b76edde7984a2264d7d1775c199f9e6c1aade1a9b1651f495",
+      "bytes": 18433
+    },
+    "src/slaif_raggedized_helper/context_resume.py": {
+      "lane": "contextualization-owned-resume",
+      "donor_report": "64542cd068f0a65884bc40e1da0c5874eefd3e62",
+      "preimage": "ABSENT",
+      "blob": "11d108f6eae314d724d87beb48f3811afce16e7a",
+      "sha256": "2b69377eb64c7e644226a29162729c1f2dc3289f264f18e0c6406e882559e0fb",
+      "bytes": 21909
+    },
+    "tests/integration/test_contextualization_owned_resume.py": {
+      "lane": "contextualization-owned-resume",
+      "donor_report": "64542cd068f0a65884bc40e1da0c5874eefd3e62",
+      "preimage": "ABSENT",
+      "blob": "a9a20c00fd28df557549a996d07950aaa13b3a91",
+      "sha256": "03c1addc5cf165269783dcdf7ea51b592caf3974c7937a5cf0f4a6f92688874e",
+      "bytes": 35225
+    }
+  },
+  "node_inventories": {
+    "A": {
+      "count": 1526,
+      "sha256": "ad50e0e080a8694af2ed58b76c33f6f0666ad312fd47dbecb69b56db4050def1"
+    },
+    "B": {
+      "count": 2061,
+      "sha256": "56cd3fd02e358550e5b7c8994a0c18057ce61c08cf621e875a7f618188dc1f67"
+    },
+    "integration": {
+      "count": 1128,
+      "sha256": "b7f2cffd28b02af64033029993f3ebcc318e21d9c9788ad92103b7ce388f4aa2"
+    }
+  },
+  "node_additions": {
+    "A": {},
+    "B": {},
+    "integration": {
+      "tests/integration/test_contextualization_bundle_inputs.py": 8,
+      "tests/integration/test_contextualization_owned_resume.py": 10,
+      "tests/integration/test_contextualization_section_job_plan.py": 5,
+      "tests/integration/test_contextualization_section_owned_worker.py": 5
+    }
+  },
+  "focus_count": 89,
+  "exact_preview_proof": {
+    "path": "audit/contextualization-order-preparation/Root-010-g-section-bundle-resume-preview.log",
+    "bytes": 597,
+    "sha256": "012b404bf0cf1d6ba547c97e26cf3b8523b57293f813d46d2b98a4baca9a4aa7"
+  },
+  "exact_preview_inventory": {
+    "path": "audit/contextualization-order-preparation/Root-010-g-section-bundle-resume-preview-inventories.json",
+    "bytes": 981,
+    "sha256": "be82f161fa6a5861072a594982f94e3e1a1a30b24b093822aa29a3a0efcd7142"
+  },
+  "DHA": "NONE",
+  "check_scripts": [
+    {
+      "path": "audit/contextualization-order-preparation/check-010-g-transfer.py",
+      "bytes": 3687,
+      "sha256": "ef0944f37b9b490b5c9afd6f8eae41c9223fec59ec82e1b6ade80ee86b68b95e"
+    },
+    {
+      "path": "audit/contextualization-order-preparation/check-010-g-committed-proof.sh",
+      "bytes": 3825,
+      "sha256": "93eb1898f0c1000115e8587f1c1ee0e6e31bdb66759f4915ab87eb0b5aeebe34"
+    }
+  ]
+}
