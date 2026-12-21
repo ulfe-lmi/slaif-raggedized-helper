@@ -1,0 +1,160 @@
+{
+  "at": "2026-12-21T04:59:40.736899+00:00",
+  "identifier": "009-bl",
+  "PR": 11,
+  "main": "5a7b41cc512cf883b5b2cb92d87554b4d24e685b",
+  "head": "90d6dd3054e3735a48d29a746afea5664f71fec6",
+  "base": "cfac16929503e194a75c507a46521877a48e944d",
+  "transcript": "78cb5b3305a678eea6f2cbe4f654fa25c4179738",
+  "implementation": "bb9330fcbdbf5fd6bf2abf833a7377e90fb2aef3",
+  "report_sha256": "b729b6cc72c91897eb711035e6fa8a219b933c40b919ff27e58d1cf59b3dbb58",
+  "run": 50729488634,
+  "attempt": 1,
+  "transfers": {
+    "src/slaif_raggedized_helper/query_embedding.py": {
+      "mode": "100644",
+      "blob": "34e442add300d93386347f7fdee804f3faf52e97",
+      "bytes": 20251,
+      "sha256": "dfcce9e1db35ff86a1d67b8233fc8c65800b979464ac44e03267023fc269f704"
+    },
+    "tests/unit/test_query_embedding.py": {
+      "mode": "100644",
+      "blob": "4ce684e916c8cbc9baf8dc42e888b2916b551a90",
+      "bytes": 44020,
+      "sha256": "67f550653b56e0f8dfe29f75636847b7e1e7bdea88d42f4ccd5019b52a54936f"
+    },
+    "src/slaif_raggedized_helper/private_evaluate_resources.py": {
+      "mode": "100644",
+      "blob": "d335bfcedc1b5bd2997e5112854edffd176bd3ef",
+      "bytes": 18289,
+      "sha256": "b306684594712c0fdf88b790e1015c4d481dabae6e1c6d62fa4a333110dbc214"
+    },
+    "tests/unit/test_private_evaluate_resources.py": {
+      "mode": "100644",
+      "blob": "39cd52e7f8d072c74a1afd5f43536cd32640e760",
+      "bytes": 36156,
+      "sha256": "9ebe443424f518286626deb05ccc84c025e692d0e5be55bf1f729f847c72e616"
+    },
+    "src/slaif_raggedized_helper/private_evaluate_resident.py": {
+      "mode": "100644",
+      "blob": "6af7001dd0b52ee857c9d2437d6258557f63125d",
+      "bytes": 8334,
+      "sha256": "08441e5767f4c6d3b791325f3b7f988ebe73c348f9b65bc45c6ebdac8a902d97"
+    },
+    "tests/unit/test_private_evaluate_resident.py": {
+      "mode": "100644",
+      "blob": "ff51b61969d0862cd4d751868f8a1474063a5b32",
+      "bytes": 19815,
+      "sha256": "77f50909b637cf48d1482ba90eec8fd99b50895672e70d406254e908d139cc58"
+    },
+    "src/slaif_raggedized_helper/raw_snapshot_pin.py": {
+      "mode": "100644",
+      "blob": "71332fc69dfdec05913a949d9612f538914e3d15",
+      "bytes": 22404,
+      "sha256": "992c1ee2c78504348e2a30cb5dc53931d680beb4bfe31d8493c3e9ec3a239456"
+    },
+    "tests/integration/test_evaluate_expected_raw_pin_composition.py": {
+      "mode": "100644",
+      "blob": "bd963c357052f6ef81b3af73389aa52a831608b8",
+      "bytes": 28846,
+      "sha256": "71ed8c745d47c6e05004497cc417ca3e2d1f88b8f9a844c5e9591ab4ea42f430"
+    }
+  },
+  "preimages": 141,
+  "decision": "ACCEPT_EXACT_RECEIVING_SCOPE_CONTINUATION_ONLY",
+  "scope": "Exact receipt of named resource setup, guarded expected selected acquisition, named resident preparation and fixed-end resident entry.",
+  "products": {
+    "ordered_units": [
+      1462,
+      2041
+    ],
+    "integration_pass_marks_each": 1020,
+    "ordered_mask_each": {
+      "A": 1,
+      "B": 0
+    }
+  },
+  "report_note": "The immutable prose summary says 13 additive resident query units. The frozen and independently reproduced inventory has 18, within 31 additive Group B nodes. Exact hosted results below use the frozen inventory.",
+  "strongest_counterargument": "The components have no named command entry in this scope. Hosted fixture results cannot establish an operator evaluation or qualifying hardware.",
+  "remaining": "Named command assembly, hosted command witness and representative evaluation evidence.",
+  "evidence": [
+    {
+      "path": "audit/009-named-component-receiving-preview/Root-terminal-commit.json",
+      "bytes": 2651,
+      "sha256": "6435b7c44870ac05b424d831483a6d4b054b65d4955139fc1a3682f1be41e1d4"
+    },
+    {
+      "path": "audit/009-named-component-receiving-preview/Root-terminal-run-api.json",
+      "bytes": 16176,
+      "sha256": "f5266ad13101fccf7e065f04e2cd0ea5faca52fbeb8448ff1393dbe957a9b4ff"
+    },
+    {
+      "path": "audit/009-named-component-receiving-preview/Root-terminal-jobs-api.json",
+      "bytes": 18018,
+      "sha256": "f1f0cebd1e65a1e9acf638db798cdc20f43969bf04b597664688f645a3ff0a5f"
+    },
+    {
+      "path": "audit/009-named-component-receiving-preview/Root-terminal-required-jobs.json",
+      "bytes": 1287,
+      "sha256": "ea1eb40b63c8868a70935f1cdb236b5cf0c4b3e7892995f51eea7c5e39805708"
+    },
+    {
+      "path": "audit/009-named-component-receiving-preview/Root-terminal-unit-inventory.json",
+      "bytes": 3409,
+      "sha256": "0d49609bf3197c135c16a937cc532128ecd5364906dd153630748b874dec637e"
+    },
+    {
+      "path": "audit/009-named-component-receiving-preview/Root-terminal-refs.txt",
+      "bytes": 196,
+      "sha256": "5dcce0c7f3264cb2efad4b03469384724622c4eacdd0400c276064b45249827b"
+    },
+    {
+      "path": "audit/009-named-component-receiving-preview/Root-terminal-remote-report.md",
+      "bytes": 20298,
+      "sha256": "b729b6cc72c91897eb711035e6fa8a219b933c40b919ff27e58d1cf59b3dbb58"
+    },
+    {
+      "path": "audit/009-named-component-receiving-preview/Root-terminal-review-state.json",
+      "bytes": 373,
+      "sha256": "20cbb289eadb0ad8b2eb10398909696e65cce095539b01f3cbf452b887329cdd"
+    },
+    {
+      "path": "audit/009-named-component-receiving-preview/Root-four-components-preview.log",
+      "bytes": 124,
+      "sha256": "91bb5cf91b8cd01bd55828812480080ec7a3a1872d4434ee1660ca9c6269a41f"
+    },
+    {
+      "path": "audit/009-named-component-receiving-preview/Root-local-implementation-graph.json",
+      "bytes": 2331,
+      "sha256": "74396a9caa8c7acca626b6a769ccf50a8aa705262cefb6eac7b33063573be71b"
+    },
+    {
+      "path": "audit/009-named-component-receiving-preview/Root-local-implementation-preview.log",
+      "bytes": 300,
+      "sha256": "2187c0a4f5659128b5996e63849e671a8833252aec9d47c34a05024bdc3211c9"
+    },
+    {
+      "path": ".oap-state/response-send-009-bl.json",
+      "bytes": 347,
+      "sha256": "3a12e0e5a92d9e80b9921e30a12801441162c3d8c8771c0303b5c9ef22978c0f"
+    },
+    {
+      "path": ".oap-state/response-consumed-009-bl.json",
+      "bytes": 347,
+      "sha256": "434f002936cc193303c3843a5ac6f6f30ab96a06346583b23097faf07b5b89cc"
+    },
+    {
+      "path": "workorders/009-bl-named-evaluator-components-index.json",
+      "bytes": 48065,
+      "sha256": "2d7bc58a64514bd9d32af464827b28e5a0dc4e60938565a988c78ef01f084638"
+    },
+    {
+      "path": "/dev/shm/oap-root-named-receive.nvls6oah/native.nodes",
+      "bytes": 114323,
+      "sha256": "3c308181aeb2d4144e71bbfaeacf582b5e3bec44d777d6512e277e5d16094214"
+    }
+  ],
+  "whole_009": "PARTIAL",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}
