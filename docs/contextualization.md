@@ -14,8 +14,9 @@ parent resume), together with the reviewed whole-parent operator
 command component inputs (trusted declaration loading and trusted
 command reconstruction) as separately gated component inputs.
 It is a contract excerpt, not the full architecture (A05–A12,
-V2-02/V2-04). The operator command remains a separately gated assembly
-over these reviewed components.
+V2-02/V2-04). The reviewed whole-parent operator command over these
+components is documented in the operator section below; the public
+section command selection stays a separate dependent scope.
 
 ## Source and scope preconditions
 
@@ -456,17 +457,137 @@ caller's. No config, file, store, journal or transport activity
 happens in the command; a refusal provisions no owner and produces no
 request for dispatch, with the closed fixed codes identity, expired,
 plan, request, scope and output. The v3 section handling and the CLI
-orchestration stay outside this component, and the program's actual
-normal invocation for the later exact wiring is the ARCHITECTURE 20.2
-target interface `raggedized contextualize --resume` (run/reconcile
-bounded annotation jobs under an explicit gateway/direct profile and
-call budget).
+orchestration stay outside this component; the reviewed whole-parent
+operator command that composes it is the ARCHITECTURE 20.2 entry
+documented in the operator section below.
 
 The reviewed compositions confirm that the real bundle reopens from
 the captured input with the exact target and current scope, and that
 the actual reconstruction composes with the verified route, the true
 bundle owner and the durable resume to one dispatch and no-call
 reuse.
+
+## Reviewed whole-parent operator command
+
+The reviewed normal entry (ARCHITECTURE 20.2) composes the reviewed
+components above into one bounded operator command, cited at its exact
+source commit `e45bcc7742ba48b9b0a40769664957447a9d1b28`:
+`src/slaif_raggedized_helper/cli.py` and
+`src/slaif_raggedized_helper/context_command.py`, with the owned CLI
+witness `tests/integration/test_contextualize_cli.py` at the same
+commit. Whole 010 PARTIAL and baseline NOT_RUN: no installed
+rendering, cache or token-efficiency claim attaches to this section,
+and installed token and prefix-efficiency claims require the real
+qualification of the final section.
+
+**Interface and offline help.**
+
+    raggedized contextualize --resume --declaration FILE \
+        --job ID --deadline-seconds N
+
+All four arguments are required. `--resume` explicitly requests the
+resume/reconcile of the one named whole-parent annotation job.
+`--declaration` selects the trusted named `schema` 1 declaration file;
+its covered field set is the declaration above — the actual stored
+bare bundle selector, the separate parent-view digest, the original
+private paths and the distinct pre-existing output and journal
+directories. `--job` is the expected job ID in the exact
+`sha256:<64 lowercase hex>` digest form and must be the prepared v2
+one-target job's identity; a wrong expected job is refused at the
+declaration boundary with zero transport and no journal created.
+`--deadline-seconds` is a positive finite duration of at most 30 s,
+the existing cooperative input/verified-bundle bound; a non-finite,
+non-positive or over-bound value is refused at the parser boundary.
+Help and import stay offline, and the top-level help lists
+`contextualize` as "run/reconcile one bounded named whole-parent
+annotation job over the explicitly selected trusted declaration
+(fixed content-free machine receipt)".
+
+The subcommand's offline help is `raggedized contextualize --help`.
+
+**What one invocation runs.** One bounded named whole-parent v2 job.
+The section annotation is already available through the bound v3
+components documented above; the public explicit section command
+selection is a separate dependent scope.
+Under one monotonic end established at command entry from the
+deadline and used through every phase without being extended or
+reset, the command admits the declaration and the prepared plan,
+captures the bounded regular config and validates the typed
+configuration, selects the declared route mode (gateway or direct)
+over the actual admitted configuration with its exact JSON-capable
+nominal identity and the selected route's actual output reserve
+retained — preparation spends no allowance and observes no transport,
+and direct selection applies only under its actual admitted configured
+private offline diagnostic profile — then admits the verified bundle,
+rebuilds the trusted command, opens the explicit writable output
+store and runs the owned resume. The declared output destination must
+not select the original or the bundle root and the journal root stays
+disjoint from all three, admitted as actual pre-existing directories
+with pairwise distinct real identities before any owner opens — an
+exact match or an alias of an existing root identity is refused
+independently of path string identity — and the source owners stay
+read-only with the output store and the journal separate. The
+declared transport budget stays positive (one to
+sixteen) in every mode, because the selected client requires a
+positive dispatch budget. No implicit plan creation, fallback, retry
+or config discovery exists in the entry, and the actual first
+non-ordinary interruption (body or release) keeps its identity
+through later ordinary or non-ordinary release faults.
+
+**Fixed observed outcomes.**
+
+- **One-call dispatch.** A successful fresh dispatch is one call,
+  with at most one adapter invocation for the allowance overall; the
+  accepted result publishes the exact owned artifact and the terminal
+  COMPLETE is bound to the retained verified locator, the distinct
+  durable state of a verified accepted publication.
+- **Zero adapter allowance.** A fresh job with the zero allowance
+  stays retained under the inspect path: no attempt and no transport
+  invocation, still under the positive declared transport budget.
+- **Verified reuse.** A COMPLETE state with verified durable evidence
+  re-verifies the same durable locator with NO new transport
+  invocation, and the receipt prints the same verified locator: a
+  fresh process observes the same container and the recording gateway
+  observes nothing, and the receipt does not emit the accepted
+  annotation record.
+- **Retained and uncertain work.** A retained result (a terminal
+  rejected job with `container_id` null) and a verified accepted
+  publication are different durable states; a rejected result and an
+  unknown completion are retained and never silently dispatched again
+  — the owned entry provides no retry (ARCHITECTURE 21.1).
+
+**Fixed machine receipt and exit meanings.** Every complete or
+honestly retained observation prints the one fixed content-free
+machine receipt on stdout: `outcome` (complete or retained),
+`resume_path` (the verified dispatch, reuse, repair or inspect path),
+`durable_status` (the exact durable state after the operation),
+`job_id`, `container_id` (the verified held locator only, null
+otherwise), `adapter_invocations` (zero or one),
+`actual_model_executions` (always `unavailable`), `usage` (the
+observed optional input, output, prefill and cache-hit counters with
+genuinely unavailable values null, never invented as zero, or null
+where no usage was observed), `outer_end_expired`, `cleanup` (the
+genuine observed release state — `clean`, `pending`, or null where
+unobserved, never invented as `clean`) and `boundary`
+(the selected client's safe transport categories — attempted template
+work, attempted model calls, definite pre-dispatch failures, known
+responses, ambiguous dispatches and remaining dispatches — or null
+where none was observed). No network URL, path, source, supplied
+reference bytes, exception message or response text enters the
+receipt.
+
+The fixed exit meanings: 0 for the receipt over the durable
+observation (complete or honestly retained); 1 for one fixed coarse
+refusal line on stderr — `contextualize refused: <code>` with the
+closed status vocabulary declaration, config, output, route,
+deadline, bundle, rebuild, store, resume, optionally annotated with
+the observed cleanup state — and 2 for a parser-boundary argument
+refusal with no work. The fixed issue exit retains an available
+verified receipt when the output or read-owner release reports a
+fault, or the end is observed expired at the final read or across the
+normal owned release: the intact receipt stays in stdout with the
+available route and usage facts and the genuine cleanup state,
+together with the fixed issue line.
 
 ## Verification
 
@@ -508,7 +629,10 @@ sibling slices, all under `tests/integration/`:
 `test_contextualization_owned_dispatch.py`,
 `test_contextualization_owned_reuse.py` and
 `test_contextualization_owned_resume.py`. The two command components
-are cited at their exact source commits above. All evidence is
+are cited at their exact source commits above, and the reviewed
+operator command's owned CLI witness
+(`tests/integration/test_contextualize_cli.py`) is cited at its exact
+source commit in the operator section. All evidence is
 synthetic and offline: no external network, product services, real
 keys, GPU or model downloads.
 

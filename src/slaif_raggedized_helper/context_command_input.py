@@ -63,6 +63,34 @@ non-ordinary interruption (the ``BaseException`` subclasses, including
 the test sentinels) keeps its identity unchanged, preserving the
 reader's established boundaries, and the failure paths release the
 loader-owned transient inputs from the retained frames.
+Section entry.  ``load_section_command_input`` is the separate explicit
+section command input admission alongside the established whole-parent
+entry: the same bounded named-file reader under the caller's one
+original exact finite float monotonic end, a bounded versioned strict
+JSON schema 2 declaration that carries the exact construction
+``section_plus_references`` and the plan's section-view fingerprint
+(the distinct prefixed section-view namespace; the bare stored bundle
+selector stays the separate container namespace), the shipped v3
+section plan and JobSpec admission (``jobs.make_section_spec``), and
+the initial section entry checks: the actual caller's expected job
+identity, the plan's one exact target (matching the declared target
+identity), the prepare purpose and the matching declared current
+policy and runtime.  The two entries admit their own strict wire
+versions with no fallback across construction versions: a schema 1
+declaration or a v2 plan refuses at the section entry, and a schema 2
+declaration or a v3 plan refuses at the whole-parent entry; no parent
+view field is used for section identity.  The two entries share the
+strict declaration admission, the nominal field admission, the
+entry checks and the original-end read lifecycle through
+entry-selected exact validators, spec parsers, plan parsers and
+result records, with no request-driven fallback.  The v3 grammar and
+JobSpec bind the revision, extraction and explicit section mode into
+the job identity.  The returned ``SectionCommandInput`` is one closed
+immutable typed record holding the exact admitted raw v3 plan bytes,
+the exact job and the original end, suitable for consumption by the
+separate v3 builder or command; actual reconstruction and current
+ownership remain the verified bundle and owning worker's
+responsibility.
 """
 
 import json
@@ -77,12 +105,25 @@ from . import provenance_records as p
 from .private_policy_capture import _root_path_ok
 from .qualification.parity_io import _depth_check
 
-__all__ = ("CommandInput", "CommandInputError", "load_command_input")
+__all__ = (
+    "CommandInput",
+    "CommandInputError",
+    "SectionCommandInput",
+    "load_command_input",
+    "load_section_command_input",
+)
 
 _MESSAGE = "contextualize command input refused"
 
 _SCHEMA = 1
+_SECTION_SCHEMA = 2
 _MODES = frozenset(("gateway", "direct"))
+_SECTION_CONSTRUCTION = "section_plus_references"
+_SECTION_TOP_KEYS = frozenset((
+    "schema", "mode", "construction", "config", "paths", "bundle",
+    "section_view_fingerprint", "target", "grants", "restrictions",
+    "policy", "runtime", "adapter_allowance", "transport_allowance",
+))
 #: The actual stored bundle identity: the bare 64-character lowercase
 #: hex container selector, exactly as the verified bundle loader and
 #: the derived container store admit it.  A prefixed parent-view
@@ -142,6 +183,28 @@ class _CommandDeclaration:
 
 
 @dataclass(frozen=True, repr=False, slots=True)
+class _SectionCommandDeclaration:
+    """One admitted schema 2 explicit section declaration (private)."""
+
+    mode: str
+    config: str
+    original: str
+    bundle: str
+    output: str
+    journal: str
+    plan_path: str
+    bundle_id: str
+    section_view_fingerprint: str
+    target_identity: str
+    grants: "p.Grants"
+    restrictions: "p.Restrictions | None"
+    policy: str
+    runtime: "str | None"
+    adapter_allowance: int
+    transport_allowance: int
+
+
+@dataclass(frozen=True, repr=False, slots=True)
 class CommandInput:
     """One closed immutable typed pre-admitted whole-parent command input.
 
@@ -176,6 +239,50 @@ class CommandInput:
     plan_path: str
     bundle_id: str
     parent_view_fingerprint: str
+    target_identity: str
+    grants: "p.Grants"
+    restrictions: "p.Restrictions | None"
+    policy: str
+    runtime: "str | None"
+    adapter_allowance: int
+    transport_allowance: int
+    plan_bytes: bytes
+    job_id: str
+    end: float
+
+
+@dataclass(frozen=True, repr=False, slots=True)
+class SectionCommandInput:
+    """One closed immutable typed pre-admitted section command input.
+
+    The schema 2 section counterpart of ``CommandInput``: the same
+    bounded references without a verified file or ownership claim,
+    where ``bundle_id`` is the actual stored bundle identity, the bare
+    64-character lowercase hex container selector, kept separate from
+    the prefixed ``section_view_fingerprint`` that the v3 section plan
+    binds as its declared section view; ``target_identity`` is the one
+    exact target chunk identity matched against the plan; ``grants``
+    and ``restrictions`` are the exact existing nominal provenance
+    records; ``policy`` and ``runtime`` are the declared current
+    declarations, matched against the bound plan; ``adapter_allowance``
+    is the explicit zero-or-one adapter allowance and
+    ``transport_allowance`` the one-to-sixteen transport allowance.
+    ``plan_bytes`` is the actual admitted raw v3 plan bytes preserved
+    for the separate v3 builder or command, ``job_id`` the admitted
+    job identity, and ``end`` the original absolute monotonic end that
+    still binds the scope.  No service authority or source rights are
+    conferred by this record.
+    """
+
+    mode: str
+    config: str
+    original: str
+    bundle: str
+    output: str
+    journal: str
+    plan_path: str
+    bundle_id: str
+    section_view_fingerprint: str
     target_identity: str
     grants: "p.Grants"
     restrictions: "p.Restrictions | None"
@@ -244,22 +351,19 @@ def _admit_restrictions(value):
         raise ValueError from None
 
 
-def _validate_declaration(root):
-    """Apply the exact minimal strict contextualize declaration schema.
+def _validate_declared_common(root, view_key):
+    """Shared nominal field admission over the exact admitted declaration.
 
-    Only the actual next command inputs: the gateway/direct mode and
-    config path, the pinned original/bundle/output/journal locations,
-    the actual stored bundle identity (the bare container selector),
-    the plan's parent-view fingerprint, the target identity, the one
-    prepared plan file, the supplied typed grants and restrictions,
-    the current policy/runtime declarations and the explicit
-    zero-or-one adapter allowance plus the one-to-sixteen transport
-    allowance.
+    The entry-selected exact key set, schema and (for the section
+    entry) construction are applied by the entry validators; the
+    shared admission is the gateway/direct mode and config path, the
+    pinned original/bundle/output/journal locations, the actual
+    stored bundle identity (the bare container selector), the entry
+    view fingerprint (the declared view for the admitted plan), the
+    target identity, the supplied typed grants and restrictions, the
+    current policy/runtime declarations and the explicit zero-or-one
+    adapter allowance plus the one-to-sixteen transport allowance.
     """
-    if type(root) is not dict or frozenset(root) != _TOP_KEYS:
-        raise ValueError
-    if type(root["schema"]) is not int or root["schema"] != _SCHEMA:
-        raise ValueError
     mode = root["mode"]
     if type(mode) is not str or mode not in _MODES:
         raise ValueError
@@ -273,7 +377,7 @@ def _validate_declaration(root):
             raise ValueError
     if type(root["bundle"]) is not str or _BUNDLE_ID.fullmatch(root["bundle"]) is None:
         raise ValueError
-    for key in ("parent_view_fingerprint", "target", "policy"):
+    for key in (view_key, "target", "policy"):
         if not _digest(root[key]):
             raise ValueError
     runtime = root["runtime"]
@@ -292,7 +396,7 @@ def _validate_declaration(root):
         <= _MAX_TRANSPORT_ALLOWANCE
     ):
         raise ValueError
-    return _CommandDeclaration(
+    return (
         mode,
         root["config"],
         paths["original"],
@@ -301,7 +405,7 @@ def _validate_declaration(root):
         paths["journal"],
         paths["plan"],
         root["bundle"],
-        root["parent_view_fingerprint"],
+        root[view_key],
         root["target"],
         grants,
         restrictions,
@@ -312,15 +416,62 @@ def _validate_declaration(root):
     )
 
 
-def _admit_declaration(raw):
+def _validate_declaration(root):
+    """Apply the exact minimal strict contextualize declaration schema.
+
+    Only the actual next command inputs: the gateway/direct mode and
+    config path, the pinned original/bundle/output/journal locations,
+    the actual stored bundle identity (the bare container selector),
+    the plan's parent-view fingerprint, the target identity, the one
+    prepared plan file, the supplied typed grants and restrictions,
+    the current policy/runtime declarations and the explicit
+    zero-or-one adapter allowance plus the one-to-sixteen transport
+    allowance.
+    """
+    if type(root) is not dict or frozenset(root) != _TOP_KEYS:
+        raise ValueError
+    if type(root["schema"]) is not int or root["schema"] != _SCHEMA:
+        raise ValueError
+    return _CommandDeclaration(
+        *_validate_declared_common(root, "parent_view_fingerprint")
+    )
+
+
+def _validate_section_declaration(root):
+    """Apply the exact schema 2 explicit section declaration schema.
+
+    The exact schema 2 and the exact construction
+    ``section_plus_references`` select the explicit section
+    construction; a schema 1 declaration, any other construction, an
+    extra or missing key, or a parent view field in place of the
+    section view all refuse.  The shared nominal field admission then
+    applies over the identical declared fields with the entry view
+    key ``section_view_fingerprint`` (the prefixed section-view
+    namespace, never a parent view field).
+    """
+    if type(root) is not dict or frozenset(root) != _SECTION_TOP_KEYS:
+        raise ValueError
+    if type(root["schema"]) is not int or root["schema"] != _SECTION_SCHEMA:
+        raise ValueError
+    if root["construction"] != _SECTION_CONSTRUCTION:
+        raise ValueError
+    return _SectionCommandDeclaration(
+        *_validate_declared_common(root, "section_view_fingerprint")
+    )
+
+
+def _admit_declared_bytes(raw, validate_declaration):
     """Pure strict admission of the exact declaration bytes.
 
     The bounded byte envelope, the strict UTF-8 decode, the existing
     quote-aware depth check, the strict JSON decoder with the exact
     pre-conversion bounded hooks (duplicate-decoded-key rejection,
     bounded integer tokens, no float tokens, no nonstandard constants)
-    and the exact schema all hold inside the one fixed refusal
-    boundary; ``BaseException`` subclasses propagate unchanged.
+    and the entry-selected exact declaration schema all hold inside
+    the one fixed refusal boundary; ``BaseException`` subclasses
+    propagate unchanged.  The entry points select the exact validator
+    by parameter; there is no request-driven fallback between
+    construction versions.
     """
     declaration = None
     try:
@@ -335,7 +486,7 @@ def _admit_declaration(raw):
             parse_float=_float_token,
             parse_constant=_constant_token,
         )
-        declaration = _validate_declaration(root)
+        declaration = validate_declaration(root)
         return declaration
     except Exception:
         declaration = None
@@ -357,15 +508,30 @@ def _check_end(end):
         raise CommandInputError() from None
 
 
-def _admit_plan_entry(spec, plan_raw, expected_job_id, declaration):
-    """The initial whole-parent entry checks over the admitted plan.
+def _admit_plan_entry(
+    spec,
+    plan_raw,
+    expected_job_id,
+    *,
+    view_ref,
+    target_identity,
+    policy,
+    runtime,
+    plan_parse,
+):
+    """The shared initial entry checks over the admitted plan.
 
     The actual caller's expected job identity, the plan's one exact
     target matching the declared target identity, the prepare
-    purpose, the declared parent-view fingerprint matching the
-    plan's parent view, and the matching declared current policy and
-    runtime.  A wrong job, target, purpose or scope declaration
-    refuses; the real bundle and the owning worker later
+    purpose, the declared view fingerprint matching the plan's
+    declared view (for the whole-parent entry the plan's parent
+    view; for the section entry the distinct prefixed section view -
+    the stored bundle identity stays the separate container
+    namespace and is not checked against the plan here), and the
+    matching declared current policy and runtime.  The entry point
+    selects the exact shipped plan re-admission (the v2 whole-parent
+    or the v3 section grammar); a wrong job, target, purpose or scope
+    declaration refuses; the real bundle and the owning worker later
     authenticate the actual source, scope and exact constructed
     request before any journal or model activity.
     """
@@ -373,32 +539,90 @@ def _admit_plan_entry(spec, plan_raw, expected_job_id, declaration):
         raise CommandInputError() from None
     if spec.job_id != expected_job_id:
         raise CommandInputError() from None
-    # The shipped v2 plan admission returns the exact validated plan
-    # object for the target and scope fields (make_spec already ran it
-    # over the same bytes; this is the same pure admission).
+    # The shipped plan admission returns the exact validated plan
+    # object for the target and view fields (the entry's spec parser
+    # already ran it over the same bytes; this is the same pure
+    # admission).
     try:
-        plan = jobs._plan(plan_raw)
+        plan = plan_parse(plan_raw)
     except Exception:
         raise CommandInputError() from None
     targets = plan["targets"]
     if len(targets) != 1:
         raise CommandInputError() from None
-    if targets[0]["chunk_id"] != declaration.target_identity:
+    if targets[0]["chunk_id"] != target_identity:
         raise CommandInputError() from None
-    # The declared parent-view fingerprint is the plan's parent
-    # view; the stored bundle identity is the separate container
-    # namespace and is not checked against the plan here.
-    if spec.inputs[0].ref != declaration.parent_view_fingerprint:
+    if spec.inputs[0].ref != view_ref:
         raise CommandInputError() from None
-    if spec.configuration.policy != declaration.policy:
+    if spec.configuration.policy != policy:
         raise CommandInputError() from None
-    if spec.configuration.runtime != declaration.runtime:
+    if spec.configuration.runtime != runtime:
         raise CommandInputError() from None
     return plan
 
 
-def load_command_input(declaration_path, expected_job_id, end):
-    """Load the bounded trusted whole-parent command input.
+def _command_input_result(declaration, plan_raw, spec, end):
+    """The closed immutable whole-parent result record."""
+    return CommandInput(
+        declaration.mode,
+        declaration.config,
+        declaration.original,
+        declaration.bundle,
+        declaration.output,
+        declaration.journal,
+        declaration.plan_path,
+        declaration.bundle_id,
+        declaration.parent_view_fingerprint,
+        declaration.target_identity,
+        declaration.grants,
+        declaration.restrictions,
+        declaration.policy,
+        declaration.runtime,
+        declaration.adapter_allowance,
+        declaration.transport_allowance,
+        plan_raw,
+        spec.job_id,
+        end,
+    )
+
+
+def _section_command_input_result(declaration, plan_raw, spec, end):
+    """The closed immutable section result record."""
+    return SectionCommandInput(
+        declaration.mode,
+        declaration.config,
+        declaration.original,
+        declaration.bundle,
+        declaration.output,
+        declaration.journal,
+        declaration.plan_path,
+        declaration.bundle_id,
+        declaration.section_view_fingerprint,
+        declaration.target_identity,
+        declaration.grants,
+        declaration.restrictions,
+        declaration.policy,
+        declaration.runtime,
+        declaration.adapter_allowance,
+        declaration.transport_allowance,
+        plan_raw,
+        spec.job_id,
+        end,
+    )
+
+
+def _load_command_input_common(
+    declaration_path,
+    expected_job_id,
+    end,
+    *,
+    validate_declaration,
+    spec_parse,
+    plan_parse,
+    view_field,
+    build_result,
+):
+    """The shared bounded trusted command input loading lifecycle.
 
     The operator-selected declaration path, the actual caller's
     expected job identity and the one original exact finite float
@@ -407,10 +631,13 @@ def load_command_input(declaration_path, expected_job_id, end):
     only on the successful path, the declaration's one prepared plan
     file under the identical original end; the strict declaration
     admission happens exactly once and supplies the plan path, the
-    shipped v2 whole-parent plan and JobSpec admission admits the
-    exact plan bytes, and the initial whole-parent entry checks match
-    the expected job, the one exact target, the prepare purpose and
-    the declared current declarations.  The identical original end is
+    entry-selected shipped plan and JobSpec admission admits the
+    exact plan bytes, and the initial entry checks match the expected
+    job, the one exact target, the prepare purpose, the declared view
+    and the declared current declarations.  The entry-selected exact
+    validator, spec parser, plan parser, view field and result record
+    are fixed by the entry point; there is no request-driven fallback
+    between construction versions.  The identical original end is
     observed after every actual phase and before the usable return,
     with no implicit deadline reset or startup.  No store, journal,
     transport, generator or policy writer is opened here.  Every
@@ -442,7 +669,7 @@ def load_command_input(declaration_path, expected_job_id, end):
         except Exception:
             raise CommandInputError() from None
         _check_end(end)
-        declaration = _admit_declaration(declaration_raw)
+        declaration = _admit_declared_bytes(declaration_raw, validate_declaration)
         # The identical original end is observed after the actual
         # declaration parse, before the plan reader invocation, so an
         # invalid declaration leaves zero plan file observations.
@@ -454,35 +681,24 @@ def load_command_input(declaration_path, expected_job_id, end):
         except Exception:
             raise CommandInputError() from None
         _check_end(end)
-        # Phase 3: the shipped v2 whole-parent plan and JobSpec
-        # admission, and the initial whole-parent entry checks.
+        # Phase 3: the entry-selected shipped plan and JobSpec
+        # admission, and the initial entry checks.
         try:
-            spec = jobs.make_spec(plan_raw)
+            spec = spec_parse(plan_raw)
         except jobs.JobError:
             raise CommandInputError() from None
         _check_end(end)
-        _admit_plan_entry(spec, plan_raw, expected_job_id, declaration)
-        result = CommandInput(
-            declaration.mode,
-            declaration.config,
-            declaration.original,
-            declaration.bundle,
-            declaration.output,
-            declaration.journal,
-            declaration.plan_path,
-            declaration.bundle_id,
-            declaration.parent_view_fingerprint,
-            declaration.target_identity,
-            declaration.grants,
-            declaration.restrictions,
-            declaration.policy,
-            declaration.runtime,
-            declaration.adapter_allowance,
-            declaration.transport_allowance,
+        _admit_plan_entry(
+            spec,
             plan_raw,
-            spec.job_id,
-            end,
+            expected_job_id,
+            view_ref=getattr(declaration, view_field),
+            target_identity=declaration.target_identity,
+            policy=declaration.policy,
+            runtime=declaration.runtime,
+            plan_parse=plan_parse,
         )
+        result = build_result(declaration, plan_raw, spec, end)
         _check_end(end)
         return result
     except BaseException:
@@ -495,3 +711,77 @@ def load_command_input(declaration_path, expected_job_id, end):
         spec = None
         result = None
         raise
+
+
+def load_command_input(declaration_path, expected_job_id, end):
+    """Load the bounded trusted whole-parent command input.
+
+    The operator-selected declaration path, the actual caller's
+    expected job identity and the one original exact finite float
+    monotonic end are validated before any file work.  The genuine
+    bounded named-file reader acquires the declaration and, once and
+    only on the successful path, the declaration's one prepared plan
+    file under the identical original end; the strict declaration
+    admission happens exactly once and supplies the plan path, the
+    shipped v2 whole-parent plan and JobSpec admission admits the
+    exact plan bytes, and the initial whole-parent entry checks match
+    the expected job, the one exact target, the prepare purpose and
+    the declared current declarations.  The identical original end is
+    observed after every actual phase and before the usable return,
+    with no implicit deadline reset or startup.  No store, journal,
+    transport, generator or policy writer is opened here.  Every
+    ordinary refusal normalizes to the one fixed content-free
+    refusal with explicit cause and context suppression; the actual
+    first non-ordinary interruption keeps its identity unchanged; the
+    failure paths release the loader-owned transient inputs from the
+    retained frames.
+    """
+
+    return _load_command_input_common(
+        declaration_path,
+        expected_job_id,
+        end,
+        validate_declaration=_validate_declaration,
+        spec_parse=jobs.make_spec,
+        plan_parse=jobs._plan,
+        view_field="parent_view_fingerprint",
+        build_result=_command_input_result,
+    )
+
+
+def load_section_command_input(declaration_path, expected_job_id, end):
+    """Load the bounded trusted explicit section command input.
+
+    The operator-selected schema 2 section declaration path, the
+    actual caller's expected job identity and the one original exact
+    finite float monotonic end are validated before any file work.
+    The genuine bounded named-file reader acquires the declaration
+    and, once and only on the successful path, the declaration's one
+    prepared plan file under the identical original end; the strict
+    schema 2 section declaration admission happens exactly once and
+    supplies the plan path, the shipped v3 section plan and JobSpec
+    admission admits the exact plan bytes, and the initial section
+    entry checks match the expected job, the one exact target, the
+    prepare purpose and the declared current declarations.  A schema
+    1 declaration, any other construction or a v2 plan refuses here
+    with no fallback across construction versions.  The identical
+    original end is observed after every actual phase and before the
+    usable return, with no implicit deadline reset or startup.  No
+    store, journal, transport, generator or policy writer is opened
+    here.  Every ordinary refusal normalizes to the one fixed
+    content-free refusal with explicit cause and context suppression;
+    the actual first non-ordinary interruption keeps its identity
+    unchanged; the failure paths release the loader-owned transient
+    inputs from the retained frames.
+    """
+
+    return _load_command_input_common(
+        declaration_path,
+        expected_job_id,
+        end,
+        validate_declaration=_validate_section_declaration,
+        spec_parse=jobs.make_section_spec,
+        plan_parse=jobs._section_plan,
+        view_field="section_view_fingerprint",
+        build_result=_section_command_input_result,
+    )

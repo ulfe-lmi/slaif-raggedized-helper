@@ -1,13 +1,16 @@
-"""Trusted whole-parent command reconstruction (010).
+"""Trusted whole-parent and v3 section command reconstruction (010).
 
-Order PAR-010-CONTEXTUALIZE-COMMAND-BUILDER-A.  The production
-reconstruction between the separately owned command input/route and the
-resume owners: from an already verified one-target
+Orders PAR-010-CONTEXTUALIZE-COMMAND-BUILDER-A and
+PAR-010-SECTION-COMMAND-BUILDER-A.  The production reconstruction
+between the separately owned command input/route and the resume owners:
+from an already verified one-target
 :class:`.context_bundle_inputs.BundleInputs`, the selected route's
 nominal :class:`~slaif_raggedized_helper.schema.ModelIdentity`, the exact
-v2 one-target plan bytes, the explicitly declared current policy and
-optional runtime, the selected route's actual output reserve and the
-same caller monotonic end, rebuild the real whole-parent
+v3 one-target section plan bytes for the explicit section entry or the
+exact v2 one-target plan bytes for the established whole-parent entry,
+the explicitly declared current policy and optional runtime, the selected
+route's actual output reserve and the same caller monotonic end, rebuild
+the real
 :class:`.context_generation.ParentRequestBuilder` and prove it through the
 existing pure worker admission.
 
@@ -18,10 +21,13 @@ existing pure worker admission.
   client's), and the annotation template and instruction are the
   shipped versioned constants.  No raw instruction, model capabilities,
   scope or target content is sourced from the plan;
-- the command requires the v2 whole-parent wire, the prepare purpose,
+- each entry requires its own strict wire, the prepare purpose,
   exactly one target, the exact selected identity, the existing trusted
   template ID and instruction digest, and the plan's nominal sampling
-  to be supported and within the route's actual output reserve;
+  to be supported and within the route's actual output reserve: the
+  whole-parent entry admits the v2 whole-parent wire only and the
+  section entry the strict v3 section wire only, so a shape cannot
+  become another mode on refusal;
 - the shared pure worker admission
   (:func:`.context_worker._admit`) compares every rebuilt plan byte and
   the actual :class:`~slaif_raggedized_helper.jobs` JobSpec identity over
@@ -35,8 +41,7 @@ existing pure worker admission.
   and recheck.  No config, file, store, journal or transport activity
   happens here, and a refusal provisions no owner and produces no request
   for dispatch;
-- the v3 section handling and the CLI orchestration stay outside this
-  scope.
+- the CLI orchestration stays outside this scope.
 """
 
 from __future__ import annotations
@@ -60,7 +65,7 @@ from .context_generation import (
 from .context_job_plan import JobPlanError
 from .schema import ModelIdentity
 
-__all__ = ["CommandBuilderError", "rebuild_command"]
+__all__ = ["CommandBuilderError", "rebuild_command", "rebuild_section_command"]
 
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _INSTRUCTION_SHA256 = (
@@ -128,6 +133,62 @@ def rebuild_command(
         raise
 
 
+def rebuild_section_command(
+    bundle: object,
+    plan_bytes: object,
+    *,
+    model: object,
+    policy: object,
+    runtime: object,
+    output_reserve: object,
+    end: object,
+    clock=time.monotonic,
+) -> ParentRequestBuilder:
+    """Rebuild and admit the real v3 section command for one verified bundle.
+
+    ``bundle`` is the already verified one-target
+    :class:`.context_bundle_inputs.BundleInputs`; ``plan_bytes`` the exact
+    admitted v3 one-target section plan; ``model`` the selected route's
+    nominal identity from the prepared client; ``policy`` and the optional
+    ``runtime`` the explicitly declared current dependencies;
+    ``output_reserve`` the selected route's actual output reserve and
+    ``end`` the same caller monotonic end.  The explicit section
+    invocation admits only the strict v3 section wire for one prepare
+    target in the actual section-plus-references mode; the established
+    whole-parent entry stays v2-only, and a shape cannot become another
+    mode on refusal.  Returns the admitted typed builder for the existing
+    owner to re-use and recheck, or raises the fixed content-free
+    :class:`CommandBuilderError`; the actual first non-ordinary
+    interruption is preserved with its identity.
+    """
+    try:
+        return _rebuild(
+            bundle,
+            plan_bytes,
+            model,
+            policy,
+            runtime,
+            output_reserve,
+            end,
+            clock,
+            plan_parse=jobs._section_plan,
+        )
+    except BaseException as error:
+        if not isinstance(error, Exception):
+            raise
+        if isinstance(error, CommandBuilderError):
+            raise
+        if isinstance(error, cw.ContextWorkerError):
+            raise CommandBuilderError(error.code) from None
+        if isinstance(error, ContextualizationError):
+            raise CommandBuilderError("request") from None
+        if isinstance(error, JobPlanError):
+            raise CommandBuilderError("plan") from None
+        if isinstance(error, jobs.JobError):
+            raise CommandBuilderError("plan") from None
+        raise
+
+
 def _rebuild(
     bundle,
     plan_bytes,
@@ -137,6 +198,7 @@ def _rebuild(
     output_reserve,
     end,
     clock,
+    plan_parse=jobs._plan,
 ) -> ParentRequestBuilder:
     # Fixed boundary: the exact trusted types and declarations before
     # anything else.
@@ -156,10 +218,10 @@ def _rebuild(
     if not clock() < end:
         raise CommandBuilderError("expired")
     # The admitted plan data: the nominal declarations only, read through
-    # the existing strict v2 plan validation, never a second permissive
-    # grammar.
+    # the entry's existing strict plan validation, never a second
+    # permissive grammar.
     try:
-        supplied = jobs._plan(plan_bytes)
+        supplied = plan_parse(plan_bytes)
     except Exception:
         raise CommandBuilderError("plan") from None
     if (
