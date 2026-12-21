@@ -1,0 +1,118 @@
+{
+  "identifier": "010-d",
+  "PR": 12,
+  "base": "a631df396e26c29706e71ed68ba0d0c95d81deb5",
+  "main": "bc927a5f65cb78946fc1a5be8754683d7db4fa98",
+  "donors": {
+    "plan": {
+      "base": "dc464d03d08c7a8495c4ed180ecffcd4db5add14",
+      "implementation": "fae46732fec097390411ae61a73a2056fce5c7bc",
+      "report": "95f6d4e92fe27f47f5126a60664dae05261fb149",
+      "report_sha256": "c1bc90e7ca53f7536da85e0f0cc5a8197127385e7860d418f375dd07c36e11f0",
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-job-plan-parity-local-resolution.json",
+        "sha256": "fae3ae2293bd403322761f9ab25dd9bad079f3e4ec347710fccc9c6310b6c169",
+        "bytes": 2416
+      }
+    },
+    "section": {
+      "base": "a631df396e26c29706e71ed68ba0d0c95d81deb5",
+      "implementation": "71919f14c4c822c49dafcef999f52fbabb004c21",
+      "report": "4fa42f9aac2bfbb2a5c1bdd396e4a416c945e4de",
+      "report_sha256": "1d2c084e2d778024f7ca6ca8c76685e3463e592b25dd40bc9888d46ae418cb28",
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-section-selection-local-resolution.json",
+        "sha256": "aed31c63ed3bb3d2b63e6898b3c31b13664400ba00bc156ecb98702fc7b8426c",
+        "bytes": 1849
+      }
+    }
+  },
+  "objects": {
+    "src/slaif_raggedized_helper/context_job_plan.py": {
+      "donor_report": "95f6d4e92fe27f47f5126a60664dae05261fb149",
+      "blob": "2027aff804c0805d6d7316b9050936bf97195672",
+      "sha256": "8faa14df536529420ab00e8fa7c51a03756a039faf583f9e32673c513371ea52",
+      "bytes": 10637,
+      "preimage": "ABSENT"
+    },
+    "src/slaif_raggedized_helper/jobs.py": {
+      "donor_report": "95f6d4e92fe27f47f5126a60664dae05261fb149",
+      "blob": "cec48734210fa81b193adbd637d7a400086f9a5d",
+      "sha256": "7ea525c92c424983c885b29054841a620d5642aeedcbcb5018206a0b68c556ea",
+      "bytes": 45608,
+      "preimage": {
+        "blob": "e59e37795d3140949149e794f43193254218a22d",
+        "sha256": "6077f7a8b5c21c4f0711f73f3830461230662e1bd97aec2e7e5a2a924a03e73a",
+        "bytes": 45341
+      }
+    },
+    "tests/integration/test_contextualization_job_plan.py": {
+      "donor_report": "95f6d4e92fe27f47f5126a60664dae05261fb149",
+      "blob": "c34bab6ad31dd40bd22d6665affc52d0274f33a5",
+      "sha256": "60793ee1537067cdcbff50cc3c61fca50b880812f403aca70f3fb84be563f8ef",
+      "bytes": 20124,
+      "preimage": "ABSENT"
+    },
+    "tests/unit/test_contextualization_jobs.py": {
+      "donor_report": "95f6d4e92fe27f47f5126a60664dae05261fb149",
+      "blob": "f734fbc95ddaa2c51984cd65cdfd65eb1f5e9f3d",
+      "sha256": "1ad127eafd928e3eee37cdd3170c6ba806581058eae8cc07be1933beb365e8c6",
+      "bytes": 42796,
+      "preimage": {
+        "blob": "fe17f93866d76e04030a465ded7fbd182fc5e3a1",
+        "sha256": "937245954b5433e2e7574ef2ff6ab12410291f7cf92e9ec26da926622bd81593",
+        "bytes": 42633
+      }
+    },
+    "src/slaif_raggedized_helper/context_sections.py": {
+      "donor_report": "4fa42f9aac2bfbb2a5c1bdd396e4a416c945e4de",
+      "blob": "5a013f32a0c34b28a8b0195b4b7fedd904ec8680",
+      "sha256": "6ff10a67fe67682d24dbe3105d7ac90009a6bbc8e42f6dc8301fe9e2cb5d1910",
+      "bytes": 11828,
+      "preimage": "ABSENT"
+    },
+    "tests/integration/test_contextualization_section_selection.py": {
+      "donor_report": "4fa42f9aac2bfbb2a5c1bdd396e4a416c945e4de",
+      "blob": "70d4fd997adc8151b9ab8d3204d77baf0b7ad18f",
+      "sha256": "f96e5ecbab07e00a3ca4810c5edcd173d5e71e9ae7b0d21cad22af74aa62bae8",
+      "bytes": 29220,
+      "preimage": "ABSENT"
+    }
+  },
+  "preview": {
+    "path": "audit/contextualization-order-preparation/Root-010-d-exact-preview.log",
+    "sha256": "95d11a361c51bb3e6957cc3c1ea1445bacc73eaca99356dc84d5e95f1b9acaaa",
+    "bytes": 1106
+  },
+  "node_inventories": {
+    "A": {
+      "count": 1520,
+      "sha256": "5832ea026e5ec29e54b16e22954ebb9d33f3606826dba0412cdb3e505f91d88f"
+    },
+    "B": {
+      "count": 2061,
+      "sha256": "56cd3fd02e358550e5b7c8994a0c18057ce61c08cf621e875a7f618188dc1f67"
+    },
+    "integration": {
+      "count": 1050,
+      "sha256": "4f29645dcdc218a885e86fe8e46aae8ca07121bc997f071e7e03f9d8793c792d"
+    }
+  },
+  "prior_resolution": {
+    "path": "workorders/010-d-prior-resolution.json",
+    "sha256": "59901c1cdc0676ffc93142399024e2a6945546dcd66f3d55cd471e1daec58b05",
+    "bytes": 1568
+  },
+  "parity_partial_disposition": {
+    "path": "audit/contextualization-order-preparation/Root-job-plan-binding-partial-resolution.json",
+    "sha256": "abb8067cb122c1e69588f3ca0b0f50db29c42b77f99968bd14a32664690c3544",
+    "bytes": 1163
+  },
+  "section_source_review": {
+    "path": "audit/contextualization-order-preparation/Root-section-inputs-resolution.json",
+    "sha256": "a6c1d2f5e13b2b97a0a0f4471ec57f45b4514ffb1140bb75553ba65cb5f76875",
+    "bytes": 1185
+  },
+  "scope": "Exact product object transfer only. Real dispatch, accepted payload publication and complete section-plus-references remain separately ordered.",
+  "DHA": "NONE"
+}
