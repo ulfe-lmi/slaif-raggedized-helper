@@ -321,7 +321,13 @@ def _plan(data):
 
 
 def _target_generation_fingerprint(plan, target):
-    """The exact per-target generation fingerprint of the canonical 010-a builder."""
+    """The exact per-target generation fingerprint of the canonical 010-a builder.
+
+    The stored v2 plan field carries the admitted tagged digest; the V1
+    generation payload binds it in the exact bare form the canonical
+    whole-parent request builder uses, so the derived digest is the
+    builder's actual value.
+    """
     return fingerprint(
         {
             "version": GENERATION_FINGERPRINT_VERSION,
@@ -333,7 +339,7 @@ def _target_generation_fingerprint(plan, target):
             "adapter": plan["adapter"],
             "model_revision": plan["model_revision"],
             "template_id": plan["template_id"],
-            "instruction_sha256": plan["instruction_sha256"],
+            "instruction_sha256": plan["instruction_sha256"].removeprefix("sha256:"),
             "temperature": float(plan["temperature"]),
             "top_p": float(plan["top_p"]) if plan["top_p"] is not None else None,
             "max_output_tokens": plan["max_output_tokens"],

@@ -57,7 +57,11 @@ def plan(**over):
 
 
 def canonical_generation_fp(pl, target):
-    """The exact per-target fingerprint of the canonical 010-a request builder."""
+    """The exact per-target fingerprint of the canonical 010-a request builder.
+
+    The V1 payload binds the bare instruction digest; the stored plan
+    field is admitted tagged and normalized to that bare form.
+    """
     return fingerprint(
         {
             "version": 1,
@@ -69,7 +73,7 @@ def canonical_generation_fp(pl, target):
             "adapter": pl["adapter"],
             "model_revision": pl["model_revision"],
             "template_id": pl["template_id"],
-            "instruction_sha256": pl["instruction_sha256"],
+            "instruction_sha256": pl["instruction_sha256"].removeprefix("sha256:"),
             "temperature": float(pl["temperature"]),
             "top_p": float(pl["top_p"]) if pl["top_p"] is not None else None,
             "max_output_tokens": pl["max_output_tokens"],
