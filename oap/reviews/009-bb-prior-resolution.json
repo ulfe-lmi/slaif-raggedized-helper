@@ -1,0 +1,81 @@
+{
+  "at": "2026-11-28T18:23:21.978298+00:00",
+  "identifier": "009-ba",
+  "PR": 11,
+  "main": "5a7b41cc512cf883b5b2cb92d87554b4d24e685b",
+  "head": "db144ade2d214b557cf61cb301938381012f0c0a",
+  "implementation": "8964416036d2d696f9cfdb910ed2ab4924abb6ea",
+  "run": 46173092893,
+  "attempt": 1,
+  "per_product": {
+    "ordered_units": [
+      1440,
+      1998
+    ],
+    "integrations": 1010
+  },
+  "decision": "ACCEPT_GOVERNANCE_SCOPE_CONTINUATION_ONLY_WITHHOLD_ORIGINALS_PRODUCT",
+  "scope": "Exact byte transfer, six governance objects, report-only topology and all five exact hosted jobs and ordered inventories verified. The actual original-store final boundary remains under corrective development on the isolated exact report base.",
+  "strongest_reason_to_hold_merge": "Independent bounded tests on the exact reported source observed successful existing-only originals setup after final root mode changed to 0750 and after one physically closed pending reservation. A related independent synthetic raw wrapper case also released a result despite retained pending state. Hosted tests pass their existing cases. These reproduced boundaries require correction and independently qualified receiving evidence before product acceptance.",
+  "next_scope": "Originals and adjacent raw directory final release repair now active in the isolated evaluate-originals-final lane; keep derived candidate held for analogous repair, and retain the independent fixed policy-end donor. Continue current numeric objective/PR.",
+  "evidence": [
+    {
+      "path": "audit/009-ba-check/Root-consumed-response-reconciliation.json",
+      "bytes": 1585,
+      "sha256": "a44767f5891be1221389ee7815a7472e89ec958485bf933df0610fd729b3f267"
+    },
+    {
+      "path": "audit/009-ba-check/Root-exact-commit.json",
+      "bytes": 1014,
+      "sha256": "c9458553962bfd4fcb7ab5812154dc46889e9cde47a8a5f7bbf8cc876328255a"
+    },
+    {
+      "path": "audit/009-ba-check/Root-terminal-pr.json",
+      "bytes": 1767,
+      "sha256": "4ca0159f97811742f028897dfd2edef7343967f20323f55c048e7a52201daee8"
+    },
+    {
+      "path": "audit/009-ba-check/Root-terminal-refs.txt",
+      "bytes": 137,
+      "sha256": "ea2c2b6b5bcfc1e6718b93c0fb9675268259c26896df8f00a494e71ad8df2a5d"
+    },
+    {
+      "path": "audit/009-ba-check/Root-terminal-run-api.json",
+      "bytes": 14833,
+      "sha256": "61ce1136a50ae836feebb0b3922b97b0a777e51b7787dd0852986c98602463a0"
+    },
+    {
+      "path": "audit/009-ba-check/Root-terminal-jobs-api.json",
+      "bytes": 18018,
+      "sha256": "57b64b5a906c90672be00c51e12a1b2ac988ce2ca80ecdba032618db215f5d78"
+    },
+    {
+      "path": "audit/009-ba-check/Root-terminal-required-jobs.json",
+      "bytes": 1237,
+      "sha256": "edcbf5a962c8d5dc4f3f89727e576fb2b9af0a529ba37fafe19c4991de74dc16"
+    },
+    {
+      "path": "audit/009-ba-check/Root-terminal-unit-inventory.json",
+      "bytes": 3359,
+      "sha256": "47717dc5f88892d5c6ca897bbc1a0fdcecc9a874c2a5d1da41820cd4851d9b5f"
+    },
+    {
+      "path": "audit/009-ba-check/Root-existing-store-refusal-gate.json",
+      "bytes": 2586,
+      "sha256": "fd4f2ee528bd7c083ffe0233bf165209157e7519314a810d5866c8f238e5955c"
+    },
+    {
+      "path": "audit/009-ba-check/Root-final-exact-observation.log",
+      "bytes": 122,
+      "sha256": "cd4767aa9020111c225a4900cc6405d9611c65c158a5f4a629a88dfc4b9e2ff5"
+    },
+    {
+      "path": "audit/009-ba-check/Root-raw-directory-release-finding.json",
+      "bytes": 1290,
+      "sha256": "c32586f04b29231f1e787f6a306ccfdb605f2c96d0104e543c313909e2703b06"
+    }
+  ],
+  "whole_009": "PARTIAL",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}

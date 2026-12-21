@@ -1,0 +1,90 @@
+{
+  "at": "2026-12-21T02:53:18.852195+00:00",
+  "identifier": "009-bj",
+  "PR": 11,
+  "main": "5a7b41cc512cf883b5b2cb92d87554b4d24e685b",
+  "head": "75a1f9a9060a2bf1b026bcd9dda3ce1b7f4cf698",
+  "base": "b15535be3df4cd6c129b0a25a69417943be39076",
+  "transcript": "2ed68e18584743e99eb87c57d48e5a6d47261a0f",
+  "implementation": "27586710bc69bead32078441aa12c52a93575f5e",
+  "report_sha256": "74224500d308a639b747809dfc146a9de6322d6c012b36952cd23170a2c6f1ef",
+  "run": 50713646250,
+  "attempt": 1,
+  "governance_paths": [
+    "oap/coding-instructions/AGENTS.md",
+    "oap/governance/CONTEXT-BUDGET.md",
+    "oap/governance/DISTILLATION-MAP.md",
+    "oap/governance/MANIFEST.json",
+    "oap/strategic-instructions/AGENTS.md"
+  ],
+  "decision": "ACCEPT_EXACT_RECEIVING_SCOPE_CONTINUATION_ONLY",
+  "scope": "Exact replacement law and synchronized governance source, measurement and distillation.",
+  "products": {
+    "ordered_units": [
+      1446,
+      2010
+    ],
+    "integration_pass_marks_each": 1016,
+    "ordered_mask_each": {
+      "A": 1,
+      "B": 0
+    }
+  },
+  "strongest_counterargument": "The hosted regression qualifies the governance refresh. The CPU session, resource ownership and named command still require the corresponding product evidence.",
+  "remaining": "Fixed session and resident owner, actual resource and named command composition, installed and representative gates remain open.",
+  "evidence": [
+    {
+      "path": "audit/009-bj-governance-refresh/Root-consumed-response-reconciliation.json",
+      "bytes": 972,
+      "sha256": "dfd42e270a57f8472fb96560ff3a791f5e4775c7a8f030c62f0549f5121f10bc"
+    },
+    {
+      "path": "audit/009-bj-governance-refresh/Root-exact-commit.json",
+      "bytes": 615,
+      "sha256": "1376ce2bcb075915ce6eeca0d4273c77eb4210115c59f010fb55734e07c46f27"
+    },
+    {
+      "path": "audit/009-bj-governance-refresh/Root-terminal-run-api.json",
+      "bytes": 15194,
+      "sha256": "6c628885c067291e9932c8852c5d6804ca4fa0aab64c9fcb41bfec0fbe6ce678"
+    },
+    {
+      "path": "audit/009-bj-governance-refresh/Root-terminal-jobs-api.json",
+      "bytes": 18018,
+      "sha256": "a69639a814ab238599b33f66652d155a997c1a7fac905dcd585e4dc22038f7a1"
+    },
+    {
+      "path": "audit/009-bj-governance-refresh/Root-terminal-required-jobs.json",
+      "bytes": 1263,
+      "sha256": "1feaa6099a96635cedb6f6c0cd55aa86f87952ae8d86e07a0626c83f4e1f9633"
+    },
+    {
+      "path": "audit/009-bj-governance-refresh/Root-terminal-unit-inventory.json",
+      "bytes": 3385,
+      "sha256": "33546f55b8a35371367a45e8f5a101dc81f42cf1db78a5fa2e18b61d4e0d17ea"
+    },
+    {
+      "path": "audit/009-bj-governance-refresh/Root-terminal-refs.txt",
+      "bytes": 196,
+      "sha256": "8ede18e03cc3de4644dd6c8cd0ae001504dd2b0dd1c652ae82629d25a4aa9208"
+    },
+    {
+      "path": "audit/009-bj-governance-refresh/Root-terminal-remote-report.sha256",
+      "bytes": 68,
+      "sha256": "c14f837825592e8f7b8c914cda6e04dd1c159c8af283e34853501c18c33d8c74"
+    },
+    {
+      "path": "audit/009-bj-governance-refresh/Root-terminal-review-state.json",
+      "bytes": 373,
+      "sha256": "b5e9c06fab4277d8b654991a93f2eecf01f5ca651605f91d2bff39328583f7df"
+    },
+    {
+      "path": "/dev/shm/oap-root-encoder-file-receive.yJuJj533/native.nodes",
+      "bytes": 113811,
+      "sha256": "69419fb5b3c10fd6f3a0089ee05600249c4c50e5479b63b5515bbe39fef6edd3"
+    }
+  ],
+  "whole_009": "PARTIAL",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}

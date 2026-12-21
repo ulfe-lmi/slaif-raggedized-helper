@@ -1,0 +1,84 @@
+{
+  "at": "2026-11-29T07:42:31.259170+00:00",
+  "identifier": "009-bi",
+  "PR": 11,
+  "main": "5a7b41cc512cf883b5b2cb92d87554b4d24e685b",
+  "head": "b15535be3df4cd6c129b0a25a69417943be39076",
+  "base": "a51cf1fa301ac39e940683a1a3cfc6e8e34196f3",
+  "transcript": "511e70b9de034780df1da10a27106f75abbbc459",
+  "implementation": "f0f0a87007657dfe9160f2a90eac8bb774c4cabf",
+  "report_sha256": "316fd59a3cd9cdbaff341bf95b2675435918020d89c34ead503bef30be606775",
+  "run": 46237381670,
+  "attempt": 1,
+  "protected_preimages": 128,
+  "decision": "ACCEPT_EXACT_RECEIVING_SCOPE_CONTINUATION_ONLY",
+  "scope": "Exact private named encoder declaration and raw manifest file-loader objects.",
+  "products": {
+    "ordered_units": [
+      1446,
+      2010
+    ],
+    "integration_pass_marks_each": 1016,
+    "ordered_mask_each": {
+      "A": 1,
+      "B": 0
+    }
+  },
+  "strongest_counterargument": "The bounded loading step establishes same-end raw input and nominal loader evidence. Actual manifest semantics, authorized resources, owned startup, workload and command require separate evidence. Complete hosted regression and exact receiving proof qualify this transfer.",
+  "remaining": "Fixed session and resident owner, actual resource and named command composition, installed and representative gates remain open.",
+  "evidence": [
+    {
+      "path": "audit/009-bi-encoder-file-loading-receiving/Root-consumed-response-reconciliation.json",
+      "bytes": 1329,
+      "sha256": "5078c4874d1ed06f22ee76c3c2eb8c70d2c9e587324774f49d62863c6c743b21"
+    },
+    {
+      "path": "audit/009-bi-encoder-file-loading-receiving/Root-exact-commit.json",
+      "bytes": 1140,
+      "sha256": "998ae10b667611359b5b2943d88cc59a35cf8978132e25b2a1efd8e5d830b9b0"
+    },
+    {
+      "path": "audit/009-bi-encoder-file-loading-receiving/Root-terminal-run-api.json",
+      "bytes": 16524,
+      "sha256": "d7ecd600152bfcf2667c7fe82d18616c11fa414c970e0b24c85226624093feac"
+    },
+    {
+      "path": "audit/009-bi-encoder-file-loading-receiving/Root-terminal-jobs-api.json",
+      "bytes": 18018,
+      "sha256": "efc11175134c35af664c55bf44334800e3e0fcf1f7df30e04806b2f91f839a87"
+    },
+    {
+      "path": "audit/009-bi-encoder-file-loading-receiving/Root-terminal-required-jobs.json",
+      "bytes": 1287,
+      "sha256": "8e02caf08fa7090a73de5291066f8a6dbe62a1847b8d8994a34f8a89f7c8317c"
+    },
+    {
+      "path": "audit/009-bi-encoder-file-loading-receiving/Root-terminal-unit-inventory.json",
+      "bytes": 3409,
+      "sha256": "8b5eb218508a4bd59138b39b70a0e30af354d0bc5fb0c58f94b92c7cc059ea5a"
+    },
+    {
+      "path": "audit/009-bi-encoder-file-loading-receiving/Root-terminal-refs.txt",
+      "bytes": 196,
+      "sha256": "914d3d12d349ddf7f7170c277d918451109467c7b3ce816769bfbe3c01f0f1d7"
+    },
+    {
+      "path": "audit/009-bi-encoder-file-loading-receiving/Root-terminal-remote-report.sha256",
+      "bytes": 68,
+      "sha256": "0497e990c079a13e7013b8a137f182db79e4617f826d1593303c6f2b5a1bf42f"
+    },
+    {
+      "path": "audit/009-bi-encoder-file-loading-receiving/Root-terminal-review-state.json",
+      "bytes": 373,
+      "sha256": "fdf2dc4eb2c28325b733e7833e411114c168a9fd206fa188c65e5fc3691412bf"
+    },
+    {
+      "path": "/dev/shm/oap-root-encoder-file-receive.yJuJj533/native.nodes",
+      "bytes": 113811,
+      "sha256": "69419fb5b3c10fd6f3a0089ee05600249c4c50e5479b63b5515bbe39fef6edd3"
+    }
+  ],
+  "whole_009": "PARTIAL",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}

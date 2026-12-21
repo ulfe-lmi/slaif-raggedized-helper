@@ -1,0 +1,84 @@
+{
+  "at": "2026-11-29T06:56:25.498896+00:00",
+  "identifier": "009-bh",
+  "PR": 11,
+  "main": "5a7b41cc512cf883b5b2cb92d87554b4d24e685b",
+  "head": "a51cf1fa301ac39e940683a1a3cfc6e8e34196f3",
+  "base": "7fbc0cd120b3e3a0441e99204169a38b942f3d02",
+  "transcript": "8bae8283fd574d22536d388a7a795d14c3672732",
+  "implementation": "fb2843dd284d2b40cde732234dfc0b8f361e3e8e",
+  "report_sha256": "b249b0ba26aab9732a4b43db94152e05c37d6d7c4c9717d96fe2573bd9f831a8",
+  "run": 46233660684,
+  "attempt": 1,
+  "protected_preimages": 116,
+  "decision": "ACCEPT_EXACT_RECEIVING_SCOPE_CONTINUATION_ONLY",
+  "scope": "Exact pure encoder declaration and bounded encoder declaration and manifest file kinds.",
+  "products": {
+    "ordered_units": [
+      1446,
+      2008
+    ],
+    "integration_pass_marks_each": 1016,
+    "ordered_mask_each": {
+      "A": 1,
+      "B": 0
+    }
+  },
+  "strongest_counterargument": "The parser and file-reader tests qualify raw input and nominal records. Manifest and resource authorization, owned startup and the named command require separate evidence. The complete hosted regression and exact receiving proof qualify this transfer.",
+  "remaining": "Owned file-loading composition, fixed session and resident owner, named command and installed and representative gates remain open.",
+  "evidence": [
+    {
+      "path": "audit/009-bh-encoder-inputs-receiving/Root-consumed-response-reconciliation.json",
+      "bytes": 1022,
+      "sha256": "76aa5f2a9e3e513855bbc7341f5e3caee4cf451457c1707a755bc93fe574c722"
+    },
+    {
+      "path": "audit/009-bh-encoder-inputs-receiving/Root-exact-commit.json",
+      "bytes": 1658,
+      "sha256": "218ea1b3fff0a3bd32469fe4b80ee1d9586a3d2805e29a6157fa7937cecfcece"
+    },
+    {
+      "path": "audit/009-bh-encoder-inputs-receiving/Root-terminal-run-api.json",
+      "bytes": 15748,
+      "sha256": "09c18ffe120387824416fd86cda7721ef86831b57ef9af489148ecc71b06a32d"
+    },
+    {
+      "path": "audit/009-bh-encoder-inputs-receiving/Root-terminal-jobs-api.json",
+      "bytes": 18018,
+      "sha256": "0a91f470d83474d8ba705ed0b8bfc871df7ef93d5242e5a9d2a56f37a4dfde76"
+    },
+    {
+      "path": "audit/009-bh-encoder-inputs-receiving/Root-terminal-required-jobs.json",
+      "bytes": 1275,
+      "sha256": "cf3a8adda28adff3cb4166d4c27c5d72912b60e3db12a2cb083d4fbf3472b45e"
+    },
+    {
+      "path": "audit/009-bh-encoder-inputs-receiving/Root-terminal-unit-inventory.json",
+      "bytes": 3397,
+      "sha256": "0dc9d309592c65397e9ce9400e62a477248d0873a8359a6812a0fa8a136c386b"
+    },
+    {
+      "path": "audit/009-bh-encoder-inputs-receiving/Root-terminal-refs.txt",
+      "bytes": 196,
+      "sha256": "11e463edcc9d00245b792c477b5fe6584f9084d579ee2a01e864ea5e542fc73d"
+    },
+    {
+      "path": "audit/009-bh-encoder-inputs-receiving/Root-terminal-remote-report.sha256",
+      "bytes": 68,
+      "sha256": "cce3f294510a59ce2fc9fb20dc041eba9aed8c4146924e46dee4c037be754d1c"
+    },
+    {
+      "path": "audit/009-bh-encoder-inputs-receiving/Root-terminal-review-state.json",
+      "bytes": 373,
+      "sha256": "d940ae87fc94f844954827c81d3d8ad1e2cb6919b658c480873ab44c48c26e83"
+    },
+    {
+      "path": "/dev/shm/oap-root-encoder-inputs.fcb2Bv6n/native.nodes",
+      "bytes": 113811,
+      "sha256": "69419fb5b3c10fd6f3a0089ee05600249c4c50e5479b63b5515bbe39fef6edd3"
+    }
+  ],
+  "whole_009": "PARTIAL",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}

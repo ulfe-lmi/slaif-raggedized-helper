@@ -1,0 +1,49 @@
+{
+  "at": "2026-11-26T22:05:17.762190+00:00",
+  "identifier": "009-az",
+  "PR": 11,
+  "main": "5a7b41cc512cf883b5b2cb92d87554b4d24e685b",
+  "head": "1a56abcd479cd88b1556b94cb87ce61888806318",
+  "run": 45885932452,
+  "attempt": 1,
+  "decision": "ACCEPT_GOVERNANCE_SCOPE_CONTINUATION_ONLY",
+  "scope": "Four governance objects and all protected product preimages verified. The original-store transfer was withheld. All required jobs and exact inventories succeeded.",
+  "strongest_reason_to_hold_merge": "The evaluator command and representative baseline remain open.",
+  "per_product": {
+    "ordered_units": [
+      1440,
+      1998
+    ],
+    "integrations": 1008
+  },
+  "evidence": [
+    {
+      "path": "audit/009-az-check/Root-consumed-response-reconciliation.json",
+      "bytes": 2468,
+      "sha256": "ff74b1fc79ade7973f494b168830abe713d898e8cf463036507c3b0bbf5bdb48"
+    },
+    {
+      "path": "audit/009-az-check/Root-terminal-run-api.json",
+      "bytes": 15979,
+      "sha256": "21a1ca12b5619747212e609d0644d36e0dd0af4a31764e07503abf131251f093"
+    },
+    {
+      "path": "audit/009-az-check/Root-terminal-jobs-api.json",
+      "bytes": 18018,
+      "sha256": "01065bb88a047726f7d41310433b3961f0935a2a49a84abe7e7ed6a5f27ab596"
+    },
+    {
+      "path": "audit/009-az-check/Root-terminal-required-jobs.json",
+      "bytes": 1237,
+      "sha256": "f1bc9af01acca40e6c9c9888f89def959bbff4a52e57e588605fd576c7dbbfa2"
+    },
+    {
+      "path": "audit/009-az-check/Root-terminal-unit-inventory.json",
+      "bytes": 3359,
+      "sha256": "f66386c3930cca5618cd72e9e90d3271a0d4e3291d405e14409d2d4cdb3ea152"
+    }
+  ],
+  "DHA": "NONE",
+  "whole_009": "PARTIAL",
+  "baseline": "NOT_RUN"
+}

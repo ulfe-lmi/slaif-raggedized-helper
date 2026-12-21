@@ -1,0 +1,57 @@
+{
+  "identifier": "009-bj",
+  "at": "2026-12-21T02:05:30.812738+00:00",
+  "base": "b15535be3df4cd6c129b0a25a69417943be39076",
+  "prior_resolution_sha256": "ff3cf1aa3ea4c53406d46f6e96b65cf375db818a25419d5efefa47fc8d22fb84",
+  "coding_context_bytes": 52375,
+  "coding_context_ceiling": 52500,
+  "required_each_product": {
+    "ordered_units": [
+      1446,
+      2010
+    ],
+    "integrations": 1016
+  },
+  "paths": {
+    "oap/coding-instructions/AGENTS.md": {
+      "mode": "100644",
+      "base_blob": "99c052a554ce540105631fc14c207bb602b60e81",
+      "base_sha256": "84225fc3f5ab524d0089678287d9b8b504aaaf21952b258b3fee7ca99a775635",
+      "blob": "d409fadcd3fc92ae6c9061f633fe87faeda386d1",
+      "sha256": "ac04e238ca4a6a3b5115faa8dd342d6c14944ca9674988d4e67ea03eeaba0f17",
+      "bytes": 7956
+    },
+    "oap/strategic-instructions/AGENTS.md": {
+      "mode": "100644",
+      "base_blob": "7c738f14b15b1b18e0a41a7173d8b9e4f46039a5",
+      "base_sha256": "59e0b3c45c8ed9186a1f7c900e7cdea5b1541dda54650f907b6dd9a90601135b",
+      "blob": "f4006b0d594a33b078f8df98ecd6de57e8e675a3",
+      "sha256": "71f5017e71a3a2859ca3aff584679810ac716e859db188bfcafa94beb95a4715",
+      "bytes": 11234
+    },
+    "oap/governance/CONTEXT-BUDGET.md": {
+      "mode": "100644",
+      "base_blob": "7c61b6e2eaa33a0090fb417507e934cec18ad3b9",
+      "base_sha256": "b6db9a04dab5b00ba1588b301faf7acc8358f37e9f1ffe372b619f6a30b37f01",
+      "blob": "07930ca9e44f11f7f38ede37b58cbd22856c45fe",
+      "sha256": "b3e148dd5febeeb0db803f8073b333becccb96be524d151ba7a2664ae5464842",
+      "bytes": 1496
+    },
+    "oap/governance/DISTILLATION-MAP.md": {
+      "mode": "100644",
+      "base_blob": "a7bdb89d6521f8be5e3d50abfb04c8788a4e2f2a",
+      "base_sha256": "8385a452cc96b26ba689b568af0acbd906fac82779ba118f16bfb74dd3a4b9ea",
+      "blob": "7b69bda8f2c64cda000bee444741a963a104ac51",
+      "sha256": "ed096bb5a5f40ef0e914f469b12f15d3545d26d17ef7391d5d90c30707807da1",
+      "bytes": 11827
+    },
+    "oap/governance/MANIFEST.json": {
+      "mode": "100644",
+      "base_blob": "b150de437a4bd8149243d0906db27a88420c67cf",
+      "base_sha256": "658fe7f9b00a14d1098fcb1c098a4a8cf79ce883efda0a8e88e26ad590159d90",
+      "blob": "aebb19a765a876c847853e2ce1e1cf8e70f58724",
+      "sha256": "27bde59cd3618a8bb82d979da1b2abedfd172c62dc3ae219dc5972e38c0b61bc",
+      "bytes": 8851
+    }
+  }
+}

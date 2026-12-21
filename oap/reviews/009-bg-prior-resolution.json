@@ -1,0 +1,98 @@
+{
+  "at": "2026-11-29T04:57:38.854532+00:00",
+  "identifier": "009-bf",
+  "PR": 11,
+  "main": "5a7b41cc512cf883b5b2cb92d87554b4d24e685b",
+  "base": "620effb5c46b4adfeea05ffccaab8d07f2289295",
+  "head": "0092bb11c0894997ae2a266b27da4f5e310d0148",
+  "implementation": "2ca076d4ad8b671d9969f23b623e53c4110a87a9",
+  "transcript": "51cc3e15e1975552f3a3a64b0c1311fc67a45883",
+  "report_sha256": "e06dcfcd388481f14a191bd058cb3d38d70f12d5f106b68d17cfd1ead92e6563",
+  "run": 46225299634,
+  "attempt": 1,
+  "protected_preimages": 97,
+  "products": {
+    "ordered_units": [
+      1444,
+      2004
+    ],
+    "integration_pass_marks_each": 1016,
+    "ordered_mask_each": {
+      "A": 1,
+      "B": 0
+    },
+    "previously_failed_unmodified_integration_nodes": [
+      "tests/integration/test_isolated_cpu_embedding_composition.py::test_owned_composition",
+      "tests/integration/test_isolated_cpu_embedding_composition.py::test_failed_constructor_retains_owned_child_and_stage",
+      "tests/integration/test_isolated_cpu_embedding_composition.py::test_context_exit_interrupt_after_actual_encode",
+      "tests/integration/test_query_embedding_composition.py::test_resident_composition",
+      "tests/integration/test_query_embedding_composition.py::test_owned_boundary_preserves_hostile_interruption[native]",
+      "tests/integration/test_query_embedding_composition.py::test_owned_boundary_preserves_hostile_interruption[cpu]"
+    ]
+  },
+  "decision": "ACCEPT_EXACT_RECEIVING_SCOPE_CONTINUATION_ONLY",
+  "scope": "The exact single-generator staging repair and the received tokenizer startup prerequisite are qualified for continuation on the same open development PR.",
+  "strongest_counterargument": "The direct owner and interruption checks use owned synthetic fixtures, and hosted logs expose aggregate integration pass marks. The exact 1,016-node selector keeps all six unmodified prior failure cases. Both fresh Products completed all 1,016 marks, and the one-file scope and 97 protected preimages were independently verified.",
+  "review_note": "All five jobs and every required step succeeded; both normalized ordered unit inventories match, with the existing synthetic mask in Group A. Terminal refs, immutable report bytes and zero unresolved review threads reconcile.",
+  "remaining": "The named command, installed resource and representative runtime qualification remain open. PR 11 remains open.",
+  "evidence": [
+    {
+      "path": "audit/009-bf-stage-context-repair/Root-consumed-response-reconciliation.json",
+      "bytes": 2985,
+      "sha256": "1f7bbb1524496046d508e54efee5e739ba5e06309d7460913f70bc7242339f00"
+    },
+    {
+      "path": "audit/009-bf-stage-context-repair/Root-exact-commit.json",
+      "bytes": 871,
+      "sha256": "1a2c4fa3d2a60e317ade2beb120694a424b8f8e494fa6f092afb5b9706385d65"
+    },
+    {
+      "path": "audit/009-bf-stage-context-repair/Root-independent-revised-implementation-review.json",
+      "bytes": 4156,
+      "sha256": "4accaaedef06e15c496fef50bdeb8f03fbfc776414ea6ac065ee9482314b73d7"
+    },
+    {
+      "path": "audit/009-bf-stage-context-repair/Root-terminal-run-api.json",
+      "bytes": 15897,
+      "sha256": "b7769e7f26194da9803527a0914c7485604d2a129edadcc3b237b5b551871a8b"
+    },
+    {
+      "path": "audit/009-bf-stage-context-repair/Root-terminal-jobs-api.json",
+      "bytes": 18018,
+      "sha256": "a6e5afa323f60721f688dbea06688cb64d7a6a0c5fb54fe473f9b2209855ca3b"
+    },
+    {
+      "path": "audit/009-bf-stage-context-repair/Root-terminal-required-jobs.json",
+      "bytes": 1267,
+      "sha256": "7dd38ee23338e45a3972436553e0bcb31987b34ba969f5280df269be4fa3e8c0"
+    },
+    {
+      "path": "audit/009-bf-stage-context-repair/Root-terminal-unit-inventory.json",
+      "bytes": 3389,
+      "sha256": "e2750a084c4afe74650f863b61d66d00c94c6f56a08127b2d6e1b1101770cb94"
+    },
+    {
+      "path": "audit/009-bf-stage-context-repair/Root-terminal-refs.txt",
+      "bytes": 137,
+      "sha256": "2a25797eb2306ea1ba911115757df24cd73e90323532595b2dcb49ba50501bf8"
+    },
+    {
+      "path": "audit/009-bf-stage-context-repair/Root-terminal-remote-report.sha256",
+      "bytes": 68,
+      "sha256": "5eb8fb892dc4c1eeb488d438d9180f3f855d606751935b147e66e93feaaf601e"
+    },
+    {
+      "path": "audit/009-bf-stage-context-repair/Root-terminal-review-state.json",
+      "bytes": 387,
+      "sha256": "d9ac3ff7bc81effcb47e0f020db961c91798879000a05498c1804776f3fd5131"
+    },
+    {
+      "path": "/dev/shm/oap-root-bf-stage-repair.finrRbWh/native.nodes",
+      "bytes": 113811,
+      "sha256": "69419fb5b3c10fd6f3a0089ee05600249c4c50e5479b63b5515bbe39fef6edd3"
+    }
+  ],
+  "whole_009": "PARTIAL",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}

@@ -1,0 +1,93 @@
+{
+  "at": "2026-11-29T00:06:51.743256+00:00",
+  "identifier": "009-bc",
+  "PR": 11,
+  "main": "5a7b41cc512cf883b5b2cb92d87554b4d24e685b",
+  "base": "5ed896b7b747a0093080f2d3de5754431174863a",
+  "head": "44ee78dcbae228b0a89377cd3d5288d318d53164",
+  "implementation": "f0cc900f5bfdf806d5000245183da785b55858e5",
+  "transcript": "d445dfdd7aeba3c6800503fb85950394cb31ad4d",
+  "report_sha256": "8d9947ef6a5cf6580fe17796dfdd5d1edfc83f043dca01d71af9b03d0806543b",
+  "run": 46202511632,
+  "attempt": 1,
+  "product_objects": 4,
+  "protected_preimages": 66,
+  "products": {
+    "ordered_units": [
+      1440,
+      2000
+    ],
+    "integration_pass_marks_each": 1016,
+    "native_cases_added": [
+      "tests/integration/test_evaluate_existing_derived_store_composition.py::test_stable_existing_only_derived_store_serves_native_pin_load",
+      "tests/integration/test_evaluate_existing_derived_store_composition.py::test_refusals_keep_descriptor_custody",
+      "tests/integration/test_private_evaluate_credential_file_composition.py::test_evaluate_credential_file_stable_closed_descriptors",
+      "tests/integration/test_private_evaluate_credential_file_composition.py::test_evaluate_credential_file_refusal_zero_policy_work"
+    ]
+  },
+  "decision": "ACCEPT_EXACT_RECEIVING_SCOPE_CONTINUATION_ONLY",
+  "scope": "Exact supplied ingress and existing-only derived observation proof, with scoped continuation on PR 11.",
+  "strongest_counterargument": "The isolated derived coder ran one native test locally against the order, and the quiet hosted native command provides aggregate marks. All such local executions are excluded. Exact final source and full collection prove the four additive IDs and preserve the other 1,012 nodes. The unchanged full hosted selector completed all 1,016 pass marks on both exact-head Products and all five jobs and steps succeeded.",
+  "review_note": "Each Group A log has the prior allowed single synthetic parameter mask. Both normalized ordered inventories match. Exact remote head and main and zero unresolved review threads were rechecked at terminal state.",
+  "remaining": "The named command, runtime qualification and representative baseline remain open. Whole 009 is PARTIAL and PR 11 remains open.",
+  "evidence": [
+    {
+      "path": "audit/009-bc-combined-receiving/Root-consumed-response-reconciliation.json",
+      "bytes": 2081,
+      "sha256": "d278992d763eea589219b6802834f730db01e0a59d8604b52ce1ad2e4c38e37f"
+    },
+    {
+      "path": "audit/009-bc-combined-receiving/Root-exact-commit.json",
+      "bytes": 1687,
+      "sha256": "5b9bab32e5c88a5508551c667274bc0157f05d666ecf244afb50ed80ebeef97e"
+    },
+    {
+      "path": "audit/009-bc-combined-receiving/Root-terminal-pr.json",
+      "bytes": 1716,
+      "sha256": "6092dc90c47e4315ecddc6d3ca36bef5c97c1aa809615a0e07ef3472a4ece104"
+    },
+    {
+      "path": "audit/009-bc-combined-receiving/Root-terminal-review-state.json",
+      "bytes": 229,
+      "sha256": "7be46761abc4cac8b2708fe6feadfdb7c6d94f529cda24d1c47c35c9cc438125"
+    },
+    {
+      "path": "audit/009-bc-combined-receiving/Root-terminal-refs.txt",
+      "bytes": 137,
+      "sha256": "03097525d8c6270854f114f2443556323326c24290349796daa3ef159d883993"
+    },
+    {
+      "path": "audit/009-bc-combined-receiving/Root-terminal-run-api.json",
+      "bytes": 15016,
+      "sha256": "01b83ba5e4efe1d4edebe7e6a0d7e17d100257253343db24d9c206c0ff16f3b2"
+    },
+    {
+      "path": "audit/009-bc-combined-receiving/Root-terminal-jobs-api.json",
+      "bytes": 18018,
+      "sha256": "a47f416244644b8774ca23730ff1f8dfc93f2eb5c973b29db03234be0a327812"
+    },
+    {
+      "path": "audit/009-bc-combined-receiving/Root-terminal-required-jobs.json",
+      "bytes": 1263,
+      "sha256": "ff60d3e0657f2d9816dbb11de29b5062a456495161fcbe3223f9201c1aad82f1"
+    },
+    {
+      "path": "audit/009-bc-combined-receiving/Root-terminal-unit-inventory.json",
+      "bytes": 3385,
+      "sha256": "26c84a0d5bf6d24ddd943c450297ace6f14f7f45f58bc7a340431f8a4426ae8e"
+    },
+    {
+      "path": "audit/009-bc-combined-receiving/Root-exact-native-inventory.json",
+      "bytes": 1416,
+      "sha256": "2e2ff7d875ba998ee884795cf6354c52d6c296d306287ab3185af2451fb69989"
+    },
+    {
+      "path": "audit/009-bc-combined-receiving/Root-exact-preview.json",
+      "bytes": 2390,
+      "sha256": "a0fb91b442c417cc91bf74314ad6ed40c953979ece0584a28759e83372022157"
+    }
+  ],
+  "whole_009": "PARTIAL",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}

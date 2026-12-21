@@ -1,7 +1,13 @@
 """Boundaries and ownership of isolated composition."""
 
 import dataclasses
+import hashlib
+import json
 import os
+import subprocess
+import sys
+import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -649,3 +655,891 @@ def test_hostile_context_interrupt_priority(args, body, cleanup, expected):
     else:
         assert obj.__exit__(type(body), body, None) is False
     assert obj._stage is stage and obj._stage_failed
+
+
+# ---------------------------------------------------------------------------
+# Private fixed session entry: the original end carried through the real
+# isolated CPU owner.  The genuine stage, the exact child startup owners,
+# the real measured record and the known release are proven with owned
+# synthetic artifacts and test-owned child seams; the production argv is
+# built but never launched locally.
+
+FIXED_CLOCK_START = 100.0
+
+
+class FixedClock:
+    """Controlled monotonic seam; production observes only the frozen values."""
+
+    def __init__(self):
+        self._now = time.monotonic()
+
+    def __call__(self):
+        return self._now
+
+    def advance(self, seconds):
+        self._now += seconds
+
+
+TOKENIZER_PROBE = (
+    "import os, time\n"
+    "time.sleep(float(os.environ['FIXED_PROBE_SLEEP']))\n"
+    'print(\'{"ready": "0.21.4"}\', flush=True)\n'
+    "time.sleep(30)\n"
+)
+
+WORKER_PROBE = (
+    "import json, os, sys, time\n"
+    "request = json.loads(sys.stdin.readline())\n"
+    "time.sleep(float(os.environ['FIXED_PROBE_SLEEP']))\n"
+    "reply = {\n"
+    "    'ready': True,\n"
+    "    'space': os.environ['FIXED_PROBE_SPACE'],\n"
+    "    'definition': os.environ['FIXED_PROBE_DEFINITION'],\n"
+    "    'profile': os.environ['FIXED_PROBE_PROFILE'],\n"
+    "    'vocab': int(os.environ['FIXED_PROBE_VOCAB']),\n"
+    "    'contract': 'cpu-fp32-cls',\n"
+    "    'policy_id': os.environ['FIXED_PROBE_POLICY_ID'],\n"
+    "    'code_id': os.environ['FIXED_PROBE_CODE_ID'],\n"
+    "}\n"
+    "sys.stdout.write(json.dumps(reply) + '\\n')\n"
+    "sys.stdout.flush()\n"
+    "time.sleep(30)\n"
+)
+
+
+@contextmanager
+def adopted_children(tmp_path, children, probes, sleep_seconds, on_bind=None):
+    """Explicitly controlled child seams with test-owned handles.
+
+    Each probe is launched while no seam is armed; the production body then
+    adopts the exact handle state in order, so its native argv is built but
+    never launched locally.  The seam is disarmed on exit, before any next
+    probe.
+    """
+    owned = []
+    for index, (script, values) in enumerate(probes, start=1):
+        probe = tmp_path / f"fixed-entry-probe-{index}.py"
+        probe.write_text(script)
+        env = dict(os.environ)
+        env["FIXED_PROBE_SLEEP"] = repr(sleep_seconds)
+        env.update(values)
+        owned.append(
+            subprocess.Popen(
+                [sys.executable, str(probe)],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                close_fds=True,
+                env=env,
+            )
+        )
+    children.extend(owned)
+    queue = list(owned)
+    real_init = subprocess.Popen.__init__
+    try:
+        def bind(child, argv, **kwargs):
+            adopted = queue.pop(0)
+            child.__dict__.update(adopted.__dict__)
+            if on_bind is not None:
+                on_bind(child, adopted)
+
+        subprocess.Popen.__init__ = bind
+        yield owned
+    finally:
+        subprocess.Popen.__init__ = real_init
+
+
+def fixed_args(tmp_path, args):
+    """Session args over the owned tree with pinned packages and a 0700 parent."""
+    packages = tmp_path / "packages"
+    (packages / "tokenizers").mkdir(parents=True)
+    (packages / "tokenizers" / "__init__.py").write_bytes(b"")
+    for name, version in cpu._lock(cpu._profile_path()).items():
+        directory = packages / (name + ".dist-info")
+        directory.mkdir()
+        (directory / "METADATA").write_text(
+            f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n"
+        )
+    native_root = tmp_path / "native-root"
+    (native_root / "bin").mkdir(parents=True)
+    (native_root / "bin" / "python3.12").write_bytes(b"owned synthetic")
+    runtime = native_tokenizers.Runtime(native_root, packages, "python3.12")
+    parent = tmp_path / "private"
+    parent.mkdir(mode=0o700)
+    session_args = list(args)
+    session_args[5] = runtime
+    session_args[6] = runtime
+    return session_args, parent, packages
+
+
+def worker_probe_values(args, packages):
+    from slaif_raggedized_helper import embedding_space
+
+    raw, tree, definition, token, inventory = args[:5]
+    space = embedding_space.admit(raw, tree, definition, token, inventory)
+    return {
+        "FIXED_PROBE_SPACE": space.space_id,
+        "FIXED_PROBE_DEFINITION": space.definition_fingerprint,
+        "FIXED_PROBE_PROFILE": cpu._profile(cpu._profile_path(), packages),
+        "FIXED_PROBE_POLICY_ID": cpu._policy_identity(cpu.Policy()),
+        "FIXED_PROBE_CODE_ID": cpu._code_identity(),
+        "FIXED_PROBE_VOCAB": "20",
+    }
+
+
+@contextmanager
+def returned_startup_handoff_interrupt(interrupted, startup_code, body_code):
+    """Bounded fault seam on the returned startup handoff.
+
+    The genuine fixed start runs unmodified; when its frame returns, the
+    next line of the shared entry body - the returned startup handoff -
+    raises the exact interruption.  The trace yields the retained
+    (owner, child-live-at-return) pairs for the post-cleanup checks.
+    """
+    retained = []
+
+    def trace(frame, event, arg):
+        if frame.f_code is startup_code:
+            if event == "return":
+                target = frame.f_locals["self"]
+                retained.append(
+                    (target, target._child is not None and target._child.poll() is None)
+                )
+            return trace
+        if frame.f_code is body_code:
+            if event == "line" and retained:
+                raise interrupted
+            return trace
+        return None
+
+    sys.settrace(trace)
+    try:
+        yield retained
+    finally:
+        sys.settrace(None)
+
+
+@contextmanager
+def prestart_call_interrupt(interrupted, startup_code):
+    """Bounded fault seam on the genuine startup call before any instruction.
+
+    The session adopts the bare owner first; the trace then raises the
+    exact interruption at the call event of the genuine fixed start,
+    before its first instruction runs.  The trace yields the fired call
+    frames for the post-cleanup checks.
+    """
+    fired = []
+
+    def trace(frame, event, arg):
+        if frame.f_code is startup_code and event == "call":
+            fired.append(frame)
+            raise interrupted
+        return trace
+
+    sys.settrace(trace)
+    try:
+        yield fired
+    finally:
+        sys.settrace(None)
+
+
+@contextmanager
+def partial_init_interrupt(interrupted, startup_code, ready):
+    """Bounded fault seam inside the genuine startup initialization sequence.
+
+    The session adopts the bare owner first; the trace then raises the
+    exact interruption at the first line of the genuine fixed start where
+    the mandatory initialization has begun but the complete cleanup-ready
+    state is not present yet.  The trace yields the fired frames.
+    """
+    fired = []
+
+    def trace(frame, event, arg):
+        if frame.f_code is startup_code and event == "line":
+            owner = frame.f_locals["self"]
+            if hasattr(owner, "_child") and not ready(owner):
+                fired.append(frame)
+                raise interrupted
+        return trace
+
+    sys.settrace(trace)
+    try:
+        yield fired
+    finally:
+        sys.settrace(None)
+
+
+@contextmanager
+def adoption_interrupt(interrupted, body_code, phase, expected):
+    """Bounded fault seam on the exact fixed owner adoption line.
+
+    The session adopts the bare owner inside its startup guard; the trace
+    then raises the exact interruption at the first entry body line after
+    the holder assignment, before the actual startup call.  The trace
+    yields the adopted targets for the post-cleanup checks.
+    """
+    fired = []
+
+    def trace(frame, event, arg):
+        if frame.f_code is body_code and event == "line":
+            owner = frame.f_locals["self"]
+            target = frame.f_locals.get(phase)
+            if (
+                type(target) is expected
+                and getattr(owner, "_" + phase) is target
+                and not hasattr(target, "_child")
+            ):
+                fired.append(target)
+                raise interrupted
+        return trace
+
+    sys.settrace(trace)
+    try:
+        yield fired
+    finally:
+        sys.settrace(None)
+
+
+def test_fixed_entry_end_and_state_admission(args, monkeypatch):
+    from slaif_raggedized_helper import embedding_staging
+
+    forbidden = []
+
+    def refuse(*a, **k):
+        forbidden.append(1)
+        pytest.fail("staging reached after refused admission")
+
+    monkeypatch.setattr(embedding_staging, "stage", refuse)
+    monkeypatch.setattr(embedding_staging, "_stage_fixed_end", refuse)
+
+    # Invalid ends refuse before any staging, token or worker work, and the
+    # refused session admits no later fixed entry.
+    for end in (
+        None,
+        "30.0",
+        30,
+        True,
+        float("nan"),
+        float("inf"),
+        time.monotonic() - 0.001,
+        time.monotonic() + 30.5,
+    ):
+        obj = IsolatedCPUEmbeddingSession(*args)
+        with pytest.raises(SessionRefused):
+            obj._enter_fixed_end(end)
+        assert forbidden == [] and obj._state == "closed"
+        assert obj._stage is None and obj._tokenizer is None and obj._worker is None
+        with pytest.raises(SessionRefused):
+            obj._enter_fixed_end(time.monotonic() + 10.0)
+
+    # The single new-state gate, the creator PID gate and the nonblocking
+    # owner lock all admit no fixed entry and no work.
+    obj = IsolatedCPUEmbeddingSession(*args)
+    obj._state = "open"
+    with pytest.raises(SessionRefused):
+        obj._enter_fixed_end(time.monotonic() + 10.0)
+    obj._state = "new"
+    obj._pid = os.getpid() + 1
+    with pytest.raises(SessionRefused):
+        obj._enter_fixed_end(time.monotonic() + 10.0)
+    obj._pid = os.getpid()
+    obj._lock.acquire()
+    try:
+        with pytest.raises(SessionRefused, match="busy"):
+            obj._enter_fixed_end(time.monotonic() + 10.0)
+    finally:
+        obj._lock.release()
+    assert forbidden == []
+
+
+def test_fixed_entry_late_after_actual_stage_return(args, tmp_path, monkeypatch):
+    from slaif_raggedized_helper import embedding_staging
+    from slaif_raggedized_helper import isolated_cpu_embedding as session_mod
+
+    session_args, parent, _ = fixed_args(tmp_path, args)
+    clock = FixedClock()
+    clock._now = FIXED_CLOCK_START
+    monkeypatch.setattr(session_mod.time, "monotonic", clock)
+    real_fixed = embedding_staging._stage_fixed_end
+
+    def late_stage(*a, **k):
+        context = real_fixed(*a, **k)
+
+        class LateStage:
+            def __enter__(self):
+                staged = context.__enter__()
+                clock.advance(5.0)
+                return staged
+
+            def __exit__(self, *exc):
+                return context.__exit__(*exc)
+
+        return LateStage()
+
+    monkeypatch.setattr(embedding_staging, "_stage_fixed_end", late_stage)
+    obj = IsolatedCPUEmbeddingSession(*session_args, parent=parent)
+    with pytest.raises(SessionRefused) as caught:
+        obj._enter_fixed_end(102.0)
+    assert not caught.value.pending
+    assert obj._state == "closed"
+    assert obj._stage is None and obj._tokenizer is None and obj._worker is None
+    assert list(parent.iterdir()) == []
+    with pytest.raises(SessionRefused):
+        obj._enter_fixed_end(110.0)
+    with pytest.raises(SessionRefused):
+        obj.encode(["late"])
+
+
+def test_fixed_entry_late_after_tokenizer_allocation(args, tmp_path, monkeypatch):
+    from slaif_raggedized_helper import embedding_tokenizer
+    from slaif_raggedized_helper import isolated_cpu_embedding as session_mod
+
+    session_args, parent, _ = fixed_args(tmp_path, args)
+    clock = FixedClock()
+    clock._now = FIXED_CLOCK_START
+    monkeypatch.setattr(session_mod.time, "monotonic", clock)
+    real_new = embedding_tokenizer.TokenIDSession.__new__
+
+    def late_new(cls, *a, **k):
+        instance = real_new(cls, *a, **k)
+        clock.advance(5.0)
+        return instance
+
+    monkeypatch.setattr(embedding_tokenizer.TokenIDSession, "__new__", late_new)
+    obj = IsolatedCPUEmbeddingSession(*session_args, parent=parent)
+    with pytest.raises(SessionRefused) as caught:
+        obj._enter_fixed_end(102.0)
+    # The original end expired at the genuine allocation boundary before any
+    # tokenizer startup: known-clean release, no owner retained, no work.
+    assert not caught.value.pending
+    assert obj._state == "closed"
+    assert obj._stage is None and obj._tokenizer is None and obj._worker is None
+    assert list(parent.iterdir()) == []
+    with pytest.raises(SessionRefused):
+        obj._enter_fixed_end(110.0)
+    with pytest.raises(SessionRefused):
+        obj.encode(["late"])
+
+
+def test_fixed_entry_late_after_worker_allocation(args, tmp_path, monkeypatch):
+    from slaif_raggedized_helper import isolated_cpu_embedding as session_mod
+
+    session_args, parent, _ = fixed_args(tmp_path, args)
+    clock = FixedClock()
+    clock._now = FIXED_CLOCK_START
+    monkeypatch.setattr(session_mod.time, "monotonic", clock)
+    real_wnew = object.__new__
+
+    def late_wnew(cls, *a, **k):
+        instance = real_wnew(cls, *a, **k)
+        clock.advance(5.0)
+        return instance
+
+    monkeypatch.setattr(cpu.CPUEmbeddingWorker, "__new__", late_wnew)
+    children = []
+    with adopted_children(tmp_path, children, [(TOKENIZER_PROBE, {})], 0.15):
+        obj = IsolatedCPUEmbeddingSession(*session_args, parent=parent)
+        with pytest.raises(SessionRefused) as caught:
+            obj._enter_fixed_end(102.0)
+    # The original end expired at the genuine worker allocation boundary
+    # before any worker startup: the real tokenizer child is cleaned, no
+    # owner is retained and the stage is released.
+    assert not caught.value.pending
+    assert obj._state == "closed"
+    assert obj._stage is None and obj._tokenizer is None and obj._worker is None
+    assert children[0].poll() is not None
+    assert list(parent.iterdir()) == []
+    with pytest.raises(SessionRefused):
+        obj._enter_fixed_end(110.0)
+    with pytest.raises(SessionRefused):
+        obj.encode(["late"])
+
+
+def test_fixed_entry_late_after_actual_tokenizer_return(args, tmp_path, monkeypatch):
+    from slaif_raggedized_helper import embedding_tokenizer
+    from slaif_raggedized_helper import isolated_cpu_embedding as session_mod
+
+    session_args, parent, _ = fixed_args(tmp_path, args)
+    clock = FixedClock()
+    clock._now = FIXED_CLOCK_START
+    monkeypatch.setattr(session_mod.time, "monotonic", clock)
+    real_tstart = embedding_tokenizer.TokenIDSession._start_fixed_end
+
+    def late_tstart(self, *a, **k):
+        real_tstart(self, *a, **k)
+        clock.advance(5.0)
+
+    monkeypatch.setattr(embedding_tokenizer.TokenIDSession, "_start_fixed_end", late_tstart)
+    children = []
+    with adopted_children(tmp_path, children, [(TOKENIZER_PROBE, {})], 0.15):
+        obj = IsolatedCPUEmbeddingSession(*session_args, parent=parent)
+        with pytest.raises(SessionRefused) as caught:
+            obj._enter_fixed_end(102.0)
+    assert not caught.value.pending
+    assert obj._state == "closed"
+    assert obj._tokenizer is None and obj._worker is None
+    assert children[0].poll() is not None
+    assert list(parent.iterdir()) == []
+    with pytest.raises(SessionRefused):
+        obj._enter_fixed_end(110.0)
+    with pytest.raises(SessionRefused):
+        obj.encode(["late"])
+
+
+def test_fixed_entry_late_after_actual_worker_return(args, tmp_path, monkeypatch):
+    from slaif_raggedized_helper import isolated_cpu_embedding as session_mod
+
+    session_args, parent, packages = fixed_args(tmp_path, args)
+    clock = FixedClock()
+    clock._now = FIXED_CLOCK_START
+    monkeypatch.setattr(session_mod.time, "monotonic", clock)
+    real_wstart = cpu.CPUEmbeddingWorker._start_fixed_end
+
+    def late_wstart(self, *a, **k):
+        real_wstart(self, *a, **k)
+        clock.advance(5.0)
+
+    monkeypatch.setattr(cpu.CPUEmbeddingWorker, "_start_fixed_end", late_wstart)
+    values = worker_probe_values(args, packages)
+    children = []
+    with adopted_children(
+        tmp_path, children, [(TOKENIZER_PROBE, {}), (WORKER_PROBE, values)], 0.15
+    ):
+        obj = IsolatedCPUEmbeddingSession(*session_args, parent=parent)
+        with pytest.raises(SessionRefused) as caught:
+            obj._enter_fixed_end(102.0)
+    assert not caught.value.pending
+    assert obj._state == "closed"
+    assert not hasattr(obj, "space")
+    assert obj._tokenizer is None and obj._worker is None
+    assert children[0].poll() is not None and children[1].poll() is not None
+    assert list(parent.iterdir()) == []
+    with pytest.raises(SessionRefused):
+        obj._enter_fixed_end(110.0)
+    with pytest.raises(SessionRefused):
+        obj.encode(["late"])
+
+
+def test_fixed_entry_late_after_actual_record(args, tmp_path, monkeypatch):
+    from slaif_raggedized_helper import isolated_cpu_embedding as session_mod
+
+    session_args, parent, packages = fixed_args(tmp_path, args)
+    clock = FixedClock()
+    clock._now = FIXED_CLOCK_START
+    monkeypatch.setattr(session_mod.time, "monotonic", clock)
+    real_record = session_mod.cpu_execution_contract._record
+
+    def late_record(*a, **k):
+        result = real_record(*a, **k)
+        clock.advance(5.0)
+        return result
+
+    monkeypatch.setattr(session_mod.cpu_execution_contract, "_record", late_record)
+    values = worker_probe_values(args, packages)
+    children = []
+    with adopted_children(
+        tmp_path, children, [(TOKENIZER_PROBE, {}), (WORKER_PROBE, values)], 0.15
+    ):
+        obj = IsolatedCPUEmbeddingSession(*session_args, parent=parent)
+        with pytest.raises(SessionRefused) as caught:
+            obj._enter_fixed_end(102.0)
+    assert not caught.value.pending
+    # The genuine measured record ran, but the open state never became usable.
+    assert type(obj.execution_record) is bytes and obj._state == "closed"
+    assert obj._tokenizer is None and obj._worker is None
+    assert children[0].poll() is not None and children[1].poll() is not None
+    assert list(parent.iterdir()) == []
+    with pytest.raises(SessionRefused):
+        obj._enter_fixed_end(110.0)
+    with pytest.raises(SessionRefused):
+        obj.encode(["late"])
+
+
+def test_fixed_entry_positive_real_record_and_release(args, tmp_path, monkeypatch):
+    from slaif_raggedized_helper import isolated_cpu_embedding as session_mod
+
+    session_args, parent, packages = fixed_args(tmp_path, args)
+    clock = FixedClock()
+    clock._now = FIXED_CLOCK_START
+    monkeypatch.setattr(session_mod.time, "monotonic", clock)
+    values = worker_probe_values(args, packages)
+    children = []
+    with adopted_children(
+        tmp_path, children, [(TOKENIZER_PROBE, {}), (WORKER_PROBE, values)], 0.15
+    ):
+        obj = IsolatedCPUEmbeddingSession(*session_args, parent=parent)
+        returned = obj._enter_fixed_end(120.0)
+        assert returned is obj and obj._state == "open"
+        assert obj._tokenizer._child.pid == children[0].pid
+        assert obj._worker._child.pid == children[1].pid
+        assert obj._worker.vocab_size == 20
+        # The real measured record carries the actual changed owner bridge
+        # digest and retains the other source digests.
+        record = json.loads(obj.execution_record)
+        source = Path(session_mod.__file__).resolve()
+        assert record["bridge"]["isolated_cpu_embedding.py"] == hashlib.sha256(
+            source.read_bytes()
+        ).hexdigest()
+        for name in (
+            "cpu_execution_contract.py",
+            "embedding_tokenizer.py",
+            "embedding_vectors.py",
+        ):
+            assert record["bridge"][name] == hashlib.sha256(
+                (source.parent / name).read_bytes()
+            ).hexdigest()
+        assert record["bridge"] == session_mod.cpu_execution_contract._bridge()
+        assert obj.execution_fingerprint == session_mod.fingerprint(
+            {"kind": "isolated-cpu-embedding-execution-v2", **record}
+        )
+        obj.close()
+    assert children[0].poll() is not None and children[1].poll() is not None
+    assert obj._state == "closed"
+    assert obj._stage is None and obj._tokenizer is None and obj._worker is None
+    assert list(parent.iterdir()) == []
+    with pytest.raises(SessionRefused):
+        obj.encode(["late"])
+
+
+def test_fixed_entry_retained_child_stage_until_known_release(args, tmp_path, monkeypatch):
+    from slaif_raggedized_helper import isolated_cpu_embedding as session_mod
+
+    session_args, parent, packages = fixed_args(tmp_path, args)
+    clock = FixedClock()
+    clock._now = FIXED_CLOCK_START
+    monkeypatch.setattr(session_mod.time, "monotonic", clock)
+    values = worker_probe_values(args, packages)
+    children = []
+    binds = []
+
+    def on_bind(prod, adopted):
+        binds.append(prod)
+        if len(binds) == 1:
+            # The actual tokenizer child cannot be reaped while the
+            # hostile wait seam is armed; the exact partially initialized
+            # owner and the stage it owns are retained.
+            monkeypatch.setattr(
+                prod, "wait", lambda **kw: (_ for _ in ()).throw(OSError("wait"))
+            )
+        elif len(binds) == 2:
+            # The end expires while the genuine worker Popen adoption
+            # completes; zero handshake work follows.
+            clock.advance(5.0)
+
+    with adopted_children(
+        tmp_path,
+        children,
+        [(TOKENIZER_PROBE, {}), (WORKER_PROBE, values)],
+        0.15,
+        on_bind=on_bind,
+    ):
+        obj = IsolatedCPUEmbeddingSession(*session_args, parent=parent)
+        with pytest.raises(SessionRefused) as caught:
+            obj._enter_fixed_end(102.0)
+        assert caught.value.owner is obj and caught.value.pending
+        assert obj._tokenizer is not None and obj._tokenizer._child is binds[0]
+        assert binds[0].pid == children[0].pid
+        assert obj._worker is None
+        assert obj._stage is not None
+        assert any(p.name.startswith("embedding-stage-") for p in parent.iterdir())
+        tmp_name = obj._tokenizer._tmp.name
+        assert Path(tmp_name).exists()
+        monkeypatch.delattr(binds[0], "wait")
+        obj.close()
+    assert binds[0].poll() is not None
+    assert obj._state == "closed"
+    assert obj._stage is None and obj._tokenizer is None and obj._worker is None
+    assert list(parent.iterdir()) == []
+    assert not Path(tmp_name).exists()
+    with pytest.raises(SessionRefused):
+        obj.encode(["late"])
+
+
+def test_fixed_entry_first_interrupt_identity_through_owned_cleanup(args, tmp_path, monkeypatch):
+    from slaif_raggedized_helper import isolated_cpu_embedding as session_mod
+
+    session_args, parent, packages = fixed_args(tmp_path, args)
+    clock = FixedClock()
+    clock._now = FIXED_CLOCK_START
+    monkeypatch.setattr(session_mod.time, "monotonic", clock)
+    values = worker_probe_values(args, packages)
+    children = []
+    interrupted = KeyboardInterrupt("startup interrupt")
+    monkeypatch.setattr(
+        cpu.CPUEmbeddingWorker,
+        "_exchange",
+        lambda *a, **k: (_ for _ in ()).throw(interrupted),
+    )
+    with adopted_children(
+        tmp_path, children, [(TOKENIZER_PROBE, {}), (WORKER_PROBE, values)], 0.15
+    ):
+        obj = IsolatedCPUEmbeddingSession(*session_args, parent=parent)
+        with pytest.raises(KeyboardInterrupt) as caught:
+            obj._enter_fixed_end(120.0)
+        # The first actual non-Exception identity outranks later cleanup and
+        # no pending annotation is attached when nothing is retained.
+        assert caught.value is interrupted
+        assert not hasattr(interrupted, "cleanup_owner")
+    assert children[0].poll() is not None and children[1].poll() is not None
+    assert obj._state == "closed"
+    assert obj._stage is None and obj._tokenizer is None and obj._worker is None
+    assert list(parent.iterdir()) == []
+    with pytest.raises(SessionRefused):
+        obj.encode(["late"])
+
+
+def test_fixed_entry_interrupt_at_tokenizer_handoff(args, tmp_path, monkeypatch):
+    from slaif_raggedized_helper import embedding_tokenizer
+    from slaif_raggedized_helper import isolated_cpu_embedding as session_mod
+
+    session_args, parent, _ = fixed_args(tmp_path, args)
+    clock = FixedClock()
+    clock._now = FIXED_CLOCK_START
+    monkeypatch.setattr(session_mod.time, "monotonic", clock)
+    interrupted = KeyboardInterrupt("returned startup handoff interrupt")
+    children = []
+    with adopted_children(tmp_path, children, [(TOKENIZER_PROBE, {})], 0.15):
+        obj = IsolatedCPUEmbeddingSession(*session_args, parent=parent)
+        with returned_startup_handoff_interrupt(
+            interrupted,
+            embedding_tokenizer.TokenIDSession._start_fixed_end.__code__,
+            session_mod.IsolatedCPUEmbeddingSession._enter_body.__code__,
+        ) as retained:
+            with pytest.raises(KeyboardInterrupt) as caught:
+                obj._enter_fixed_end(120.0)
+        # The genuine fixed start returned with a live child, and the
+        # bounded interruption landed on the returned startup handoff:
+        # the first identity is preserved and nothing is retained.
+        assert caught.value is interrupted
+        assert not hasattr(interrupted, "cleanup_owner")
+        assert len(retained) == 1 and retained[0][1]
+    assert children[0].poll() is not None
+    assert obj._state == "closed"
+    assert obj._stage is None and obj._tokenizer is None and obj._worker is None
+    assert list(parent.iterdir()) == []
+    with pytest.raises(SessionRefused):
+        obj.encode(["late"])
+
+
+def test_fixed_entry_interrupt_at_worker_handoff(args, tmp_path, monkeypatch):
+    from slaif_raggedized_helper import isolated_cpu_embedding as session_mod
+
+    session_args, parent, packages = fixed_args(tmp_path, args)
+    clock = FixedClock()
+    clock._now = FIXED_CLOCK_START
+    monkeypatch.setattr(session_mod.time, "monotonic", clock)
+    interrupted = KeyboardInterrupt("returned startup handoff interrupt")
+    values = worker_probe_values(args, packages)
+    children = []
+    with adopted_children(
+        tmp_path, children, [(TOKENIZER_PROBE, {}), (WORKER_PROBE, values)], 0.15
+    ):
+        obj = IsolatedCPUEmbeddingSession(*session_args, parent=parent)
+        with returned_startup_handoff_interrupt(
+            interrupted,
+            cpu.CPUEmbeddingWorker._start_fixed_end.__code__,
+            session_mod.IsolatedCPUEmbeddingSession._enter_body.__code__,
+        ) as retained:
+            with pytest.raises(KeyboardInterrupt) as caught:
+                obj._enter_fixed_end(120.0)
+        # The genuine worker fixed start returned with a live child, and
+        # the bounded interruption landed on the returned startup handoff:
+        # both started children are reaped and nothing is retained.
+        assert caught.value is interrupted
+        assert not hasattr(interrupted, "cleanup_owner")
+        assert len(retained) == 1 and retained[0][1]
+    assert children[0].poll() is not None and children[1].poll() is not None
+    assert obj._state == "closed"
+    assert not hasattr(obj, "space")
+    assert obj._stage is None and obj._tokenizer is None and obj._worker is None
+    assert list(parent.iterdir()) == []
+    with pytest.raises(SessionRefused):
+        obj.encode(["late"])
+
+
+def test_fixed_entry_interrupt_at_tokenizer_prestart_call(args, tmp_path, monkeypatch):
+    from slaif_raggedized_helper import embedding_tokenizer
+    from slaif_raggedized_helper import isolated_cpu_embedding as session_mod
+
+    session_args, parent, _ = fixed_args(tmp_path, args)
+    clock = FixedClock()
+    clock._now = FIXED_CLOCK_START
+    monkeypatch.setattr(session_mod.time, "monotonic", clock)
+    startup_code = embedding_tokenizer.TokenIDSession._start_fixed_end.__code__
+
+    def ready(owner):
+        return hasattr(owner, "_child") and hasattr(owner, "_tmp")
+
+    children = []
+    with adopted_children(tmp_path, children, [], 0.15):
+        # Prestart call: after the bare owner is adopted, the interruption
+        # lands on the genuine startup call before any startup
+        # instruction runs.
+        obj = IsolatedCPUEmbeddingSession(*session_args, parent=parent)
+        interrupted = KeyboardInterrupt("prestart call interrupt")
+        with prestart_call_interrupt(interrupted, startup_code) as fired:
+            with pytest.raises(KeyboardInterrupt) as caught:
+                obj._enter_fixed_end(120.0)
+        assert caught.value is interrupted
+        assert not hasattr(interrupted, "cleanup_owner")
+        assert len(fired) == 1
+        assert obj._state == "closed"
+        assert obj._stage is None and obj._tokenizer is None and obj._worker is None
+        assert list(parent.iterdir()) == []
+        with pytest.raises(SessionRefused):
+            obj.encode(["late"])
+        # Partial initialization: the interruption lands after the genuine
+        # first assignment, before the mandatory temp field exists; the
+        # known resource-free state is released the same way.
+        obj = IsolatedCPUEmbeddingSession(*session_args, parent=parent)
+        interrupted = KeyboardInterrupt("partial init interrupt")
+        with partial_init_interrupt(interrupted, startup_code, ready) as fired:
+            with pytest.raises(KeyboardInterrupt) as caught:
+                obj._enter_fixed_end(120.0)
+        assert caught.value is interrupted
+        assert not hasattr(interrupted, "cleanup_owner")
+        assert len(fired) == 1
+        assert obj._state == "closed"
+        assert obj._stage is None and obj._tokenizer is None and obj._worker is None
+        assert list(parent.iterdir()) == []
+        with pytest.raises(SessionRefused):
+            obj.encode(["late"])
+    assert children == []
+
+
+def test_fixed_entry_interrupt_at_worker_prestart_call(args, tmp_path, monkeypatch):
+    from slaif_raggedized_helper import isolated_cpu_embedding as session_mod
+
+    session_args, parent, _ = fixed_args(tmp_path, args)
+    clock = FixedClock()
+    clock._now = FIXED_CLOCK_START
+    monkeypatch.setattr(session_mod.time, "monotonic", clock)
+    startup_code = cpu.CPUEmbeddingWorker._start_fixed_end.__code__
+
+    def ready(owner):
+        return (
+            hasattr(owner, "_guard")
+            and hasattr(owner, "_close_guard")
+            and hasattr(owner, "_timer")
+        )
+
+    children = []
+    with adopted_children(
+        tmp_path, children, [(TOKENIZER_PROBE, {}), (TOKENIZER_PROBE, {})], 0.15
+    ):
+        # Prestart call: after the bare worker owner is adopted, the
+        # interruption lands on the genuine startup call before any
+        # startup instruction runs.
+        obj = IsolatedCPUEmbeddingSession(*session_args, parent=parent)
+        interrupted = KeyboardInterrupt("prestart call interrupt")
+        with prestart_call_interrupt(interrupted, startup_code) as fired:
+            with pytest.raises(KeyboardInterrupt) as caught:
+                obj._enter_fixed_end(120.0)
+        assert caught.value is interrupted
+        assert not hasattr(interrupted, "cleanup_owner")
+        assert len(fired) == 1
+        assert children[0].poll() is not None
+        assert obj._state == "closed"
+        assert not hasattr(obj, "space")
+        assert obj._stage is None and obj._tokenizer is None and obj._worker is None
+        assert list(parent.iterdir()) == []
+        with pytest.raises(SessionRefused):
+            obj.encode(["late"])
+        # Partial initialization: the interruption lands after the
+        # genuine first assignment, before the mandatory close guard and
+        # timer initialization exists; the started tokenizer child is
+        # still reaped through its held owner.
+        obj = IsolatedCPUEmbeddingSession(*session_args, parent=parent)
+        interrupted = KeyboardInterrupt("partial init interrupt")
+        with partial_init_interrupt(interrupted, startup_code, ready) as fired:
+            with pytest.raises(KeyboardInterrupt) as caught:
+                obj._enter_fixed_end(120.0)
+        assert caught.value is interrupted
+        assert not hasattr(interrupted, "cleanup_owner")
+        assert len(fired) == 1
+    assert children[0].poll() is not None
+    assert children[1].poll() is not None
+    assert obj._state == "closed"
+    assert not hasattr(obj, "space")
+    assert obj._stage is None and obj._tokenizer is None and obj._worker is None
+    assert list(parent.iterdir()) == []
+    with pytest.raises(SessionRefused):
+        obj.encode(["late"])
+
+
+def test_fixed_entry_interrupt_at_tokenizer_adoption(args, tmp_path, monkeypatch):
+    from slaif_raggedized_helper import embedding_tokenizer
+    from slaif_raggedized_helper import isolated_cpu_embedding as session_mod
+
+    session_args, parent, _ = fixed_args(tmp_path, args)
+    clock = FixedClock()
+    clock._now = FIXED_CLOCK_START
+    monkeypatch.setattr(session_mod.time, "monotonic", clock)
+    body_code = session_mod.IsolatedCPUEmbeddingSession._enter_body.__code__
+    children = []
+    with adopted_children(tmp_path, children, [], 0.15):
+        # Adoption: the interruption lands on the first entry body line
+        # after the exact bare owner is adopted inside the startup guard,
+        # before the actual tokenizer startup call runs.
+        obj = IsolatedCPUEmbeddingSession(*session_args, parent=parent)
+        interrupted = KeyboardInterrupt("adoption interrupt")
+        with adoption_interrupt(
+            interrupted,
+            body_code,
+            "tokenizer",
+            embedding_tokenizer.TokenIDSession,
+        ) as fired:
+            with pytest.raises(KeyboardInterrupt) as caught:
+                obj._enter_fixed_end(120.0)
+        assert caught.value is interrupted
+        assert not hasattr(interrupted, "cleanup_owner")
+        assert len(fired) == 1
+        assert obj._state == "closed"
+        assert obj._stage is obj._tokenizer is obj._worker is None
+        assert list(parent.iterdir()) == []
+        with pytest.raises(SessionRefused):
+            obj.encode(["late"])
+    assert children == []
+
+
+def test_fixed_entry_interrupt_at_worker_adoption(args, tmp_path, monkeypatch):
+    from slaif_raggedized_helper import isolated_cpu_embedding as session_mod
+
+    session_args, parent, packages = fixed_args(tmp_path, args)
+    clock = FixedClock()
+    clock._now = FIXED_CLOCK_START
+    monkeypatch.setattr(session_mod.time, "monotonic", clock)
+    values = worker_probe_values(args, packages)
+    body_code = session_mod.IsolatedCPUEmbeddingSession._enter_body.__code__
+    children = []
+    with adopted_children(
+        tmp_path, children, [(TOKENIZER_PROBE, {}), (WORKER_PROBE, values)], 0.15
+    ):
+        # Adoption: the started tokenizer child is reaped through its held
+        # owner, and the interruption lands on the first entry body line
+        # after the exact bare worker owner is adopted inside the startup
+        # guard, before the actual worker startup call runs.
+        obj = IsolatedCPUEmbeddingSession(*session_args, parent=parent)
+        interrupted = KeyboardInterrupt("adoption interrupt")
+        with adoption_interrupt(
+            interrupted, body_code, "worker", cpu.CPUEmbeddingWorker
+        ) as fired:
+            with pytest.raises(KeyboardInterrupt) as caught:
+                obj._enter_fixed_end(120.0)
+        assert caught.value is interrupted
+        assert not hasattr(interrupted, "cleanup_owner")
+        assert len(fired) == 1
+        assert children[0].poll() is not None
+        assert obj._state == "closed"
+        assert not hasattr(obj, "space")
+        assert obj._stage is obj._tokenizer is obj._worker is None
+        assert list(parent.iterdir()) == []
+        with pytest.raises(SessionRefused):
+            obj.encode(["late"])
+    assert children[0].poll() is not None
+    # The never-bound worker probe is a test-process orphan: release it.
+    if children[1].poll() is None:
+        children[1].kill()
+    children[1].wait(timeout=1)
+    children[1].stdin.close()
+    children[1].stdout.close()

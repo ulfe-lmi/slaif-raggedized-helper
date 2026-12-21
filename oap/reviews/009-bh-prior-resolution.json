@@ -1,0 +1,84 @@
+{
+  "at": "2026-11-29T06:04:31.526198+00:00",
+  "identifier": "009-bg",
+  "PR": 11,
+  "main": "5a7b41cc512cf883b5b2cb92d87554b4d24e685b",
+  "head": "7fbc0cd120b3e3a0441e99204169a38b942f3d02",
+  "base": "0092bb11c0894997ae2a266b27da4f5e310d0148",
+  "transcript": "73fcf04f0d873b9045168a6a5832b215217a2c4c",
+  "implementation": "00a0235bcac768f8770dda7e5d1a7ff117fecbe2",
+  "report_sha256": "c0471045cad2354efcf089017f38e9874ade4c7753d0898ea01a7ab331d5712f",
+  "run": 46229993387,
+  "attempt": 1,
+  "protected_preimages": 107,
+  "decision": "ACCEPT_EXACT_RECEIVING_SCOPE_CONTINUATION_ONLY",
+  "scope": "Exact fixed CPU worker startup and bounded named declaration, Plan and dataset loader transfer.",
+  "products": {
+    "ordered_units": [
+      1446,
+      2006
+    ],
+    "integration_pass_marks_each": 1016,
+    "ordered_mask_each": {
+      "A": 1,
+      "B": 0
+    }
+  },
+  "strongest_counterargument": "The focused startup proof uses a synthetic child and the named input loader returns bounded raw values before command and selected-resource composition. The complete hosted regression and exact receiving evidence qualify this transfer and its prerequisites.",
+  "remaining": "Fixed actual owner, named command, installed runtime qualification and representative baseline remain open.",
+  "evidence": [
+    {
+      "path": "audit/009-bg-cpu-and-named-loader-receiving/Root-consumed-response-reconciliation.json",
+      "bytes": 1022,
+      "sha256": "7f6b0dca6025dd6dc5fb90a5c34a3bd7f1831de36491911af3982c10e53e4a7e"
+    },
+    {
+      "path": "audit/009-bg-cpu-and-named-loader-receiving/Root-exact-commit.json",
+      "bytes": 1643,
+      "sha256": "358a79c383569c0dbddc6ef919af1011b16b092b29cb384785768cfd5b6a16f6"
+    },
+    {
+      "path": "audit/009-bg-cpu-and-named-loader-receiving/Root-terminal-run-api.json",
+      "bytes": 15957,
+      "sha256": "9df3add2f291024ecd34d08c8cf83869325479e80c969e2663ebc473b78afb57"
+    },
+    {
+      "path": "audit/009-bg-cpu-and-named-loader-receiving/Root-terminal-jobs-api.json",
+      "bytes": 18018,
+      "sha256": "66085fa8837a612d4cb84490bdae55fae03f843dd52c924f1b0550ab8a6da0aa"
+    },
+    {
+      "path": "audit/009-bg-cpu-and-named-loader-receiving/Root-terminal-required-jobs.json",
+      "bytes": 1287,
+      "sha256": "c21d2ae35c074d482f6c971588b6518a7672ee8ecb729fb15e3c89fde88dafbe"
+    },
+    {
+      "path": "audit/009-bg-cpu-and-named-loader-receiving/Root-terminal-unit-inventory.json",
+      "bytes": 3409,
+      "sha256": "ad7b2304416822b1c406cea02cf6fe8fbbf957985f60d39971c5265f1f806e4e"
+    },
+    {
+      "path": "audit/009-bg-cpu-and-named-loader-receiving/Root-terminal-refs.txt",
+      "bytes": 196,
+      "sha256": "91e5c4b4faebda717d7120d5dfc965d923f0d5f74caa1561f1781e1bab9ada0d"
+    },
+    {
+      "path": "audit/009-bg-cpu-and-named-loader-receiving/Root-terminal-remote-report.sha256",
+      "bytes": 68,
+      "sha256": "6e413b54b2fc571ab60a1fcfc46faeed7272765d9793382e10bd9b06aebbabda"
+    },
+    {
+      "path": "audit/009-bg-cpu-and-named-loader-receiving/Root-terminal-review-state.json",
+      "bytes": 373,
+      "sha256": "8455335fbebe2cfe8e041c57831021c46bca7e698288d5b4ba9f7ada9d8d0f71"
+    },
+    {
+      "path": "/dev/shm/oap-root-bg-receive.dZP0SVL9/native.nodes",
+      "bytes": 113811,
+      "sha256": "69419fb5b3c10fd6f3a0089ee05600249c4c50e5479b63b5515bbe39fef6edd3"
+    }
+  ],
+  "whole_009": "PARTIAL",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}
