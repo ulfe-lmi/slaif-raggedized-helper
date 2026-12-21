@@ -92,6 +92,26 @@ declaration has no automatic retry under this order.  Reuse performs no new tran
 invocation and cannot widen current scope: the same trusted scope
 gate re-runs on the fresh re-verification.
 
+Owner-verified source handoff (this slice).  The verified
+live-owner path issues one internal handoff for later rendering
+consumption: the exact original target chunk of the admitted
+construction paired with the durably verified accepted record.  The
+private owner-scoped entry (``_owned_source_handoff``) invokes the
+existing verified reuse context on the same authoritative source and
+target and yields the bound data only inside that live context; the
+carrier it yields (``_SourceHandoff``) holds the data, but its
+construction or nominal type supplies no admission authority -- the
+authority is the owner gate verified at the yield (the journal's
+verified COMPLETE state, the verified durable artifact, the bounded
+codec decode, the fresh typed re-verification and the final
+current-policy observation, with no new gate, I/O, transport or
+parallel verifier).  No entry accepts a detached decoded record or
+an accepted value as the pairing's authority.  A later renderer
+takes original text from the live target (the record binds the
+target by ID) and re-checks the current reader gate on the record's
+restrictive effective scope before any representation use; the
+handoff is not authorization beyond that verified moment.
+
 Journal discipline (ARCHITECTURE 8.4). The durable
 :class:`.jobs.AnnotationJournal` is the only state. The worker opens
 the caller's owned handle on the exact admitted plan bytes and
@@ -1251,3 +1271,82 @@ def owned_annotation_reuse(
             # reusable accepted evidence under this order.
             raise ContextWorkerError("retry")
         yield outcome
+
+
+@dataclass(frozen=True, slots=True)
+class _SourceHandoff:
+    """The private carrier of the owner-verified record-to-chunk pairing.
+
+    ``target`` is the exact original target chunk of the admitted
+    construction (the admitted current source/target identity; a
+    later renderer takes original text from this live chunk, never
+    from the record).  ``accepted`` is the durably verified accepted
+    record (target chunk ID, generation and original-view
+    fingerprints, request identity, model, context text, support
+    block IDs and the restrictive effective scope).  This carrier
+    holds the data only: its construction or nominal type supplies no
+    admission authority; authority is the owner gate verified inside
+    the live context of ``_owned_source_handoff``.
+    """
+
+    job_id: str
+    target: p.Chunk
+    accepted: cv.AcceptedContext
+
+
+@contextlib.contextmanager
+def _owned_source_handoff(
+    journal_root: object,
+    plan_bytes: object,
+    builder: object,
+    *,
+    original: object,
+    registry: object,
+    approved_blocks: object,
+    target: object,
+    grants: object,
+    restrictions: object,
+    template_id: object,
+    policy: object,
+    runtime: object = None,
+    policy_observation: object = None,
+    store: object,
+):
+    """The private owner-scoped entry for the owner-verified handoff.
+
+    Invokes the existing verified reuse context
+    (``owned_annotation_reuse``) on the same authoritative source and
+    target and yields the bound record-to-chunk data only inside that
+    live context: the carrier is constructed from the outcome of the
+    verified live-owner path at its yield, after the journal's
+    verified COMPLETE state, the verified durable artifact, the
+    bounded codec decode, the fresh typed re-verification and the
+    final current-policy observation.  No parameter accepts a
+    detached decoded record or an accepted value, the entry performs
+    no new transport invocation and adds no parallel verifier; the
+    existing verification and scope checks are the only ones that
+    run.  The carrier's construction or nominal type supplies no
+    admission authority, and the handoff is not authorization beyond
+    the verified moment of the live context.
+    """
+    with owned_annotation_reuse(
+        journal_root,
+        plan_bytes,
+        builder,
+        original=original,
+        registry=registry,
+        approved_blocks=approved_blocks,
+        target=target,
+        grants=grants,
+        restrictions=restrictions,
+        template_id=template_id,
+        policy=policy,
+        runtime=runtime,
+        policy_observation=policy_observation,
+        store=store,
+    ) as outcome:
+        yield _SourceHandoff(
+            job_id=outcome.job_id,
+            target=target,
+            accepted=outcome.accepted,
+        )
