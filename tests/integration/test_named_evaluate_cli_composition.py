@@ -71,6 +71,7 @@ import os
 import re
 import stat
 import sys
+from contextlib import ExitStack
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "unit"))
@@ -300,7 +301,14 @@ def _build_fixture(tmp_path, monkeypatch, generation_delta=0):
 
 
 def _release_fixture(fx):
-    """One idempotent independent release of the fixture owners."""
+    """One release of the fixture preparatory owners.
+
+    Ownership is single-release per fixture: each test registers exactly
+    this callback with its one ExitStack, the pre-CLI stack close runs it
+    once before command ownership, and a later test exit performs no
+    duplicate release, so the ordinary original store close is never
+    repeated.
+    """
     owner, ctx, sc = fx["owner"], fx["ctx"], fx["sc"]
     if owner.state != "CLOSED":
         owner.close()
@@ -404,11 +412,12 @@ def test_named_evaluate_cli_publishes_and_repeated_existing(tmp_path,
                                                             monkeypatch):
     fx = _build_fixture(tmp_path, monkeypatch)
     ctx, owner, bundle = fx["ctx"], fx["owner"], fx["bundle"]
-    try:
+    with ExitStack() as stack:
+        stack.callback(_release_fixture, fx)
         raw_pointer = owner.value.pointer
         # The fixture's preparatory owners are released independently
         # before the actual command owns its resources.
-        _release_fixture(fx)
+        stack.close()
         assert owner.state == "CLOSED"
         assert fx["worker_child"].poll() is not None
         assert fx["token_child"].poll() is not None
@@ -494,19 +503,18 @@ def test_named_evaluate_cli_publishes_and_repeated_existing(tmp_path,
         assert _live_children() == set()
         _assert_selection_pointer(ctx, fx["published_generation"],
                                   raw_pointer.pointer_bytes)
-    finally:
-        _release_fixture(fx)
 
 
 def test_named_evaluate_cli_guarded_selection_refusal(tmp_path, monkeypatch):
     fx = _build_fixture(tmp_path, monkeypatch, generation_delta=1)
     ctx, owner, bundle = fx["ctx"], fx["owner"], fx["bundle"]
-    try:
+    with ExitStack() as stack:
+        stack.callback(_release_fixture, fx)
         raw_pointer = owner.value.pointer
         # The test-owned Plan declares the next admissible generation
         # while the actual published pointer stays unchanged.
         assert raw_pointer.generation == fx["published_generation"]
-        _release_fixture(fx)
+        stack.close()
         load_counts = _full_load_counter(monkeypatch)
         start_counts, resident_owners = _resident_start_counter(monkeypatch)
         body_counts, pin_owners = _acquisition_body_counter(monkeypatch)
@@ -563,5 +571,3 @@ def test_named_evaluate_cli_guarded_selection_refusal(tmp_path, monkeypatch):
         assert _live_children() == set()
         _assert_selection_pointer(ctx, fx["published_generation"],
                                   raw_pointer.pointer_bytes)
-    finally:
-        _release_fixture(fx)
