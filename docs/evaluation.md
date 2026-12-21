@@ -42,6 +42,105 @@ byte-exact transferred documents under [docs/parallel/](parallel/)
 `source-graded-rank-proof-contract.md`/`-composition.md`/
 `-proof-inputs.json`/`-oracle.json`).
 
+## The named evaluation operator interface (conditional)
+
+This section records the agreed operator interface for the named
+evaluation command and how an operator reads its result. Delivery is
+explicitly conditional: the named command implementation
+(PAR-009-NAMED-EVALUATION-COMMAND-A) and the hosted CLI witness
+(PAR-009-NAMED-EVALUATION-CLI-WITNESS-A) are unqualified and the
+combined hosted gate that receives them is pending. At the exact
+009-bl preparation snapshot the named subcommand is not present in
+the product tree; that absence is what the conditional wording
+records, not a claim about the build after the named command is
+received. This same document travels with the command, and the
+guidance below applies to a build qualified for the named command.
+The ARCH 20.2 operator CLI
+table keeps the proposed `raggedized evaluate` row, and this section
+documents the refined contract without advertising the command as
+currently runnable. Nothing here is measured behavior; the whole 009
+baseline remains NOT RUN.
+
+The agreed entry is
+`raggedized evaluate --declaration PATH --plan ID --snapshot ID`: the
+three options are required, and no other path, generic configuration,
+timing, raw supplied input, model, fallback or output option is
+introduced. `PATH` selects the trusted local declaration file the
+operator explicitly chose; the first ID names the evaluation plan, and
+the second ID is the expected selected snapshot ID. The prerequisites
+are: the declaration file exists and admits as exactly one closed
+immutable `NamedDeclaration` (pure byte admission; each of its nine
+path references — `plan`, `dataset`, `originals`, `derived`,
+`snapshots`, `policy`, `supplied`, `encoder`, `reports` — is a bounded
+reference, not a verified-file claim); the declared plan file and
+dataset are readable within the same bound; the original store at
+`originals` and the derived store at `derived` already exist, because
+the resource setup opens them existing-only; and the current policy
+admits the request through the existing fixed-end policy admission,
+with the distinct `supplied` reference read by the existing fixed
+policy adapter so the policy carries no raw supplied value.
+
+The declared record grounds the operation in the indexed real types.
+The trusted declaration carries the plan name and the declared split,
+exactly `tuning` or `held_out`; the plan concordance
+(`PlanConcordance`) matches the commanded plan ID and snapshot ID
+against the admitted Plan before any dataset work, and supplies the
+expected snapshot ID and generation, the generation coming only from
+the admitted Plan. The genuine guarded expected selected acquisition
+confirms that expected selection against the actual selected pointer
+before any protected full load and before any resident query.
+The nominal `Cohort`
+holds the declared split and the Plan judgment case IDs in admitted
+order, with the ordered `encoder_identities` repeated once per case.
+The expected encoder is the declaration's ordered four-field
+`encoder_identity` plus its `encoder` resource reference, verified
+against the actual prepared resident; the budgets are the declaration's
+exact nominal `source_budget` and `grade_budget`
+(`source_cohort_runner.Budget` and `evaluation_program.GradeBudget`),
+admitted as exact field sets within their existing caps; and the
+private report location is `declaration.reports`, where the actual
+owning grade report is published once.
+
+One operation is one bounded unit of work. The command establishes
+one original monotonic end before the named loader first reads the
+named input: the remaining time must stay positive and within the
+existing 30-second ceiling, and the identical original end is
+re-observed after each actual phase and before any usable result — the
+earliest authorized cutoff. No fresh grace period is granted after
+expiry; required cleanup continues, and a late real phase suppresses
+the usable result with zero later work.
+
+On success, the safe success fields are the only stdout content:
+exit code 0 (the existing `EXIT_OK`) and a stdout document whose only
+fields are the fixed values of outcome, durability and cleanup. A
+successful receipt is exactly outcome `PUBLISHED` or `EXISTING`,
+durability `DURABLE` and cleanup `CLEAN`; duration, score, identity,
+report bytes, filesystem paths and exception details stay out of CLI
+output. On an ordinary refusal the command exits with the existing
+`EXIT_ISSUES`, leaves stdout empty and writes one fixed coarse stderr
+message, which carries the observed publication and cleanup states
+when the command has observed them, without raw or data-bearing
+context.
+
+The storage and cleanup states are distinct. Durability describes
+this call's effect and verified durability of the report transaction,
+not a namespace lease: once a link is attempted, an unresolved outcome
+keeps `POSSIBLY_PUBLISHED` and is never downgraded; `DURABLE` is
+latched only after the complete verification, flush and namespace
+sequence; and `EXISTING` means a matching complete artifact was
+verified. Cleanup describes the release: a known or uncertain ongoing
+release stays `PENDING` and suppresses normal delivery; a durable
+transaction followed by a denied command delivery retains `DURABLE` —
+the report is stored durably, but the command still refuses and
+delivers no success; and a prepublication refusal reports
+`NOT_PUBLISHED` only when the observation truly establishes it. An
+operator reads the three fixed values as: the successful triple means
+the report is durably present and the release is known clean; any
+other combination is a non-delivery; and the observed publication and
+cleanup states say where the stopped operation left storage and
+release. The contract prescribes no owner recovery operation beyond
+the supported close and cleanup contract of the retained owners.
+
 ## Provenance of the 009-a slice
 
 Thirty-two files (322,735 bytes: six production modules, six unit suites and

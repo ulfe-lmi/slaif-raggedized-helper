@@ -105,6 +105,19 @@ qualification, and the 51/45/54 controlled unit case counts, the
 eight-attempt composition proofs and the one synthetic cohort
 composition proof are software evidence, not retrieval measurements or
 held-out samples.
+The executable part of the path today is a synthetic witness only:
+the local synthetic fixtures, the collection-only local proof and the
+synthetic graded proofs are software evidence over the reviewed
+software objects. The named CLI operator contract that they will
+eventually drive is documented, still conditional, in
+[the named evaluation operator interface section of
+../evaluation.md](../evaluation.md#the-named-evaluation-operator-interface-conditional).
+Representative baseline evidence is reserved for the approved actual
+run, which requires, beyond the software gates, the real
+authorization and data, a qualified runtime and the fixed-split
+inputs. None of the software evidence above is representative
+baseline evidence.
+
 Future ordinary CI runs of the copied synthetic
 unit fixtures are distinct from, and do not constitute, a real
 baseline. Missing gates that block the real baseline (each is a gate, not
@@ -116,6 +129,10 @@ a synthetic pass):
 - Current principal/policy authorization for the evaluation data.
 - A qualified real encoder (BGE weights UNRUN/UNQUALIFIED; no model,
   hardware or hardware-parity claim).
+- Fixed split and subset selection inputs: the declared split (exactly
+  `tuning` or `held_out`) and its selection fixed before measurement;
+  the evaluation dataset discipline splits tuning and final held-out
+  material before selecting optimizations.
 
 Thresholds must be declared before selection (A32): the proposed targets
 (e.g. ≥ 95% held-out single-source Recall@20, zero observed leaks or

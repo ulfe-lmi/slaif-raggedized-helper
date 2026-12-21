@@ -80,6 +80,22 @@ S --max-dispatches N --max-output-tokens-total T
     export-stage error (exit 3) with the full evidence document on
     stdout.
 
+``raggedized evaluate --declaration PATH --plan ID --snapshot ID``
+    Run one bounded named evaluation over the explicitly selected
+    trusted local declaration: the exact commanded plan ID and the
+    expected snapshot ID, one bounded original end with the existing
+    30-second ceiling, the genuine named input load, the caller-held
+    initial resource setup, the caller-held guarded expected
+    selected pin acquisition, the genuine resident preparation and
+    its real fixed entry, the guarded graded cohort execution and
+    the one real guarded publication of the returned owning grade
+    report into the declared reports root.  No extra path, generic
+    configuration, timing, raw supplied input, model, fallback or
+    output option exists.  Successful stdout has only the outcome,
+    durability and cleanup fixed values (exit 0); an ordinary
+    refusal has empty stdout and fixed coarse stderr with the
+    publication and cleanup states when observed (exit 1); invalid
+    options are parser usage refusals (exit 2).
 Doctor guarantees
 -----------------
 - zero inference, zero downloads, zero network by default (URLs are checked
@@ -397,6 +413,17 @@ def _output_token_total_arg(value: str) -> int:
 def _digest_arg(value: str) -> str:
     if _SHA256_DIGEST_RE.fullmatch(value) is None:
         raise argparse.ArgumentTypeError("must be a sha256:<64 lowercase hex> digest")
+    return value
+
+
+_PLAN_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\Z", re.ASCII)
+
+
+def _plan_id_arg(value: str) -> str:
+    if _PLAN_ID_RE.fullmatch(value) is None:
+        raise argparse.ArgumentTypeError(
+            "must be an exact plan ID (one leading alnum character, "
+            "then up to 127 alnum, dot, underscore, colon or hyphen)")
     return value
 
 
@@ -1019,6 +1046,22 @@ def _build_parser() -> argparse.ArgumentParser:
         help="with --resources: at most ONE bounded nvidia-smi "
              "fixed-argv metadata query (only if installed; exact "
              "unavailable/error evidence otherwise)")
+    evaluate = subparsers.add_parser(
+        "evaluate",
+        help="run one bounded named evaluation over the explicitly "
+             "selected trusted local declaration (exact plan ID and "
+             "expected snapshot ID; fixed content-free receipt)",
+    )
+    evaluate.add_argument(
+        "--declaration", required=True,
+        help="path to the explicitly selected trusted local declaration "
+             "file")
+    evaluate.add_argument(
+        "--plan", required=True, type=_plan_id_arg,
+        help="the exact commanded plan ID")
+    evaluate.add_argument(
+        "--snapshot", required=True, type=_digest_arg,
+        help="the expected snapshot ID (sha256:<64 lowercase hex>)")
     return parser
 
 
@@ -1063,6 +1106,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.resource_command == "diagnose":
             return run_resource_diagnose(args.duration_seconds, args.samples,
                                          args.gpu, args.output)
+    if args.command == "evaluate":
+        from . import private_evaluate_command as evaluate_command
+
+        return evaluate_command.run_command(
+            args.declaration, args.plan, args.snapshot
+        )
     parser.error("unknown command")
     return EXIT_USAGE
 
