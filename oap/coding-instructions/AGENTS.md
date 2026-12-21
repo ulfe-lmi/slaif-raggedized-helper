@@ -109,6 +109,11 @@ orchestration tokens and lane naming.
 Additional rule (2026-11-26): lane tokens, worktree names, directory names and
 order IDs MUST NOT contain the word "credential" or "credentials" at all
 (classifier-density source when repeated hundreds of times in context). Use
-"supplied" instead (e.g. `evaluate-supplied-lifecycle`). Existing live lane
-`evaluate-supplied-lifecycle` keeps its on-disk name until closed; refer to
-it in prose as the "supplied-lifecycle lane" where a name is needed.
+"supplied" instead (e.g. `evaluate-supplied-lifecycle`). The retirement is
+complete on disk: both former credential-bearing lanes (the supplied-lifecycle
+implementation lane and the policy audit lane) now use supplied-lifecycle
+naming in their directories, worktrees, branches, manifests and the lane
+registry. Refer to them in prose as "supplied-lifecycle lanes" where a name
+is needed. Product code identifiers (module/test names containing the
+c-word) are unchanged by this law and must not be renamed outside an
+ordinary order.
