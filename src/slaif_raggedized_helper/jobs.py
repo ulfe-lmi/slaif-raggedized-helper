@@ -21,6 +21,12 @@ fingerprint, the target chunk/text identity, the model/adapter/revision, the
 template/instruction and the sampling.  The ``JobSpec`` job_id remains a
 distinct identity over the ordered inputs.
 
+The distinct section_plus_references durable wire version (v3) admits
+only its explicit mode and shape: it binds the exact section view
+identity in place of the parent view identity and the canonical section
+generation fingerprints per target, while the established whole-parent
+v2 wire keeps its exact meaning (ARCHITECTURE 10.2).
+
 The owned journal follows the embedding journal precedent (CAS envelope,
 bounded events/attempts, stage+replace commit) with the annotation-specific
 plan/output formats and a bounded durable locator section: the verified
@@ -65,6 +71,7 @@ from . import job_records as records
 from .schema import fingerprint
 
 PLAN_FORMAT = "annotation-job-plan-v2"
+SECTION_PLAN_FORMAT = "annotation-job-plan-v3"
 JOURNAL_FORMAT = "annotation-job-journal-v2"
 OUTPUT_FORMAT = "annotation-job-output-v3"
 JOURNAL_DIR = "annotation_job_journals"
@@ -80,6 +87,11 @@ MAX_TOP_P = 1.0
 MAX_OUTPUT_TOKENS = 160
 # Mirrors the canonical whole-parent request builder (010-a) exactly.
 GENERATION_FINGERPRINT_VERSION = 1
+# Mirrors the canonical section request builder (010) exactly: the distinct
+# durable section_plus_references mode and the section generation payload
+# version (ARCHITECTURE 10.2).
+SECTION_PLAN_MODE = "section_plus_references"
+SECTION_GENERATION_FINGERPRINT_VERSION = 1
 
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _HEX = re.compile(r"[0-9a-f]{64}\Z")
@@ -320,6 +332,84 @@ def _plan(data):
     return obj
 
 
+def _section_plan(data):
+    """The exact distinct v3 section wire shape (explicit mode admitted)."""
+    obj = _parse(data, PLAN_BYTES)
+    if (
+        type(obj) is not dict
+        or set(obj)
+        != {
+            "format",
+            "purpose",
+            "mode",
+            "section_view_fingerprint",
+            "revision_id",
+            "extraction_id",
+            "targets",
+            "model",
+            "adapter",
+            "model_revision",
+            "template_id",
+            "instruction_sha256",
+            "temperature",
+            "top_p",
+            "max_output_tokens",
+            "policy",
+            "runtime",
+        }
+        or obj["format"] != SECTION_PLAN_FORMAT
+        or obj["mode"] != SECTION_PLAN_MODE
+        or obj["purpose"] not in ("prepare", "evaluate")
+    ):
+        raise ValueError
+    for key in ("section_view_fingerprint", "instruction_sha256", "policy"):
+        if not _digest(obj[key]):
+            raise ValueError
+    if obj["runtime"] is not None and not _digest(obj["runtime"]):
+        raise ValueError
+    for key in ("model", "template_id"):
+        if not _identity(obj[key]):
+            raise ValueError
+    # The genuine tagged revision/extraction shapes: the registry assigns
+    # both as versioned canonical digests.
+    for key in ("revision_id", "extraction_id"):
+        if not _digest(obj[key]):
+            raise ValueError
+    for key in ("adapter", "model_revision"):
+        if obj[key] is not None and not _identity(obj[key]):
+            raise ValueError
+    _sampling(obj)
+    targets = obj["targets"]
+    if type(targets) is not list or len(targets) != 1:
+        raise ValueError
+    seen_chunks = set()
+    for target in targets:
+        if (
+            type(target) is not dict
+            or set(target) != {"chunk_id", "target_text_sha256", "fragments"}
+            or not _digest(target["chunk_id"])
+            or not _hex(target["target_text_sha256"])
+            or target["chunk_id"] in seen_chunks
+        ):
+            raise ValueError
+        seen_chunks.add(target["chunk_id"])
+        fragments = target["fragments"]
+        if type(fragments) is not list or not 1 <= len(fragments) <= MAX_FRAGMENTS:
+            raise ValueError
+        for fragment in fragments:
+            if (
+                type(fragment) is not dict
+                or set(fragment) != {"block_id", "start", "end", "text_sha256"}
+                or not _identity(fragment["block_id"])
+                or not _hex(fragment["text_sha256"])
+                or type(fragment["start"]) is not int
+                or type(fragment["end"]) is not int
+                or not 0 <= fragment["start"] < fragment["end"] <= MAX_FRAGMENT_END
+            ):
+                raise ValueError
+    return obj
+
+
 def _target_generation_fingerprint(plan, target):
     """The exact per-target generation fingerprint of the canonical 010-a builder.
 
@@ -347,6 +437,33 @@ def _target_generation_fingerprint(plan, target):
     )
 
 
+def _section_target_generation_fingerprint(plan, target):
+    """The exact per-target section generation fingerprint of the canonical 010 builder.
+
+    The stored v3 plan field carries the admitted tagged digest; the V1
+    section generation payload binds it in the exact bare form the
+    canonical section request builder uses, over the distinct section
+    view identity, so the derived digest is the builder's actual value.
+    """
+    return fingerprint(
+        {
+            "version": SECTION_GENERATION_FINGERPRINT_VERSION,
+            "kind": "contextualization-generation-section",
+            "section": plan["section_view_fingerprint"],
+            "target_chunk_id": target["chunk_id"],
+            "target_text_sha256": target["target_text_sha256"],
+            "model": plan["model"],
+            "adapter": plan["adapter"],
+            "model_revision": plan["model_revision"],
+            "template_id": plan["template_id"],
+            "instruction_sha256": plan["instruction_sha256"].removeprefix("sha256:"),
+            "temperature": float(plan["temperature"]),
+            "top_p": float(plan["top_p"]) if plan["top_p"] is not None else None,
+            "max_output_tokens": plan["max_output_tokens"],
+        }
+    )
+
+
 def plan_generation_fingerprints(plan):
     """Ordered exact per-target generation fingerprints of the canonical builder."""
     try:
@@ -355,6 +472,20 @@ def plan_generation_fingerprints(plan):
             raise ValueError
         return tuple(
             _target_generation_fingerprint(checked, target) for target in checked["targets"]
+        )
+    except Exception:
+        raise JobError("job refused") from None
+
+
+def section_plan_generation_fingerprints(plan):
+    """Ordered exact per-target section generation fingerprints of the canonical builder."""
+    try:
+        checked = _section_plan(_json(plan))
+        if checked != plan:
+            raise ValueError
+        return tuple(
+            _section_target_generation_fingerprint(checked, target)
+            for target in checked["targets"]
         )
     except Exception:
         raise JobError("job refused") from None
@@ -410,6 +541,90 @@ def make_spec(plan_bytes):
         raise JobError("job refused") from None
 
 
+def make_section_spec(plan_bytes):
+    """Validate a data-only section plan and derive the immutable annotation job identity.
+
+    The distinct durable wire version binds the exact section view
+    identity in place of the parent view identity, and it also binds the
+    declared revision/extraction identities and the explicit v3 mode into
+    the job identity; the per-target generation input is the canonical
+    section generation fingerprint, so a materially different section,
+    prompt or policy derives a distinct job identity.
+    """
+    try:
+        plan = _section_plan(plan_bytes)
+        mode_fp = fingerprint(
+            {"kind": "annotation-job-section-mode-v1", "mode": plan["mode"]}
+        )
+        inputs = [
+            {
+                "kind": "artifact",
+                "ref": plan["section_view_fingerprint"],
+                "fingerprint": plan["section_view_fingerprint"],
+            },
+            {
+                "kind": "artifact",
+                "ref": plan["revision_id"],
+                "fingerprint": plan["revision_id"],
+            },
+            {
+                "kind": "artifact",
+                "ref": plan["extraction_id"],
+                "fingerprint": plan["extraction_id"],
+            },
+            {
+                "kind": "artifact",
+                "ref": mode_fp,
+                "fingerprint": mode_fp,
+            }
+        ]
+        for target in plan["targets"]:
+            target_fp = fingerprint({"kind": "annotation-job-target-v2", "target": target})
+            inputs.append({"kind": "artifact", "ref": target_fp, "fingerprint": target_fp})
+            generation_fp = _section_target_generation_fingerprint(plan, target)
+            inputs.append({"kind": "artifact", "ref": generation_fp, "fingerprint": generation_fp})
+        spec = {
+            "version": 1,
+            "kind": "annotation",
+            "purpose": plan["purpose"],
+            "inputs": inputs,
+            "configuration": {
+                "policy": plan["policy"],
+                "model": fingerprint(
+                    {
+                        "kind": "annotation-job-model-v1",
+                        "name": plan["model"],
+                        "adapter": plan["adapter"],
+                        "model_revision": plan["model_revision"],
+                    }
+                ),
+                "prompt": fingerprint(
+                    {
+                        "kind": "annotation-job-prompt-v2",
+                        "template_id": plan["template_id"],
+                        "instruction_sha256": plan["instruction_sha256"],
+                        "temperature": float(plan["temperature"]),
+                        "top_p": float(plan["top_p"]) if plan["top_p"] is not None else None,
+                        "max_output_tokens": plan["max_output_tokens"],
+                    }
+                ),
+                "encoder": ENCODER_ABSENT,
+                "runtime": plan["runtime"],
+            },
+        }
+        return records.admit(records.JobSpec, spec)
+    except Exception:
+        raise JobError("job refused") from None
+
+
+def _any_plan(data):
+    """The durable plan in its exact wire format: v2 whole-parent or v3 section."""
+    try:
+        return _plan(data)
+    except ValueError:
+        return _section_plan(data)
+
+
 def _output_metadata(data):
     obj = _parse(data, METADATA_BYTES)
     if (
@@ -451,8 +666,11 @@ class AnnotationJournal:
 
     def own(self, plan_bytes):
         try:
-            plan = _plan(plan_bytes)
-            spec = make_spec(_json(plan))
+            plan = _any_plan(plan_bytes)
+            if plan["format"] == PLAN_FORMAT:
+                spec = make_spec(_json(plan))
+            else:
+                spec = make_section_spec(_json(plan))
             return _AnnotationOwned(self.root, plan, spec)
         except Exception:
             raise JobError("job refused") from None
@@ -472,7 +690,10 @@ class _AnnotationOwned:
         self.pending = False
         self.first_interruption = None
         self._cleanup_started = False
-        self._generation_fps = plan_generation_fingerprints(plan)
+        if plan["format"] == PLAN_FORMAT:
+            self._generation_fps = plan_generation_fingerprints(plan)
+        else:
+            self._generation_fps = section_plan_generation_fingerprints(plan)
 
     def _set_pending(self, error):
         if not self.pending:
@@ -667,7 +888,7 @@ class _AnnotationOwned:
             or obj["version"] != 1
             or obj["format"] != JOURNAL_FORMAT
             or _json(obj) != raw
-            or _plan(_json(obj["plan"])) != self.plan
+            or _any_plan(_json(obj["plan"])) != self.plan
             or records.admit(records.JobSpec, obj["spec"]) != self.spec
             or obj["spec"] != self.spec.model_dump(mode="json")
         ):

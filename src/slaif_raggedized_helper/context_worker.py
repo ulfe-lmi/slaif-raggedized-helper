@@ -21,15 +21,22 @@ Identity convergence. The trusted configured
 :class:`.context_generation.ParentRequestBuilder` is the sole V1
 generation and parent identity implementation, and the single gated
 builder-to-job translation is the sole plan translation: the worker
-calls the builder's public ``build_request`` once as the pure
-pre-admission reconstruction on the exact original/target binding
-(registry binding, all-labels scope gate, complete approved view),
-then reuses ``context_job_plan.build_job_plan`` for the actual bound
-request/target and the exact trusted template/policy/runtime
-declarations. It copies no fingerprint and re-parses no plan schema:
-the supplied plan bytes must be the complete admission plan of that
-gated translation with the exact job identity, before the journal is
-opened or any attempt starts. The supplied Registry, Grants and
+calls the builder's public pre-admission entry once on the exact
+original/target binding (registry binding, all-labels scope gate,
+complete approved view) -- the legacy ``build_request`` for the
+established v2 whole-parent plan, or ``build_adapted_request`` for an
+admitted v3 section plan, which is admitted only on the genuine
+supported section result of that builder -- then reuses the matching
+``context_job_plan`` translation (``build_job_plan`` or
+``build_section_job_plan``) for the actual bound request/target and
+the exact trusted template/policy/runtime declarations. It copies no
+fingerprint and re-parses no plan schema: the supplied plan bytes must
+be the complete admission plan of that gated translation with the
+exact job identity, before the journal is opened or any attempt
+starts, and a data-only plan or digest grants no source authority
+because the mode and the view are always read from the builder's
+actual reconstruction, never from the supplied plan. The supplied
+Registry, Grants and
 Restrictions must be the same trusted objects the configured builder
 carries, so the producer-entry scope gate and the receiving
 validation gate are one gate; the nominal generator identity must be
@@ -149,6 +156,7 @@ from .context_generation import (
     ContextualizationError,
     ParentAnnotationRequest,
     ParentRequestBuilder,
+    SectionAnnotationRequest,
 )
 from .model_clients.base import GeneratorClient
 from .schema import CompletionOutcome, GeneratorResult, ModelIdentity, UsageMetrics
@@ -303,6 +311,15 @@ def _admit(
     original of the built target parent.  Fixed codes: identity,
     request, plan, scope.  The dispatch and reuse entries share this
     logic; the dispatch entry adds the nominal generator identity gate.
+
+    The supplied plan's exact wire format selects the mode: the
+    established v2 whole-parent reconstruction (the legacy
+    ``build_request`` and ``build_job_plan``) or the admitted v3
+    section reconstruction (``build_adapted_request``, admitted only
+    on a genuine supported section result of the actual builder, and
+    ``build_section_job_plan``).  A data-only section plan or digest
+    cannot grant source authority: the mode and the view always come
+    from the builder's actual reconstruction.
     """
     # Fixed boundary: exact trusted types before any I/O or dispatch.
     if (
@@ -329,12 +346,51 @@ def _admit(
     # The trusted builder's exact pre-admission reconstruction on the
     # explicit original/target binding (its fixed refusals are the
     # producer-entry scope/binding/view gates).
+    #
+    # The exact plan wire format decides the admission path: the
+    # established v2 whole-parent entry or the admitted v3 section
+    # entry.  A plan that is not one of the two exact durable wire
+    # shapes is refused before any reconstruction.
     try:
-        built: ParentAnnotationRequest = builder.build_request(
-            target.revision_id, target.extraction_id, approved_blocks, target
-        )
-    except ContextualizationError:
-        raise ContextWorkerError("request") from None
+        supplied_spec = jobs.make_spec(plan_bytes)
+        section_mode = False
+    except jobs.JobError:
+        try:
+            supplied_spec = jobs.make_section_spec(plan_bytes)
+            section_mode = True
+        except jobs.JobError:
+            raise ContextWorkerError("plan") from None
+
+    if section_mode:
+        # The v3 entry reconstructs through the actual adaptive
+        # builder entry, which validates the original identity, the
+        # target binding, the access boundary and the complete
+        # registered sequence before choosing the smaller view, and
+        # is admitted only on a genuine supported section result.
+        try:
+            built: ParentAnnotationRequest | SectionAnnotationRequest = (
+                builder.build_adapted_request(
+                    original,
+                    target.revision_id,
+                    target.extraction_id,
+                    approved_blocks,
+                    target,
+                )
+            )
+        except ContextualizationError:
+            raise ContextWorkerError("request") from None
+        if type(built) is not SectionAnnotationRequest:
+            # The authoritative reconstruction is the established
+            # whole-parent entry: the supplied section plan is data
+            # only and grants no source authority.
+            raise ContextWorkerError("plan")
+    else:
+        try:
+            built = builder.build_request(
+                target.revision_id, target.extraction_id, approved_blocks, target
+            )
+        except ContextualizationError:
+            raise ContextWorkerError("request") from None
 
     # The single gated builder-to-job translation for the actual bound
     # request/target and the exact trusted declarations; the supplied
@@ -342,11 +398,15 @@ def _admit(
     # identity. No fingerprint is copied and no plan schema is
     # re-parsed here.
     try:
-        admitted = context_job_plan.build_job_plan(
-            built, target, template_id=template_id, policy=policy, runtime=runtime
-        )
-        supplied_spec = jobs.make_spec(plan_bytes)
-    except (context_job_plan.JobPlanError, jobs.JobError):
+        if section_mode:
+            admitted = context_job_plan.build_section_job_plan(
+                built, target, template_id=template_id, policy=policy, runtime=runtime
+            )
+        else:
+            admitted = context_job_plan.build_job_plan(
+                built, target, template_id=template_id, policy=policy, runtime=runtime
+            )
+    except context_job_plan.JobPlanError:
         raise ContextWorkerError("plan") from None
     if admitted.plan_bytes != plan_bytes or admitted.job_id != supplied_spec.job_id:
         raise ContextWorkerError("plan")
@@ -354,21 +414,36 @@ def _admit(
     # The supplied original is the exact approved structured-text
     # original of the built target parent: the existing provenance
     # catalogue authenticates the supplied original itself, and its
-    # scope must equal the built parent scope exactly (same revision,
-    # structured-text media, processing approved).
+    # scope must equal the built construction scope exactly (same
+    # revision, structured-text media, processing approved; the
+    # admitted section view carries the same admitted original scope).
     if original.revision_id != target.revision_id:
         raise ContextWorkerError("scope")
     try:
         (original_scope,) = p.catalog((original,))
     except p.ProvenanceError:
         raise ContextWorkerError("scope") from None
+    construction_scope = built.section.scope if section_mode else built.parent.scope
     if (
         original.source.media_type not in ("text/plain", "text/markdown")
         or original.source.processing_approved is not True
-        or original_scope != built.parent.scope
+        or original_scope != construction_scope
     ):
         raise ContextWorkerError("scope")
     return built
+
+
+def _view_fingerprint(built) -> str:
+    """The admitted construction's exact original-view identity.
+
+    The established whole-parent view fingerprint, or the distinct
+    admitted section view fingerprint for the
+    section_plus_references construction; the mode and the view are
+    read from the trusted reconstruction, never supplied.
+    """
+    if type(built) is SectionAnnotationRequest:
+        return built.section.fingerprint
+    return built.parent.fingerprint
 
 
 def _state_raw(state: dict) -> bytes:
@@ -419,7 +494,7 @@ def _fresh_accepted(
         target=target,
         grants=grants,
         restrictions=restrictions,
-        original_view_fingerprint=built.parent.fingerprint,
+        original_view_fingerprint=_view_fingerprint(built),
         generation_fingerprint=built.generation_fingerprint,
     )
     if outcome.status != "accepted" or outcome.accepted is None:
@@ -497,7 +572,13 @@ def _owned_annotation_publish_impl(
     if len(plan["targets"]) != 1:
         raise ContextWorkerError("plan")
     (target,) = plan["targets"]
-    (generation_fp,) = jobs.plan_generation_fingerprints(plan)
+    # The per-target generation fingerprint is derived from the
+    # journal's exact durable plan wire format: the established v2
+    # whole-parent entry or the admitted v3 section entry.
+    if plan["format"] == jobs.SECTION_PLAN_FORMAT:
+        (generation_fp,) = jobs.section_plan_generation_fingerprints(plan)
+    else:
+        (generation_fp,) = jobs.plan_generation_fingerprints(plan)
     if (
         accepted.target_chunk_id != target["chunk_id"]
         or accepted.generation_fingerprint != generation_fp
@@ -709,10 +790,12 @@ def owned_annotation_attempt(
     the same-trusted-configuration correlation of the supplied
     Registry/Grants/Restrictions with the configured builder, the
     builder's exact pre-admission reconstruction on the exact
-    original/target binding, the single gated builder-to-job
-    translation for the actual bound request/target and the exact
-    trusted template/policy/runtime declarations (the supplied plan
-    must be its complete admission plan with the exact job identity),
+    original/target binding (the supplied plan's exact wire format
+    selects the established whole-parent entry or the admitted
+    section entry), the single gated builder-to-job translation for
+    the actual bound request/target and the exact trusted
+    template/policy/runtime declarations (the supplied plan must be
+    its complete admission plan with the exact job identity),
     the supplied original being the exact approved structured-text
     original of the built target parent (the existing provenance
     catalogue authenticates the supplied original itself; its scope
@@ -835,7 +918,7 @@ def owned_annotation_attempt(
                 target=target,
                 grants=grants,
                 restrictions=restrictions,
-                original_view_fingerprint=built.parent.fingerprint,
+                original_view_fingerprint=_view_fingerprint(built),
                 generation_fingerprint=built.generation_fingerprint,
             )
             request_id = built.request.request_id
@@ -969,9 +1052,11 @@ def owned_annotation_reuse(
 
     Context manager; the journal's existing ownership context manager
     owns the fresh handle's lifetime and the caller owns the context.
-    The shared pre-journal admission runs first under the durable
-    plan's own declarations (the exact trusted configuration,
-    reconstruction and admitted plan); the caller's exact current
+    The shared pre-journal admission (the durable plan's exact wire
+    format selects the established whole-parent entry or the admitted
+    section entry) runs first under the durable plan's own
+    declarations (the exact trusted configuration, reconstruction and
+    admitted plan); the caller's exact current
     declarations -- the supplied current policy and the supplied
     current runtime, the plan's absent runtime normalizing to None --
     are then gated against the bound plan with no retry, and the
@@ -1010,7 +1095,10 @@ def owned_annotation_reuse(
     try:
         spec = jobs.make_spec(plan_bytes)
     except jobs.JobError:
-        raise ContextWorkerError("plan") from None
+        try:
+            spec = jobs.make_section_spec(plan_bytes)
+        except jobs.JobError:
+            raise ContextWorkerError("plan") from None
     # Admission runs under the durable plan's own declarations (the
     # durable job identity); the caller's current declarations are a
     # separate no-retry gate against the bound plan, not plan identity
