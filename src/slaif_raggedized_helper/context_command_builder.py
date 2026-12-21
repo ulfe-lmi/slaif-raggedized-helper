@@ -1,0 +1,234 @@
+"""Trusted whole-parent command reconstruction (010).
+
+Order PAR-010-CONTEXTUALIZE-COMMAND-BUILDER-A.  The production
+reconstruction between the separately owned command input/route and the
+resume owners: from an already verified one-target
+:class:`.context_bundle_inputs.BundleInputs`, the selected route's
+nominal :class:`~slaif_raggedized_helper.schema.ModelIdentity`, the exact
+v2 one-target plan bytes, the explicitly declared current policy and
+optional runtime, the selected route's actual output reserve and the
+same caller monotonic end, rebuild the real whole-parent
+:class:`.context_generation.ParentRequestBuilder` and prove it through the
+existing pure worker admission.
+
+- the admitted plan is DATA ONLY: the trusted configuration (the verified
+  registry, the exact original, the ordered blocks and the target) comes
+  from the verified bundle, the exact model/adapter/revision identity
+  comes from the selected route's nominal identity (the prepared
+  client's), and the annotation template and instruction are the
+  shipped versioned constants.  No raw instruction, model capabilities,
+  scope or target content is sourced from the plan;
+- the command requires the v2 whole-parent wire, the prepare purpose,
+  exactly one target, the exact selected identity, the existing trusted
+  template ID and instruction digest, and the plan's nominal sampling
+  to be supported and within the route's actual output reserve;
+- the shared pure worker admission
+  (:func:`.context_worker._admit`) compares every rebuilt plan byte and
+  the actual :class:`~slaif_raggedized_helper.jobs` JobSpec identity over
+  the verified original/registry/blocks/target; the same caller end is
+  kept across the operation and reasserted before the builder is
+  constructed (the actual remaining duration), at the admission boundary
+  (an end passed by then is refused with zero pure admission calls) and
+  after the pure admission, and the builder deadline is only the finite
+  positive remaining duration bounded by the current request schema;
+- the admitted typed builder is returned for the existing owner to re-use
+  and recheck.  No config, file, store, journal or transport activity
+  happens here, and a refusal provisions no owner and produces no request
+  for dispatch;
+- the v3 section handling and the CLI orchestration stay outside this
+  scope.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import math
+import re
+import time
+
+from . import context_bundle_inputs as cbi
+from . import context_worker as cw
+from . import jobs
+from .context_generation import (
+    ANNOTATION_INSTRUCTION_V1,
+    ANNOTATION_TEMPLATE_ID_V1,
+    MAX_DEADLINE_SECONDS,
+    ContextualizationError,
+    ParentRequestBuilder,
+    Sampling,
+)
+from .context_job_plan import JobPlanError
+from .schema import ModelIdentity
+
+__all__ = ["CommandBuilderError", "rebuild_command"]
+
+_DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
+_INSTRUCTION_SHA256 = (
+    "sha256:" + hashlib.sha256(ANNOTATION_INSTRUCTION_V1.encode("utf-8")).hexdigest()
+)
+
+
+class CommandBuilderError(ValueError):
+    """A fixed input-free refusal at the trusted command reconstruction.
+
+    ``code`` is one of the closed fixed codes of this module: identity,
+    expired, plan, request, scope and output (the last four shared with
+    the pure worker admission pass through unchanged); the message
+    carries no input data.
+    """
+
+    def __init__(self, code: str) -> None:
+        super().__init__("command reconstruction refused: " + code)
+        self.code = code
+
+
+def _digest(value: object) -> bool:
+    return type(value) is str and bool(_DIGEST.fullmatch(value))
+
+
+def rebuild_command(
+    bundle: object,
+    plan_bytes: object,
+    *,
+    model: object,
+    policy: object,
+    runtime: object,
+    output_reserve: object,
+    end: object,
+    clock=time.monotonic,
+) -> ParentRequestBuilder:
+    """Rebuild and admit the real whole-parent command for one verified bundle.
+
+    ``bundle`` is the already verified one-target
+    :class:`.context_bundle_inputs.BundleInputs`; ``plan_bytes`` the exact
+    admitted v2 one-target plan; ``model`` the selected route's
+    nominal identity from the prepared client; ``policy`` and the optional
+    ``runtime`` the explicitly declared current dependencies;
+    ``output_reserve`` the selected route's actual output reserve and
+    ``end`` the same caller monotonic end.  Returns the admitted typed
+    builder for the existing owner to re-use and recheck, or raises the
+    fixed content-free :class:`CommandBuilderError`; the actual first
+    non-ordinary interruption is preserved with its identity.
+    """
+    try:
+        return _rebuild(bundle, plan_bytes, model, policy, runtime, output_reserve, end, clock)
+    except BaseException as error:
+        if not isinstance(error, Exception):
+            raise
+        if isinstance(error, CommandBuilderError):
+            raise
+        if isinstance(error, cw.ContextWorkerError):
+            raise CommandBuilderError(error.code) from None
+        if isinstance(error, ContextualizationError):
+            raise CommandBuilderError("request") from None
+        if isinstance(error, JobPlanError):
+            raise CommandBuilderError("plan") from None
+        if isinstance(error, jobs.JobError):
+            raise CommandBuilderError("plan") from None
+        raise
+
+
+def _rebuild(
+    bundle,
+    plan_bytes,
+    model,
+    policy,
+    runtime,
+    output_reserve,
+    end,
+    clock,
+) -> ParentRequestBuilder:
+    # Fixed boundary: the exact trusted types and declarations before
+    # anything else.
+    if (
+        type(bundle) is not cbi.BundleInputs
+        or type(plan_bytes) is not bytes
+        or type(model) is not ModelIdentity
+        or not _digest(policy)
+        or (runtime is not None and not _digest(runtime))
+        or isinstance(output_reserve, bool)
+        or not isinstance(output_reserve, int)
+        or output_reserve < 1
+        or type(end) is not float
+        or not math.isfinite(end)
+    ):
+        raise CommandBuilderError("identity")
+    if not clock() < end:
+        raise CommandBuilderError("expired")
+    # The admitted plan data: the nominal declarations only, read through
+    # the existing strict v2 plan validation, never a second permissive
+    # grammar.
+    try:
+        supplied = jobs._plan(plan_bytes)
+    except Exception:
+        raise CommandBuilderError("plan") from None
+    if (
+        supplied.get("purpose") != "prepare"
+        or type(supplied.get("targets")) is not list
+        or len(supplied.get("targets")) != 1
+        or supplied.get("template_id") != ANNOTATION_TEMPLATE_ID_V1
+        or supplied.get("instruction_sha256") != _INSTRUCTION_SHA256
+        or supplied.get("model") != model.name
+        or supplied.get("adapter") != model.adapter
+        or supplied.get("model_revision") != model.revision
+    ):
+        raise CommandBuilderError("plan")
+    # The nominal supported sampling, sourced from the plan data only.
+    try:
+        sampling = Sampling(
+            temperature=supplied.get("temperature"),
+            top_p=supplied.get("top_p"),
+            max_output_tokens=supplied.get("max_output_tokens"),
+        )
+    except Exception:
+        raise CommandBuilderError("plan") from None
+    if sampling.max_output_tokens > output_reserve:
+        raise CommandBuilderError("output")
+    # The same caller end across the operation: the actual remaining
+    # duration is checked before the builder is constructed, so an end
+    # passed by then is expired, never a request refusal.
+    deadline = end - clock()
+    if not 0.0 < deadline:
+        raise CommandBuilderError("expired")
+    # Bounded by the current request schema.
+    if deadline > MAX_DEADLINE_SECONDS:
+        deadline = MAX_DEADLINE_SECONDS
+    # The real whole-parent builder over the verified bundle records and
+    # the selected route's nominal identity, on the shipped template.
+    try:
+        builder = ParentRequestBuilder(
+            bundle.registry,
+            grants=bundle.grants,
+            restrictions=bundle.restrictions,
+            model=model,
+            template_id=ANNOTATION_TEMPLATE_ID_V1,
+            instruction=ANNOTATION_INSTRUCTION_V1,
+            sampling=sampling,
+            deadline_seconds=deadline,
+        )
+    except ContextualizationError:
+        raise CommandBuilderError("request") from None
+    # The same end is reasserted at the admission boundary: an end passed
+    # by then is refused before the pure worker runs at all.
+    if not clock() < end:
+        raise CommandBuilderError("expired")
+    # The shared pure worker admission: every rebuilt plan byte and the
+    # actual JobSpec identity over the verified original/registry/blocks/
+    # target, with the same trusted declarations.
+    cw._admit(
+        plan_bytes,
+        builder,
+        bundle.revision,
+        bundle.registry,
+        bundle.blocks,
+        bundle.target,
+        bundle.grants,
+        bundle.restrictions,
+        ANNOTATION_TEMPLATE_ID_V1,
+        policy,
+        runtime,
+    )
+    # The existing recheck just after the pure admission.
+    if not clock() < end:
+        raise CommandBuilderError("expired")
+    return builder
