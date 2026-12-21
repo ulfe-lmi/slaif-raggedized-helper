@@ -119,7 +119,9 @@ from __future__ import annotations
 
 import json
 import math
+import secrets
 import time
+from dataclasses import dataclass
 from collections.abc import Callable
 
 from ..config import DirectGenerationConfig
@@ -508,6 +510,115 @@ def _parse_completion(body: bytes, request: GeneratorRequest,
                             text=content, usage=usage, timings=timings)
 
 
+def _validate_observation_fields(observation: object) -> str | None:
+    """Bounded field-shape validation for an observer-supplied value.
+
+    Fail-closed at the admission boundary: a value that is not a
+    ``RenderedBudgetObservation`` or that carries a missing or malformed
+    field (even a nominal instance with absent fields, or one
+    constructed around the dataclass validation) refuses with one
+    stable content-free safe diagnostic; no field content is echoed and
+    no field access may escape this boundary.
+    """
+    if not isinstance(observation, RenderedBudgetObservation):
+        return "rendered budget refused: malformed observation"
+    try:
+        prompt_bytes = getattr(observation, "prompt_bytes", None)
+        prompt_tokens = getattr(observation, "prompt_tokens", None)
+        context_capacity = getattr(observation, "context_capacity", None)
+        if (not isinstance(prompt_bytes, (bytes, bytearray))
+                or not prompt_bytes):
+            return "rendered budget refused: malformed observation"
+        if (isinstance(prompt_tokens, bool) or not isinstance(prompt_tokens, int)
+                or prompt_tokens < 0):
+            return "rendered budget refused: malformed observation"
+        for name in ("request_id", "backend_fingerprint", "template_build_id",
+                     "tokenizer_policy", "render_attempt"):
+            value = getattr(observation, name, None)
+            if not isinstance(value, str) or not value:
+                return "rendered budget refused: malformed observation"
+        if (isinstance(context_capacity, bool)
+                or not isinstance(context_capacity, int)
+                or context_capacity <= 0):
+            return "rendered budget refused: malformed observation"
+    except Exception:
+        # A nominal record whose field access itself fails is malformed,
+        # never an escaping AttributeError.
+        return "rendered budget refused: malformed observation"
+    return None
+
+
+@dataclass(frozen=True)
+class RenderedBudgetObservation:
+    """One admitted rendered-prompt budget observation (A10.2 software gate).
+
+    Binds the exact UTF-8 rendered prompt bytes, the nominal request, the
+    complete route identity (the actual direct backend fingerprint, which
+    includes the route/model, configured destination, qualified
+    template/build and the operator limits/capability snapshot), the
+    qualified template/build, the applicable tokenizer policy, the stated
+    context capacity and the call-local render-attempt correlation value.
+    ``prompt_tokens`` is the rendered input count under the declared
+    tokenizer policy — a synthetic fixture count in the witness, never an
+    installed-tokenizer claim. The adapter re-derives nothing from this
+    record: every binding is cross-checked against the actual render, the
+    nominal request, the route identity and the stated route
+    policy/capacity at call time; a mismatch is a stale or incompatible
+    observation and refuses before any /completion dispatch.
+    """
+
+    prompt_bytes: bytes
+    prompt_tokens: int
+    request_id: str
+    backend_fingerprint: str
+    template_build_id: str
+    tokenizer_policy: str
+    context_capacity: int
+    render_attempt: str
+
+    def __post_init__(self) -> None:
+        # The bytes field type is validated BEFORE coercion: an integer
+        # (or any non-bytes value) is not byte input and is refused,
+        # never coerced into bytes.
+        if not isinstance(self.prompt_bytes, (bytes, bytearray)):
+            raise ValueError("prompt_bytes must be the non-empty UTF-8 rendered prompt")
+        object.__setattr__(self, "prompt_bytes", bytes(self.prompt_bytes))
+        error = _validate_observation_fields(self)
+        if error is not None:
+            raise ValueError(error[len("rendered budget refused: "):])
+
+
+@dataclass(frozen=True)
+class RenderedBudgetRoute:
+    """Explicit bounded text route declaration for rendered-budget admission.
+
+    ``context_capacity`` is the STATED context capacity in tokenizer-policy
+    token units — a declared fixture/operator parameter, never an installed
+    profile measurement; ``tokenizer_policy`` names the applicable counting
+    policy; ``observe`` is called after EVERY permitted render with the
+    exact rendered prompt and must return the fresh observation for that
+    render — together with the adapter-generated call-local render-attempt
+    correlation value that the observation must bind (or None for a
+    missing observation). The installed model tokenizer and installed
+    profile capacity remain separate, unproven evidence (A10.2/A10.4).
+    """
+
+    context_capacity: int
+    tokenizer_policy: str
+    observe: Callable[[GeneratorRequest, str, str],
+                     RenderedBudgetObservation | None]
+
+    def __post_init__(self) -> None:
+        if (isinstance(self.context_capacity, bool)
+                or not isinstance(self.context_capacity, int)
+                or self.context_capacity <= 0):
+            raise ValueError("context_capacity must be a positive integer")
+        if not isinstance(self.tokenizer_policy, str) or not self.tokenizer_policy:
+            raise ValueError("tokenizer_policy must be a non-empty policy identity")
+        if not callable(self.observe):
+            raise ValueError("observe must be callable")
+
+
 class DirectNativeGenerator:
     """Private trusted OFFLINE native generator (annotation purpose only).
 
@@ -519,6 +630,22 @@ class DirectNativeGenerator:
     rendering, generation, reads and every retry and is never reset per
     attempt; only positively pre-dispatch connect failures may use the
     finite configured retry budget. Unknown completion is non-retryable.
+    An optional explicit bounded text route (a ``RenderedBudgetRoute``)
+    adds the rendered-budget admission gate between the server render and
+    the completion dispatch: one fresh admitted observation after every
+    permitted render, cross-checked byte-for-byte against the actual
+    rendered prompt, the nominal request, the complete route identity
+    (the actual direct backend fingerprint, which includes the
+    route/model and configured destination), the qualified template/build,
+    the stated tokenizer policy and the stated context capacity, and
+    bound to the exact render attempt by a call-local correlation value,
+    with one explicit total check over rendered input plus the exact
+    completion-request output reserve. An unencodable render, a missing
+    or malformed observation and every stale/incompatible/over-budget
+    observation refuse with a bounded safe diagnostic and zero completion
+    calls. The unconfigured route is untouched, and the observation count
+    stays an explicit declared-policy quantity, never an installed-
+    tokenizer measurement.
     """
 
     def __init__(
@@ -527,6 +654,7 @@ class DirectNativeGenerator:
         *,
         transport: GatewayTransport | None = None,
         clock: Callable[[], float] | None = None,
+        rendered_budget: RenderedBudgetRoute | None = None,
     ) -> None:
         self._config = config
         self._transport = transport
@@ -534,6 +662,92 @@ class DirectNativeGenerator:
         # default; an injected deterministic clock makes deadline boundary
         # tests exact without patching the global time module.
         self._clock = clock if clock is not None else time.monotonic
+        # Optional explicit bounded text route: rendered-budget admission
+        # between render and completion. None (the ordinary unconfigured
+        # path) leaves the existing behavior byte-for-byte unchanged.
+        self._rendered_budget = rendered_budget
+
+    def _admit_rendered_budget(self, request: GeneratorRequest,
+                               rendered_prompt: str) -> str | None:
+        """Rendered-budget admission between the render and /completion.
+
+        Runs only on the explicit bounded text route (a configured
+        ``RenderedBudgetRoute``). One fresh observation follows any
+        permitted new render; every binding is cross-checked against the
+        actual rendered prompt bytes (UTF-8), the nominal request, the
+        complete route identity (the actual direct backend fingerprint),
+        the qualified template/build, the stated tokenizer policy and the
+        stated context capacity, and the observation is bound to the exact
+        render attempt by a call-local correlation value (a stale
+        observation from a prior render attempt refuses, even for an
+        identical re-render). ONE explicit total check covers rendered
+        input plus the output reserve — the exact completion request
+        value — with no silent trimming or clamping. An unencodable render
+        (for example isolated surrogates in a mock /apply-template
+        response) and a missing or malformed observer value refuse with a
+        bounded safe diagnostic. Every refusal happens before any
+        /completion dispatch (zero completion calls).
+        """
+        route = self._rendered_budget
+        # The admitted prompt must be encodable UTF-8: a render containing
+        # unencodable characters is refused BEFORE the observer and any
+        # /completion dispatch, never as an escaping UnicodeEncodeError.
+        try:
+            prompt_utf8 = rendered_prompt.encode("utf-8")
+        except UnicodeEncodeError:
+            return ("rendered budget refused: rendered prompt is not "
+                    "encodable UTF-8")
+        # One fresh call-local correlation value per render attempt: it
+        # binds the observation to THIS exact render, including across
+        # identical retries.
+        render_attempt = secrets.token_hex(16)
+        # A fresh observation follows any permitted new render.
+        # An ordinary observer failure (for example a synthetic counting
+        # source raising OSError) is a bounded content-free refusal
+        # before any /completion dispatch or further transport attempt;
+        # non-ordinary interruptions (KeyboardInterrupt/SystemExit) are
+        # preserved.
+        try:
+            observation = route.observe(request, rendered_prompt, render_attempt)
+        except Exception:
+            return "rendered budget refused: observer failure"
+        if observation is None:
+            return "rendered budget refused: rendered-prompt observation missing"
+        field_error = _validate_observation_fields(observation)
+        if field_error is not None:
+            return field_error
+        if observation.render_attempt != render_attempt:
+            return ("rendered budget refused: stale observation "
+                    "render-attempt binding")
+        if observation.prompt_bytes != prompt_utf8:
+            return ("rendered budget refused: observation prompt bytes do not "
+                    "match the rendered prompt (stale prompt binding)")
+        if observation.request_id != request.request_id:
+            return "rendered budget refused: stale observation request binding"
+        # Complete route identity: the EXISTING actual direct backend
+        # fingerprint (route/model, configured destination, qualified
+        # template/build, operator limits and capability snapshot). A
+        # same-model observation from another destination refuses here.
+        if observation.backend_fingerprint != direct_backend_fingerprint(
+                self._config):
+            return ("rendered budget refused: stale observation route "
+                    "identity binding")
+        if observation.template_build_id != self._config.template_qualification.build_id:
+            return "rendered budget refused: stale observation template/build binding"
+        if observation.tokenizer_policy != route.tokenizer_policy:
+            return ("rendered budget refused: observation tokenizer policy is "
+                    "incompatible with the stated route policy")
+        if observation.context_capacity != route.context_capacity:
+            return ("rendered budget refused: observation context capacity "
+                    "differs from the stated route capacity")
+        # One explicit total check: rendered input + output reserve, where
+        # the reserve is exactly the completion request value (n_predict).
+        # Refusal, never trim or clamp.
+        total = observation.prompt_tokens + request.max_output_tokens
+        if total > route.context_capacity:
+            return ("rendered budget refused: rendered input plus output "
+                    "reserve exceeds the stated context capacity")
+        return None
 
     @property
     def identity(self) -> ModelIdentity | None:
@@ -683,6 +897,26 @@ class DirectNativeGenerator:
                                             backend_fingerprint=backend_fingerprint,
                                             error="deadline exhausted before dispatch",
                                             attempts=attempts)
+                # Rendered-budget admission on the explicit bounded text
+                # route: the admitted observation binds the exact rendered
+                # prompt, and the normal completion payload below carries
+                # that same prompt byte-for-byte. A missing, stale,
+                # incompatible or over-budget observation refuses here,
+                # before any /completion dispatch.
+                if self._rendered_budget is not None:
+                    refused = self._admit_rendered_budget(request, prompt)
+                    if refused is not None:
+                        return _terminal_result(request, CompletionOutcome.FAILED,
+                                                backend_fingerprint=backend_fingerprint,
+                                                error=refused, attempts=attempts)
+                    # The observation step is inside the one total
+                    # deadline: an expiry while admitting the observation
+                    # refuses the /completion dispatch.
+                    if self._clock() >= deadline:
+                        return _terminal_result(request, CompletionOutcome.FAILED,
+                                                backend_fingerprint=backend_fingerprint,
+                                                error="deadline exhausted before dispatch",
+                                                attempts=attempts)
                 envelope = build_completion_envelope(
                     request, prompt=prompt,
                     n_predict=request.max_output_tokens,

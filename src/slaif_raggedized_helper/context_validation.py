@@ -23,6 +23,18 @@ compatibility check against the corrected canonical builder runs after
 010-b replaces the old builder implementation; no unreconciled or
 private 010-b API is imported here.
 
+Section adaptation (order PAR-010-SECTION-REQUEST-A). The same trusted
+configured builder is also the sole V1 section view identity
+implementation. The receiving validator reuses its public
+``build_adapted_request`` for the pure pre-admission reconstruction on
+the explicit original, approved block view and target: the full nominal
+expected request is compared to that authoritative construction whether
+it is the whole-parent request or the section_plus_references request,
+and the supplied view/generation identities are correlated to the same
+construction (the whole-parent case is the legacy reconstruction itself,
+byte-identical). No stale or caller-supplied mode or view becomes
+authority: the admitted mode is read from the reconstruction.
+
 The builder's configuration must be the same trusted configuration that
 produced the construction: the same registry, grants and restrictions
 objects. A mismatched builder configuration is an identity refusal.
@@ -39,10 +51,12 @@ and its fixed refusals are mapped to the fixed reasons below):
       registry, grants and restrictions objects; the expected purpose is
       ANNOTATION and the result carries the expected request ID;
   RV2 the full nominal expected request equals the authoritative
-      reconstruction (exact ordered serialized parent and target items,
+      reconstruction through the same adaptive entry (exact ordered
+      serialized whole-parent or admitted section_plus_references items,
       purpose, output format and effective generation configuration);
-  RV3 the result request ID and the supplied generation/parent
-      identities are the identities of the same construction;
+  RV3 the result request ID and the supplied generation/view
+      identities are the identities of the same construction (the
+      whole-parent view fingerprint or the section view fingerprint);
   RV4 the explicit approved view covers every target source fragment
       (the documented incomplete-parent gap of the parallel 010-b
       correction is enforced at the producer entry there and is closed
@@ -52,6 +66,14 @@ Support is admitted from only the explicitly passed approved block view
 and the target's own extraction, in addition to the ``Registry`` binding
 (``bind_derived`` verifies source revision and scope but not the
 extraction or the selected view). A mismatched target or view is refused.
+For a reconstructed section_plus_references request the support boundary
+is exact: only the original sections actually selected and the
+deduplicated referenced fact blocks actually exposed by the
+reconstruction may support the context (contents and title guide
+navigation; a contents label alone cannot qualify hidden factual
+support). A previous outside-section, wrong-version or excluded-original
+witness stays refused, while an actually included explicit reference can
+be accepted when the normal validator rules pass.
 
 The accepted artifact identity (kind ``context-accepted-output``) is a
 separately computed output identity with distinct meaning: it identifies
@@ -92,7 +114,11 @@ from dataclasses import dataclass
 from typing import Literal
 
 from . import provenance_records as p
-from .context_generation import ContextualizationError, ParentRequestBuilder
+from .context_generation import (
+    ContextualizationError,
+    ParentRequestBuilder,
+    SectionAnnotationRequest,
+)
 from .schema import (
     CompletionOutcome,
     GeneratorPurpose,
@@ -118,6 +144,8 @@ _BUILDER_REFUSAL_REASONS = {
     "invalid parent request input": "identity",
     "target chunk binding refused": "binding",
     "scope refused": "scope",
+    "original revision refused": "identity",
+    "original revision mismatch": "scope",
     "target outside parent scope": "view",
     "parent block window out of bounds": "view",
     "invalid parent block": "view",
@@ -128,6 +156,16 @@ _BUILDER_REFUSAL_REASONS = {
     "parent budget exceeded": "view",
     "target budget exceeded": "view",
     "parent request construction refused": "view",
+    "section sequence out of bounds": "view",
+    "section sequence incomplete": "view",
+    "target spans incompatible sections": "view",
+    "target heading path mismatch": "view",
+    "reference scan bound exceeded": "view",
+    "reference work bound exceeded": "view",
+    "section reference unresolved": "view",
+    "section view not smaller": "view",
+    "section budget exceeded": "view",
+    "context request construction refused": "view",
 }
 # R1: bare numeric tokens; a changed value invents a new numeric token.
 _NUMBER = re.compile(r"\b\d+(?:\.\d+)?\b")
@@ -361,8 +399,11 @@ def validate_result(
 
     The trusted configured builder is the sole V1 generation and parent
     identity implementation (module docstring). Its public
-    ``build_request`` performs the pure pre-admission reconstruction on
-    the explicit original view and target; the full nominal expected
+    ``build_adapted_request`` performs the pure pre-admission
+    reconstruction on the explicit original, approved block view and
+    target (the whole-parent construction, or the
+    section_plus_references construction after an actual whole-parent
+    structural overflow); the full nominal expected
     request and the supplied identities must be the identities of that
     authoritative construction. The outcome is then classified, the
     output bounded and parsed, and target and support bound through the
@@ -413,24 +454,43 @@ def validate_result(
         return ContextValidationOutcome("rejected", None, "scope")
     # RV2 preparation: the authoritative reconstruction. The builder owns
     # its own input, binding, scope, window, snapshot and budget gates;
-    # its fixed refusals map to the fixed reasons below.
+    # its fixed refusals map to the fixed reasons below. The adaptive
+    # entry reconstructs the whole-parent construction (byte-identical to
+    # the legacy entry) or the section_plus_references construction after
+    # an actual whole-parent structural overflow.
     try:
-        reconstructed = builder.build_request(
-            target.revision_id, target.extraction_id, approved_blocks, target
+        reconstructed = builder.build_adapted_request(
+            original,
+            target.revision_id,
+            target.extraction_id,
+            approved_blocks,
+            target,
         )
     except ContextualizationError as exc:
         return ContextValidationOutcome(
             "rejected", None, _BUILDER_REFUSAL_REASONS.get(str(exc), "view")
         )
     # RV2: the full nominal expected request is the construction's
-    # request: the exact ordered serialized parent and target items,
-    # purpose, output format and effective generation configuration.
+    # request: the exact ordered serialized whole-parent or admitted
+    # section_plus_references items, purpose, output format and effective
+    # generation configuration.
     if expected != reconstructed.request:
         return ContextValidationOutcome("rejected", None, "identity")
     # RV3: the result and the supplied identities are the construction's.
     if result.request_id != reconstructed.request.request_id:
         return ContextValidationOutcome("rejected", None, "identity")
-    if original_view_fingerprint != reconstructed.parent.fingerprint:
+    # The admitted mode and view are read from the reconstruction; no
+    # stale or caller-supplied mode or view becomes authority.
+    if isinstance(reconstructed, SectionAnnotationRequest):
+        view_fingerprint = reconstructed.section.fingerprint
+        exposed_ids = {block.block_id for block in reconstructed.section.selection.selected}
+        exposed_ids.update(
+            block.block_id for block in reconstructed.section.destination_bodies
+        )
+    else:
+        view_fingerprint = reconstructed.parent.fingerprint
+        exposed_ids = {block.block_id for block in approved_blocks}
+    if original_view_fingerprint != view_fingerprint:
         return ContextValidationOutcome("rejected", None, "artifact")
     if generation_fingerprint != reconstructed.generation_fingerprint:
         return ContextValidationOutcome("rejected", None, "artifact")
@@ -460,10 +520,14 @@ def validate_result(
         registry.bind_chunk(target)
     except p.ProvenanceError:
         return ContextValidationOutcome("rejected", None, "binding")
-    view_ids = {item.block_id for item in approved_blocks}
-    # Support may draw only from the explicit approved view.
+    # Support may draw only from the original sections or referenced fact
+    # blocks actually exposed by the admitted view: the complete approved
+    # view for a whole-parent reconstruction, or the selected section plus
+    # the deduplicated referenced bodies for a section_plus_references
+    # reconstruction.  Contents and title guide navigation; a contents
+    # label alone cannot qualify hidden factual support.
     for support in parsed["support_block_ids"]:
-        if support not in view_ids:
+        if support not in exposed_ids:
             return ContextValidationOutcome("rejected", None, "view")
     # Accepted output identity: distinct meaning, binds the accepted bytes.
     artifact_id = fingerprint(
@@ -501,7 +565,7 @@ def validate_result(
         return ContextValidationOutcome("rejected", None, "facts")
     accepted = AcceptedContext(
         generation_fingerprint=reconstructed.generation_fingerprint,
-        original_view_fingerprint=reconstructed.parent.fingerprint,
+        original_view_fingerprint=view_fingerprint,
         request_id=expected.request_id,
         model=expected.model,
         target_chunk_id=target.chunk_id,

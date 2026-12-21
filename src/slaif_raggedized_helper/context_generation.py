@@ -45,8 +45,11 @@ chunk over a stable whole-parent view (architecture A12/V2-04; orders
   built only from the bound chunk's original source fragments and text.
 
 This module performs no I/O and makes no gateway call; transport witnesses
-are owned loopback tests. Oversized parents (section_plus_references),
-result validation/reuse and cache measurement are later ordered scope.
+are owned loopback tests. The adaptive entry (order
+PAR-010-SECTION-REQUEST-A) selects the section_plus_references view only
+for an actual whole-parent structural overflow of an otherwise valid
+complete original; result validation/reuse and cache measurement are
+separate ordered scope.
 """
 
 from __future__ import annotations
@@ -54,10 +57,12 @@ from __future__ import annotations
 import hashlib
 import math
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from . import provenance_records as p
 from .provenance_records import (
     ProvenanceError,
+    catalog,
     reader_allows,
 )
 from .schema import (
@@ -70,11 +75,28 @@ from .schema import (
     TextItem,
     fingerprint,
 )
+from .source_admission import Revision
+
+if TYPE_CHECKING:  # typing only: both modules import this one at runtime
+    from .context_navigation import (
+        HeadingContent,
+        SectionNavigation,
+        SectionReference,
+        TitleProvenance,
+    )
+    from .context_sections import SectionSelection
 
 PARENT_SERIALIZATION_VERSION = 1
 TARGET_SERIALIZATION_VERSION = 1
 PARENT_FINGERPRINT_VERSION = 1
 GENERATION_FINGERPRINT_VERSION = 1
+SECTION_SERIALIZATION_VERSION = 1
+SECTION_VIEW_FINGERPRINT_VERSION = 1
+SECTION_GENERATION_FINGERPRINT_VERSION = 1
+
+#: The explicit section request mode: the selected coherent section plus
+#: the deduplicated explicitly referenced original bodies.
+SECTION_MODE = "section_plus_references"
 
 # Initial annotation requested-output ceiling (architecture A12): 50-100
 # Qwen tokens initially, ~160 cap. A capped REQUEST, never a measured count.
@@ -84,6 +106,12 @@ ANNOTATION_OUTPUT_CAP_TOKENS = 160
 # by the existing schema per-item limit (UTF-8 bytes >= code points, so a
 # byte budget at or below MAX_INPUT_CHARS keeps the TextItem char bound).
 DEFAULT_MAX_PARENT_BYTES = 65_536
+
+#: Initial structural section envelope in inspectable UTF-8 bytes for the
+#: admitted section_plus_references serialization (order
+#: PAR-010-SECTION-REQUEST-A), bounded by the existing schema per-item
+#: limit exactly as the whole-parent budget is.
+DEFAULT_MAX_SECTION_BYTES = 32_768
 
 # Structural sanity bound for the explicit finite request deadline.
 MAX_DEADLINE_SECONDS = 3600.0
@@ -163,6 +191,50 @@ class ParentAnnotationRequest:
     generation_fingerprint: str
 
 
+@dataclass(frozen=True)
+class SectionView:
+    """A stable section_plus_references view: one exact revision + extraction.
+
+    ``selection`` is the real, unchanged
+    :class:`~slaif_raggedized_helper.context_sections.SectionSelection` and
+    ``title``, ``contents``, ``references`` and ``destination_bodies`` are
+    the verified navigation records of the same admitted original
+    (:mod:`slaif_raggedized_helper.context_navigation`).  ``serialization``
+    is the exact admitted section serialization (the distinct section mode
+    line, the exact original title provenance, the heading hierarchy, the
+    extracted contents, the ordered selected section and the deduplicated
+    referenced bodies), and ``fingerprint`` is the versioned identity
+    binding the navigation identity and the exact admitted serialization.
+    """
+
+    revision_id: str
+    extraction_id: str
+    scope: p.Scope
+    selection: SectionSelection
+    title: TitleProvenance
+    contents: tuple[HeadingContent, ...]
+    references: tuple[SectionReference, ...]
+    destination_bodies: tuple[p.Block, ...]
+    serialization: str
+    serialization_bytes: int
+    fingerprint: str
+
+
+@dataclass(frozen=True)
+class SectionAnnotationRequest:
+    """One bounded section_plus_references annotation request.
+
+    The first request item is the stable admitted section serialization
+    (the distinct section mode and its exact admitted bytes); the second is
+    the repeated target serialization (chunk ID, original source fragments
+    and text), kept separate exactly as in the whole-parent entry.
+    """
+
+    section: SectionView
+    request: GeneratorRequest
+    generation_fingerprint: str
+
+
 def parent_serialization(revision_id: str, extraction_id: str, blocks: tuple[p.Block, ...]) -> str:
     """Deterministic complete approved parent serialization (v1).
 
@@ -224,6 +296,126 @@ def bounded_parent_serialization(
             lines.append(line)
             if byte_sum + len(lines) - 1 > max_bytes:
                 raise ContextualizationError("parent budget exceeded")
+    serialization = "\n".join(lines)
+    return serialization, byte_sum + len(lines) - 1
+
+
+def _block_marker(block: p.Block) -> str:
+    """The exact original block marker line (the whole-parent idiom)."""
+    return (
+        "---"
+        f" order={block.order}"
+        f" kind={block.kind}"
+        f" anchor={block.anchor}"
+        f" block_id={block.block_id}"
+        "---"
+    )
+
+
+def _section_heading_level(text: str) -> int:
+    """Bounded original heading level (the selector's exact semantics)."""
+    from slaif_raggedized_helper.context_sections import HEADING_LINE_RE
+
+    match = HEADING_LINE_RE.match(text)
+    return len(match.group(1)) if match else 1
+
+
+def _section_hierarchy(selection: "SectionSelection") -> tuple[p.Block, ...]:
+    """The exact ordered heading hierarchy of the selected section.
+
+    The verified ancestor heading records (outermost first) plus the
+    opening heading itself; the ancestor chain alone for a pre-heading
+    leading run.
+    """
+    if selection.opening_block is None:
+        return selection.ancestors
+    return selection.ancestors + (selection.opening_block,)
+
+
+def _section_lines(navigation: "SectionNavigation"):
+    """Yield the exact admitted section serialization lines in order (v1).
+
+    The distinct section mode, the exact original title provenance, the
+    heading hierarchy, the extracted contents, the ordered selected
+    section and the deduplicated referenced bodies, each with exact
+    original text.
+    """
+    yield f"slaif-section-v{SECTION_SERIALIZATION_VERSION}"
+    yield f"mode={SECTION_MODE}"
+    yield f"revision_id={navigation.revision_id}"
+    yield f"extraction_id={navigation.extraction_id}"
+    yield f"title_kind={navigation.title.kind}"
+    if navigation.title.kind == "source_title":
+        yield f"title={navigation.title.title}"
+    elif navigation.title.kind == "source_heading":
+        yield f"title_block_id={navigation.title.block_id}"
+        yield f"title_block_order={navigation.title.block_order}"
+        yield f"title_block_sha256={navigation.title.block_text_sha256}"
+    hierarchy = _section_hierarchy(navigation.selection)
+    yield f"heading_hierarchy_count={len(hierarchy)}"
+    for block in hierarchy:
+        yield (
+            "---"
+            f"hierarchy order={block.order}"
+            " kind=heading"
+            f" anchor={block.anchor}"
+            f" block_id={block.block_id}"
+            f" level={_section_heading_level(block.text)}"
+            "---"
+        )
+        yield block.text
+    yield f"contents_count={len(navigation.contents)}"
+    for record in navigation.contents:
+        yield (
+            "---"
+            f"contents order={record.order}"
+            f" block_id={record.block_id}"
+            f" level={record.level}"
+            "---"
+        )
+        yield record.text
+    yield f"selected_block_count={len(navigation.selection.selected)}"
+    for block in navigation.selection.selected:
+        yield _block_marker(block)
+        yield block.text
+    yield f"referenced_block_count={len(navigation.destination_bodies)}"
+    for block in navigation.destination_bodies:
+        yield _block_marker(block)
+        yield block.text
+
+
+def section_serialization(navigation: "SectionNavigation") -> str:
+    """Deterministic exact admitted section serialization (v1).
+
+    States the distinct ``section_plus_references`` mode, the exact
+    original title provenance, the heading hierarchy (ancestors plus the
+    opening heading), the extracted contents (the ordered original heading
+    records), the ordered selected section and the deduplicated
+    explicitly referenced original bodies, each with exact original text.
+    """
+    return "\n".join(_section_lines(navigation))
+
+
+def bounded_section_serialization(
+    navigation: "SectionNavigation", max_bytes: int
+) -> tuple[str, int]:
+    """Build the exact admitted v1 serialization with a bounded materialization.
+
+    Returns ``(serialization, exact UTF-8 byte count)`` when the complete
+    admitted serialization fits ``max_bytes``; the returned text is
+    byte-identical to :func:`section_serialization` for the same
+    navigation. If the exact running byte count goes over ``max_bytes``,
+    raises :class:`ContextualizationError` ("section budget exceeded")
+    without trimming: a byte over the envelope is refused, and the exact
+    authorized successful view keeps the stable serialization unchanged.
+    """
+    lines = []
+    byte_sum = 0
+    for line in _section_lines(navigation):
+        byte_sum += len(line.encode("utf-8"))
+        lines.append(line)
+        if byte_sum + len(lines) - 1 > max_bytes:
+            raise ContextualizationError("section budget exceeded")
     serialization = "\n".join(lines)
     return serialization, byte_sum + len(lines) - 1
 
@@ -319,6 +511,79 @@ def generation_fingerprint(
     )
 
 
+def section_view_fingerprint(
+    navigation: "SectionNavigation", serialization: str
+) -> str:
+    """Versioned canonical internal section view fingerprint.
+
+    Binds the exact section mode, the approved original identity and scope
+    (revision + extraction and the admitted scope record) and the exact
+    stable prefix material (the exact admitted serialization bytes).  It
+    deliberately excludes the target identity: distinct chunks in the same
+    actual section have byte-identical admitted prefixes and share the
+    view identity, while the target identity stays in the per-target
+    section generation fingerprint.  A changed admitted original or a
+    changed section envelope invalidates the view identity.
+    """
+    return fingerprint(
+        {
+            "version": SECTION_VIEW_FINGERPRINT_VERSION,
+            "kind": "contextualization-section-view",
+            "mode": SECTION_MODE,
+            "revision_id": navigation.revision_id,
+            "extraction_id": navigation.extraction_id,
+            "scope": {
+                "document_id": navigation.scope.document_id,
+                "revision_id": navigation.scope.revision_id,
+                "corpus": navigation.scope.corpus,
+                "version": navigation.scope.version,
+                "labels": list(navigation.scope.labels),
+                "processing_approved": navigation.scope.processing_approved,
+                "redistribution_rights": navigation.scope.redistribution_rights,
+            },
+            "serialization_sha256": hashlib.sha256(
+                serialization.encode("utf-8")
+            ).hexdigest(),
+        }
+    )
+
+
+def section_generation_fingerprint(
+    section_fp: str,
+    chunk: p.Chunk,
+    model: ModelIdentity,
+    template_id: str,
+    instruction: str,
+    sampling: Sampling,
+) -> str:
+    """Versioned per-target section generation fingerprint.
+
+    Binds the distinct section mode (through the section view identity and
+    the distinct kind) and the exact admitted serialization (inside the
+    section view identity), the target identity and the explicit generation
+    dependencies: model/adapter, annotation template and sampling.  It is
+    distinct from the whole-parent generation identity for the same target
+    and the same dependencies.
+    """
+    return fingerprint(
+        {
+            "version": SECTION_GENERATION_FINGERPRINT_VERSION,
+            "kind": "contextualization-generation-section",
+            "section": section_fp,
+            "target_chunk_id": chunk.chunk_id,
+            "target_text_sha256": hashlib.sha256(chunk.text.encode("utf-8")).hexdigest(),
+            "model": model.name,
+            "adapter": model.adapter,
+            "model_revision": model.revision,
+            "template_id": template_id,
+            "instruction_sha256": hashlib.sha256(instruction.encode("utf-8")).hexdigest(),
+            "temperature": float(sampling.temperature),
+            "top_p": float(sampling.top_p) if sampling.top_p is not None else None,
+            "max_output_tokens": sampling.max_output_tokens,
+        }
+    )
+
+
 class ParentRequestBuilder:
     """Builds whole-parent annotation requests for one caller and generation identity.
 
@@ -340,6 +605,7 @@ class ParentRequestBuilder:
         sampling: Sampling,
         deadline_seconds: float,
         max_parent_bytes: int = DEFAULT_MAX_PARENT_BYTES,
+        max_section_bytes: int = DEFAULT_MAX_SECTION_BYTES,
     ) -> None:
         try:
             if type(registry) is not p.Registry:
@@ -375,6 +641,12 @@ class ParentRequestBuilder:
                 or not 1 <= max_parent_bytes <= MAX_INPUT_CHARS
             ):
                 raise ValueError
+            if (
+                isinstance(max_section_bytes, bool)
+                or not isinstance(max_section_bytes, int)
+                or not 1 <= max_section_bytes <= MAX_INPUT_CHARS
+            ):
+                raise ValueError
         except (TypeError, ValueError, AttributeError):
             raise ContextualizationError("invalid builder configuration") from None
         self._registry = registry
@@ -386,6 +658,7 @@ class ParentRequestBuilder:
         self._sampling = sampling
         self._deadline_seconds = float(deadline_seconds)
         self._max_parent_bytes = max_parent_bytes
+        self._max_section_bytes = max_section_bytes
 
     def build_request(
         self,
@@ -409,6 +682,179 @@ class ParentRequestBuilder:
             raise
         except Exception:
             raise ContextualizationError("parent request construction refused") from None
+
+    def build_adapted_request(
+        self,
+        original: Revision,
+        revision_id: str,
+        extraction_id: str,
+        blocks: tuple[p.Block, ...],
+        chunk: p.Chunk,
+    ) -> ParentAnnotationRequest | SectionAnnotationRequest:
+        """Build one bounded annotation request, adapting to an actual overflow.
+
+        Order PAR-010-SECTION-REQUEST-A. The actual configured builder
+        validates the original identity, the target binding, the access
+        boundary and the complete registered sequence BEFORE choosing a
+        smaller view. The whole-parent case stays byte-identical to the
+        legacy entry: when the exact whole-parent serialization fits the
+        whole-parent structural budget, the returned
+        :class:`ParentAnnotationRequest` is the legacy construction itself.
+        Only the actual whole-parent structural overflow selects the
+        section_plus_references path: the actual unchanged navigator runs
+        on the exact admitted original, an unresolved or ambiguous
+        supported reference prevents admission, and the exact admitted
+        section serialization must fit the explicit structural section
+        envelope (any overflow refuses without trimming).
+
+        Unsupported input, an omitted block, a mismatched source, a denied
+        scope or a foreign extraction cannot select the smaller view: they
+        are refused before the selection with the fixed input-free reasons.
+        Unsupported source media refuses before any adaptation is
+        requested (the established structured-text scope), exactly as the
+        receiving validator's media guard does. The section mode requires
+        an actual smaller admitted original fact view: the selected
+        section plus the referenced bodies must count fewer original
+        blocks than the complete registered sequence.
+        No previously generated annotation becomes input.
+        """
+        try:
+            if (
+                type(revision_id) is not str
+                or type(extraction_id) is not str
+                or type(blocks) is not tuple
+                or type(chunk) is not p.Chunk
+            ):
+                raise ContextualizationError("invalid parent request input")
+            if type(original) is not Revision:
+                raise ContextualizationError("original revision refused")
+            if (
+                original.source.media_type not in ("text/plain", "text/markdown")
+                or original.source.processing_approved is not True
+            ):
+                raise ContextualizationError("scope refused")
+            try:
+                (admitted_scope,) = catalog((original,))
+            except ProvenanceError:
+                raise ContextualizationError("original revision refused") from None
+            try:
+                bound_scope = self._registry.bind_chunk(chunk)
+            except ProvenanceError:
+                raise ContextualizationError("target chunk binding refused") from None
+            if (
+                original.revision_id != revision_id
+                or admitted_scope != bound_scope
+            ):
+                raise ContextualizationError("original revision mismatch")
+            try:
+                return self._build_request(revision_id, extraction_id, blocks, chunk)
+            except ContextualizationError as exc:
+                if str(exc) != "parent budget exceeded":
+                    raise
+                return self._build_section_request(
+                    original, revision_id, extraction_id, blocks, chunk
+                )
+        except ContextualizationError:
+            raise
+        except Exception:
+            raise ContextualizationError(
+                "context request construction refused"
+            ) from None
+
+    def _build_section_request(
+        self,
+        original: Revision,
+        revision_id: str,
+        extraction_id: str,
+        blocks: tuple[p.Block, ...],
+        chunk: p.Chunk,
+    ) -> SectionAnnotationRequest:
+        """The section_plus_references path after an actual overflow.
+
+        Reached only when every whole-parent gate passed and the exact
+        whole-parent structural budget was exceeded. The actual unchanged
+        navigator runs on the exact admitted original (exact complete
+        sequence, binding, scope, coherent section, verified title
+        provenance, contents, references and destination bodies); an
+        unresolved or ambiguous supported reference prevents admission;
+        the admitted fact view (selected section plus referenced bodies)
+        must be an actual smaller original view; and the exact admitted
+        serialization must fit the explicit structural section envelope.
+        """
+        from slaif_raggedized_helper.context_navigation import navigate_section
+
+        navigation = navigate_section(
+            original,
+            self._registry,
+            blocks,
+            chunk,
+            self._grants,
+            self._restrictions,
+        )
+        if navigation.refusals:
+            raise ContextualizationError("section reference unresolved")
+        # An actual smaller admitted original fact view is required: the
+        # selected section plus the deduplicated referenced bodies must
+        # count fewer original blocks than the complete registered
+        # sequence.  A no-sections original (one coherent run selecting
+        # every block) has no smaller section and cannot enter the mode.
+        fact_view = {block.block_id for block in navigation.selection.selected}
+        fact_view.update(
+            block.block_id for block in navigation.destination_bodies
+        )
+        if len(fact_view) >= len(blocks):
+            raise ContextualizationError("section view not smaller")
+        serialization, serialization_bytes = bounded_section_serialization(
+            navigation, self._max_section_bytes
+        )
+        if len(serialization) > MAX_INPUT_CHARS:
+            raise ContextualizationError("section budget exceeded")
+        target_text = target_serialization(chunk)
+        if (
+            len(target_text.encode("utf-8")) > MAX_INPUT_CHARS
+            or len(target_text) > MAX_INPUT_CHARS
+        ):
+            raise ContextualizationError("target budget exceeded")
+        view_fp = section_view_fingerprint(navigation, serialization)
+        gen_fp = section_generation_fingerprint(
+            view_fp,
+            chunk,
+            self._model,
+            self._template_id,
+            self._instruction,
+            self._sampling,
+        )
+        request = GeneratorRequest(
+            request_id=f"ctx-{gen_fp.removeprefix('sha256:')[:32]}",
+            purpose=GeneratorPurpose.ANNOTATION,
+            items=[TextItem(text=serialization), TextItem(text=target_text)],
+            model=self._model,
+            required_capabilities=frozenset({Capability.JSON_MODE}),
+            max_output_tokens=self._sampling.max_output_tokens,
+            deadline_seconds=self._deadline_seconds,
+            instructions=self._instruction,
+            temperature=float(self._sampling.temperature),
+            top_p=(
+                float(self._sampling.top_p) if self._sampling.top_p is not None else None
+            ),
+            response_format="json_object",
+        )
+        view = SectionView(
+            revision_id=navigation.revision_id,
+            extraction_id=navigation.extraction_id,
+            scope=navigation.scope,
+            selection=navigation.selection,
+            title=navigation.title,
+            contents=navigation.contents,
+            references=navigation.references,
+            destination_bodies=navigation.destination_bodies,
+            serialization=serialization,
+            serialization_bytes=serialization_bytes,
+            fingerprint=view_fp,
+        )
+        return SectionAnnotationRequest(
+            section=view, request=request, generation_fingerprint=gen_fp
+        )
 
     def _build_request(
         self,
