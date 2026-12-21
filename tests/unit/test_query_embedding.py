@@ -1,10 +1,15 @@
 """Query policy and lifecycle checks; explicitly fake the isolated session boundary."""
 import os
 from dataclasses import FrozenInstanceError
+import time
+from pathlib import Path
 
 import pytest
 
 from slaif_raggedized_helper import query_embedding as q
+from test_isolated_cpu_embedding import (FIXED_CLOCK_START, FixedClock, TOKENIZER_PROBE,
+                                         WORKER_PROBE, adopted_children, fixed_args,
+                                         worker_probe_values)
 
 
 @pytest.fixture
@@ -16,6 +21,8 @@ def fake(monkeypatch):
         def _validate_state(self):
             pass
         def __enter__(self):
+            return self
+        def _enter_fixed_end(self, end):
             return self
         def close(self):
             self.closed += 1
@@ -644,3 +651,433 @@ def test_expected_entry_gate_interrupt_preserved_and_lock_released(tmp_path, mon
     assert encoder._state == 'refused'
     encoder.close()
     assert s._state == 'closed' and calls == ['native-close', 'worker-close']
+
+
+# ---------------------------------------------------------------------------
+# Private fixed resident entry: the original end carried through the actual
+# resident owner setup with real source-file hash reads and real fixed
+# children; the legacy constructor and entries keep their current behavior.
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def args(tmp_path):
+    from slaif_raggedized_helper import native_tokenizers
+    from test_cpu_embedding_backend import make_tree
+
+    _, raw, inv, definition, token = make_tree(tmp_path / 'tree')
+    runtime = native_tokenizers.Runtime(Path('/runtime'), Path('/packages'), 'python3.12')
+    return [raw, tmp_path / 'tree', definition, token, inv.inventory_id, runtime, runtime]
+
+
+def source_reads(monkeypatch):
+    """Count the real resident source-file hash reads without replacing them."""
+    reads = []
+    real = q.native_tokenizers._read_artifact
+    source_path = Path(q.__file__)
+
+    def counted(path, limit):
+        if Path(path) == source_path:
+            reads.append(path)
+        return real(path, limit)
+
+    monkeypatch.setattr(q.native_tokenizers, '_read_artifact', counted)
+    return reads
+
+
+@pytest.mark.parametrize('end', [None, '30.0', 30, True, float('nan'), float('inf'),
+                                 'past', 'far'],
+                         ids=('none', 'string', 'int', 'bool', 'nan', 'inf', 'past', 'far'))
+def test_fixed_end_invalid_end_refused_before_source_read(monkeypatch, end):
+    # The clock-relative ends are sampled at test time, never at collection.
+    if end == 'past':
+        end = time.monotonic() - 0.001
+    elif end == 'far':
+        end = time.monotonic() + 30.5
+    reads = source_reads(monkeypatch)
+    constructions = []
+    real = q.isolated_cpu_embedding.IsolatedCPUEmbeddingSession
+
+    def counted(*a, **k):
+        constructions.append(1)
+        return real(*a, **k)
+
+    monkeypatch.setattr(q.isolated_cpu_embedding, 'IsolatedCPUEmbeddingSession', counted)
+    with pytest.raises(q.QueryRefused):
+        q.ResidentQueryEncoder._init_fixed_end(end, *([None] * 7))
+    # The invalid end is refused before the first real source hash read and
+    # before any actual isolated session construction.
+    assert reads == [] and constructions == []
+
+
+def test_fixed_end_late_after_source_hash_refuses_before_session(args, tmp_path, monkeypatch):
+    session_args, parent, _ = fixed_args(tmp_path, args)
+    clock = FixedClock()
+    clock._now = FIXED_CLOCK_START
+    monkeypatch.setattr(q.time, 'monotonic', clock)
+    reads = source_reads(monkeypatch)
+    constructions = []
+    real = q.isolated_cpu_embedding.IsolatedCPUEmbeddingSession
+
+    def counted(*a, **k):
+        constructions.append(1)
+        return real(*a, **k)
+
+    monkeypatch.setattr(q.isolated_cpu_embedding, 'IsolatedCPUEmbeddingSession', counted)
+    real_source_hash = q._source_hash
+
+    def late_source_hash():
+        value = real_source_hash()
+        clock.advance(5.0)
+        return value
+
+    monkeypatch.setattr(q, '_source_hash', late_source_hash)
+    with pytest.raises(q.QueryRefused):
+        q.ResidentQueryEncoder._init_fixed_end(FIXED_CLOCK_START + 2.0, *session_args,
+                                               parent=parent)
+    # The real source hash read ran once; the late observation refused before
+    # the actual isolated session construction, so no child could start.
+    assert len(reads) == 1 and constructions == []
+    assert list(parent.iterdir()) == []
+
+
+def test_fixed_end_late_after_session_preflight_tears_down_bare_session(args, tmp_path,
+                                                                        monkeypatch):
+    session_args, parent, _ = fixed_args(tmp_path, args)
+    clock = FixedClock()
+    clock._now = FIXED_CLOCK_START
+    monkeypatch.setattr(q.time, 'monotonic', clock)
+    children = []
+    built = []
+    real = q.isolated_cpu_embedding.IsolatedCPUEmbeddingSession
+
+    def late_preflight(*a, **k):
+        session = real(*a, **k)
+        built.append(session)
+        clock.advance(5.0)
+        return session
+
+    with adopted_children(tmp_path, children, [], 0.15):
+        monkeypatch.setattr(q.isolated_cpu_embedding, 'IsolatedCPUEmbeddingSession',
+                            late_preflight)
+        with pytest.raises(q.QueryRefused):
+            q.ResidentQueryEncoder._init_fixed_end(FIXED_CLOCK_START + 2.0, *session_args,
+                                                   parent=parent)
+    # The constructed bare session was torn down by the owned attempt; the
+    # session never entered, so zero child started.
+    assert len(built) == 1 and built[0]._state == 'closed'
+    assert built[0]._stage is None and built[0]._tokenizer is None and built[0]._worker is None
+    assert children == []
+    assert list(parent.iterdir()) == []
+
+
+def test_fixed_end_entry_gates_refused_without_dispatch(fake, monkeypatch):
+    # A standalone owner carries no fixed end: the fixed entry admits only
+    # the exact owner admitted by the fixed initializer.
+    with pytest.raises(q.QueryRefused):
+        fake._enter_fixed_end()
+    assert fake.cleanup_owner.calls == [] and fake.cleanup_owner.closed == 0
+    assert fake._state == 'new'
+    # The actual existing creator PID and nonblocking lock gates refuse a
+    # fixed end before any dispatch or state change.
+    fake._fixed_end = time.monotonic() + 10.0
+    fake._lock.acquire()
+    try:
+        with pytest.raises(q.QueryRefused):
+            fake._enter_fixed_end()
+    finally:
+        fake._lock.release()
+    monkeypatch.setattr(q.os, 'getpid', lambda: os.getppid())
+    with pytest.raises(q.QueryRefused):
+        fake._enter_fixed_end()
+    monkeypatch.undo()
+    assert fake.cleanup_owner.calls == [] and fake.cleanup_owner.closed == 0
+    assert fake._state == 'new'
+    # The fixed owner's ordinary context entry runs the fixed contract; the
+    # single new-state gate admits no later fixed entry.
+    fake.__enter__()
+    try:
+        with pytest.raises(q.QueryRefused):
+            fake._enter_fixed_end()
+        assert fake.cleanup_owner.calls == [] and fake._state == 'open'
+    finally:
+        fake.close()
+
+
+def test_fixed_end_entry_real_children_source_reads_and_end_continuity(args, tmp_path,
+                                                                       monkeypatch):
+    session_args, parent, packages = fixed_args(tmp_path, args)
+    clock = FixedClock()
+    clock._now = FIXED_CLOCK_START
+    monkeypatch.setattr(q.time, 'monotonic', clock)
+    reads = source_reads(monkeypatch)
+    op_end = FIXED_CLOCK_START + 20.0
+    received = []
+    children = []
+    with adopted_children(
+            tmp_path, children,
+            [(TOKENIZER_PROBE, {}), (WORKER_PROBE, worker_probe_values(args, packages))], 0.15):
+        encoder = q.ResidentQueryEncoder._init_fixed_end(op_end, *session_args, parent=parent)
+        assert encoder._state == 'new' and encoder._fixed_end is op_end
+        session = encoder.cleanup_owner
+        assert session is not None and session._state == 'new'
+        # The fixed initialization performed exactly one real source hash read.
+        assert len(reads) == 1
+        real_fixed = session._enter_fixed_end
+
+        def traced(end):
+            received.append(end)
+            return real_fixed(end)
+
+        monkeypatch.setattr(session, '_enter_fixed_end', traced)
+        assert encoder._enter_fixed_end() is encoder
+        # The same original end reached the exact isolated fixed entry
+        # unchanged, and the pre-start and final genuine verifications each
+        # read the real source.
+        assert len(received) == 1 and received[0] is op_end
+        assert len(reads) == 3
+        # Exact fixed-child ownership on the real session retained by the
+        # resident owner.
+        assert encoder._state == 'open' and session._state == 'open'
+        assert session._tokenizer._child.pid == children[0].pid
+        assert session._worker._child.pid == children[1].pid
+        assert any(p.name.startswith('embedding-stage-') for p in parent.iterdir())
+        encoder.close()
+    assert children[0].poll() is not None and children[1].poll() is not None
+    assert encoder._state == 'closed' and session._state == 'closed'
+    assert list(parent.iterdir()) == []
+    with pytest.raises(q.QueryRefused):
+        encoder.encode_query('late')
+
+
+def test_fixed_entry_late_after_fixed_session_return_leaves_no_usable_owner(args, tmp_path,
+                                                                            monkeypatch):
+    session_args, parent, packages = fixed_args(tmp_path, args)
+    clock = FixedClock()
+    clock._now = FIXED_CLOCK_START
+    monkeypatch.setattr(q.time, 'monotonic', clock)
+    values = worker_probe_values(args, packages)
+    children = []
+    with adopted_children(
+            tmp_path, children,
+            [(TOKENIZER_PROBE, {}), (WORKER_PROBE, values)], 0.15):
+        encoder = q.ResidentQueryEncoder._init_fixed_end(FIXED_CLOCK_START + 2.0,
+                                                         *session_args, parent=parent)
+        session = encoder.cleanup_owner
+        real_fixed = session._enter_fixed_end
+
+        def late_return(end):
+            result = real_fixed(end)
+            clock.advance(5.0)
+            return result
+
+        monkeypatch.setattr(session, '_enter_fixed_end', late_return)
+        with pytest.raises(q.QueryRefused):
+            encoder._enter_fixed_end()
+        # The genuine final end observation became late after the fixed
+        # session returned with started children: no usable owner remains and
+        # the real children are reaped through the owned teardown.
+        assert children[0].poll() is not None and children[1].poll() is not None
+        assert encoder._state == 'refused' and session._state == 'closed'
+        assert session._stage is None and session._tokenizer is None and session._worker is None
+        assert list(parent.iterdir()) == []
+        with pytest.raises(q.QueryRefused):
+            encoder._enter_fixed_end()
+        with pytest.raises(q.QueryRefused):
+            encoder.encode_query('late')
+
+
+def test_fixed_init_absent_source_refused_before_session(args, tmp_path, monkeypatch):
+    session_args, parent, _ = fixed_args(tmp_path, args)
+    clock = FixedClock()
+    clock._now = FIXED_CLOCK_START
+    monkeypatch.setattr(q.time, 'monotonic', clock)
+    reads = source_reads(monkeypatch)
+    constructions = []
+    real_session = q.isolated_cpu_embedding.IsolatedCPUEmbeddingSession
+
+    def counted(*a, **k):
+        constructions.append(1)
+        return real_session(*a, **k)
+
+    monkeypatch.setattr(q.isolated_cpu_embedding, 'IsolatedCPUEmbeddingSession',
+                        counted)
+    monkeypatch.setattr(q, '__file__', str(tmp_path / 'absent-source.py'))
+    with pytest.raises(q.QueryRefused) as caught:
+        q.ResidentQueryEncoder._init_fixed_end(FIXED_CLOCK_START + 2.0, *session_args,
+                                               parent=parent)
+    # The real absent source path during fixed initialization surfaces the
+    # fixed content-free refusal with zero session construction and zero
+    # owned stage entry.
+    assert caught.value.args == ('query encoder refused',)
+    assert reads == [] and constructions == []
+    assert list(parent.iterdir()) == []
+
+
+def test_fixed_owner_late_ordinary_context_entry_zero_staging(args, tmp_path, monkeypatch):
+    from slaif_raggedized_helper import embedding_staging
+
+    session_args, parent, _ = fixed_args(tmp_path, args)
+    clock = FixedClock()
+    clock._now = FIXED_CLOCK_START
+    monkeypatch.setattr(q.time, 'monotonic', clock)
+    encoder = q.ResidentQueryEncoder._init_fixed_end(FIXED_CLOCK_START + 2.0,
+                                                     *session_args, parent=parent)
+    session = encoder.cleanup_owner
+    legacy_starts = []
+    real_stage = embedding_staging.stage
+
+    def observed_stage(*a, **k):
+        legacy_starts.append(1)
+        return real_stage(*a, **k)
+
+    monkeypatch.setattr(embedding_staging, 'stage', observed_stage)
+    clock.advance(5.0)
+    with pytest.raises(q.QueryRefused):
+        with encoder:
+            raise AssertionError('an expired fixed owner became usable')
+    # The fixed owner's ordinary context entry ran the fixed contract
+    # against the original end: the late end refused before any actual
+    # legacy staging, leaving no stage, no child and no usable owner.
+    assert legacy_starts == []
+    assert list(parent.iterdir()) == []
+    assert session._state == 'closed'
+    assert session._stage is None and session._tokenizer is None and session._worker is None
+    assert encoder._state == 'refused'
+    encoder.close()
+    with pytest.raises(q.QueryRefused):
+        encoder.encode_query('late')
+
+
+def test_fixed_entry_late_after_final_validation_leaves_no_usable_owner(args, tmp_path,
+                                                                        monkeypatch):
+    session_args, parent, packages = fixed_args(tmp_path, args)
+    clock = FixedClock()
+    clock._now = FIXED_CLOCK_START
+    monkeypatch.setattr(q.time, 'monotonic', clock)
+    values = worker_probe_values(args, packages)
+    children = []
+    with adopted_children(
+            tmp_path, children,
+            [(TOKENIZER_PROBE, {}), (WORKER_PROBE, values)], 0.15):
+        encoder = q.ResidentQueryEncoder._init_fixed_end(FIXED_CLOCK_START + 2.0,
+                                                         *session_args, parent=parent)
+        session = encoder.cleanup_owner
+        checks = []
+        real_check = encoder._check
+
+        def late_final():
+            result = real_check()
+            checks.append(1)
+            if len(checks) == 2:
+                clock.advance(5.0)
+            return result
+
+        monkeypatch.setattr(encoder, '_check', late_final)
+        with pytest.raises(q.QueryRefused):
+            encoder._enter_fixed_end()
+        # The end became late only after the genuine final verification
+        # returned: the same real teardown runs and no usable owner remains.
+        assert len(checks) == 2
+        assert children[0].poll() is not None and children[1].poll() is not None
+        assert encoder._state == 'refused' and session._state == 'closed'
+        assert session._stage is None and session._tokenizer is None and session._worker is None
+        assert list(parent.iterdir()) == []
+        with pytest.raises(q.QueryRefused):
+            encoder._enter_fixed_end()
+        with pytest.raises(q.QueryRefused):
+            encoder.encode_query('late')
+
+
+def test_fixed_entry_interrupt_preserved_and_real_cleanup(args, tmp_path, monkeypatch):
+    session_args, parent, packages = fixed_args(tmp_path, args)
+    clock = FixedClock()
+    clock._now = FIXED_CLOCK_START
+    monkeypatch.setattr(q.time, 'monotonic', clock)
+    values = worker_probe_values(args, packages)
+    children = []
+    interrupted = KeyboardInterrupt('fixed entry interrupt')
+    with adopted_children(
+            tmp_path, children,
+            [(TOKENIZER_PROBE, {}), (WORKER_PROBE, values)], 0.15):
+        encoder = q.ResidentQueryEncoder._init_fixed_end(FIXED_CLOCK_START + 20.0,
+                                                         *session_args, parent=parent)
+        session = encoder.cleanup_owner
+        real_fixed = session._enter_fixed_end
+
+        def interrupt_after_return(end):
+            real_fixed(end)
+            raise interrupted
+
+        monkeypatch.setattr(session, '_enter_fixed_end', interrupt_after_return)
+        with pytest.raises(KeyboardInterrupt) as caught:
+            encoder._enter_fixed_end()
+        # The first actual non-Exception identity outranks later cleanup, and
+        # the started real children are reaped through the genuine teardown.
+        assert caught.value is interrupted
+        assert not hasattr(interrupted, 'cleanup_owner')
+        assert children[0].poll() is not None and children[1].poll() is not None
+        assert encoder._state == 'refused' and session._state == 'closed'
+        assert session._stage is None and session._tokenizer is None and session._worker is None
+        assert encoder.cleanup_owner is session
+        assert list(parent.iterdir()) == []
+        with pytest.raises(q.QueryRefused):
+            encoder.encode_query('late')
+
+
+def test_fixed_entry_interrupt_retains_pending_stage_on_owner(args, tmp_path, monkeypatch):
+    from slaif_raggedized_helper import embedding_staging
+
+    session_args, parent, packages = fixed_args(tmp_path, args)
+    clock = FixedClock()
+    clock._now = FIXED_CLOCK_START
+    monkeypatch.setattr(q.time, 'monotonic', clock)
+    values = worker_probe_values(args, packages)
+    children = []
+    interrupted = KeyboardInterrupt('fixed entry interrupt')
+    real_stage_fixed = embedding_staging._stage_fixed_end
+
+    def hostile_stage(*a, **k):
+        context = real_stage_fixed(*a, **k)
+
+        class RetainingStage:
+            def __enter__(self):
+                return context.__enter__()
+
+            def __exit__(self, *exc):
+                raise KeyboardInterrupt('stage release interrupt')
+
+        return RetainingStage()
+
+    monkeypatch.setattr(embedding_staging, '_stage_fixed_end', hostile_stage)
+    with adopted_children(
+            tmp_path, children,
+            [(TOKENIZER_PROBE, {}), (WORKER_PROBE, values)], 0.15):
+        encoder = q.ResidentQueryEncoder._init_fixed_end(FIXED_CLOCK_START + 20.0,
+                                                         *session_args, parent=parent)
+        session = encoder.cleanup_owner
+        real_fixed = session._enter_fixed_end
+
+        def interrupt_after_return(end):
+            real_fixed(end)
+            raise interrupted
+
+        monkeypatch.setattr(session, '_enter_fixed_end', interrupt_after_return)
+        with pytest.raises(KeyboardInterrupt) as caught:
+            encoder._enter_fixed_end()
+        # The earliest interruption identity is preserved through the genuine
+        # teardown, the real children are reaped, and the exact resident
+        # cleanup owner remains reachable while its isolated stage still
+        # needs release.
+        assert caught.value is interrupted
+        assert not hasattr(interrupted, 'cleanup_owner')
+        assert children[0].poll() is not None and children[1].poll() is not None
+        assert encoder._state == 'refused'
+        assert session._state == 'closed'
+        assert session._stage is not None and session._stage_failed
+        assert any(p.name.startswith('embedding-stage-') for p in parent.iterdir())
+        with pytest.raises(q.QueryRefused):
+            encoder.close()
+        assert encoder.cleanup_owner is session and session._stage is not None
+        with pytest.raises(q.QueryRefused):
+            encoder.encode_query('late')

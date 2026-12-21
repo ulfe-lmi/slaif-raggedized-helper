@@ -58,6 +58,7 @@ class ResidentQueryEncoder:
         self._pid = os.getpid()
         self._state = 'new'
         self._session = None
+        self._fixed_end = None
         self._source = _source_hash()
         try:
             self._session = isolated_cpu_embedding.IsolatedCPUEmbeddingSession(
@@ -66,6 +67,50 @@ class ResidentQueryEncoder:
                 worker_policy=worker_policy, parent=parent)
         except Exception:
             raise QueryRefused('query encoder refused') from None
+
+    @classmethod
+    def _init_fixed_end(cls, op_end, manifest_bytes, artifact_root, definition,
+                        tokenizer_definition, expected_inventory_id, tokenizer_runtime,
+                        cpu_runtime, *, worker_policy=None, parent=None):
+        # Private fixed resident initialization: the caller's original exact
+        # finite float monotonic end is required, never None or a stand-in,
+        # admitted before the first source hash observation, observed after
+        # the real source hash and after the actual isolated session
+        # preflight, and preserved unchanged across the setup.
+        if (type(op_end) is not float
+                or not math.isfinite(op_end)
+                or not 0 < op_end - time.monotonic() <= 30):
+            raise QueryRefused('query encoder refused') from None
+        owner = object.__new__(cls)
+        owner._lock = threading.Lock()
+        owner._pid = os.getpid()
+        owner._state = 'new'
+        owner._session = None
+        owner._fixed_end = op_end
+        # The actual source observation normalizes ordinary failures into
+        # the fixed content-free refusal, keeping the original
+        # non-Exception identity untouched.
+        try:
+            owner._source = _source_hash()
+        except Exception:
+            raise QueryRefused('query encoder refused') from None
+        if time.monotonic() >= op_end:
+            raise QueryRefused('query encoder refused') from None
+        try:
+            owner._session = isolated_cpu_embedding.IsolatedCPUEmbeddingSession(
+                manifest_bytes, artifact_root, definition, tokenizer_definition,
+                expected_inventory_id, tokenizer_runtime, cpu_runtime,
+                worker_policy=worker_policy, parent=parent)
+        except Exception:
+            raise QueryRefused('query encoder refused') from None
+        if time.monotonic() >= op_end:
+            try:
+                owner._session.close()
+            except BaseException as cleanup:
+                if not isinstance(cleanup, Exception):
+                    raise
+            raise QueryRefused('query encoder refused') from None
+        return owner
 
     @property
     def cleanup_owner(self):
@@ -90,6 +135,11 @@ class ResidentQueryEncoder:
         raise QueryRefused('query encoder refused') from None
 
     def __enter__(self):
+        # The exact fixed owner enters through its own fixed contract so the
+        # original end is honored before any actual staging; the ordinary
+        # standalone owner keeps this exact entry unchanged.
+        if type(self._fixed_end) is float:
+            return self._enter_fixed_end()
         self._acquire()
         try:
             if self._state != 'new':
@@ -98,6 +148,46 @@ class ResidentQueryEncoder:
                 self._check()
                 self._session.__enter__()
                 self._check()
+                self._state = 'open'
+                return self
+            except BaseException as error:
+                try:
+                    self._session.close()
+                except BaseException as cleanup:
+                    if isinstance(error, Exception) and not isinstance(cleanup, Exception):
+                        error = cleanup
+                self._failed(error)
+        finally:
+            self._lock.release()
+
+    def _enter_fixed_end(self):
+        # Explicit private fixed resident entry for a new exact owner
+        # admitted by the fixed initializer: the original exact end is never
+        # reset or extended, checked around the pre-start genuine
+        # policy/source/session verification, passed unchanged to the exact
+        # qualified isolated CPU fixed entry, and checked around the final
+        # genuine verification before a usable resident owner is made; every
+        # refused admission surfaces the fixed ordinary refusal through the
+        # owned guard.
+        self._acquire()
+        try:
+            if self._state != 'new':
+                raise QueryRefused('query encoder refused')
+            op_end = self._fixed_end
+            if type(op_end) is not float or not math.isfinite(op_end):
+                raise QueryRefused('query encoder refused') from None
+            try:
+                if time.monotonic() >= op_end:
+                    raise ValueError
+                self._check()
+                if time.monotonic() >= op_end:
+                    raise ValueError
+                self._session._enter_fixed_end(op_end)
+                if time.monotonic() >= op_end:
+                    raise ValueError
+                self._check()
+                if time.monotonic() >= op_end:
+                    raise ValueError
                 self._state = 'open'
                 return self
             except BaseException as error:
