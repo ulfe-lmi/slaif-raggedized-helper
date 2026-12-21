@@ -1,0 +1,31 @@
+{
+  "at": "2026-12-21T12:46:17.458030+00:00",
+  "identifier": "010-d",
+  "decision": "ACCEPTED_QUALIFIED_PLAN_PARITY_AND_SECTION_RECEIVING_CONTINUE_SAME_010",
+  "PR": 12,
+  "head": "a882463312757ad2af7d040f25a58661199bef1e",
+  "base_main": "bc927a5f65cb78946fc1a5be8754683d7db4fa98",
+  "hosted_run": 50798465270,
+  "hosted_required": {
+    "path": "audit/contextualization-order-preparation/hosted-50798465270/required-jobs.json",
+    "sha256": "b4f054feefa80afe744457b4a697a9317c0b26009c5e7e027bbc828f77a807e9",
+    "bytes": 1311
+  },
+  "hosted_unit_inventory": {
+    "path": "audit/contextualization-order-preparation/hosted-50798465270/unit-inventory.json",
+    "sha256": "18f4bbe4d52af9b0f3e4825d2712725760bd2a0bc19fb7184a64aa0adf5a9e14",
+    "bytes": 3433
+  },
+  "independent_review": {
+    "path": "audit/contextualization-order-preparation/Root-010-d-independent-report-review.json",
+    "sha256": "d3e5438de670b9f34179c962da291784718cae054c21e909335b43518d9280b7",
+    "bytes": 1711
+  },
+  "steps": 78,
+  "remote": "Exact OPEN unique PR 12. All five required jobs succeeded with exact step sets. Zero unresolved review threads. Main unchanged. No draft or auto-merge.",
+  "strongest_counterargument": "Qualified synthetic plan and section components supply no owned accepted publication/reuse, rendered accounting or installed quality proof. Development keeps those gates open inside the same objective and receives only independently reviewed bounded components.",
+  "blocking_scope": "Whole 010 remains open. This exact round passed all its scoped receiving requirements. It grants no merge, release or hardware qualification.",
+  "whole_010": "PARTIAL",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}
