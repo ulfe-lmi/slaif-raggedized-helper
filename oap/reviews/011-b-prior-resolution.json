@@ -1,0 +1,58 @@
+{
+  "at": "2026-12-21T22:12:30.831011+00:00",
+  "decision": "ACCEPTED_QUALIFIED_CONTEXTUALIZATION_OWNER_HANDOFF_CONTINUE_SAME_011",
+  "identifier": "011-a",
+  "pr": 13,
+  "current_pr_head": "4989dc3c531990754d68721b04281a233566325e",
+  "tree": "feea55c0ace7c83e66d2b4865f039cbb8d171c1f",
+  "implementation": "2c8dde5fec7e2cd52f8fd3752a1bed23207bb120",
+  "transcript": "b39a5af44bf21f81301a8495b884a3eb5eb3c3af",
+  "main": "89a62ba6ad2991803b1862270bcf09ac6dc6c1a3",
+  "response": {
+    "path": ".oap-state/response-consumed-011-a.json",
+    "bytes": 346,
+    "sha256": "e1ba6fb2a90f0b8dcd765e9942e4acb6d9e207d329592a4064c0761f62fec6e0"
+  },
+  "independent_report_review": {
+    "path": "audit/contextualization-order-preparation/Root-011-a-independent-report-review.json",
+    "bytes": 2213,
+    "sha256": "525a6b355c6b45a760887b87433d883e1d70fbc306f3ba034c6ead18c25889ee"
+  },
+  "independent_implementation_review": {
+    "path": "audit/contextualization-order-preparation/Root-011-a-independent-implementation-review.json",
+    "bytes": 3592,
+    "sha256": "fe7bdbed09a732e42fa2f3ed9e31f06e6d4facf1d424f2f2cbdde67598a6134d"
+  },
+  "hosted": {
+    "run": 50905842070,
+    "attempt": 1,
+    "required_jobs": 5,
+    "required_steps": 78,
+    "per_product": {
+      "unit_a": 1526,
+      "unit_b": 2061,
+      "integration": 1211
+    },
+    "run_metadata": {
+      "path": "audit/contextualization-order-preparation/hosted-50905842070/run.json",
+      "bytes": 14086,
+      "sha256": "77ac2d99cc87176e8440ccab1d417b24172c9dae2461d635348ed67b6bf163a0"
+    },
+    "jobs": {
+      "path": "audit/contextualization-order-preparation/hosted-50905842070/exact-required-proof.json",
+      "bytes": 1311,
+      "sha256": "b73e0743ae7b6a8cae2769005e069e8b7e1aa3dc90eadf17c7c8ae69c04a6188"
+    },
+    "units": {
+      "path": "audit/contextualization-order-preparation/hosted-50905842070/exact-unit-proof.json",
+      "bytes": 3433,
+      "sha256": "4aad3e7993d100d70368758c603cbf25db231d7125300e277e1b117b0f653325"
+    }
+  },
+  "verification_note": "The CLI-rendered logs add display prefixes. Verification used the two unmodified job log downloads linked by the exact attempt and job IDs.",
+  "strongest_defer_reason": "This change establishes the private owner handoff. The next suffix must prove the renderer consumes that handoff under the live owner before downstream index work can claim enriched input.",
+  "continuation": "Keep PR 13 open and continue the same objective once the exact owned rendering adapter is locally qualified.",
+  "installed_runtime": "UNPROVEN",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}
