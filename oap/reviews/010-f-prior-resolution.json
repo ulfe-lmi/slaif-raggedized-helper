@@ -1,0 +1,31 @@
+{
+  "at": "2026-12-21T13:35:30.738094+00:00",
+  "identifier": "010-e",
+  "decision": "ACCEPTED_QUALIFIED_DISPATCH_ARTIFACT_RECEIVING_CONTINUE_SAME_010",
+  "PR": 12,
+  "head": "313295f9bd04610b214e86ec4baeff2067878bc1",
+  "base_main": "bc927a5f65cb78946fc1a5be8754683d7db4fa98",
+  "hosted_run": 50807966769,
+  "hosted_required": {
+    "path": "audit/contextualization-order-preparation/hosted-50807966769/required-jobs.json",
+    "sha256": "ecf0cf21ee1396ac99ebfe58b9244f520a055a149b45c096e4a09eeb072ad7cc",
+    "bytes": 1311
+  },
+  "hosted_unit_inventory": {
+    "path": "audit/contextualization-order-preparation/hosted-50807966769/unit-inventory.json",
+    "sha256": "1592982f9f42a22d2f8692cd6296db6575ebfd1a06ba4c171753c170f7e30f30",
+    "bytes": 3433
+  },
+  "independent_review": {
+    "path": "audit/contextualization-order-preparation/Root-010-e-independent-report-review.json",
+    "sha256": "e8bd2895ba2a797668105fda6a1d036e6e85ff75696bcb909f63690f122986c2",
+    "bytes": 2013
+  },
+  "steps": 78,
+  "remote": "Exact OPEN unique PR 12. All five required jobs succeeded with exact step sets. Zero unresolved review threads. Main unchanged. No draft or auto-merge.",
+  "strongest_counterargument": "The received codec and dispatch stop short of durable owned production worker publication and reuse. The fixture proves controlled typed objection and repair but the matching live worker boundary remains in review. This receipt qualifies its exact scope while preserving the same objective and pending components.",
+  "blocking_scope": "Whole 010 remains open. This exact round passed all its scoped receiving requirements. It grants no merge, release or installed runtime qualification.",
+  "whole_010": "PARTIAL",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}

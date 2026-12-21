@@ -1,0 +1,48 @@
+{
+  "at": "2026-12-21T10:25:21.725835+00:00",
+  "identifier": "010-b",
+  "PR": 12,
+  "head": "d2e4bb14b549a02ff2534d42b8bfac89b39f1893",
+  "main": "bc927a5f65cb78946fc1a5be8754683d7db4fa98",
+  "implementation": "45990d1b6e75ad3d3a787f54d34a87cacc19863c",
+  "transcript": "34b53b80f460458d3dcd21e2f3e38074130f42ec",
+  "report_sha256": "7401401c6c06318633cff32222605e6031cad77d51e51d4a070e95516c814125",
+  "decision": "ACCEPTED_QUALIFIED_WHOLE_PARENT_CORRECTION_CONTINUE_SAME_010",
+  "hosted": {
+    "run": 50774770662,
+    "attempt": 1,
+    "checks": 5,
+    "steps": 78,
+    "unit_groups": [
+      1462,
+      2061
+    ],
+    "integration_each": 1030
+  },
+  "evidence": [
+    {
+      "path": "audit/contextualization-order-preparation/Root-010-b-independent-report-review.json",
+      "sha256": "f6784f1386af73ef772f72eadcd62c3bdbb5f691cb3453e5b8703d96cbee1c10",
+      "bytes": 2713
+    },
+    {
+      "path": "audit/contextualization-order-preparation/hosted-50774770662/required-jobs.json",
+      "sha256": "070d3b2d5cae689b64d6ece409e9fff9b066c05db2bb92f3afaa768ee2bd54e1",
+      "bytes": 1311
+    },
+    {
+      "path": "audit/contextualization-order-preparation/hosted-50774770662/unit-inventory.json",
+      "sha256": "0da481ce402de0b20d811320a201e834fea4b02472152189ba4f4de80f87c2a9",
+      "bytes": 3433
+    },
+    {
+      "path": "audit/contextualization-order-preparation/hosted-50774770662/graph.json",
+      "sha256": "94d37be944e5c3a7f2fdaf41c7f015232ebaaaf3bb6ed7e84c87577483dfe510",
+      "bytes": 329
+    }
+  ],
+  "strongest_counterargument": "Whole-parent correction and bounded fixture checks do not prove source-backed section-plus-references, contextualization job composition or installed budgets. Exact source, owned tests and all report-head checks justify continuing the narrower software slice inside PR 12.",
+  "remaining_scope": "No objective merge. Result and journal receiving, real generation-to-job composition, accepted durable persistence and restart, long-parent fallback, runtime and quality gates remain.",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}

@@ -1,0 +1,93 @@
+{
+  "identifier": "010-e",
+  "PR": 12,
+  "base": "a882463312757ad2af7d040f25a58661199bef1e",
+  "main": "bc927a5f65cb78946fc1a5be8754683d7db4fa98",
+  "DHA": "NONE",
+  "scope": "Exact four-blob receipt of reviewed owned dispatch and typed accepted-artifact codec. Whole 010 PARTIAL and baseline NOT_RUN.",
+  "donors": {
+    "dispatch": {
+      "base": "95f6d4e92fe27f47f5126a60664dae05261fb149",
+      "preparation": "6cfaef372317f16c7f1073b3af3c601c7b06f169",
+      "implementation": "dc398744bcc86158c9f5238d12188b12e982ab34",
+      "report": "1ce4fa1bfc46aece8c202778a387805f74cd9d25",
+      "report_sha256": "a1d1a2b211cc49c16fbf8f623ca58668e5464bef3fe45ca49c3bcc72b8f55749",
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-owned-dispatch-local-resolution.json",
+        "sha256": "e7823ae392d5ab19fc0c78232d12e190bfccfa2e3d03c0065f4d19900f2a9560",
+        "bytes": 1756
+      }
+    },
+    "accepted_artifact": {
+      "base": "7387b4b7ffccff66c6e9f19503ccc95de3000be3",
+      "preparation": "3e0dec04ad940b87cacee8d5d2568229a46f4688",
+      "implementation": "e518be165395ae376c78b845479b59af009c17c0",
+      "report": "6560b54db7fb35434ec100f533470c2fee9c183f",
+      "report_sha256": "1e085a9dc963ba9f2dc70fecf2ae902cdabe95501e50729e2d58e110ff474e37",
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-accepted-artifact-local-resolution.json",
+        "sha256": "671bebfce4dd1200218abe9013797e8fb622cabb2812ef538cf761dd90e33eec",
+        "bytes": 1856
+      }
+    }
+  },
+  "objects": {
+    "src/slaif_raggedized_helper/context_worker.py": {
+      "donor_report": "1ce4fa1bfc46aece8c202778a387805f74cd9d25",
+      "blob": "7e002ba1dc46972b5430a11141a94b713dd03e79",
+      "sha256": "2bec973e9ac7bbe5f872341cd3c854041076bf342ae1c7b9979542a71bd173fd",
+      "bytes": 21879,
+      "preimage": "ABSENT"
+    },
+    "tests/integration/test_contextualization_owned_dispatch.py": {
+      "donor_report": "1ce4fa1bfc46aece8c202778a387805f74cd9d25",
+      "blob": "b49e2cb143a60c99d6c21ba51a998fde81bcef78",
+      "sha256": "6ffa59c698070d25d2e11f1bfbb176e7deeb4e134ff72a4b71857c07a9b5035f",
+      "bytes": 32059,
+      "preimage": "ABSENT"
+    },
+    "src/slaif_raggedized_helper/context_artifacts.py": {
+      "donor_report": "6560b54db7fb35434ec100f533470c2fee9c183f",
+      "blob": "f86541e7bc5f9e618f122026de6a15433f435e7d",
+      "sha256": "2d1164ec2ddcc17e83eb114b6e495fd4962b221ca3330acb7cabd76ea1ac6fef",
+      "bytes": 14519,
+      "preimage": "ABSENT"
+    },
+    "tests/unit/test_contextualization_accepted_artifact.py": {
+      "donor_report": "6560b54db7fb35434ec100f533470c2fee9c183f",
+      "blob": "eb0c2c6b18ed54d373ff6193a6db0717a7d88ab8",
+      "sha256": "20847d5c45aac64f0b786f13300a8d2359ff9c667a10010713a9010b8997c625",
+      "bytes": 25582,
+      "preimage": "ABSENT"
+    }
+  },
+  "node_inventories": {
+    "A": {
+      "count": 1526,
+      "sha256": "ad50e0e080a8694af2ed58b76c33f6f0666ad312fd47dbecb69b56db4050def1"
+    },
+    "B": {
+      "count": 2061,
+      "sha256": "56cd3fd02e358550e5b7c8994a0c18057ce61c08cf621e875a7f618188dc1f67"
+    },
+    "integration": {
+      "count": 1057,
+      "sha256": "83e729431729373c0c2b020a5abe418c8ae008bea459e4749765007becb5e6d5"
+    }
+  },
+  "preview": {
+    "path": "audit/contextualization-order-preparation/Root-010-e-dispatch-artifact-exact-preview.log",
+    "sha256": "963df724c7debc0c6da8d122cbae4474bf3a151ac364d8968f54d33e19b88432",
+    "bytes": 909
+  },
+  "preview_collection": {
+    "path": "audit/contextualization-order-preparation/Root-010-e-dispatch-artifact-preview-collection.log",
+    "sha256": "c0b0dd2178da5571f9f49befeddb71140e17b7632f38a3b901297b590c31b150",
+    "bytes": 370
+  },
+  "prior_resolution": {
+    "path": "audit/contextualization-order-preparation/Root-010-d-terminal-disposition.json",
+    "sha256": "c6e2720c7c9eb2521a87dffa69f7a07d49fb5a94f6d448ab12fd2aa77bea5216",
+    "bytes": 1708
+  }
+}

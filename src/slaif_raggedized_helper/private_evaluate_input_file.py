@@ -3,8 +3,9 @@
 This module is under construction and does not expose a product interface.
 
 ``read`` admits one exact private kind (``declaration``, ``plan``,
-``dataset``, ``encoder_declaration``, ``embedding_manifest``), one exact
-lexical absolute file reference under the existing bounded root grammar
+``dataset``, ``encoder_declaration``, ``embedding_manifest``,
+``config``), one exact lexical absolute file reference under the
+existing bounded root grammar
 and the exact finite float original monotonic end with positive remaining
 time within 30 seconds, all before any filesystem work, and returns the
 exact raw bytes of the admitted leaf.  The existing parser later supplies
@@ -12,14 +13,16 @@ semantic admission; this reader owns only the physical bytes.
 
 Safety structure:
 
-1. exact kind admission against the five actual caps - 65,536
+1. exact kind admission against the six actual caps - 65,536
    (declaration), 8,388,608 (plan), 16,777,216 (dataset), 65,536
-   (encoder_declaration) and 262,144 (embedding_manifest) bytes,
-   inclusive, with a minimum of one byte (the actual current 16 MiB
-   dataset contract supersedes the prior tentative value; the
-   encoder_declaration cap matches the named declaration raw bound and
-   the embedding_manifest cap matches the actual embedding artifact
-   admission envelope) - the existing bounded absolute reference grammar
+   (encoder_declaration), 262,144 (embedding_manifest) and 262,144
+   (config) bytes, inclusive, with a minimum of one byte (the actual
+   current 16 MiB dataset contract supersedes the prior tentative
+   value; the encoder_declaration cap matches the named declaration raw
+   bound, the embedding_manifest cap matches the actual embedding
+   artifact admission envelope and the config cap matches the bounded
+   operator configuration envelope) - the existing bounded absolute
+   reference grammar
    (``private_policy_capture._root_path_ok``) and the exact finite float
    original end with 0 < remaining <= 30 seconds, checked before any
    filesystem work;
@@ -81,6 +84,7 @@ _KIND_CAPS = {
     "dataset": 16777216,
     "encoder_declaration": 65536,
     "embedding_manifest": 262144,
+    "config": 262144,
 }
 
 _CHUNK = 1048576

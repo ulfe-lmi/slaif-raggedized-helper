@@ -1,0 +1,41 @@
+{
+  "at": "2026-12-21T18:06:11.965780+00:00",
+  "identifier": "010-h",
+  "decision": "ACCEPTED_QUALIFIED_CONTEXTUALIZATION_RECEIVING_CONTINUE_SAME_010",
+  "PR": 12,
+  "head": "537e0feb8c67a403b5a4e84aa041f259d8c95bc8",
+  "base_main": "bc927a5f65cb78946fc1a5be8754683d7db4fa98",
+  "hosted_run": 50859524539,
+  "hosted_attempt": 1,
+  "required_steps": 78,
+  "hosted_required": {
+    "path": "audit/contextualization-order-preparation/hosted-50859524539/required-jobs.json",
+    "bytes": 1311,
+    "sha256": "397ac7dd89312796dbc55cf5fcb142514b6d533ebd16ce63bc0cfc2324953afa"
+  },
+  "hosted_unit_inventory": {
+    "path": "audit/contextualization-order-preparation/hosted-50859524539/unit-inventory.json",
+    "bytes": 3433,
+    "sha256": "96ec14ab49eb7691b8dcf985829f3dc51d32177213e9a1e332af4a98b4e5b4f4"
+  },
+  "independent_review": {
+    "path": "audit/contextualization-order-preparation/Root-010-h-independent-report-review.json",
+    "bytes": 2600,
+    "sha256": "38ce72a89d0c150517de261dcb738ae66674a0953992fb5ba04151a562ffca37"
+  },
+  "exact_default_section_owned_terminal_proof": {
+    "path": "audit/contextualization-order-preparation/Root-010-h-default-section-owned-terminal-proof.json",
+    "bytes": 1776,
+    "sha256": "8551d0d160e399e86ff723ede81625a5bf032c61705ed86b0c390321b6ad3d5d"
+  },
+  "remote": {
+    "path": "audit/contextualization-order-preparation/hosted-50859524539/pr-12-terminal.json",
+    "bytes": 494,
+    "sha256": "cfeaa78c61b2ca5c132fae72aa35a75d4d7555049f2bf6ea4a0f63d4a60662b5"
+  },
+  "strongest_counterargument": "The accepted receiving proves bounded components with owned synthetic source and route data. The ordinary CLI still needs verified cleanup behavior, explicit section command composition and a final independent coverage audit. Installed rendering, cache and representative tests are separate.",
+  "blocking_scope": "010-h receiving accepted. Objective 010 and PR 12 stay open pending the active whole-parent command and section command seams, their joined proof and closure review.",
+  "whole_010": "PARTIAL",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}

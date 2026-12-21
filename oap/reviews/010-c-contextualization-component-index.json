@@ -1,0 +1,99 @@
+{
+  "identifier": "010-c",
+  "PR": 12,
+  "base": "d2e4bb14b549a02ff2534d42b8bfac89b39f1893",
+  "main": "bc927a5f65cb78946fc1a5be8754683d7db4fa98",
+  "donors": {
+    "result": {
+      "base": "7387b4b7ffccff66c6e9f19503ccc95de3000be3",
+      "implementation": "2a9097c9f613aa76486c0af1e778ef9ea26b68cf",
+      "report": "41d6a5e82993bbb6b6720af68b320247bf5a695f",
+      "report_sha256": "c087e4551020cf8c5ebce067633d14b912d0d257a2f4593fa696a558434dc420",
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-result-request-binding-local-resolution.json",
+        "sha256": "f02dd7905ee0996f2a428fb25fc34b9fa715b079734fd4e4f819d268e0047b6e",
+        "bytes": 2100
+      }
+    },
+    "job": {
+      "base": "bc927a5f65cb78946fc1a5be8754683d7db4fa98",
+      "implementation": "dabf5bf95130ed531f253869d959bdf274333b03",
+      "report": "cc4169c74cb9603db700c5747f06e3d3859117b6",
+      "report_sha256": "a90daeacb1f137eaaeb29399f0c4daec79eec81d9b1ee7f9615399607f4da2e2",
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-durable-job-local-resolution.json",
+        "sha256": "191d94b96d45ac4993b72ed2d8c1fd664b3719be39262354498113446840572b",
+        "bytes": 1972
+      }
+    }
+  },
+  "objects": {
+    "src/slaif_raggedized_helper/context_validation.py": {
+      "donor_report": "41d6a5e82993bbb6b6720af68b320247bf5a695f",
+      "blob": "7adbebb81f0f5c73f943dadce6cc58def66503d4",
+      "sha256": "ba604795680d37962c1a9e94f613bab0696f1f3f9e363fe5d1d9a650d4507e5e",
+      "bytes": 22569,
+      "preimage": "ABSENT"
+    },
+    "tests/integration/test_contextualization_request_result_composition.py": {
+      "donor_report": "41d6a5e82993bbb6b6720af68b320247bf5a695f",
+      "blob": "53d6103317db831e78f50b50f9198bb17c456b1c",
+      "sha256": "7a8ac1cacb7aece922088f3b6dd76cfe31f578e09fc153c12d14e7a98cc2de60",
+      "bytes": 10757,
+      "preimage": "ABSENT"
+    },
+    "tests/unit/test_context_validation.py": {
+      "donor_report": "41d6a5e82993bbb6b6720af68b320247bf5a695f",
+      "blob": "b318dbdc673ad2fe912342a0f372b7ec291254fc",
+      "sha256": "8bee75a4c45d418244349a216aee1b894fe7fa57431d77d675f3a045951d50e5",
+      "bytes": 25219,
+      "preimage": "ABSENT"
+    },
+    "src/slaif_raggedized_helper/jobs.py": {
+      "donor_report": "cc4169c74cb9603db700c5747f06e3d3859117b6",
+      "blob": "e59e37795d3140949149e794f43193254218a22d",
+      "sha256": "6077f7a8b5c21c4f0711f73f3830461230662e1bd97aec2e7e5a2a924a03e73a",
+      "bytes": 45341,
+      "preimage": "ABSENT"
+    },
+    "tests/unit/test_contextualization_jobs.py": {
+      "donor_report": "cc4169c74cb9603db700c5747f06e3d3859117b6",
+      "blob": "fe17f93866d76e04030a465ded7fbd182fc5e3a1",
+      "sha256": "937245954b5433e2e7574ef2ff6ab12410291f7cf92e9ec26da926622bd81593",
+      "bytes": 42633,
+      "preimage": "ABSENT"
+    }
+  },
+  "preview": {
+    "path": "audit/contextualization-order-preparation/Root-010-c-exact-preview.log",
+    "sha256": "06370c56ffccd19ec8a1ad8c6f345e59a736aa1d938faa33c0f522e4e3cb53f0",
+    "bytes": 904
+  },
+  "node_inventories": {
+    "A": {
+      "count": 1520,
+      "sha256": "5832ea026e5ec29e54b16e22954ebb9d33f3606826dba0412cdb3e505f91d88f"
+    },
+    "B": {
+      "count": 2061,
+      "sha256": "56cd3fd02e358550e5b7c8994a0c18057ce61c08cf621e875a7f618188dc1f67"
+    },
+    "integration": {
+      "count": 1031,
+      "sha256": "a335775b2627793a6563a21be821a8cefd855fc80fa6e4dc772b58cb7d07b928"
+    }
+  },
+  "hosted_prior": {
+    "path": "audit/contextualization-order-preparation/hosted-50774770662/required-jobs.json",
+    "sha256": "070d3b2d5cae689b64d6ece409e9fff9b066c05db2bb92f3afaa768ee2bd54e1",
+    "bytes": 1311
+  },
+  "prior_resolution": {
+    "path": "workorders/010-c-prior-resolution.json",
+    "sha256": "1d95774741e076ac5d17f522c4e4ef5541a2acc9aefc613a4ded5dc8411135fc",
+    "bytes": 2085
+  },
+  "preserved_paths": "All prior product/test objects and all governance except exact transcript records remain byte-identical.",
+  "scope": "Exact product object transfer only; normal runner, accepted-artifact codec, real builder-to-job parity and section fallback follow in the same objective.",
+  "DHA": "NONE"
+}

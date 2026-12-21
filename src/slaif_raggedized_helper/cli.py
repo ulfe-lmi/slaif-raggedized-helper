@@ -427,6 +427,22 @@ def _plan_id_arg(value: str) -> str:
     return value
 
 
+_CONTEXTUALIZE_MAX_DEADLINE_SECONDS = 30.0
+
+
+def _contextualize_deadline_arg(value: str) -> float:
+    try:
+        number = float(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError("must be a number")
+    if not math.isfinite(number) or number <= 0:
+        raise argparse.ArgumentTypeError("must be finite and strictly positive")
+    if number > _CONTEXTUALIZE_MAX_DEADLINE_SECONDS:
+        raise argparse.ArgumentTypeError(
+            "must be within the existing 30-second bound")
+    return number
+
+
 def run_probe(config_path: str, mode: str, deadline_seconds: float,
               max_dispatches: int, max_output_tokens_total: int,
               expected_output_a: str | None, expected_output_b: str | None,
@@ -1062,6 +1078,38 @@ def _build_parser() -> argparse.ArgumentParser:
     evaluate.add_argument(
         "--snapshot", required=True, type=_digest_arg,
         help="the expected snapshot ID (sha256:<64 lowercase hex>)")
+    contextualize = subparsers.add_parser(
+        "contextualize",
+        help="run/reconcile one bounded named annotation job (the "
+             "established whole-parent route by default, or the explicit "
+             "section_plus_references selection) over the explicitly "
+             "selected trusted declaration (fixed content-free machine "
+             "receipt)",
+    )
+    contextualize.add_argument(
+        "--resume", required=True, action="store_true",
+        help="explicitly resume/reconcile the one named annotation job "
+             "selected by the construction choice (whole_parent by "
+             "default, or section_plus_references)")
+    contextualize.add_argument(
+        "--declaration", required=True,
+        help="path to the explicitly selected trusted local declaration "
+             "file")
+    contextualize.add_argument(
+        "--job", required=True, type=_digest_arg,
+        help="the expected job ID (sha256:<64 lowercase hex>)")
+    contextualize.add_argument(
+        "--construction", default=None,
+        choices=("whole_parent", "section_plus_references"),
+        help="explicit construction selection: the omitted selection "
+             "and whole_parent keep the existing v2 whole-parent route; "
+             "section_plus_references selects the shipped v3 section "
+             "route (schema 2, section_view_fingerprint), the same "
+             "bounded lifecycle and fixed receipt")
+    contextualize.add_argument(
+        "--deadline-seconds", required=True, type=_contextualize_deadline_arg,
+        help="positive finite deadline within the existing 30-second "
+             "input/verified-bundle bound")
     return parser
 
 
@@ -1111,6 +1159,13 @@ def main(argv: list[str] | None = None) -> int:
 
         return evaluate_command.run_command(
             args.declaration, args.plan, args.snapshot
+        )
+    if args.command == "contextualize":
+        from . import context_command
+
+        return context_command.run_command(
+            args.declaration, args.job, args.deadline_seconds,
+            construction=args.construction,
         )
     parser.error("unknown command")
     return EXIT_USAGE

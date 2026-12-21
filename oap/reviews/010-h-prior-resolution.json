@@ -1,0 +1,32 @@
+{
+  "at": "2026-12-21T16:27:37.151419+00:00",
+  "identifier": "010-g",
+  "decision": "ACCEPTED_QUALIFIED_CONTEXTUALIZATION_RECEIVING_CONTINUE_SAME_010",
+  "PR": 12,
+  "head": "e75663bdbf3fb2050ccd0e2671c7499bf5e6c1e3",
+  "base_main": "bc927a5f65cb78946fc1a5be8754683d7db4fa98",
+  "hosted_run": 50840141256,
+  "hosted_attempt": 1,
+  "required_steps": 78,
+  "hosted_required": {
+    "path": "audit/contextualization-order-preparation/hosted-50840141256/required-jobs.json",
+    "bytes": 1311,
+    "sha256": "23e195eef9fd3e3a2f3340354fbfda8c8de89390b51f31dbd83fc6ec512cad41"
+  },
+  "hosted_unit_inventory": {
+    "path": "audit/contextualization-order-preparation/hosted-50840141256/unit-inventory.json",
+    "bytes": 3433,
+    "sha256": "d14e4508b5b465a42df5fe44a5e01b87cfe856fc532c6141f20cb0c6fe9d9006"
+  },
+  "independent_review": {
+    "path": "audit/contextualization-order-preparation/Root-010-g-independent-report-review.json",
+    "bytes": 2693,
+    "sha256": "d5e479c9433431f61d511004ebf5102ce7d6a53bf5295ccfa54884c582d9778b"
+  },
+  "remote": "Exact OPEN PR 12 at receipt head, expected main, clean merge state and no unresolved review threads or auto-merge. All five required jobs and ordered steps passed at the exact immutable report head.",
+  "strongest_counterargument": "The transferred parts establish bounded synthetic software. The verified composition still needs the operator command, explicit section resume, a prepared JSON disposition on the actual selected configuration, installed profile qualification and representative measurement.",
+  "blocking_scope": "Exact 010-g receiving accepted. Whole 010 remains open while the active OAP lanes address the remaining operator composition.",
+  "whole_010": "PARTIAL",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}

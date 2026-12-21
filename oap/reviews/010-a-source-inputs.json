@@ -1,0 +1,223 @@
+{
+  "base_main": "bc927a5f65cb78946fc1a5be8754683d7db4fa98",
+  "prior_exact_audited_target": "1a496b822214c362bc7b7b70edf526fb4626c37d",
+  "previous_resolution": {
+    "path": "audit/009-named-cli-fixture-release/main-50754337956/resolution.json",
+    "bytes": 2164,
+    "sha256": "a8a5b5f1d395207841b1989f1099278258bc528b753a41a6a611975e3e19f23b"
+  },
+  "sources": {
+    "ARCHITECTURE.md": {
+      "mode": "100644",
+      "blob": "da56d21de0a56666bbd77edeba5b3153330c8f43",
+      "bytes": 128390,
+      "sha256": "4b41905396a3838269fd6cf372614cd23cb2c3b6a37be09f29ed752803c0983a"
+    },
+    "src/slaif_raggedized_helper/bundle_native_records.py": {
+      "mode": "100644",
+      "blob": "e19fa86b12077121a798507450179953e8493f56",
+      "bytes": 10521,
+      "sha256": "97347e4c83e1fffcbdbdb6e7ebe173fee464aa739f5b7805177d6b81e50e9b33"
+    },
+    "src/slaif_raggedized_helper/bundle_source_records.py": {
+      "mode": "100644",
+      "blob": "f83ef8adff8cddc0f650d13a138071a72a9e7c10",
+      "bytes": 5842,
+      "sha256": "15a1b70f3d2fa37122d7d51e84294f61d9e59e2b3420ffd5b10af25e3605b7e9"
+    },
+    "src/slaif_raggedized_helper/config.py": {
+      "mode": "100644",
+      "blob": "aac5edd2928f86308c9818c70a3aba989ac5b18f",
+      "bytes": 25702,
+      "sha256": "d060b64750a5e0a1a2161802128b1f97a20ff86c3bd276a6f0162fdf5153c7c2"
+    },
+    "src/slaif_raggedized_helper/derived_store.py": {
+      "mode": "100644",
+      "blob": "1a6282fd53ee98cfc512c08921817c6c14a6ca66",
+      "bytes": 28618,
+      "sha256": "4ef710ba998499f656eb210c6d28ddc4a6a8aea15eb297efa974bf3042a3082d"
+    },
+    "src/slaif_raggedized_helper/embedding_job_journal.py": {
+      "mode": "100644",
+      "blob": "54c6d04eaaa46cfcb8157de45d267d366bbc1990",
+      "bytes": 25497,
+      "sha256": "2dfd72c88537fee0f6d85b3448212906be0137cdbcac6ba1deb79283b3aec15d"
+    },
+    "src/slaif_raggedized_helper/embedding_job_ownership.py": {
+      "mode": "100644",
+      "blob": "57cac3d77196d9d41c5840ace8fbb6723cd9bd8d",
+      "bytes": 7008,
+      "sha256": "708731cd9a76e41df08c1c07e02b78748f90aca72da0bb6e12e5c7ee1977cafe"
+    },
+    "src/slaif_raggedized_helper/ingestion_bundle.py": {
+      "mode": "100644",
+      "blob": "b81098e345acfa00d0fb3ecc2aa18550ca84076e",
+      "bytes": 7327,
+      "sha256": "666fb65107f88d22846ba5145a723538a520cbd2d12a848cba104656f6294654"
+    },
+    "src/slaif_raggedized_helper/ingestion_store.py": {
+      "mode": "100644",
+      "blob": "5e65c51cbdc7f5e0a6936aa035b451eaf8fa0eaa",
+      "bytes": 1938,
+      "sha256": "1799ec8a79bea134e628e44147a9f83405c94640338973c8d557c6b2fdae1c7a"
+    },
+    "src/slaif_raggedized_helper/job_records.py": {
+      "mode": "100644",
+      "blob": "eda4362bcdbb412f5ff018930ca7f82a1e6da195",
+      "bytes": 11211,
+      "sha256": "7a74be6ae92e046ce35f372a02877a3e9042fc30f46995199cd6c2a43add9625"
+    },
+    "src/slaif_raggedized_helper/model_clients/base.py": {
+      "mode": "100644",
+      "blob": "4f4570efb4611d4c16c8a1103ff35ab54c2674a9",
+      "bytes": 1659,
+      "sha256": "3e89addaaea2b08f4438d3e91c57947b5a3502936ba92cb9289956942aaa2528"
+    },
+    "src/slaif_raggedized_helper/model_clients/direct.py": {
+      "mode": "100644",
+      "blob": "81129748847b6a3e2984213f7ea38c3344f157fb",
+      "bytes": 36519,
+      "sha256": "891b797946b3b6023820f68b17cd1cf137cbd7e51d85980650237f75c3e2f5aa"
+    },
+    "src/slaif_raggedized_helper/model_clients/gateway.py": {
+      "mode": "100644",
+      "blob": "4df60e9a9611c0c115b34c93a7e5904e68b96172",
+      "bytes": 59033,
+      "sha256": "f8a686590e0b91f0f367327733cb7c0b02131ed2fa650de6695e5a9e717ea5bd"
+    },
+    "src/slaif_raggedized_helper/native_tokenizers.py": {
+      "mode": "100644",
+      "blob": "76bcabf5341b484169675e232b43a16b59be0d17",
+      "bytes": 10153,
+      "sha256": "a17e7c7a18b33694a495f18c37dc51b50b2050837e01a16c47aa17e4d6e34ae2"
+    },
+    "src/slaif_raggedized_helper/provenance_records.py": {
+      "mode": "100644",
+      "blob": "7601167d7fa078b48067cf45866f515c4393dc65",
+      "bytes": 19936,
+      "sha256": "88d3edfcfbfd7cb44a7d2a3fbd84d6fd01525a11e5c07a4416a6a316a57178a9"
+    },
+    "src/slaif_raggedized_helper/qualification/spec.py": {
+      "mode": "100644",
+      "blob": "dc8123d760c74781142ba22d578ae23dbe71b4e9",
+      "bytes": 18398,
+      "sha256": "08b7e8d55394cb6f7d496057f9d4e98205ed6f15d51fffdd65e892a738439691"
+    },
+    "src/slaif_raggedized_helper/schema.py": {
+      "mode": "100644",
+      "blob": "969f717cb2d1b145c0fad3eeba6f694b510681e6",
+      "bytes": 19545,
+      "sha256": "9fecd1043f6f62b263a78d5ff0726ce0dcb379ffcdaefa225b3c77dfaee736d2"
+    },
+    "src/slaif_raggedized_helper/source_admission.py": {
+      "mode": "100644",
+      "blob": "07aa03e70509347b2051a6e0f5ce2215d2434fae",
+      "bytes": 26706,
+      "sha256": "7e4182d4ac4f8a201fd62ff480bf45d53903f2283b5674dd37ac94b0e64e6c36"
+    },
+    "src/slaif_raggedized_helper/structured_text.py": {
+      "mode": "100644",
+      "blob": "589300dc22cbdb5cff33106fc595607b72883034",
+      "bytes": 7923,
+      "sha256": "9b630ce3f1cc6b1a2cdfc29710a7d3e828c10ac6ca295398eacc5e3115f6882b"
+    },
+    "src/slaif_raggedized_helper/tokenizer_session.py": {
+      "mode": "100644",
+      "blob": "ef068a7338481126c44ae5ec37e94227048ab333",
+      "bytes": 9054,
+      "sha256": "ffab92b7e66112dd007083fd1759dddb54bcd448cf34a9ecab980c11d9eb7bda"
+    },
+    "tests/integration/conftest.py": {
+      "mode": "100644",
+      "blob": "0a6dc73e981c0b9994336f0962137c894221075b",
+      "bytes": 6883,
+      "sha256": "6e21f7ffd1a07e91e8027a5e9d313fdfb5ff4ec5ae901c4576d54d562494845c"
+    },
+    "tests/integration/test_bundle_source_records_composition.py": {
+      "mode": "100644",
+      "blob": "21f0a506fffcabe3aca08bf806998a487fe53373",
+      "bytes": 3718,
+      "sha256": "548b42365c2a38d0321b404e296e30692b084e7ae3d1de7102273f021727d071"
+    },
+    "tests/integration/test_gateway_generator.py": {
+      "mode": "100644",
+      "blob": "f736a6ae0da8ca0507151df347f7a92136ac4a7c",
+      "bytes": 100021,
+      "sha256": "1ee6de2e6c85dfbc229e6b9a86f911f80e72e27ef5a7ba52b5bb5b71e327ec6f"
+    },
+    "tests/integration/test_ingestion_bundle_composition.py": {
+      "mode": "100644",
+      "blob": "e72e402c88edfd8e733e59749daaf1b496d4e51b",
+      "bytes": 16640,
+      "sha256": "069b5221fbcd4242cddfdcb4ec2eb37abe7791514c14690c66ad5395d09ad9b7"
+    },
+    "tests/integration/test_qualification_composition.py": {
+      "mode": "100644",
+      "blob": "d38470227aa8a29c6054d4ef82a24a85d1ee8516",
+      "bytes": 44291,
+      "sha256": "e244ecb4b7e94939c227def36f365c560383efbdf6a2d5a0ccf9491319271cb4"
+    },
+    "tests/unit/test_embedding_job_journal.py": {
+      "mode": "100644",
+      "blob": "006525e4f282038ddd4d47142ba5b4648ba307dc",
+      "bytes": 28445,
+      "sha256": "21185bc0b0e758ce2a0fe72ba2fa42d8b584b972751ddc7a1f6f722ca6e71305"
+    },
+    "tests/unit/test_embedding_job_ownership.py": {
+      "mode": "100644",
+      "blob": "910ccf60b9741e8fa2daff5a67af58ebf349e00e",
+      "bytes": 9789,
+      "sha256": "79e8aac53ce43341f0bd02c0584d64ae0644b2617a8722d2a319e65d2b18ce70"
+    },
+    "tests/unit/test_embedding_output_repair.py": {
+      "mode": "100644",
+      "blob": "b1198ed36686b7b8271c798d163dabb832150568",
+      "bytes": 4051,
+      "sha256": "dec04628ba1f86c0aeb788768bbf2f630f13f081bf0b64d7ba5ce453c13996c4"
+    },
+    "tests/unit/test_job_records.py": {
+      "mode": "100644",
+      "blob": "2d279452c90bc06b621f3ebb8f7bd3c3ea913fc7",
+      "bytes": 8453,
+      "sha256": "c37c9d7cb4b1c8629b090b5ec2ca15f289e56524f2a166e84e5c907d57ec4c02"
+    },
+    "tests/unit/test_provenance_records.py": {
+      "mode": "100644",
+      "blob": "8ec972f58cb168a0fa5cac0ed4a662db3e30fc8a",
+      "bytes": 10869,
+      "sha256": "1fdd1885f3466dcb63d93b4ebe3545425cd45dfafbafab182a273313d698fc27"
+    }
+  },
+  "new_paths_confirmed_absent": [
+    "src/slaif_raggedized_helper/context_generation.py",
+    "src/slaif_raggedized_helper/context_validation.py",
+    "src/slaif_raggedized_helper/jobs.py",
+    "tests/integration/test_parent_request_seam_composition.py",
+    "tests/unit/test_context_validation.py",
+    "tests/unit/test_contextualization_jobs.py"
+  ],
+  "planning_evidence": [
+    {
+      "path": "audit/contextualization-order-preparation/Root-input-source-resolution.json",
+      "bytes": 1456,
+      "sha256": "9ac36ce0320094e0a0854b4f34de23f8f94ae961d18ae5de61715701e407cb0c"
+    },
+    {
+      "path": "audit/contextualization-order-preparation/Root-result-source-resolution.json",
+      "bytes": 1430,
+      "sha256": "9158b9423a3cfbd3ee9e12c853839f189936aeb9e7cfd471afdac08679287b7b"
+    },
+    {
+      "path": "audit/contextualization-order-preparation/Root-existing-fixture-check.log",
+      "bytes": 99,
+      "sha256": "c342bfeecfbf21bcdce1b93f61064d8103963eb54904080a094c4008c5919855"
+    },
+    {
+      "path": "audit/contextualization-order-preparation/Root-first-receiving-scope-DRAFT.md",
+      "bytes": 5182,
+      "sha256": "2707683a255e1ef0ff8e81c68fe95436cc73144c2a5f4b0adb6b69b66029d997"
+    }
+  ],
+  "baseline_gate": "NOT_RUN",
+  "DHA": "NONE"
+}

@@ -1,0 +1,41 @@
+{
+  "at": "2026-12-21T19:45:07.193560+00:00",
+  "identifier": "010-i",
+  "decision": "ACCEPTED_QUALIFIED_CONTEXTUALIZATION_RECEIVING_CONTINUE_SAME_010",
+  "PR": 12,
+  "head": "50e3173d0645ddfac30c34b9ccd1a8afec990633",
+  "base_main": "bc927a5f65cb78946fc1a5be8754683d7db4fa98",
+  "hosted_run": 50878241826,
+  "hosted_attempt": 1,
+  "required_steps": 78,
+  "hosted_required": {
+    "path": "audit/contextualization-order-preparation/hosted-50878241826/required-jobs.json",
+    "bytes": 1311,
+    "sha256": "30a6d5b1f3ca7416f4582da361dc0942bd9d4e80d941c7ffa243bf9b207a9142"
+  },
+  "hosted_unit_inventory": {
+    "path": "audit/contextualization-order-preparation/hosted-50878241826/unit-inventory.json",
+    "bytes": 3433,
+    "sha256": "58f8f0fe3f508ab5cf6b21769f27db408e6c30c42579fe855c97357c8f9f14a8"
+  },
+  "independent_review": {
+    "path": "audit/contextualization-order-preparation/Root-010-i-independent-report-review.json",
+    "bytes": 2610,
+    "sha256": "0ad86fa49f1cabbd90f5e62b1a79103081f98fcfbebeabbf89cce6d43257b08a"
+  },
+  "prospective_coverage": {
+    "path": "audit/contextualization-order-preparation/Root-audit-contextualization-software-coverage-local-resolution.json",
+    "bytes": 1550,
+    "sha256": "9d48ee3857728cb764c997401430314b63b6c8155f8d133e9830df286174fe56"
+  },
+  "remote": {
+    "path": "audit/contextualization-order-preparation/hosted-50878241826/pr-12-terminal.json",
+    "bytes": 494,
+    "sha256": "ed690176b41a7cc98093ab09062a623ac9bc8726f30537bf9b95f611e1b0a1da"
+  },
+  "strongest_counterargument": "The accepted receiving proves the bounded whole-parent CLI and v3 components. The explicit section CLI, committed normal-entry witness and guide are qualified as local donors only until their section receiving and exact hosted gate. Real installed and representative measurements remain separate.",
+  "blocking_scope": "010-i receiving accepted. Objective 010 and PR 12 stay open pending exact section CLI receiving, strategic development review, and later independent exact-merged-source ICA.",
+  "whole_010": "PARTIAL",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}

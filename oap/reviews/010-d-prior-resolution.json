@@ -1,0 +1,33 @@
+{
+  "at": "2026-12-21T11:12:08.000834+00:00",
+  "identifier": "010-c",
+  "PR": 12,
+  "head": "a631df396e26c29706e71ed68ba0d0c95d81deb5",
+  "base_main": "bc927a5f65cb78946fc1a5be8754683d7db4fa98",
+  "decision": "ACCEPTED_QUALIFIED_EXACT_JOURNAL_AND_VALIDATOR_RECEIVING_CONTINUE_SAME_010",
+  "independent_review": {
+    "path": "audit/contextualization-order-preparation/Root-010-c-independent-report-review.json",
+    "sha256": "bbb54791b61cbfeef2a4da3659f75d952884684b182037fce79522c7445ff343",
+    "bytes": 1947
+  },
+  "hosted_run": 50783581179,
+  "hosted_required": {
+    "path": "audit/contextualization-order-preparation/hosted-50783581179/required-jobs.json",
+    "sha256": "8750bf7c1fe56ba3f66c494817ca275f8d1671a44421dc3f4a95f127edf8e0c3",
+    "bytes": 1311
+  },
+  "hosted_unit_inventory": {
+    "path": "audit/contextualization-order-preparation/hosted-50783581179/unit-inventory.json",
+    "sha256": "749d5ccde95673f20e2eccb4a654637b4a31d7abe7be3fc183258f3453a7dedd",
+    "bytes": 3433
+  },
+  "remote": {
+    "path": "audit/contextualization-order-preparation/hosted-50783581179/graph.json",
+    "sha256": "c1a0f4b256e4443d9324a7f2d2b0d090ab4c7c7a28277936a5f26235029fb5e5",
+    "bytes": 329
+  },
+  "blocking_scope": "An exact scoped transfer is qualified. The journal's mirrored encoded instruction representation is corrected by the isolated successor. Generated annotation publication, resume/reuse and the remaining Architecture 10 fallback and rendered measurements need joined work.",
+  "baseline": "NOT_RUN",
+  "whole_010": "PARTIAL",
+  "DHA": "NONE"
+}

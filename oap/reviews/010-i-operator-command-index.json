@@ -1,0 +1,264 @@
+{
+  "identifier": "010-i",
+  "base": "537e0feb8c67a403b5a4e84aa041f259d8c95bc8",
+  "order": "010-i-operator-command-receiving.md",
+  "prior_resolution": "010-i-prior-resolution.json",
+  "focus_count": 123,
+  "focus_tests": [
+    "tests/integration/test_contextualization_command_input.py",
+    "tests/integration/test_contextualization_command_builder.py",
+    "tests/integration/test_contextualization_model_route.py",
+    "tests/integration/test_contextualization_section_resume.py",
+    "tests/integration/test_contextualization_owned_resume.py",
+    "tests/integration/test_contextualization_bundle_inputs.py",
+    "tests/integration/test_contextualization_section_job_plan.py",
+    "tests/integration/test_contextualization_section_owned_worker.py",
+    "tests/integration/test_direct_rendered_budget_witness.py",
+    "tests/integration/test_contextualization_section_command_builder.py",
+    "tests/integration/test_contextualization_section_command_input.py",
+    "tests/integration/test_contextualize_cli.py",
+    "tests/unit/test_private_evaluate_input_file.py"
+  ],
+  "node_inventories": {
+    "A": {
+      "count": 1526,
+      "sha256": "ad50e0e080a8694af2ed58b76c33f6f0666ad312fd47dbecb69b56db4050def1"
+    },
+    "B": {
+      "count": 2061,
+      "sha256": "56cd3fd02e358550e5b7c8994a0c18057ce61c08cf621e875a7f618188dc1f67"
+    },
+    "integration": {
+      "count": 1203,
+      "sha256": "86a8a84dea2a2653d43dbe00469b11dc5c07820b19e36d31d5a81b41cef06d33"
+    }
+  },
+  "node_additions": {
+    "tests/integration/test_contextualization_section_command_builder.py": 10,
+    "tests/integration/test_contextualization_section_command_input.py": 14,
+    "tests/integration/test_contextualize_cli.py": 14
+  },
+  "objects": {
+    "src/slaif_raggedized_helper/cli.py": {
+      "path": "src/slaif_raggedized_helper/cli.py",
+      "sha256": "2a5145e0f395e58bc5f8eb70a01425b327030782e17438b4cf80993130f6b8c4",
+      "bytes": 54169,
+      "lane": "contextualization-command",
+      "blob": "b4a94facabbee555637e0aea59e88ab9123435a5",
+      "preimage": "a56439c396cc3eb4a0ee52fe4c47892653daabf6",
+      "donor_preimage": "a56439c396cc3eb4a0ee52fe4c47892653daabf6",
+      "donor_report": "1d311f5d2afd915d1649b5af62c48284fe867fbf"
+    },
+    "src/slaif_raggedized_helper/context_command.py": {
+      "path": "src/slaif_raggedized_helper/context_command.py",
+      "sha256": "1f7a1e5711194175cb2ae025d28628847102303fb9fdebcc1d3bbb134f0a2f03",
+      "bytes": 18235,
+      "lane": "contextualization-command",
+      "blob": "ea3ca1e900358d9c843ccac919214d3f0ef84a80",
+      "preimage": "ABSENT",
+      "donor_preimage": "ABSENT",
+      "donor_report": "1d311f5d2afd915d1649b5af62c48284fe867fbf"
+    },
+    "src/slaif_raggedized_helper/private_evaluate_input_file.py": {
+      "path": "src/slaif_raggedized_helper/private_evaluate_input_file.py",
+      "sha256": "5009814d5d008140aa72b8e8b24fa31cf744f4d2064693891d70bcc694a4fa57",
+      "bytes": 11098,
+      "lane": "contextualization-command",
+      "blob": "1455423b14da0f25a701f7f8bf770882bc5c9493",
+      "preimage": "fedb33f8f363fdeab0305b669e775860985fc41d",
+      "donor_preimage": "fedb33f8f363fdeab0305b669e775860985fc41d",
+      "donor_report": "1d311f5d2afd915d1649b5af62c48284fe867fbf"
+    },
+    "tests/integration/test_contextualize_cli.py": {
+      "path": "tests/integration/test_contextualize_cli.py",
+      "sha256": "f1122f8e77854b751f8e36400a935a070089216afaf74ee5ce73c196d1563913",
+      "bytes": 30770,
+      "lane": "contextualization-command",
+      "blob": "ee2ab89bf3c703e18ebffb2702806ba299aa4573",
+      "preimage": "ABSENT",
+      "donor_preimage": "ABSENT",
+      "donor_report": "1d311f5d2afd915d1649b5af62c48284fe867fbf"
+    },
+    "src/slaif_raggedized_helper/context_command_builder.py": {
+      "path": "src/slaif_raggedized_helper/context_command_builder.py",
+      "sha256": "08593c322c4c806bdbd0db97e1a1cf6ec327a3adef551a952c24bf26a9d582ab",
+      "bytes": 11658,
+      "lane": "contextualization-section-command-builder",
+      "blob": "7ea977777097be6534c5cf0c9bbe7da153573127",
+      "preimage": "b8204f1fadcd7bf5a1b3a290d12400ae3a55bf92",
+      "donor_preimage": "b8204f1fadcd7bf5a1b3a290d12400ae3a55bf92",
+      "donor_report": "328972ba041dd6533f7ff3772eee0d247c403f2d"
+    },
+    "tests/integration/test_contextualization_section_command_builder.py": {
+      "path": "tests/integration/test_contextualization_section_command_builder.py",
+      "sha256": "fb48a59419c3680af72e50d325b1a1c78bb2adc9674d0c081106466dd64e3a02",
+      "bytes": 22443,
+      "lane": "contextualization-section-command-builder",
+      "blob": "2156524f68bcbde9b04096310ade2e8df9ff7b9e",
+      "preimage": "ABSENT",
+      "donor_preimage": "ABSENT",
+      "donor_report": "328972ba041dd6533f7ff3772eee0d247c403f2d"
+    },
+    "src/slaif_raggedized_helper/context_command_input.py": {
+      "path": "src/slaif_raggedized_helper/context_command_input.py",
+      "sha256": "a7469655508f28954f45861b6c7f60a21a6dce4cf99d4b82588201807d45225b",
+      "bytes": 31353,
+      "lane": "contextualization-section-command-input",
+      "blob": "d36d56f161458466739f4d2f9f8da2753766f7a3",
+      "preimage": "e0cad90247765cb823a677e980366b2ead76f12a",
+      "donor_preimage": "e0cad90247765cb823a677e980366b2ead76f12a",
+      "donor_report": "7234bd4097be8d99dfab5b7bd25754bbfbd9eaab"
+    },
+    "tests/integration/test_contextualization_section_command_input.py": {
+      "path": "tests/integration/test_contextualization_section_command_input.py",
+      "sha256": "ec2678583cdf482763b1050e6494ebd6a1fe600aa29a472b9774a29e5cc3b06f",
+      "bytes": 37014,
+      "lane": "contextualization-section-command-input",
+      "blob": "c44849bdea5450605eed922440b9eab875e64fb7",
+      "preimage": "ABSENT",
+      "donor_preimage": "ABSENT",
+      "donor_report": "7234bd4097be8d99dfab5b7bd25754bbfbd9eaab"
+    },
+    "docs/contextualization.md": {
+      "path": "docs/contextualization.md",
+      "sha256": "64f88c40e4c46de770629d9755f62a4c3c56ca0947f1a1c2feeb40b78dffb20d",
+      "bytes": 36871,
+      "lane": "contextualization-cli-operator-guide",
+      "blob": "54004a443986f9c5c6269264236a971caa58d26d",
+      "preimage": "e704dedb1d339acdecadb25bd12243bb7d4a6d02",
+      "donor_preimage": "e704dedb1d339acdecadb25bd12243bb7d4a6d02",
+      "donor_report": "888fbce66dc5f3ec8692cfc474a8658ee3032ab1"
+    }
+  },
+  "donors": [
+    {
+      "lane": "contextualization-command",
+      "implementation": "e45bcc7742ba48b9b0a40769664957447a9d1b28",
+      "report": "1d311f5d2afd915d1649b5af62c48284fe867fbf",
+      "effective_base": "7631d803798ced157d7e90360115c234649974fa",
+      "preparation_heads": [
+        "d2267c1f41debade5961ecf49b3630ddc4d47f4f",
+        "7631d803798ced157d7e90360115c234649974fa"
+      ],
+      "report_receipt": {
+        "path": "parallel/contextualization-command/response-consumed.json",
+        "sha256": "f7aecfc5bb50d33f9bf6a13cbef6a37f8fbf8143713a92a77d1a8d2929368b45",
+        "bytes": 787
+      },
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-contextualization-command-local-resolution.json",
+        "sha256": "e8be13cea383b8ef36b849a1a56f061493ec6001d2a40457c66a67bd7f71b383",
+        "bytes": 1772
+      }
+    },
+    {
+      "lane": "contextualization-section-command-builder",
+      "implementation": "ad6b52ca96e2adaa27ca9a27d6a175fbf864b138",
+      "report": "328972ba041dd6533f7ff3772eee0d247c403f2d",
+      "effective_base": "537e0feb8c67a403b5a4e84aa041f259d8c95bc8",
+      "preparation_heads": [],
+      "report_receipt": {
+        "path": "parallel/contextualization-section-command-builder/response-consumed.json",
+        "sha256": "d1c6be16b7a571cf95726a197284810801388201ae9b3cadd7f311b3104b4408",
+        "bytes": 731
+      },
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-contextualization-section-command-builder-local-resolution.json",
+        "sha256": "c59efe7d3dcd528752a8c69edd934704cd8c9bedfc200e2a602d4a5704f1205a",
+        "bytes": 1613
+      }
+    },
+    {
+      "lane": "contextualization-section-command-input",
+      "implementation": "f6fa47acd4c62347465a3468367cca403a463fdb",
+      "report": "7234bd4097be8d99dfab5b7bd25754bbfbd9eaab",
+      "effective_base": "537e0feb8c67a403b5a4e84aa041f259d8c95bc8",
+      "preparation_heads": [],
+      "report_receipt": {
+        "path": "parallel/contextualization-section-command-input/response-consumed.json",
+        "sha256": "724c94c718bcc95b08488f95cdb00ad9afb39179c17b63fd90eb29697be4425c",
+        "bytes": 721
+      },
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-contextualization-section-command-input-local-resolution.json",
+        "sha256": "f3954b27b96ad3eb2581965f0b0b3bc01a990f90689a6f190bb43124fc1fff58",
+        "bytes": 1451
+      }
+    },
+    {
+      "lane": "contextualization-cli-operator-guide",
+      "implementation": "78359fd6ef68d2c68c8392703abb340e48ae24d1",
+      "report": "888fbce66dc5f3ec8692cfc474a8658ee3032ab1",
+      "effective_base": "537e0feb8c67a403b5a4e84aa041f259d8c95bc8",
+      "preparation_heads": [],
+      "report_receipt": {
+        "path": "parallel/contextualization-cli-operator-guide/response-consumed.json",
+        "sha256": "c4bcbcdd138bd47652fea129fbb5823d04168f161ff58f61e6420d6b98fb03c1",
+        "bytes": 640
+      },
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-contextualization-cli-operator-guide-local-resolution.json",
+        "sha256": "ca18ee03f0904a3371b819f37388d82e96e94280c150bc86d0fb86652a2a0684",
+        "bytes": 1411
+      }
+    }
+  ],
+  "check_scripts": [
+    {
+      "path": "audit/contextualization-order-preparation/check-010-operator-transfer.py",
+      "bytes": 3577,
+      "sha256": "4b493697ea17fcbaea9af9ad02161bb6bc9bac83f71a9a54b1e9f32d8c947105"
+    },
+    {
+      "path": "audit/contextualization-order-preparation/check-010-receiving-proof.sh",
+      "bytes": 1082,
+      "sha256": "b98c459b32d6ab6b3b34a0fcf0d5aa915865f60ca92d607cab033dae0a780bb5"
+    },
+    {
+      "path": "audit/contextualization-order-preparation/check-010-archive-focus.sh",
+      "bytes": 1226,
+      "sha256": "71cdffd96328c6d5e4561743807330cfe011228e42f7cc04a2f4e31b4f23d1db"
+    },
+    {
+      "path": "audit/contextualization-order-preparation/collect-010-inventories.py",
+      "bytes": 2633,
+      "sha256": "89899970556fb782deecdd7494a53fdc55f751a19af9246d9810a0549c04e42f"
+    }
+  ],
+  "preview": {
+    "focus": {
+      "path": "audit/contextualization-order-preparation/Root-010-i-private-preview-focus.log",
+      "bytes": 181,
+      "sha256": "faecc6176fa69e1b970a3ba4a9023df86ee2482ce89a431f415406686dc3abc8"
+    },
+    "inventories": {
+      "path": "audit/contextualization-order-preparation/Root-010-i-private-preview-inventories.json",
+      "bytes": 355,
+      "sha256": "b81f04a61ea99458b1e7958ea19f3196d8540d186c825f8632b63214d272af4b"
+    },
+    "complete_transfers": {
+      "path": "audit/contextualization-order-preparation/Root-010-i-complete-preview-transfers.json",
+      "bytes": 8029,
+      "sha256": "4662dbb5614a116a3bea1b6012cbc59f7cbdd120027c27bfb536c43e22674216"
+    },
+    "joined_components": {
+      "path": "audit/contextualization-order-preparation/Root-contextualization-section-command-input-checkpoint-f6fa47acd4c6.json",
+      "bytes": 2200,
+      "sha256": "53983a294db6af1f7a8ec174727fdc52291eb110be4218a6073cbe6c3caf7091"
+    },
+    "normal_cli": {
+      "path": "audit/contextualization-order-preparation/Root-contextualize-command-checkpoint-e45bcc7742ba.json",
+      "bytes": 1295,
+      "sha256": "289b7917bfb4df065fcdaf5b5575ad1255437398c41f7e631d80586ad9907613"
+    },
+    "documentation": {
+      "path": "audit/contextualization-order-preparation/Root-cli-operator-guide-checkpoint-78359fd6ef68.json",
+      "bytes": 915,
+      "sha256": "118c9bc83e3461d35b5ff9740ae3f90e6f7b55b1bde6e6d755565823ab3c9e22"
+    },
+    "note": "The independently reviewed docs blob is the only addition to the already checked eight Python objects."
+  },
+  "whole_010": "PARTIAL",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}

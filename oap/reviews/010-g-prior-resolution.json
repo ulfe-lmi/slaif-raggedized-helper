@@ -1,0 +1,32 @@
+{
+  "at": "2026-12-21T15:34:44.349478+00:00",
+  "identifier": "010-f",
+  "decision": "ACCEPTED_QUALIFIED_CONTEXTUALIZATION_RECEIVING_CONTINUE_SAME_010",
+  "PR": 12,
+  "head": "cb01904245126c14a818ac7204795cea6724e88c",
+  "base_main": "bc927a5f65cb78946fc1a5be8754683d7db4fa98",
+  "hosted_run": 50829470536,
+  "hosted_attempt": 1,
+  "required_steps": 78,
+  "hosted_required": {
+    "path": "audit/contextualization-order-preparation/hosted-50829470536/required-jobs.json",
+    "bytes": 1311,
+    "sha256": "dea4eb055bb10d1878761006500be22b7bd3ff2f5f960d11bcc0a490f3714ac6"
+  },
+  "hosted_unit_inventory": {
+    "path": "audit/contextualization-order-preparation/hosted-50829470536/unit-inventory.json",
+    "bytes": 3433,
+    "sha256": "81b0c1103678849fafc764e9645d740cc8d4da61676523c101003c512abbc183"
+  },
+  "independent_review": {
+    "path": "audit/contextualization-order-preparation/Root-010-f-independent-report-review.json",
+    "bytes": 1966,
+    "sha256": "44a3e62fe92202141f91c0eb734aaa8460880381ab582d4fb8fc3665b07d03bf"
+  },
+  "remote": "Exact OPEN unique PR 12, expected main, no unresolved review threads or auto-merge. All five required jobs and ordered steps passed at the exact immutable report head.",
+  "strongest_counterargument": "The received parts prove owned software on bounded synthetic evidence. The verified-bundle input, durable section worker, one-target resume and installed operator composition remain dependent exact receiving scopes. No actual installed profile, token or representative result is established.",
+  "blocking_scope": "Whole 010 remains open. This exact round passed all its scoped receiving requirements. It grants no merge, release or installed runtime qualification.",
+  "whole_010": "PARTIAL",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}
