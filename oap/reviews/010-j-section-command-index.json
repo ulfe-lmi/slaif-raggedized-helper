@@ -1,0 +1,190 @@
+{
+  "identifier": "010-j",
+  "base": "50e3173d0645ddfac30c34b9ccd1a8afec990633",
+  "order": "010-j-section-command-receiving.md",
+  "prior_resolution": "010-j-prior-resolution.json",
+  "focus_count": 128,
+  "focus_tests": [
+    "tests/integration/test_contextualization_command_input.py",
+    "tests/integration/test_contextualization_command_builder.py",
+    "tests/integration/test_contextualization_model_route.py",
+    "tests/integration/test_contextualization_section_resume.py",
+    "tests/integration/test_contextualization_owned_resume.py",
+    "tests/integration/test_contextualization_bundle_inputs.py",
+    "tests/integration/test_contextualization_section_job_plan.py",
+    "tests/integration/test_contextualization_section_owned_worker.py",
+    "tests/integration/test_direct_rendered_budget_witness.py",
+    "tests/integration/test_contextualization_section_command_builder.py",
+    "tests/integration/test_contextualization_section_command_input.py",
+    "tests/integration/test_contextualize_cli.py",
+    "tests/unit/test_private_evaluate_input_file.py",
+    "tests/integration/test_contextualize_section_cli.py"
+  ],
+  "node_inventories": {
+    "A": {
+      "count": 1526,
+      "sha256": "ad50e0e080a8694af2ed58b76c33f6f0666ad312fd47dbecb69b56db4050def1"
+    },
+    "B": {
+      "count": 2061,
+      "sha256": "56cd3fd02e358550e5b7c8994a0c18057ce61c08cf621e875a7f618188dc1f67"
+    },
+    "integration": {
+      "count": 1208,
+      "sha256": "60de155d55c8a80491be839dbb77fae719d25a026bb383e2f3a6ba91a7d15b95"
+    }
+  },
+  "node_additions": {
+    "tests/integration/test_contextualize_section_cli.py": 5
+  },
+  "objects": {
+    "src/slaif_raggedized_helper/cli.py": {
+      "path": "src/slaif_raggedized_helper/cli.py",
+      "sha256": "b476ad5e1bf178ad01fdfc006e90e6428b72a89833b3f3f01b92c88443f9175a",
+      "bytes": 54895,
+      "lane": "contextualization-section-cli",
+      "blob": "ed6c275c2f85ea21d14af3cbf14b49fe36ab8445",
+      "preimage": "b4a94facabbee555637e0aea59e88ab9123435a5",
+      "donor_preimage": "b4a94facabbee555637e0aea59e88ab9123435a5",
+      "donor_report": "74f1840feaf66da9b845a8bc46b11da4b794af66"
+    },
+    "src/slaif_raggedized_helper/context_command.py": {
+      "path": "src/slaif_raggedized_helper/context_command.py",
+      "sha256": "1b6285cf089e454a6aa1c2da91e2fe032ea53241e9fe99207be4bdbdefe132a0",
+      "bytes": 21135,
+      "lane": "contextualization-section-cli",
+      "blob": "d68bbb48224b6b6b861f7ec1cf3889982ac82dd0",
+      "preimage": "ea3ca1e900358d9c843ccac919214d3f0ef84a80",
+      "donor_preimage": "ea3ca1e900358d9c843ccac919214d3f0ef84a80",
+      "donor_report": "74f1840feaf66da9b845a8bc46b11da4b794af66"
+    },
+    "tests/integration/test_contextualize_section_cli.py": {
+      "path": "tests/integration/test_contextualize_section_cli.py",
+      "sha256": "67d57e2fe53bd111d84718e68578c8836737fa78d715a6101773cb99473d8d98",
+      "bytes": 22577,
+      "lane": "contextualization-section-cli-witness",
+      "blob": "40b59259efb0e2d92430328d419bc738ebb5cb30",
+      "preimage": "ABSENT",
+      "donor_preimage": "ABSENT",
+      "donor_report": "09b3351a3c8d1f537b2413e42a7d06d1cd528b2b"
+    },
+    "docs/contextualization.md": {
+      "path": "docs/contextualization.md",
+      "sha256": "99317487d804b05684e32bf3d9ff9ec0798e9954c48dfd5ee596d17d8af8a590",
+      "bytes": 42387,
+      "lane": "contextualization-section-cli-guide",
+      "blob": "e1f5c13e7cf838fbb4bae5e72179c87142aa05d5",
+      "preimage": "54004a443986f9c5c6269264236a971caa58d26d",
+      "donor_preimage": "54004a443986f9c5c6269264236a971caa58d26d",
+      "donor_report": "741a3f226a3e516b942a23b808b1743f47eadf54"
+    }
+  },
+  "donors": [
+    {
+      "lane": "contextualization-section-cli",
+      "implementation": "3b6ab14743e33764738b6cbb937e5a8d3c8811ba",
+      "report": "74f1840feaf66da9b845a8bc46b11da4b794af66",
+      "effective_base": "0e8472f32602bfd7a94a51c19bc3ff96bbfa939e",
+      "preparation_heads": [],
+      "report_receipt": {
+        "path": "parallel/contextualization-section-cli/response-consumed.json",
+        "sha256": "d4e176ad645d367505a3e7f8f0a037e5f11c15f2edf37266bbf12200822b3870",
+        "bytes": 654
+      },
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-contextualization-section-cli-local-resolution.json",
+        "sha256": "41149274efd6de2ed7bd27a859fd1891e60d610ccde258cdbaed80cecc5d5f2d",
+        "bytes": 1326
+      }
+    },
+    {
+      "lane": "contextualization-section-cli-witness",
+      "implementation": "1c519a26dc6c03cb98b06d8efa4db7e4b6ee832e",
+      "report": "09b3351a3c8d1f537b2413e42a7d06d1cd528b2b",
+      "effective_base": "0c950f4b5a7c08290963c44d71de0662507ae56f",
+      "preparation_heads": [
+        "0c950f4b5a7c08290963c44d71de0662507ae56f"
+      ],
+      "report_receipt": {
+        "path": "parallel/contextualization-section-cli-witness/response-consumed.json",
+        "sha256": "c0086c4f299233203cbfaf815b3f208d5cbc903f95844f9a0dc8f7bcda2c485b",
+        "bytes": 823
+      },
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-contextualization-section-cli-witness-local-resolution.json",
+        "sha256": "fbd5b2a48bdad8ee5fa8c32c7562e5bac745c06d6f894746029576246645575f",
+        "bytes": 1592
+      }
+    },
+    {
+      "lane": "contextualization-section-cli-guide",
+      "implementation": "0a7e1e2ec98bd81f5f845264763fc6550d772c8a",
+      "report": "741a3f226a3e516b942a23b808b1743f47eadf54",
+      "effective_base": "18af94dd4df9b393178c7c05934e5d59313670db",
+      "preparation_heads": [],
+      "report_receipt": {
+        "path": "parallel/contextualization-section-cli-guide/response-consumed.json",
+        "sha256": "1fa98296204d4d00900ce7c4c7a7987a894b3d20c803fd24f04c69bac01a6093",
+        "bytes": 609
+      },
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-contextualization-section-cli-guide-local-resolution.json",
+        "sha256": "c33126758778ee786ad2eebe0aa8c09105540c79a2bddde6549025534fab4e75",
+        "bytes": 1178
+      }
+    }
+  ],
+  "check_scripts": [
+    {
+      "path": "audit/contextualization-order-preparation/check-010-operator-transfer.py",
+      "bytes": 3577,
+      "sha256": "4b493697ea17fcbaea9af9ad02161bb6bc9bac83f71a9a54b1e9f32d8c947105"
+    },
+    {
+      "path": "audit/contextualization-order-preparation/check-010-receiving-proof.sh",
+      "bytes": 1082,
+      "sha256": "b98c459b32d6ab6b3b34a0fcf0d5aa915865f60ca92d607cab033dae0a780bb5"
+    },
+    {
+      "path": "audit/contextualization-order-preparation/check-010-archive-focus.sh",
+      "bytes": 1226,
+      "sha256": "71cdffd96328c6d5e4561743807330cfe011228e42f7cc04a2f4e31b4f23d1db"
+    },
+    {
+      "path": "audit/contextualization-order-preparation/collect-010-inventories.py",
+      "bytes": 2633,
+      "sha256": "89899970556fb782deecdd7494a53fdc55f751a19af9246d9810a0549c04e42f"
+    }
+  ],
+  "preview": {
+    "focus": {
+      "path": "audit/contextualization-order-preparation/Root-010-j-prospective-exact-focus.log",
+      "bytes": 301,
+      "sha256": "476e3d02143b10919ed8c662c9b55a984c404b185d1a207b0f0e8e6c19eb073b"
+    },
+    "inventories": {
+      "path": "audit/contextualization-order-preparation/Root-010-j-prospective-inventories.json",
+      "bytes": 355,
+      "sha256": "18195bf73a4efbd4d7946ff3590e4d013809fc69eabc10a52aa2fb94393ccace"
+    },
+    "complete_transfers": {
+      "path": "audit/contextualization-order-preparation/Root-010-j-complete-preview-transfers.json",
+      "bytes": 4580,
+      "sha256": "ddd8f7b3467dd3266128c5f3477e4c0ae1ce05c32038931792ebbf8a9e3e6ab5"
+    },
+    "exact_prospective_proof": {
+      "path": "audit/contextualization-order-preparation/Root-010-j-prospective-exact-proof.json",
+      "bytes": 3682,
+      "sha256": "e40d4480b4732d4bc44b9ae31f58f72053e849713bd8503c63907d48cba2f5de"
+    },
+    "coverage_peer_review": {
+      "path": "audit/contextualization-order-preparation/Root-audit-contextualization-software-coverage-local-resolution.json",
+      "bytes": 1550,
+      "sha256": "9d48ee3857728cb764c997401430314b63b6c8155f8d133e9830df286174fe56"
+    },
+    "note": "All four indexed product objects equal the independently tested and peer-reviewed prospective product tree."
+  },
+  "whole_010": "PARTIAL",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}
