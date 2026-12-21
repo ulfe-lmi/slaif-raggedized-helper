@@ -1,0 +1,108 @@
+{
+  "at": "2026-12-21T03:34:53.556964+00:00",
+  "identifier": "009-bk",
+  "PR": 11,
+  "main": "5a7b41cc512cf883b5b2cb92d87554b4d24e685b",
+  "head": "cfac16929503e194a75c507a46521877a48e944d",
+  "base": "75a1f9a9060a2bf1b026bcd9dda3ce1b7f4cf698",
+  "transcript": "b8ec2c56a933f60d2b2fd2ca51bc631fe0fce95a",
+  "implementation": "78a8e617d2335cc90c84cc47a9fc9792d02405c8",
+  "report_sha256": "f77f68bcf2d676743f3b8f999119cb6a742500c49538494098e04e0eb66f4e47",
+  "run": 50718885618,
+  "attempt": 1,
+  "transfers": {
+    "src/slaif_raggedized_helper/isolated_cpu_embedding.py": {
+      "mode": "100644",
+      "blob": "be1c3ee5be97d8b76a26b560099f6b654f16edd3",
+      "bytes": 28624,
+      "sha256": "8e19a07438a617496701b55bc902a254059d9fdc57243e47c4f8f8d74e508a56"
+    },
+    "tests/unit/test_isolated_cpu_embedding.py": {
+      "mode": "100644",
+      "blob": "4309c18b132533f083f5bdb5dc20d65d94326458",
+      "bytes": 57540,
+      "sha256": "56864e28053a2feb21613b5fcbc35f7e0dc2fe1eb181ba863c7d079a86da0e79"
+    }
+  },
+  "preimages": 137,
+  "decision": "ACCEPT_EXACT_RECEIVING_SCOPE_CONTINUATION_ONLY",
+  "scope": "The fixed isolated CPU session carries the one original end through real staging and child startup.",
+  "products": {
+    "ordered_units": [
+      1462,
+      2010
+    ],
+    "integration_pass_marks_each": 1016,
+    "ordered_mask_each": {
+      "A": 1,
+      "B": 0
+    }
+  },
+  "strongest_counterargument": "The hosted scope uses test-owned inputs and the fixture runtime. It cannot establish an operator evaluation or qualifying hardware.",
+  "remaining": "Resident fixed entry, named setup, guarded selected acquisition, command and representative evidence.",
+  "evidence": [
+    {
+      "path": "audit/009-isolated-cpu-fixed-session-receiving-preview/Root-terminal-commit.json",
+      "bytes": 1130,
+      "sha256": "dd2673b62997944f2f2d62f577c89cb74b88f4fa60ce38d8f26a5efedbdd0d8a"
+    },
+    {
+      "path": "audit/009-isolated-cpu-fixed-session-receiving-preview/Root-terminal-run-api.json",
+      "bytes": 16468,
+      "sha256": "529ff8e8155f60cea065fdd378ce03179446cceecf7509fc98545e7aee252c68"
+    },
+    {
+      "path": "audit/009-isolated-cpu-fixed-session-receiving-preview/Root-terminal-jobs-api.json",
+      "bytes": 18018,
+      "sha256": "82b9c5c2323bf5b4d89399043e1ddc57673b10480f6051f8a8894b09cadc3ed8"
+    },
+    {
+      "path": "audit/009-isolated-cpu-fixed-session-receiving-preview/Root-terminal-required-jobs.json",
+      "bytes": 1309,
+      "sha256": "fe7dd4bf78a08f56553fa4c1c32fc791b16cc8033b958e75fc24ea28f11fa9e4"
+    },
+    {
+      "path": "audit/009-isolated-cpu-fixed-session-receiving-preview/Root-terminal-unit-inventory.json",
+      "bytes": 3431,
+      "sha256": "05937eabb8fc1e807ebdd2dcd7b1cbe2c05251d8066c4a09b9ea652f07b74ae4"
+    },
+    {
+      "path": "audit/009-isolated-cpu-fixed-session-receiving-preview/Root-terminal-refs.txt",
+      "bytes": 196,
+      "sha256": "8580fd9413b224f59ed7095742751a6edcf000b6f540a5875bb082bb908508ab"
+    },
+    {
+      "path": "audit/009-isolated-cpu-fixed-session-receiving-preview/Root-terminal-remote-report.md",
+      "bytes": 14006,
+      "sha256": "f77f68bcf2d676743f3b8f999119cb6a742500c49538494098e04e0eb66f4e47"
+    },
+    {
+      "path": "audit/009-isolated-cpu-fixed-session-receiving-preview/Root-terminal-review-state.json",
+      "bytes": 373,
+      "sha256": "d266953be5ece90f112f901ede354d64422a59e85670c7ff0b2056a2a4779ebc"
+    },
+    {
+      "path": "audit/009-isolated-cpu-fixed-session-receiving-preview/Root-published-head-preview.log",
+      "bytes": 4678,
+      "sha256": "71f1268139e8efb7df11333aceeb443180708721382c2a64921360b95630c32c"
+    },
+    {
+      "path": ".oap-state/response-send-009-bk.json",
+      "bytes": 347,
+      "sha256": "590a7f4219ef50e99a7e942df516c4c3d45a047121ece066545e4f086245a628"
+    },
+    {
+      "path": ".oap-state/response-consumed-009-bk.json",
+      "bytes": 347,
+      "sha256": "c753bfd86454e91fa6815002ce62fb6bd07e90b52d22d5f8806796aaeef2d6da"
+    },
+    {
+      "path": "/dev/shm/oap-root-isolated-cpu-receive.P8fse2Kx/native.nodes",
+      "bytes": 113811,
+      "sha256": "69419fb5b3c10fd6f3a0089ee05600249c4c50e5479b63b5515bbe39fef6edd3"
+    }
+  ],
+  "whole_009": "PARTIAL",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}
