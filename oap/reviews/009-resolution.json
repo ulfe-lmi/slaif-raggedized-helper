@@ -1,0 +1,89 @@
+{
+  "objective": "009",
+  "state": "MERGED_EXACT_SOFTWARE_SCOPE_MAIN_CHECKS_VERIFIED",
+  "at": "2026-12-21T08:13:47.900737+00:00",
+  "pr": 11,
+  "pr_review": {
+    "path": "audit/009-named-cli-fixture-release/Root-terminal-review.json",
+    "sha256": "d9a5b3eb0371fe7d7006c49d8ab953413e2c73cabbaab32d08ba8ea35a9c329f",
+    "bytes": 3870
+  },
+  "accepted_head": "9b66e3784ea5614ec54b4bf33f117170a9ae3370",
+  "premerge_main": "5a7b41cc512cf883b5b2cb92d87554b4d24e685b",
+  "merge_commit": "bc927a5f65cb78946fc1a5be8754683d7db4fa98",
+  "merge_tree_matches_head": true,
+  "main_ci_run": 50754337956,
+  "main_ci_attempt": 1,
+  "main_ci_updated_at": "2026-12-21T08:13:30Z",
+  "merged_at": "2026-12-21T07:48:14Z",
+  "jobs": {
+    "Product tests (Python 3.14)": {
+      "job_id": 156618261029,
+      "steps_success": 24,
+      "wall_seconds": 1036.0,
+      "integration": {
+        "log": "audit/009-named-cli-fixture-release/main-50754337956/product-314-job-156618261029.log",
+        "sha256": "19ec6afc2dda26ebff9b42d99dd82a56c83585dbaca1cee8792b4a11a47f08a1",
+        "pass_marks": 1023,
+        "completed": true
+      }
+    },
+    "OAP tests (Python 3.12)": {
+      "job_id": 156618261457,
+      "steps_success": 10,
+      "wall_seconds": 66.0
+    },
+    "Product tests (Python 3.12)": {
+      "job_id": 156618261547,
+      "steps_success": 24,
+      "wall_seconds": 1506.0,
+      "integration": {
+        "log": "audit/009-named-cli-fixture-release/main-50754337956/product-312-job-156618261547.log",
+        "sha256": "e50bc97e43f7c3434611d392c5a5dc9bd55eeaf062b99fe4b1f2c3df78cfd3f5",
+        "pass_marks": 1023,
+        "completed": true
+      }
+    },
+    "OAP tests (Python 3.13)": {
+      "job_id": 156618261600,
+      "steps_success": 10,
+      "wall_seconds": 63.0
+    },
+    "OAP tests (Python 3.14)": {
+      "job_id": 156618261705,
+      "steps_success": 10,
+      "wall_seconds": 58.0
+    }
+  },
+  "unit_inventory": {
+    "path": "audit/009-named-cli-fixture-release/main-50754337956/unit-inventory.json",
+    "sha256": "26f49761749609c7b8257026177e3ef31afbf17d18d800d1a1cb5b5c5076d56f",
+    "bytes": 3417
+  },
+  "baseline": "NOT_RUN",
+  "DHA": "NONE",
+  "decision": "MERGED",
+  "resolved_at": "2026-12-21T08:15:23.993547+00:00",
+  "software_scope": "Source-bound dataset and split contracts, raw stage and rank evaluation, current guarded private reporting, and the named command with full controlled runtime witnesses.",
+  "acceptance": {
+    "path": "audit/009-named-cli-fixture-release/Root-software-acceptance.json",
+    "sha256": "c1d215bd628ded5d53d1734954eea948e7597801a31deb3c89ad5d2fcd9a524d",
+    "bytes": 2836
+  },
+  "verified_main": {
+    "path": "audit/009-named-cli-fixture-release/main-50754337956/resolution.json",
+    "sha256": "a8a5b5f1d395207841b1989f1099278258bc528b753a41a6a611975e3e19f23b",
+    "bytes": 2164
+  },
+  "explicit_software_scope_replan": {
+    "path": "audit/009-named-cli-fixture-release/Root-software-scope-replan.md",
+    "sha256": "07333e057374347f4dc0d35076d9c21dffe5e2b05079d0907e370fe34e372a7b",
+    "bytes": 5233
+  },
+  "representative_baseline_gate": {
+    "path": "audit/009-representative-baseline-gate-source-resolution.json",
+    "sha256": "92d94b7d8a8f69d2be5d119d71d1d76791fdb1266dc00c31a7c6f5c96afb6b2b",
+    "bytes": 1640
+  },
+  "next": "Activate 010 pure-software contextualization on the verified merged tree. Carry the representative baseline into 011/019 under actual approved scope and qualified runtime."
+}
