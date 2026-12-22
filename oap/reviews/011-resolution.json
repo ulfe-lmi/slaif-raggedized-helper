@@ -1,0 +1,46 @@
+{
+  "at": "2026-12-22T12:59:02.139524+00:00",
+  "objective": "011",
+  "pr": 13,
+  "accepted_head": "23d28bdf5c4c8f7be1a5aab10c3268d9f2f6d688",
+  "premerge_main": "89a62ba6ad2991803b1862270bcf09ac6dc6c1a3",
+  "merge_commit": "10cabfc868fe75bc0eb83defbf50c9af1bf20db5",
+  "merge_tree": "35fe5a717ae35d0b22b5da860b9cc3f050da0dd5",
+  "merge_tree_matches_head": true,
+  "exact_merge_evidence": {
+    "path": "audit/contextualization-order-preparation/Root-011-exact-software-merge-resolution.json",
+    "bytes": 1514,
+    "sha256": "bb1c63e183a4e91787fb342180852995116c4a073f6c9116c65ecc1c08b8b4d9"
+  },
+  "merged_source_ICA": {
+    "path": "audit/contextualization-order-preparation/Root-011-merged-ICA-coverage-resolution.json",
+    "bytes": 3541,
+    "sha256": "b27471a20549c76ce504f8b48af8316900f851289210f9774c7e4943a66d8351"
+  },
+  "verified_main_checks": {
+    "path": "audit/contextualization-order-preparation/main-51053886183/exact-main-proof.json",
+    "bytes": 2286,
+    "sha256": "607103e6e4af98f13ef9abbbb3b318d1cf64ac312c3d3a8297bb37331fa0fbe8"
+  },
+  "software_scope_replan": {
+    "path": "audit/009-named-cli-fixture-release/Root-software-scope-replan.md",
+    "bytes": 5233,
+    "sha256": "07333e057374347f4dc0d35076d9c21dffe5e2b05079d0907e370fe34e372a7b"
+  },
+  "closed_software_scope": "Verified contextual indexing, retained original-evidence retrieval and fixed matched software comparison.",
+  "scope_decision": "Scoped development software closure with pending representative and installed-runtime qualification.",
+  "installed_runtime": "UNPROVEN",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE",
+  "remaining_evidence_limits": [
+    "Authorized representative questions, permitted corpus, fixed held-out split and genuine quality outcomes.",
+    "Actual approved model, runtime, license, device and operating-envelope evidence.",
+    "Milestone-wide readiness and release decisions remain subject to the authorized downstream gates."
+  ],
+  "decision": "MERGED",
+  "strategic_software_closure": {
+    "path": "audit/contextualization-order-preparation/Root-011-software-closure.json",
+    "bytes": 2025,
+    "sha256": "9c927c78ac964ca88b41b9e3e4780dc30be57d4b2abfb9c44067a34724ac62c6"
+  }
+}
