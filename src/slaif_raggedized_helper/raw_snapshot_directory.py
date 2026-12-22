@@ -1,4 +1,20 @@
-"""Bounded private snapshot directory DATA reader; no authorization or publication."""
+"""Bounded private snapshot directory DATA reader; no authorization or publication.
+
+The public raw entry reads the raw family through the raw core parser
+and the raw whole-file entry.  The fixed private enriched entry
+(``load_enriched_directory``) reads the distinct enriched core family
+through the enriched core parser and gives the actual enriched
+whole-file validator only the explicit trusted in-process owner
+declarations under the current policy and scoped reader gate.  Both
+entry points share the private root and descriptor owner, the
+immutable directory walk, the exact core identity, the declared file
+limits, the role sizes and the path and link rechecks, and both
+release the result only through the same cleanup gate; neither the
+manifest bytes nor a request may choose the family, the loader, any
+journal location or a callback.  The result is the admitted bounded
+verified data only: no publication, no selection, no pin and no
+current query authority.  DHA NONE.
+"""
 
 import hashlib
 import os
@@ -188,7 +204,7 @@ def _relative_parent(owner, target, path):
     return fd, parts[-1]
 
 
-def _load(owner, originals, derived, store_root, snapshot_id):
+def _load(owner, originals, derived, store_root, snapshot_id, core_parse, file_validator):
     end = time.monotonic() + 60
 
     def deadline():
@@ -213,7 +229,7 @@ def _load(owner, originals, derived, store_root, snapshot_id):
     namespace_signatures = tuple(_signature(os.fstat(fd)) for fd in (root, snapshots, target))
     core, core_sig = _read(owner, target, ".core.json", 262144, deadline=deadline)
     _check("sha256:" + hashlib.sha256(core).hexdigest() == snapshot_id)
-    manifest = raw_snapshot_manifest.parse(core)
+    manifest = core_parse(core)
     files = {d.path for d in manifest.files} | {".core.json"}
     dirs = set()
     for path in files:
@@ -241,7 +257,7 @@ def _load(owner, originals, derived, store_root, snapshot_id):
         _check(sig == before[desc.path] and hashlib.sha256(blob).hexdigest() == desc.sha256)
         data.append((desc.path, blob))
     deadline()
-    result = raw_snapshot_files.validate_files(originals, derived, core, tuple(data))
+    result = file_validator(originals, derived, core, tuple(data))
     deadline()
     _check(_walk(owner, target, files, dirs, deadline) == before)
     _linked(snapshots, snapshot_id[7:], target)
@@ -255,13 +271,19 @@ def _load(owner, originals, derived, store_root, snapshot_id):
     return result
 
 
-def load_directory(originals, derived, store_root, snapshot_id):
-    """Read and validate detached data from a private configured snapshot directory."""
-    owner = _Owner()
+def _gated_load(owner, originals, derived, store_root, snapshot_id, core_parse, file_validator):
     result = None
     error = None
     try:
-        result = _load(owner, originals, derived, store_root, snapshot_id)
+        result = _load(
+            owner,
+            originals,
+            derived,
+            store_root,
+            snapshot_id,
+            core_parse,
+            file_validator,
+        )
     except BaseException as exc:
         error = exc
     cleanup = owner.cleanup()
@@ -280,3 +302,60 @@ def load_directory(originals, derived, store_root, snapshot_id):
             raise DirectoryError("snapshot directory refused") from None
         raise error
     return result
+
+
+def load_directory(originals, derived, store_root, snapshot_id):
+    """Read and validate detached data from a private configured snapshot directory."""
+    return _gated_load(
+        _Owner(),
+        originals,
+        derived,
+        store_root,
+        snapshot_id,
+        raw_snapshot_manifest.parse,
+        raw_snapshot_files.validate_files,
+    )
+
+
+def load_enriched_directory(
+    originals,
+    derived,
+    store_root,
+    snapshot_id,
+    *,
+    owners,
+    grants,
+    restrictions,
+    template_id,
+    policy,
+    runtime=None,
+    policy_observation=None,
+):
+    """Read and validate a detached enriched snapshot directory against
+    the explicit trusted in-process owner declarations on the fixed
+    existing-COMPLETE route."""
+
+    def evidence(origins, derived_store, core, data):
+        return raw_snapshot_files.validate_enriched_files(
+            origins,
+            derived_store,
+            core,
+            data,
+            owners=owners,
+            grants=grants,
+            restrictions=restrictions,
+            template_id=template_id,
+            policy=policy,
+            runtime=runtime,
+            policy_observation=policy_observation,
+        )
+
+    return _gated_load(
+        _Owner(),
+        originals,
+        derived,
+        store_root,
+        snapshot_id,
+        raw_snapshot_manifest._parse_enriched,
+        evidence,
+    )

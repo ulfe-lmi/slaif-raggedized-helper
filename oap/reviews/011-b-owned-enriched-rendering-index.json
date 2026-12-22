@@ -1,0 +1,119 @@
+{
+  "identifier": "011-b",
+  "base": "4989dc3c531990754d68721b04281a233566325e",
+  "order": "011-b-owned-enriched-rendering.md",
+  "prior_resolution": "011-b-prior-resolution.json",
+  "objects": {
+    "src/slaif_raggedized_helper/enriched_retrieval.py": {
+      "path": "src/slaif_raggedized_helper/enriched_retrieval.py",
+      "bytes": 4067,
+      "sha256": "7905e38eef4cd69f05ba1ed52d2733d80362ed733b02f53f3670ea9953324977",
+      "blob": "f6739a00bc4fe28dbb9282f7fb65ae29941e226f",
+      "preimage": "ABSENT",
+      "donor_preimage": "ABSENT",
+      "donor_report": "7b1e36d31d906c79e7ead38e4f61a5d55eb4c06f",
+      "lane": "enrichment-owned-rendering"
+    },
+    "tests/integration/test_enriched_retrieval_composition.py": {
+      "path": "tests/integration/test_enriched_retrieval_composition.py",
+      "bytes": 30341,
+      "sha256": "f5fb7b3b55a9e62b3fc2bd6a1597d366b0c343afca9f04b5ec622c93ce9ad1aa",
+      "blob": "966d5f82088a9d08212fd34a3f57ddb64098de31",
+      "preimage": "ABSENT",
+      "donor_preimage": "ABSENT",
+      "donor_report": "7b1e36d31d906c79e7ead38e4f61a5d55eb4c06f",
+      "lane": "enrichment-owned-rendering"
+    },
+    "src/slaif_raggedized_helper/retrieval_representation.py": {
+      "path": "src/slaif_raggedized_helper/retrieval_representation.py",
+      "bytes": 16263,
+      "sha256": "246ef638a8c4ba8c2f8bfd6c8792735c05500200b39167c7d7a00fdccd21f9d5",
+      "blob": "cedffc52337ac8a710b645b720cb78b20e242edc",
+      "preimage": "15a75d41bac4e38925cbca95a6d0ce4870972840",
+      "donor_preimage": "15a75d41bac4e38925cbca95a6d0ce4870972840",
+      "donor_report": "79f19b59faaab87ef57386cdd9c7f9f8633b6c8b",
+      "lane": "enrichment-render-count"
+    },
+    "tests/unit/test_enriched_retrieval_representation.py": {
+      "path": "tests/unit/test_enriched_retrieval_representation.py",
+      "bytes": 21766,
+      "sha256": "42950cad45db464ebbd42af6b57989792e28de303c1a4cb04632f808a7fc3526",
+      "blob": "6738d645e5dd23ea69e97d331f710ca731f2ef5c",
+      "preimage": "ABSENT",
+      "donor_preimage": "ABSENT",
+      "donor_report": "79f19b59faaab87ef57386cdd9c7f9f8633b6c8b",
+      "lane": "enrichment-render-count"
+    }
+  },
+  "donors": [
+    {
+      "lane": "enrichment-render-count",
+      "implementation": "0c80ff5e16af1710e2121efebc110c2f2635623b",
+      "report": "79f19b59faaab87ef57386cdd9c7f9f8633b6c8b",
+      "receipt": {
+        "path": "parallel/enrichment-render-count/response-consumed.json",
+        "bytes": 695,
+        "sha256": "43ae1f4f80308f357420891ed0d7d1513fe9c6fb27d6171ca7c52c086dab9460"
+      },
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-enrichment-render-count-local-resolution.json",
+        "bytes": 1820,
+        "sha256": "b42841458681ecc6c377bb584bceb937249169b5e320daf374ca6a50ea39edb7"
+      }
+    },
+    {
+      "lane": "enrichment-owned-rendering",
+      "implementation": "3470f5ea625e4014b37f7aac33133e7de5c4b2d3",
+      "report": "7b1e36d31d906c79e7ead38e4f61a5d55eb4c06f",
+      "effective_base": "87ed61e39b5a9a8bdd5c079befe3fc2544f33817",
+      "preparation_heads": [
+        "87ed61e39b5a9a8bdd5c079befe3fc2544f33817"
+      ],
+      "receipt": {
+        "path": "parallel/enrichment-owned-rendering/response-consumed.json",
+        "bytes": 684,
+        "sha256": "8ae4418cf3e9084aa34330fa61c7091225e5253971bddd84f8e75870fd3f8185"
+      },
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-enrichment-owned-rendering-local-resolution.json",
+        "bytes": 2080,
+        "sha256": "17777517180721ba2ddc100607e00ac8410eb7cfefff22affdbdd31815ba82d2"
+      }
+    }
+  ],
+  "focus_count": 90,
+  "focus_tests": [
+    "tests/integration/test_enriched_retrieval_composition.py",
+    "tests/unit/test_enriched_retrieval_representation.py",
+    "tests/unit/test_retrieval_representation.py",
+    "tests/integration/test_retrieval_representation_composition.py"
+  ],
+  "node_inventories": {
+    "A": {
+      "count": 1583,
+      "sha256": "e7c4f93e18353ac365041c918bd3e78f5a87da3001cfa82dce681075d5642997"
+    },
+    "B": {
+      "count": 2061,
+      "sha256": "56cd3fd02e358550e5b7c8994a0c18057ce61c08cf621e875a7f618188dc1f67"
+    },
+    "integration": {
+      "count": 1216,
+      "sha256": "e4ae660bb3a6380d3f526d159260cb673d8cee7a2620ce0768c261d2f6729ddb"
+    }
+  },
+  "added_integration": [
+    "tests/integration/test_enriched_retrieval_composition.py::test_owned_enriched_render_real_positive",
+    "tests/integration/test_enriched_retrieval_composition.py::test_owned_enriched_render_section_mode_parity",
+    "tests/integration/test_enriched_retrieval_composition.py::test_owned_enriched_render_refuses_stale_or_rejected_owner_evidence",
+    "tests/integration/test_enriched_retrieval_composition.py::test_owned_enriched_render_reader_gate_refuses_before_tokenizer",
+    "tests/integration/test_enriched_retrieval_composition.py::test_owned_enriched_render_count_overflow_refuses_after_owner_reopen"
+  ],
+  "evidence": {
+    "path": "audit/contextualization-order-preparation/Root-011-owned-rendering-checkpoint-review.json",
+    "bytes": 2100,
+    "sha256": "bb4260812ac21abe436e4d4cf19ec41d2e355b10b4262fc0c6a133c738e97bd3"
+  },
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}

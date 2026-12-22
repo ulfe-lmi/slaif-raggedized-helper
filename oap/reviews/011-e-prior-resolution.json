@@ -1,0 +1,48 @@
+{
+  "at": "2026-12-22T02:40:22.991461+00:00",
+  "identifier": "011-d",
+  "objective": "011",
+  "pr": 13,
+  "report": "b5773a35289888f84dcd8852f6be13f0d5a100f4",
+  "implementation": "57cb9f07e01a9d3f0b5533ca424e6025410b2bb8",
+  "transcript": "a0af4cf38b9139b61dfe38205fc0173a146f307c",
+  "main": "89a62ba6ad2991803b1862270bcf09ac6dc6c1a3",
+  "decision": "ACCEPTED_QUALIFIED_BOUND_INDEX_COMPONENTS_CONTINUE_SAME_011",
+  "merge": false,
+  "run": 50951268738,
+  "hosted_run": 50951268738,
+  "attempt": 1,
+  "required_successful_jobs": 5,
+  "required_successful_steps": 78,
+  "unit_a": 1658,
+  "unit_b": 2061,
+  "integration": 1242,
+  "review_threads": 0,
+  "local_review": {
+    "path": "audit/contextualization-order-preparation/Root-011-d-hosted-pending.json",
+    "bytes": 2138,
+    "sha256": "6a4be5b2fbc2c98e003df428b6fdb7e17cacffe49aa1f5e6ba1fb2d4ac487ac5"
+  },
+  "required_proof": {
+    "path": "audit/contextualization-order-preparation/hosted-50951268738/exact-required-proof.json",
+    "bytes": 1311,
+    "sha256": "1b49002c80499b757652916beadb2d5a9e76c0036958f3741412c1ac9ef4d9ee"
+  },
+  "unit_proof": {
+    "path": "audit/contextualization-order-preparation/hosted-50951268738/exact-unit-proof.json",
+    "bytes": 3433,
+    "sha256": "99cc8685653e54431256da27740dc38edd60f383de6567f51313cff25f6190f7"
+  },
+  "report_review_note": {
+    "path": "audit/contextualization-order-preparation/Root-011-d-report-review-note.txt",
+    "bytes": 828,
+    "sha256": "e0d465a1f706ebc9bab5102d3368b11c0c29defed257679e8c081dc19f999002"
+  },
+  "hosted_product_runtime_seconds": {
+    "Product tests (Python 3.12)": 1756.0,
+    "Product tests (Python 3.14)": 1247.0
+  },
+  "reason_to_hold_merge": "This checkpoint proves the bound plan, existing-COMPLETE row verification and structural dual projections. Fresh whole-snapshot owner correspondence, immutable publication, matched synthetic evaluation and budget recovery remain open. The next local donors proceed within the same objective.",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}

@@ -1,4 +1,29 @@
-"""Private source-bound DATA selection; no serving or retention authority."""
+"""Private source-bound DATA selection; no serving or retention authority.
+
+The public raw entry reads and selects the raw family through the raw
+directory reader and the raw pointer kind.  The fixed private enriched
+entries (``read_selected_enriched_data`` and
+``compare_and_select_enriched_data``) use the distinct enriched pointer
+kind and give the actual enriched directory reader only the explicit
+trusted in-process owner declarations under the current policy and
+scoped reader gate; a freshly verified enriched directory is a
+prerequisite to any enriched selection, and its exact admitted final
+validation policy and passed identity are required before any pointer
+mutation.  Both families share the one private path: the lock
+ownership, the exact previous-pointer comparison under lock, the
+current-root checks, the staging, the atomic replacement, the flushes
+and the cleanup, and neither the manifest bytes nor a request may
+choose the loader, the pointer kind or any variant.  The raw writer
+re-verifies the previously selected directory before replacing it; the
+enriched writer compares the actual previous canonical pointer bytes
+and freshly validates only the exact candidate with its own current
+owners, because the exact owner coverage can differ between real
+generations and a stale previous annotation policy must not block
+replacing that selection.  The enriched read entry verifies whichever
+pointer it returns.  The result is bounded selected data only: no
+current request authorization, no long-lived capture and no pin
+authority is granted.  DHA NONE.
+"""
 
 import fcntl
 import json
@@ -39,12 +64,13 @@ class Selection:
 
 
 _KIND = "raw-snapshot-selection-data-v1"
+_ENRICHED_KIND = "enriched-snapshot-selection-data-v1"
 _MAX_GENERATION = 2**63 - 1
 _pending = []
 
 
-def parse_pointer(pointer_bytes):
-    """Parse the closed canonical pointer representation."""
+def _parse(pointer_bytes, kind):
+    """Parse the closed canonical pointer representation of a fixed kind."""
     try:
         reader._check(type(pointer_bytes) is bytes and len(pointer_bytes) <= 512)
         obj = json.loads(pointer_bytes.decode("ascii"))
@@ -53,7 +79,7 @@ def parse_pointer(pointer_bytes):
             and set(obj) == {"schema", "kind", "generation", "snapshot_id", "core_sha256"}
         )
         reader._check(type(obj["schema"]) is int and obj["schema"] == 1)
-        reader._check(obj["kind"] == _KIND and type(obj["kind"]) is str)
+        reader._check(obj["kind"] == kind and type(obj["kind"]) is str)
         generation = obj["generation"]
         reader._check(type(generation) is int and 1 <= generation <= _MAX_GENERATION)
         snapshot = obj["snapshot_id"]
@@ -70,11 +96,21 @@ def parse_pointer(pointer_bytes):
         raise SelectionError() from None
 
 
-def _encode(generation, snapshot):
+def parse_pointer(pointer_bytes):
+    """Parse the closed canonical pointer representation."""
+    return _parse(pointer_bytes, _KIND)
+
+
+def parse_enriched_pointer(pointer_bytes):
+    """Parse the closed canonical enriched pointer representation."""
+    return _parse(pointer_bytes, _ENRICHED_KIND)
+
+
+def _encode_pointer(kind, generation, snapshot):
     return json.dumps(
         {
             "schema": 1,
-            "kind": _KIND,
+            "kind": kind,
             "generation": generation,
             "snapshot_id": snapshot,
             "core_sha256": snapshot[7:],
@@ -84,13 +120,21 @@ def _encode(generation, snapshot):
     ).encode("ascii")
 
 
+def _encode(generation, snapshot):
+    return _encode_pointer(_KIND, generation, snapshot)
+
+
+def _encode_enriched(generation, snapshot):
+    return _encode_pointer(_ENRICHED_KIND, generation, snapshot)
+
+
 def _identity(fd):
     st = os.fstat(fd)
     return st.st_dev, st.st_ino
 
 
 class _Operation:
-    def __init__(self, path, deadline_ms):
+    def __init__(self, path, deadline_ms, kind=_KIND, directory=None):
         reader._check(type(deadline_ms) is int and 1 <= deadline_ms <= 120000)
         publication._path_check(path)
         self.path = path
@@ -104,6 +148,8 @@ class _Operation:
         self.temp = None
         self.temp_fd = None
         self.attempted = False
+        self.kind = kind
+        self.directory = directory
 
     def deadline(self):
         reader._check(time.monotonic() < self.end)
@@ -164,11 +210,14 @@ class _Operation:
             except FileNotFoundError:
                 return None
             raise ValueError from None
-        return parse_pointer(data)
+        return _parse(data, self.kind)
 
     def load(self, originals, derived, pointer):
         self.deadline()
-        data = reader.load_directory(originals, derived, self.path, pointer.snapshot_id)
+        if self.directory is None:
+            data = reader.load_directory(originals, derived, self.path, pointer.snapshot_id)
+        else:
+            data = self.directory(originals, derived, self.path, pointer.snapshot_id)
         self.deadline()
         reader._check(data.snapshot_id == pointer.snapshot_id)
         self.namespace()
@@ -220,12 +269,12 @@ class _Operation:
             guard.release()
 
 
-def _run(path, deadline_ms, action):
+def _run(path, deadline_ms, action, kind=_KIND, directory=None):
     op = None
     error = None
     result = None
     try:
-        op = _Operation(path, deadline_ms)
+        op = _Operation(path, deadline_ms, kind=kind, directory=directory)
         result = action(op)
     except BaseException as exc:
         error = exc
@@ -252,20 +301,133 @@ def _run(path, deadline_ms, action):
     return result
 
 
+def _read(op, originals, derived):
+    exists = op.open(False)
+    pointer = op.pointer()
+    if not exists:
+        reader._check(pointer is None)
+    result = None if pointer is None else op.load(originals, derived, pointer)
+    op.namespace()
+    reader._check(op.pointer() == pointer)
+    return result
+
+
+def _stage_pointer(op, current, new):
+    """Stage the exact new pointer bytes and atomically replace the
+    current pointer, returning the actual pointer after replacement."""
+    op.namespace()
+    name = ".selection-" + secrets.token_hex(24)
+    fd = os.open(
+        name,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+        0o600,
+        dir_fd=op.root,
+    )
+    op.owner.fds.add(fd)
+    op.temp, op.temp_fd = name, fd
+    reader._private(os.fstat(fd), 0o600, False)
+    remaining = memoryview(new.pointer_bytes)
+    while remaining:
+        op.deadline()
+        count = os.write(fd, remaining)
+        reader._check(count > 0)
+        remaining = remaining[count:]
+    os.fchmod(fd, 0o400)
+    os.fsync(fd)
+    reader._private(os.fstat(fd), 0o400, False)
+    reader._check(os.fstat(fd).st_size == len(new.pointer_bytes))
+    reader._linked(op.root, name, fd)
+    op.namespace()
+    reader._check(op.pointer() == current)
+    op.attempted = True
+    os.replace(name, "current.json", src_dir_fd=op.root, dst_dir_fd=op.root)
+    op.temp = None
+    os.fsync(op.root)
+    op.namespace()
+    actual = op.pointer()
+    reader._check(actual == new)
+    return actual
+
+
+def _select(
+    op,
+    originals,
+    derived,
+    candidate_snapshot_id,
+    expected_pointer_bytes,
+    *,
+    parse,
+    encode,
+    check_expected,
+    verify_current,
+):
+    reader._check(
+        type(candidate_snapshot_id) is str
+        and re.fullmatch(r"sha256:[0-9a-f]{64}", candidate_snapshot_id)
+    )
+    if expected_pointer_bytes is not None:
+        parse(expected_pointer_bytes)
+    reader._check(op.open(True))
+    current = op.pointer()
+    if verify_current and current is not None:
+        op.load(originals, derived, current)
+    check_expected(current)
+    generation = 1 if current is None else current.generation + 1
+    reader._check(generation <= _MAX_GENERATION)
+    new = parse(encode(generation, candidate_snapshot_id))
+    op.load(originals, derived, new)
+    actual = _stage_pointer(op, current, new)
+    result = op.load(originals, derived, actual)
+    op.namespace()
+    reader._check(op.pointer() == new)
+    return result
+
+
+def _final_enriched_core(core_bytes):
+    # The exact admitted final validation policy and passed identity:
+    # only the canonical final enriched core - the explicitly versioned
+    # enriched verification-policy fingerprint in passed state - may be
+    # selected or read back, never the staged unproven core.
+    obj = json.loads(core_bytes)
+    reader._check(
+        obj["validation"]
+        == {
+            "state": "passed",
+            "validator_fingerprint": publication.ENRICHED_VERIFICATION_FINGERPRINT,
+        }
+    )
+
+
+def _enriched_directory(
+    owners, grants, restrictions, template_id, policy, runtime, policy_observation
+):
+    # The fixed enriched reader receives only the explicit trusted
+    # in-process owner declarations under the current policy and
+    # scoped reader gate, and requires the exact admitted final
+    # validation policy and passed identity of the loaded core.
+    def directory(origins, derived_store, root, snapshot_id):
+        data = reader.load_enriched_directory(
+            origins,
+            derived_store,
+            root,
+            snapshot_id,
+            owners=owners,
+            grants=grants,
+            restrictions=restrictions,
+            template_id=template_id,
+            policy=policy,
+            runtime=runtime,
+            policy_observation=policy_observation,
+        )
+        _final_enriched_core(data.core_bytes)
+        return data
+
+    return directory
+
+
 def read_selected_data(originals, derived, store_root, *, deadline_ms=30000):
     """Read current immutable DATA under the publication namespace lock."""
-
-    def read(op):
-        exists = op.open(False)
-        pointer = op.pointer()
-        if not exists:
-            reader._check(pointer is None)
-        result = None if pointer is None else op.load(originals, derived, pointer)
-        op.namespace()
-        reader._check(op.pointer() == pointer)
-        return result
-
-    return _run(store_root, deadline_ms, read)
+    return _run(store_root, deadline_ms, lambda op: _read(op, originals, derived))
 
 
 def compare_and_select_data(
@@ -279,58 +441,102 @@ def compare_and_select_data(
 ):
     """Compare exact current bytes and select a freshly source-validated candidate."""
 
-    def select(op):
-        reader._check(
-            type(candidate_snapshot_id) is str
-            and re.fullmatch(r"sha256:[0-9a-f]{64}", candidate_snapshot_id)
-        )
-        if expected_pointer_bytes is not None:
-            parse_pointer(expected_pointer_bytes)
-        reader._check(op.open(True))
-        current = op.pointer()
-        if current is not None:
-            op.load(originals, derived, current)
+    def check_expected(current):
         reader._check(
             (None if current is None else current.pointer_bytes) == expected_pointer_bytes
         )
-        generation = 1 if current is None else current.generation + 1
-        reader._check(generation <= _MAX_GENERATION)
-        new = parse_pointer(_encode(generation, candidate_snapshot_id))
-        op.load(originals, derived, new)
-        op.namespace()
-        name = ".selection-" + secrets.token_hex(24)
-        fd = os.open(
-            name,
-            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
-            0o600,
-            dir_fd=op.root,
+
+    def select(op):
+        return _select(
+            op,
+            originals,
+            derived,
+            candidate_snapshot_id,
+            expected_pointer_bytes,
+            parse=parse_pointer,
+            encode=_encode,
+            check_expected=check_expected,
+            verify_current=True,
         )
-        op.owner.fds.add(fd)
-        op.temp, op.temp_fd = name, fd
-        reader._private(os.fstat(fd), 0o600, False)
-        remaining = memoryview(new.pointer_bytes)
-        while remaining:
-            op.deadline()
-            count = os.write(fd, remaining)
-            reader._check(count > 0)
-            remaining = remaining[count:]
-        os.fchmod(fd, 0o400)
-        os.fsync(fd)
-        reader._private(os.fstat(fd), 0o400, False)
-        reader._check(os.fstat(fd).st_size == len(new.pointer_bytes))
-        reader._linked(op.root, name, fd)
-        op.namespace()
-        reader._check(op.pointer() == current)
-        op.attempted = True
-        os.replace(name, "current.json", src_dir_fd=op.root, dst_dir_fd=op.root)
-        op.temp = None
-        os.fsync(op.root)
-        op.namespace()
-        actual = op.pointer()
-        reader._check(actual == new)
-        result = op.load(originals, derived, actual)
-        op.namespace()
-        reader._check(op.pointer() == new)
-        return result
 
     return _run(store_root, deadline_ms, select)
+
+
+def read_selected_enriched_data(
+    originals,
+    derived,
+    store_root,
+    *,
+    owners,
+    grants,
+    restrictions,
+    template_id,
+    policy,
+    runtime=None,
+    policy_observation=None,
+    deadline_ms=30000,
+):
+    """Read current immutable enriched DATA under the publication namespace lock."""
+    return _run(
+        store_root,
+        deadline_ms,
+        lambda op: _read(op, originals, derived),
+        kind=_ENRICHED_KIND,
+        directory=_enriched_directory(
+            owners, grants, restrictions, template_id, policy, runtime, policy_observation
+        ),
+    )
+
+
+def compare_and_select_enriched_data(
+    originals,
+    derived,
+    store_root,
+    candidate_snapshot_id,
+    expected_pointer_bytes,
+    *,
+    owners,
+    grants,
+    restrictions,
+    template_id,
+    policy,
+    runtime=None,
+    policy_observation=None,
+    deadline_ms=30000,
+):
+    """Compare exact current enriched bytes and select a freshly verified
+    final enriched candidate.
+
+    The actual previous canonical pointer bytes are compared under
+    lock; the previous selection is not re-verified with the
+    candidate's owners - only the exact candidate is freshly validated
+    with its own current owners before staging and readback.
+    """
+
+    def check_expected(current):
+        reader._check(
+            (None if current is None else current.pointer_bytes) == expected_pointer_bytes
+        )
+
+    def select(op):
+        return _select(
+            op,
+            originals,
+            derived,
+            candidate_snapshot_id,
+            expected_pointer_bytes,
+            parse=parse_enriched_pointer,
+            encode=_encode_enriched,
+            check_expected=check_expected,
+            verify_current=False,
+        )
+
+    return _run(
+        store_root,
+        deadline_ms,
+        select,
+        kind=_ENRICHED_KIND,
+        directory=_enriched_directory(
+            owners, grants, restrictions, template_id, policy, runtime, policy_observation
+        ),
+    )

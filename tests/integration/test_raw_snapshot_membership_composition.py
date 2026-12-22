@@ -74,6 +74,7 @@ def test_actual_mismatch_and_omission(actual):
 
 
 def test_actual_fresh_correspondence_control(actual):
+    import inspect
     import sys
     import types
     from pathlib import Path
@@ -98,8 +99,13 @@ def test_actual_fresh_correspondence_control(actual):
     source = Path(m.__file__).read_bytes()
     old = b"_check(rebuilt.membership_bytes == membership_bytes)"
     new = b"_check(True)"
-    assert source.count(old) == 1
-    control = source.replace(old, new)
+    func_lines, first = inspect.getsourcelines(m.validate)
+    lines = source.splitlines(keepends=True)
+    start, end = first - 1, first - 1 + len(func_lines)
+    span = b"".join(lines[start:end])
+    assert span.count(old) == 1
+    lines[start:end] = [span.replace(old, new)]
+    control = b"".join(lines)
     name = "slaif_raggedized_helper._membership_control"
     module = types.ModuleType(name)
     module.__package__ = "slaif_raggedized_helper"

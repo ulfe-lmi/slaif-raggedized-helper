@@ -1,0 +1,527 @@
+{
+  "identifier": "011-h",
+  "base": "654c6fa5b657335bf7677961b7527062968c53ee",
+  "order": "011-h-enriched-catalog-selection-and-recovery-receiving.md",
+  "prior_resolution": "011-h-prior-resolution.json",
+  "evidence": {
+    "path": "audit/contextualization-order-preparation/Root-011-g-next-full-receiving-with-real-pair-preview.json",
+    "bytes": 11218,
+    "sha256": "fef570861f3e6dfe6867270fc931c1a899c2459bb6631d58b6b1b323962eacb6"
+  },
+  "proof_helper": {
+    "path": "audit/contextualization-order-preparation/check-011-selected-receiving-proof.sh",
+    "bytes": 2615,
+    "sha256": "2320f50190e25690e54c1b09b283c87f299b3fa918ece7682866c5d27b40a2a7"
+  },
+  "transfer_checker": {
+    "path": "audit/contextualization-order-preparation/check-011-corrective-and-receiving-transfer.py",
+    "bytes": 4336,
+    "sha256": "99e43fdb85ae66937e61297096264b0ba05b4e958155b4925239e9ad7a7467e0"
+  },
+  "donors": [
+    {
+      "lane": "enrichment-catalog-materialization",
+      "report": "6dd2837b358fcccbdb78c6511a172b48d10a7d01",
+      "implementation": "86cd8b820937b1fc81f900c54d2b9f0f2e38e4c1",
+      "effective_base": "878d99d32b63864a762692f655fa63049289a95e",
+      "preparation_heads": [
+        "878d99d32b63864a762692f655fa63049289a95e"
+      ],
+      "receipt": {
+        "path": "parallel/enrichment-catalog-materialization/response-consumed.json",
+        "bytes": 735,
+        "sha256": "e260f63aff9055d1cdde93ab38109fba35d27f7b63c4fe2663aaa25b2ba6975e"
+      },
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-enrichment-catalog-materialization-local-resolution.json",
+        "bytes": 1844,
+        "sha256": "fa7fc224ea3b37f4899527414c29227dace16af02abd7cc6b5b17b610e4b1ede"
+      }
+    },
+    {
+      "lane": "enrichment-replacement-owner-handoff",
+      "report": "04dbec976a313b6ee3dd7c3cd7878cfd9e24719d",
+      "implementation": "e348c491cb73426fcda661756ea19e8b7c659054",
+      "effective_base": "2d78e01a2be6137251c2804b7a630b3c0203cc95",
+      "preparation_heads": [
+        "2d78e01a2be6137251c2804b7a630b3c0203cc95"
+      ],
+      "receipt": {
+        "path": "parallel/enrichment-replacement-owner-handoff/response-consumed.json",
+        "bytes": 756,
+        "sha256": "a010e9355a42a4953af6232d8989d7a0de01c21d4876f0e783d68f2ebbb49c19"
+      },
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-enrichment-replacement-owner-handoff-local-resolution.json",
+        "bytes": 2084,
+        "sha256": "bfadbf776c2511f326816566ed351cc6f4cf5722ad85e16a4b45b5da4daa14bb"
+      }
+    },
+    {
+      "lane": "enrichment-expected-selection",
+      "report": "d32ffeca6c3c798ceba3434de55c60868215985b",
+      "implementation": "9febb226831317166b7849e0650f3c31f59f85ce",
+      "effective_base": "6c7b2499a1d9b70dce7c782720a54ddbb4600e67",
+      "preparation_heads": [],
+      "receipt": {
+        "path": "parallel/enrichment-expected-selection/response-consumed.json",
+        "bytes": 724,
+        "sha256": "f5246abd882948e5eb91f8081f8b83eb5d09cc3b0eb9ed7a29071cd444012c50"
+      },
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-enrichment-expected-selection-local-resolution.json",
+        "bytes": 1907,
+        "sha256": "63adda053796d631f27258b90fa3cea856c1ef4cf479262c20303e0851ad92fb"
+      }
+    },
+    {
+      "lane": "enrichment-construction-composition",
+      "report": "a8a4e30b12142bfd8fb4826113864ddf1c9878b6",
+      "implementation": "f4d6768377a1c66e33d6fcd51b3076148815d1f8",
+      "effective_base": "82ba8ec9fff574c52837964a32035de3d3e55ba9",
+      "preparation_heads": [
+        "82ba8ec9fff574c52837964a32035de3d3e55ba9"
+      ],
+      "receipt": {
+        "path": "parallel/enrichment-construction-composition/response-consumed.json",
+        "bytes": 748,
+        "sha256": "245489d8416716b70f9cfe86049933e66e2fa98fb704d5e7dbcd9bd722c9f9c7"
+      },
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-enrichment-construction-composition-local-resolution.json",
+        "bytes": 1954,
+        "sha256": "d2a8f28f45631c2984f0626af49e3a13b8a9c7174ad99db57275253b3ac19e2d"
+      }
+    },
+    {
+      "lane": "enrichment-comparison-experiment",
+      "report": "7a1979e73d3786703d9ecbdf7ed7c087851eeab8",
+      "implementation": "1fd1a49030500a4822d1ef54d3cb8f1f5797374e",
+      "effective_base": "5bf449554a465c615222102e875173ce25fe54c5",
+      "preparation_heads": [],
+      "receipt": {
+        "path": "parallel/enrichment-comparison-experiment/response-consumed.json",
+        "bytes": 700,
+        "sha256": "d1d0d8ee270856fcfab523d2aaf67e0b80ad3ebc45470812f8601dbe5d583536"
+      },
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-enrichment-comparison-experiment-local-resolution.json",
+        "bytes": 1975,
+        "sha256": "203fef454e2ed663bbaadb84aa9ddb2d5ba0367e9de810afa1cd783c3072c287"
+      }
+    },
+    {
+      "lane": "enrichment-comparison-source-binding",
+      "report": "5bf449554a465c615222102e875173ce25fe54c5",
+      "implementation": "bdc3dc930d419319913b7753082cd21249283ab0",
+      "effective_base": "411e2fb4ec47e0ba437fac7852a9647c51109071",
+      "preparation_heads": [
+        "411e2fb4ec47e0ba437fac7852a9647c51109071"
+      ],
+      "receipt": {
+        "path": "parallel/enrichment-comparison-source-binding/response-consumed.json",
+        "bytes": 723,
+        "sha256": "6ee1b568be4f7e01e39d4b7e5eff222b6caf6dfda4f639aebf5a49f68ca49846"
+      },
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-enrichment-comparison-source-binding-local-resolution.json",
+        "bytes": 2926,
+        "sha256": "b6bc713e5ee981e587627a99c1e86c041e7f7799d3770d38d9ed2bcdee9c165c"
+      }
+    },
+    {
+      "lane": "enrichment-paired-source-witness",
+      "report": "f3dc7a522b3ad3b93720aea9816fa03937458beb",
+      "implementation": "25b86fefa275f689e31fc647de718f4bb2121d9d",
+      "effective_base": "89a62ba6ad2991803b1862270bcf09ac6dc6c1a3",
+      "preparation_heads": [],
+      "receipt": {
+        "path": "parallel/enrichment-paired-source-witness/response-consumed.json",
+        "bytes": 647,
+        "sha256": "cdc23c633dc3b4051643b745e6f5726775f002ae30b8a9b876d4adafa2de7323"
+      },
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-enrichment-paired-source-witness-local-resolution.json",
+        "bytes": 1880,
+        "sha256": "da5b86d478257564c3153352ead6920b3544d75702de1fb77804c75d321be407"
+      }
+    },
+    {
+      "lane": "enrichment-retained-pin",
+      "report": "1a5a7cacf0f04c95980b76dab194a4e68e4ce885",
+      "implementation": "a8f29f49dd0822ee0349c169edb6d9eb60eba5a4",
+      "effective_base": "d32ffeca6c3c798ceba3434de55c60868215985b",
+      "preparation_heads": [],
+      "receipt": {
+        "path": "parallel/enrichment-retained-pin/response-consumed.json",
+        "bytes": 694,
+        "sha256": "da58fd5e313703f949add9395fee8a1f45998a57c844071f2675e6d07d342d3a"
+      },
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-enrichment-retained-pin-local-resolution.json",
+        "bytes": 2110,
+        "sha256": "ed8c934abde3c047f9d149541295df7cf004da240b4b8746b78e4ed76d9b7057"
+      }
+    },
+    {
+      "lane": "enrichment-real-comparison-pair",
+      "report": "aa0d46383995a97a5f1e8c59ad1d11e10905b8e5",
+      "implementation": "8b6677a546970b9552f3bb8ef6fbf639de764446",
+      "effective_base": "6af5fedd4214cd1a6a724e4d05e99b6bffa162f5",
+      "preparation_heads": [
+        "c96b4c5f18bdd1acbf50a5d200673b61301c0622",
+        "6af5fedd4214cd1a6a724e4d05e99b6bffa162f5"
+      ],
+      "receipt": {
+        "path": "parallel/enrichment-real-comparison-pair/response-consumed.json",
+        "bytes": 703,
+        "sha256": "d456a1b6a887374ee1dc7d620ecac1702aec8a244453067785c3d0cedd0598ae"
+      },
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-enrichment-real-comparison-pair-local-resolution.json",
+        "bytes": 2052,
+        "sha256": "25177e8f13fd654a2a56b3abd00f2474dffe2a6b6a5cb1ba575a5a6adc4f636f"
+      }
+    }
+  ],
+  "objects": {
+    "src/slaif_raggedized_helper/raw_snapshot_catalog.py": {
+      "path": "src/slaif_raggedized_helper/raw_snapshot_catalog.py",
+      "blob": "2ad1d5824308fafdc3a6986542e59fa8d04c31fa",
+      "bytes": 19119,
+      "sha256": "b67545f6dc014a23e8fa0f5ee2c0f1002766a42df56084d2f37323cb641f7f66",
+      "preimage": "1522104ead341d13e7d944de0d2b3f5e0b4b84a2",
+      "donor_preimage": "1522104ead341d13e7d944de0d2b3f5e0b4b84a2",
+      "donor_report": "6dd2837b358fcccbdb78c6511a172b48d10a7d01",
+      "lane": "enrichment-catalog-materialization"
+    },
+    "tests/integration/test_enriched_snapshot_catalog_composition.py": {
+      "path": "tests/integration/test_enriched_snapshot_catalog_composition.py",
+      "blob": "89f87cf00fd0fc3b66dd6e9f47444fc01fdb3ac9",
+      "bytes": 17137,
+      "sha256": "48521665bd3a14036d2e9a45fa63a5dafe9a436474fbb4b920ace4d32116a6bd",
+      "preimage": "ABSENT",
+      "donor_preimage": "ABSENT",
+      "donor_report": "6dd2837b358fcccbdb78c6511a172b48d10a7d01",
+      "lane": "enrichment-catalog-materialization"
+    },
+    "src/slaif_raggedized_helper/enriched_overflow_recovery.py": {
+      "path": "src/slaif_raggedized_helper/enriched_overflow_recovery.py",
+      "blob": "d5b9ec30975c6a69f3baf9fe0c709cc7f67e29d3",
+      "bytes": 26271,
+      "sha256": "1fe08b8a6271899f1e2bf609d1080845c70a688ce176cd517b71650ee874644b",
+      "preimage": "ABSENT",
+      "donor_preimage": "dc403c0eda6404ad1f8c18b272465b8d2adb43cc",
+      "donor_report": "04dbec976a313b6ee3dd7c3cd7878cfd9e24719d",
+      "lane": "enrichment-replacement-owner-handoff"
+    },
+    "tests/integration/test_enriched_overflow_recovery_composition.py": {
+      "path": "tests/integration/test_enriched_overflow_recovery_composition.py",
+      "blob": "382f5131773a3c98403d30a14e8e556357b9b2fa",
+      "bytes": 35160,
+      "sha256": "98a55d1033a1b2d741be4154656a4c79591c9f614fe980da1fde177cd3a7cce1",
+      "preimage": "ABSENT",
+      "donor_preimage": "382f5131773a3c98403d30a14e8e556357b9b2fa",
+      "donor_report": "04dbec976a313b6ee3dd7c3cd7878cfd9e24719d",
+      "lane": "enrichment-replacement-owner-handoff"
+    },
+    "tests/integration/test_enriched_replacement_owner_handoff_composition.py": {
+      "path": "tests/integration/test_enriched_replacement_owner_handoff_composition.py",
+      "blob": "ab504cc26b87d081bc244ef569e7acf6aab0d71d",
+      "bytes": 36264,
+      "sha256": "4a4819c4b6784e5123427e5022716d3a82f327c39a36ce8c1c0b92dae2c37bd8",
+      "preimage": "ABSENT",
+      "donor_preimage": "ABSENT",
+      "donor_report": "04dbec976a313b6ee3dd7c3cd7878cfd9e24719d",
+      "lane": "enrichment-replacement-owner-handoff"
+    },
+    "src/slaif_raggedized_helper/contextual_comparison.py": {
+      "path": "src/slaif_raggedized_helper/contextual_comparison.py",
+      "blob": "dbd256fc20833eb6313594473ba5d4520086bc4a",
+      "bytes": 17914,
+      "sha256": "3d5532aa3c870c6ccfb5af42fc17a7ecc782da2a25a462b0ae28c8817d1b768e",
+      "preimage": "ABSENT",
+      "donor_preimage": "adb54743b04064a033825aec91a31cc332fa2012",
+      "donor_report": "aa0d46383995a97a5f1e8c59ad1d11e10905b8e5",
+      "lane": "enrichment-real-comparison-pair"
+    },
+    "tests/unit/test_contextual_comparison_experiment.py": {
+      "path": "tests/unit/test_contextual_comparison_experiment.py",
+      "blob": "1579f1d74ca39c77e5d12bf3c380d836bffee739",
+      "bytes": 13273,
+      "sha256": "b3cbb9bccfb4b5a1f09b2592869b8ac714daf9d1e4c37298ee6ffc43d1f714bf",
+      "preimage": "ABSENT",
+      "donor_preimage": "ABSENT",
+      "donor_report": "7a1979e73d3786703d9ecbdf7ed7c087851eeab8",
+      "lane": "enrichment-comparison-experiment"
+    },
+    "tests/integration/test_contextual_comparison_source_binding.py": {
+      "path": "tests/integration/test_contextual_comparison_source_binding.py",
+      "blob": "ddea1d1cd64523febe2ccadedcfae495a6fe917e",
+      "bytes": 16410,
+      "sha256": "2665be86208cb7be0eaf1ec878f33dd6bc4f8a6b4e7374323b565cc499a9cf66",
+      "preimage": "ABSENT",
+      "donor_preimage": "ddea1d1cd64523febe2ccadedcfae495a6fe917e",
+      "donor_report": "7a1979e73d3786703d9ecbdf7ed7c087851eeab8",
+      "lane": "enrichment-comparison-experiment"
+    },
+    "tests/integration/test_enrichment_paired_source_witness.py": {
+      "path": "tests/integration/test_enrichment_paired_source_witness.py",
+      "blob": "0f46df3cfee0a930475fc1f5bc704a814dc0b7ab",
+      "bytes": 12010,
+      "sha256": "7363b0b5e06d2c089055d3282f1b3ec906d3bf4753fdddeff6c979888a571106",
+      "preimage": "ABSENT",
+      "donor_preimage": "0f46df3cfee0a930475fc1f5bc704a814dc0b7ab",
+      "donor_report": "7a1979e73d3786703d9ecbdf7ed7c087851eeab8",
+      "lane": "enrichment-comparison-experiment"
+    },
+    "src/slaif_raggedized_helper/raw_snapshot_selection.py": {
+      "path": "src/slaif_raggedized_helper/raw_snapshot_selection.py",
+      "blob": "a511b9f9aa505903e9cedd6cb30caf3d6e49588a",
+      "bytes": 17641,
+      "sha256": "d9adf06d023703ab89c4bb77dd0be653b44b8b7b1e8ae031924af52cf581bfd6",
+      "preimage": "62b61692094a5acfb2a1c18f96a6970b3df32aae",
+      "donor_preimage": "62b61692094a5acfb2a1c18f96a6970b3df32aae",
+      "donor_report": "d32ffeca6c3c798ceba3434de55c60868215985b",
+      "lane": "enrichment-expected-selection"
+    },
+    "tests/integration/test_enriched_snapshot_selection_composition.py": {
+      "path": "tests/integration/test_enriched_snapshot_selection_composition.py",
+      "blob": "58ad0d69e005d8bd4b90a844e31478cb8e9163b6",
+      "bytes": 30545,
+      "sha256": "c02cd52987396f7dc7e6906faba11e3fcfa17ebbdc2c7297fe50f5528c44f96e",
+      "preimage": "ABSENT",
+      "donor_preimage": "ABSENT",
+      "donor_report": "d32ffeca6c3c798ceba3434de55c60868215985b",
+      "lane": "enrichment-expected-selection"
+    },
+    "src/slaif_raggedized_helper/raw_snapshot_construction.py": {
+      "path": "src/slaif_raggedized_helper/raw_snapshot_construction.py",
+      "blob": "6234f3d404927c5285ce315b685948250a16d184",
+      "bytes": 17666,
+      "sha256": "6ae13a6d6ba24acb744439a84e461bdd63168b6ac787db64334184dccb919152",
+      "preimage": "ec3311d9d2133b40cd0c0eab2a4b5cd83596c42f",
+      "donor_preimage": "ec3311d9d2133b40cd0c0eab2a4b5cd83596c42f",
+      "donor_report": "a8a4e30b12142bfd8fb4826113864ddf1c9878b6",
+      "lane": "enrichment-construction-composition"
+    },
+    "tests/integration/test_enriched_snapshot_construction_composition.py": {
+      "path": "tests/integration/test_enriched_snapshot_construction_composition.py",
+      "blob": "5bf17744661e583e79433fe6910402d02bd10437",
+      "bytes": 19996,
+      "sha256": "5d00205e37e123400ad9741e24e3a3d1cb28475e663110ddaaa00871172d2787",
+      "preimage": "ABSENT",
+      "donor_preimage": "ABSENT",
+      "donor_report": "a8a4e30b12142bfd8fb4826113864ddf1c9878b6",
+      "lane": "enrichment-construction-composition"
+    },
+    "src/slaif_raggedized_helper/raw_snapshot_pin.py": {
+      "path": "src/slaif_raggedized_helper/raw_snapshot_pin.py",
+      "blob": "f117ef181c5fa018cefba84dc5ef5695c8824df1",
+      "bytes": 27367,
+      "sha256": "c4cfabd28df9ab68a5fb9d8fa44da9973e65726950f250e2f92e9eb7063ebd64",
+      "preimage": "71332fc69dfdec05913a949d9612f538914e3d15",
+      "donor_preimage": "71332fc69dfdec05913a949d9612f538914e3d15",
+      "donor_report": "1a5a7cacf0f04c95980b76dab194a4e68e4ce885",
+      "lane": "enrichment-retained-pin"
+    },
+    "tests/integration/test_enriched_snapshot_pin_composition.py": {
+      "path": "tests/integration/test_enriched_snapshot_pin_composition.py",
+      "blob": "f17e3a0a14fdd6cdceccf3fd8b74bae02a43aef4",
+      "bytes": 16146,
+      "sha256": "ab8d7632ee6671be7786c64ec3f40862cc6ea609fe74d6f0987d3b34568dbfa6",
+      "preimage": "ABSENT",
+      "donor_preimage": "ABSENT",
+      "donor_report": "1a5a7cacf0f04c95980b76dab194a4e68e4ce885",
+      "lane": "enrichment-retained-pin"
+    },
+    "tests/integration/test_contextual_comparison_real_pair.py": {
+      "path": "tests/integration/test_contextual_comparison_real_pair.py",
+      "blob": "7eec3c4bb3c6ad0bc2f3b89742b8f378a9181a78",
+      "bytes": 18537,
+      "sha256": "af5fdbc63653782946aa3b4b667f75ecb2cc49318749fd6e20808fcd61732109",
+      "preimage": "ABSENT",
+      "donor_preimage": "ABSENT",
+      "donor_report": "aa0d46383995a97a5f1e8c59ad1d11e10905b8e5",
+      "lane": "enrichment-real-comparison-pair"
+    },
+    ".github/workflows/oap.yml": {
+      "path": ".github/workflows/oap.yml",
+      "blob": "e54ad7efd4548a2599f82c0660c7b3c0ca4b7829",
+      "bytes": 14235,
+      "sha256": "9c8485f27dc68cf9437ec2959396556ae20cecef23bdaa419e6a05ada7e305d8",
+      "preimage": "58eee45c59bab5a002ea36831850b02c59106b28",
+      "action": "PRODUCT_JOB_TIMEOUT_30_TO_40"
+    }
+  },
+  "focus_groups": {
+    "catalog": {
+      "count": 21,
+      "tests": [
+        "tests/integration/test_enriched_snapshot_catalog_composition.py",
+        "tests/integration/test_raw_snapshot_catalog_composition.py",
+        "tests/unit/test_raw_snapshot_catalog.py"
+      ]
+    },
+    "comparison": {
+      "count": 10,
+      "tests": [
+        "tests/unit/test_contextual_comparison_experiment.py",
+        "tests/integration/test_contextual_comparison_source_binding.py"
+      ]
+    },
+    "comparison_real_pair": {
+      "count": 3,
+      "tests": [
+        "tests/integration/test_contextual_comparison_real_pair.py"
+      ]
+    },
+    "pin": {
+      "count": 13,
+      "tests": [
+        "tests/integration/test_enriched_snapshot_pin_composition.py",
+        "tests/integration/test_raw_snapshot_pin_composition.py",
+        "tests/unit/test_raw_snapshot_pin.py"
+      ]
+    },
+    "pin_guarded": {
+      "count": 10,
+      "tests": [
+        "tests/integration/test_evaluate_expected_raw_pin_composition.py",
+        "tests/integration/test_current_pin_revalidation_composition.py"
+      ]
+    },
+    "construction": {
+      "count": 47,
+      "tests": [
+        "tests/integration/test_enriched_snapshot_construction_composition.py",
+        "tests/integration/test_raw_snapshot_construction_composition.py",
+        "tests/unit/test_raw_snapshot_construction.py"
+      ]
+    },
+    "paired": {
+      "count": 3,
+      "tests": [
+        "tests/integration/test_enrichment_paired_source_witness.py"
+      ]
+    },
+    "replacement": {
+      "count": 15,
+      "tests": [
+        "tests/integration/test_enriched_overflow_recovery_composition.py",
+        "tests/integration/test_enriched_replacement_owner_handoff_composition.py",
+        "tests/integration/test_owned_enriched_embedding_batch_plan_composition.py"
+      ]
+    },
+    "selection": {
+      "count": 14,
+      "tests": [
+        "tests/integration/test_enriched_snapshot_selection_composition.py",
+        "tests/unit/test_raw_snapshot_selection.py"
+      ]
+    },
+    "selection_raw_first": {
+      "count": 10,
+      "tests": [
+        "tests/integration/test_raw_snapshot_selection_composition.py::test_selection_cas",
+        "tests/integration/test_raw_snapshot_selection_composition.py::test_rollback_and_guard_control",
+        "tests/integration/test_raw_snapshot_selection_composition.py::test_pre_and_post_replace_failure",
+        "tests/integration/test_raw_snapshot_selection_composition.py::test_two_writers_one_wins",
+        "tests/integration/test_raw_snapshot_selection_composition.py::test_unsafe_pointer_refused[symlink]",
+        "tests/integration/test_raw_snapshot_selection_composition.py::test_unsafe_pointer_refused[hardlink]",
+        "tests/integration/test_raw_snapshot_selection_composition.py::test_unsafe_pointer_refused[oversize]",
+        "tests/integration/test_raw_snapshot_selection_composition.py::test_unsafe_pointer_refused[corrupt]",
+        "tests/integration/test_raw_snapshot_selection_composition.py::test_cleanup_retry_and_original_interrupt",
+        "tests/integration/test_raw_snapshot_selection_composition.py::test_post_replace_path_swap_refused"
+      ]
+    },
+    "selection_raw_second": {
+      "count": 10,
+      "tests": [
+        "tests/integration/test_raw_snapshot_selection_composition.py::test_unknown_close_remains_pending",
+        "tests/integration/test_raw_snapshot_selection_composition.py::test_reader_during_selection_observes_complete_data",
+        "tests/integration/test_raw_snapshot_selection_composition.py::test_invalid_candidate_and_changed_source_do_not_mutate",
+        "tests/integration/test_raw_snapshot_selection_composition.py::test_unsafe_or_missing_namespace_with_pointer_refused",
+        "tests/integration/test_raw_snapshot_selection_composition.py::test_failed_write_preserves_pointer",
+        "tests/integration/test_raw_snapshot_selection_composition.py::test_interrupt_after_replace_preserves_actual_selection",
+        "tests/integration/test_raw_snapshot_selection_composition.py::test_generation_overflow_and_invalid_expectation_refused",
+        "tests/integration/test_raw_snapshot_selection_composition.py::test_real_loader_finishes_after_caller_deadline_refuses",
+        "tests/integration/test_raw_snapshot_selection_composition.py::test_deadline_expiry_during_cleanup_is_not_success",
+        "tests/integration/test_raw_snapshot_selection_composition.py::test_hostile_diagnostics_do_not_mask_original_interruption"
+      ]
+    }
+  },
+  "node_inventories": {
+    "A": {
+      "count": 1684,
+      "sha256": "ae7635c8b5597af1d29ae80f282d13074298140700d3322c9d0a04e20681fec0"
+    },
+    "B": {
+      "count": 2061,
+      "sha256": "56cd3fd02e358550e5b7c8994a0c18057ce61c08cf621e875a7f618188dc1f67"
+    },
+    "integration": {
+      "count": 1344,
+      "sha256": "74e7725bea05d72b904deb6f6518da743639097d99e4f1d15a495bdbd9603a49"
+    }
+  },
+  "added_unit_a": [
+    "tests/unit/test_contextual_comparison_experiment.py::test_fixed_experiment_matches_across_distinct_variant_identifiers",
+    "tests/unit/test_contextual_comparison_experiment.py::test_different_cohort_or_split_refuses",
+    "tests/unit/test_contextual_comparison_experiment.py::test_changed_declared_judgment_refuses",
+    "tests/unit/test_contextual_comparison_experiment.py::test_changed_query_authority_metadata_refuses",
+    "tests/unit/test_contextual_comparison_experiment.py::test_existing_source_check_contract_stays_intact"
+  ],
+  "added_unit_b": [],
+  "added_integration": [
+    "tests/integration/test_contextual_comparison_real_pair.py::test_real_pair_establishes_common_source_identity",
+    "tests/integration/test_contextual_comparison_real_pair.py::test_changed_source_and_chunk_policy_refuse_content_free",
+    "tests/integration/test_contextual_comparison_real_pair.py::test_zero_row_original_catalog_closure_witness",
+    "tests/integration/test_contextual_comparison_source_binding.py::test_equal_source_pair_establishes_common_content_id_under_independent_pins",
+    "tests/integration/test_contextual_comparison_source_binding.py::test_genuine_source_divergence_refuses_and_releases_both_pins",
+    "tests/integration/test_contextual_comparison_source_binding.py::test_variant_neutral_projection_across_representation_field",
+    "tests/integration/test_contextual_comparison_source_binding.py::test_chunk_multiplicity_divergence_refuses",
+    "tests/integration/test_contextual_comparison_source_binding.py::test_unverified_structure_refuses_content_free",
+    "tests/integration/test_enriched_overflow_recovery_composition.py::test_owned_overflow_recovery_replaces_with_bounded_fit",
+    "tests/integration/test_enriched_overflow_recovery_composition.py::test_owned_overflow_recovery_keeps_ordinary_success",
+    "tests/integration/test_enriched_overflow_recovery_composition.py::test_owned_overflow_recovery_refuses_before_any_replacement",
+    "tests/integration/test_enriched_overflow_recovery_composition.py::test_owned_overflow_recovery_retains_rejected_replacement",
+    "tests/integration/test_enriched_overflow_recovery_composition.py::test_owned_overflow_recovery_retains_continuing_overflow",
+    "tests/integration/test_enriched_overflow_recovery_composition.py::test_owned_overflow_recovery_retains_uncertain_replacement",
+    "tests/integration/test_enriched_overflow_recovery_composition.py::test_owned_overflow_recovery_closes_at_minimum_cap",
+    "tests/integration/test_enriched_overflow_recovery_composition.py::test_owned_overflow_recovery_reuses_complete_replacement",
+    "tests/integration/test_enriched_replacement_owner_handoff_composition.py::test_handoff_replacement_request_consumed_by_real_planner",
+    "tests/integration/test_enriched_replacement_owner_handoff_composition.py::test_handoff_ordinary_fit_returns_same_request",
+    "tests/integration/test_enriched_replacement_owner_handoff_composition.py::test_handoff_refuses_unverified_or_unavailable_replacement",
+    "tests/integration/test_enriched_replacement_owner_handoff_composition.py::test_handoff_planner_route_keeps_policy_verification",
+    "tests/integration/test_enriched_snapshot_catalog_composition.py::test_enriched_catalog_materializes_deterministically",
+    "tests/integration/test_enriched_snapshot_catalog_composition.py::test_zero_row_original_is_retained",
+    "tests/integration/test_enriched_snapshot_catalog_composition.py::test_original_changed_at_return",
+    "tests/integration/test_enriched_snapshot_catalog_composition.py::test_deadline_after_actual_loader",
+    "tests/integration/test_enriched_snapshot_catalog_composition.py::test_coherent_file_mismatch_refused",
+    "tests/integration/test_enriched_snapshot_catalog_composition.py::test_missing_current_owner_refuses",
+    "tests/integration/test_enriched_snapshot_catalog_composition.py::test_cross_family_refusal",
+    "tests/integration/test_enriched_snapshot_catalog_composition.py::test_preflight_rejections_before_loader",
+    "tests/integration/test_enriched_snapshot_construction_composition.py::test_composed_entry_publishes_final_directory",
+    "tests/integration/test_enriched_snapshot_construction_composition.py::test_mismatched_group_refuses_before_namespace",
+    "tests/integration/test_enriched_snapshot_construction_composition.py::test_stale_or_missing_owner_refuses_before_namespace",
+    "tests/integration/test_enriched_snapshot_construction_composition.py::test_invalid_query_declaration_refuses_before_namespace",
+    "tests/integration/test_enriched_snapshot_construction_composition.py::test_staged_refusal_before_rename_reports_distinct_outcome",
+    "tests/integration/test_enriched_snapshot_construction_composition.py::test_flush_failure_after_rename_keeps_truthful_outcome",
+    "tests/integration/test_enriched_snapshot_pin_composition.py::test_enriched_retained_pin_holds_first_identity_across_advance",
+    "tests/integration/test_enriched_snapshot_pin_composition.py::test_enriched_stale_expected_refused_before_any_full_load",
+    "tests/integration/test_enriched_snapshot_pin_composition.py::test_enriched_missing_owner_and_stale_policy_refuse_fresh_data",
+    "tests/integration/test_enriched_snapshot_selection_composition.py::test_enriched_selection_advances_with_stable_raw_root",
+    "tests/integration/test_enriched_snapshot_selection_composition.py::test_enriched_advance_with_controlled_previous_owner_observation",
+    "tests/integration/test_enriched_snapshot_selection_composition.py::test_enriched_stale_expected_generation_refused",
+    "tests/integration/test_enriched_snapshot_selection_composition.py::test_enriched_unproven_candidate_refused",
+    "tests/integration/test_enriched_snapshot_selection_composition.py::test_enriched_missing_current_owner_refused",
+    "tests/integration/test_enriched_snapshot_selection_composition.py::test_enriched_wrong_family_directory_refused",
+    "tests/integration/test_enriched_snapshot_selection_composition.py::test_enriched_pre_and_post_replace_failure",
+    "tests/integration/test_enriched_snapshot_selection_composition.py::test_enriched_interrupt_after_replace_preserves_actual_selection",
+    "tests/integration/test_enriched_snapshot_selection_composition.py::test_enriched_readback_empty_and_versioned_pointer_identity",
+    "tests/integration/test_enrichment_paired_source_witness.py::test_paired_variants_bind_shared_source_lineage",
+    "tests/integration/test_enrichment_paired_source_witness.py::test_independent_pins_survive_actual_pointer_move",
+    "tests/integration/test_enrichment_paired_source_witness.py::test_stale_expected_generation_refuses_on_expected_route"
+  ]
+}

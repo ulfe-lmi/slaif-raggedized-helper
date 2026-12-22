@@ -1,0 +1,59 @@
+{
+  "at": "2026-12-22T01:27:09.766368+00:00",
+  "identifier": "011-c",
+  "objective": "011",
+  "pr": 13,
+  "report": "a2e297409809b815c4e62f2e9d9e918202750085",
+  "implementation": "e75127213483738b2c7a17e4f4b307a83bb26191",
+  "transcript": "ab59becd5f13bfecd24385cbae74bc07eac94ee0",
+  "main": "89a62ba6ad2991803b1862270bcf09ac6dc6c1a3",
+  "decision": "ACCEPTED_QUALIFIED_PLAN_AND_ROW_EVIDENCE_CONTINUE_SAME_011",
+  "merge": false,
+  "hosted_run": 50941044155,
+  "attempt": 1,
+  "required_jobs": 5,
+  "required_successful_steps": 78,
+  "inventory": {
+    "unit_a": 1611,
+    "unit_b": 2061,
+    "integration": 1229
+  },
+  "exact_local_focus": 105,
+  "exact_local_ruff": "PASS",
+  "proofs": [
+    {
+      "path": "audit/contextualization-order-preparation/Root-011-c-canonical-report-identity.json",
+      "bytes": 7538,
+      "sha256": "b5a9dbae7891f34cc468e5a08e10b1b9cc590d3a0f68feb5fbc6077b80a3315f"
+    },
+    {
+      "path": "audit/contextualization-order-preparation/Root-011-c-canonical-exact-e75127213483.log",
+      "bytes": 646,
+      "sha256": "0c89236e911101decaf34d6c54f306b59f53d4ce70806abaa223f8b3d88799f3"
+    },
+    {
+      "path": "audit/contextualization-order-preparation/hosted-50941044155/exact-required-proof.json",
+      "bytes": 1311,
+      "sha256": "f727dce56b7663a89bef453713da71c72adc6a92893fc810bf03dcbae8d838a4"
+    },
+    {
+      "path": "audit/contextualization-order-preparation/hosted-50941044155/exact-unit-proof.json",
+      "bytes": 3433,
+      "sha256": "bb20f4a8d856b22fa2517472ec4dd816a5bf21d4248e8bd958927c6ec0c8f9c0"
+    },
+    {
+      "path": "audit/contextualization-order-preparation/hosted-50941044155/pr-13-terminal.json",
+      "bytes": 1759,
+      "sha256": "fd27d27bac8a4d0b833b3592e54fe3fb69b088a0976db0ecee8fd21237db9c33"
+    },
+    {
+      "path": "audit/contextualization-order-preparation/hosted-50941044155/pr-13-review-threads.json",
+      "bytes": 61,
+      "sha256": "5a0da05a3dc71bccf60dcce8ca4616c397e16e2529f75f7daf77e79d81c6b125"
+    }
+  ],
+  "scope": "Byte-exact qualified continuation covering existing owner plan, count-free verified reopen, authorized offline stored-row vector/citation binding, and structural enriched row-map/lexical projection. Six exact local donors and counted-row preimage chain reconciled.",
+  "merge_gate": "Normal enriched GPU dispatch, read-only catalog revalidation, joint stored-backed partitions, variant publication and a controlled matched evaluation remain dependent. Do not merge this intermediate objective head.",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}

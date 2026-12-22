@@ -390,6 +390,118 @@ def test_section_owned_dispatch_publish_and_reuse(tmp_path, server):
         store_b.close()
 
 
+def test_section_owned_reuse_source_handoff_binds_verified_record_to_target(
+    tmp_path, server
+):
+    """The private owner entry issues the section-mode handoff.
+
+    completion -> reopen -> the private owner-scoped entry over the
+    verified COMPLETE evidence of the admitted v3 section
+    construction: it invokes the existing verified reuse context
+    under the actual trusted current declarations and the existing
+    observation and reader gates, and yields the bound data inside
+    that live context (exact target, generation, original view,
+    support scope and text), with a counted no-new-transport
+    observation and the original raw availability preserved.
+    """
+    store_a, store_b, rev_a, rev_b, struct_a, struct_b, registry = _journey(tmp_path)
+    try:
+        blocks, note, target, builder, adapted = _section_request(
+            registry, rev_a, struct_a
+        )
+        warm_decl = block_by_prefix(blocks, '<a id="warmup">')
+        ctx = _grounded_context(note)
+        plan = context_job_plan.build_section_job_plan(
+            adapted, target, template_id=TEMPLATE_ID, policy=POLICY
+        )
+        srv = server(
+            _completed_scenario(
+                [
+                    _message_item(
+                        "m_sec_hand",
+                        _annotation_json(ctx, [note.block_id, warm_decl.block_id]),
+                    )
+                ]
+            )
+        )
+        generator, _ = make_generator(srv.url)
+        journal_root = _journal_root(tmp_path, "journal-section-handoff")
+        store_root = _store_root(tmp_path, "store-section-handoff")
+        store_pub = derived_store.Store(store_root)
+        try:
+            with _dispatch(
+                journal_root,
+                plan.plan_bytes,
+                builder,
+                generator,
+                rev_a=rev_a,
+                registry=registry,
+                blocks=blocks,
+                target=target,
+            ) as outcome:
+                assert outcome.status == "RUNNING"
+                with outcome.publish(store_pub):
+                    pass
+        finally:
+            store_pub.close()
+        assert srv.count("/v1/responses") == 1
+
+        # The private owner-scoped entry over the reopened verified
+        # evidence, under the actual trusted current declarations
+        # (the same policy as the bound plan) and the existing live
+        # observation gate, yields the bound data of the section
+        # construction inside the live context.
+        store_reuse = derived_store.Store(store_root)
+        try:
+            with cw._owned_source_handoff(
+                journal_root,
+                plan.plan_bytes,
+                builder,
+                original=rev_a,
+                registry=registry,
+                approved_blocks=blocks,
+                target=target,
+                grants=GRANTS_OK,
+                restrictions=None,
+                template_id=TEMPLATE_ID,
+                policy=POLICY,
+                policy_observation=lambda: POLICY,
+                store=store_reuse,
+            ) as handoff:
+                assert type(handoff) is cw._SourceHandoff
+                assert handoff.job_id == plan.job_id
+                # The exact original target chunk of the admitted
+                # section construction: the live chunk itself.
+                assert handoff.target is target
+                assert handoff.target.chunk_id == target.chunk_id
+                # The exact target, generation, original view, support
+                # scope and text of the durably verified record.
+                assert handoff.accepted == outcome.accepted
+                assert handoff.accepted.target_chunk_id == target.chunk_id
+                assert (
+                    handoff.accepted.generation_fingerprint
+                    == adapted.generation_fingerprint
+                )
+                assert (
+                    handoff.accepted.original_view_fingerprint
+                    == adapted.section.fingerprint
+                )
+                assert handoff.accepted.support_block_ids == (
+                    note.block_id,
+                    warm_decl.block_id,
+                )
+                assert handoff.accepted.enriched_scope == registry.bind_chunk(target)
+                assert handoff.accepted.context == ctx
+        finally:
+            store_reuse.close()
+        # The counted no-new-transport observation.
+        assert srv.count("/v1/responses") == 1
+        _assert_raw_available(store_a, rev_a, blocks)
+    finally:
+        store_a.close()
+        store_b.close()
+
+
 def test_section_owned_interrupted_publish_repaired_reuse(tmp_path, server):
     store_a, store_b, rev_a, rev_b, struct_a, struct_b, registry = _journey(tmp_path)
     try:

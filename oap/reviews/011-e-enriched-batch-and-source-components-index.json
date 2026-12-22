@@ -1,0 +1,304 @@
+{
+  "identifier": "011-e",
+  "base": "b5773a35289888f84dcd8852f6be13f0d5a100f4",
+  "order": "011-e-enriched-batch-and-source-components.md",
+  "prior_resolution": "011-e-prior-resolution.json",
+  "objects": {
+    "src/slaif_raggedized_helper/gpu_embedding_producer.py": {
+      "path": "src/slaif_raggedized_helper/gpu_embedding_producer.py",
+      "blob": "90ab19f937a97d26f6d66fca4da0b05433de526d",
+      "bytes": 29607,
+      "sha256": "50e24a00f41c31fd7d82487bb5efe27adaa274a5d6e5a668df68af8a899ae75a",
+      "preimage": "9d61c09574f318cafa91635a739a9e10e08b0299",
+      "donor_preimage": "9d61c09574f318cafa91635a739a9e10e08b0299",
+      "donor_report": "2c9980e03bb3d65ecb77c1713b1426ecc1db0123",
+      "lane": "enrichment-owned-gpu-producer"
+    },
+    "tests/integration/test_enriched_gpu_embedding_producer_composition.py": {
+      "path": "tests/integration/test_enriched_gpu_embedding_producer_composition.py",
+      "blob": "a4c283789b3bc66c18f9a9610a083af2f7e87b34",
+      "bytes": 21713,
+      "sha256": "5764ed105cec286db0f29d8f93696a917dc277eb78336bd7fa88cf82373ead18",
+      "preimage": "ABSENT",
+      "donor_preimage": "ABSENT",
+      "donor_report": "2c9980e03bb3d65ecb77c1713b1426ecc1db0123",
+      "lane": "enrichment-owned-gpu-producer"
+    },
+    "src/slaif_raggedized_helper/raw_snapshot_membership.py": {
+      "path": "src/slaif_raggedized_helper/raw_snapshot_membership.py",
+      "blob": "bf74354bee87d762a7c97d64bb666614e62fa3b1",
+      "bytes": 23966,
+      "sha256": "40594056721c8b808e9703ccc2526da534af03176e4d9723a204bed8c9ca219c",
+      "preimage": "b0511079cc32255b279e7368360e4903efed4aba",
+      "donor_preimage": "e47da0f24e92073d34192bb99da2ba140bc785b3",
+      "donor_report": "3f8a5e87c8f8f10c10ac8c5ffa57845d256b2100",
+      "lane": "enrichment-fresh-membership"
+    },
+    "tests/unit/test_enriched_snapshot_membership_wire.py": {
+      "path": "tests/unit/test_enriched_snapshot_membership_wire.py",
+      "blob": "aa4aabab7d8309d6dc57b12e98a9952a5d3d42ae",
+      "bytes": 16267,
+      "sha256": "f27bcdb3a92dacfddaf2f27e1b1438927e746f23f59fd1daa69459d7430e9d20",
+      "preimage": "ABSENT",
+      "donor_preimage": "ABSENT",
+      "donor_report": "3ab552d9393884cf0c131094a94d160515e0a2fc",
+      "lane": "enrichment-source-membership-wire"
+    },
+    "tests/integration/test_enriched_fresh_membership_composition.py": {
+      "path": "tests/integration/test_enriched_fresh_membership_composition.py",
+      "blob": "37da6c63908d95fad46b8bf9024cc951885205e4",
+      "bytes": 17063,
+      "sha256": "3975e06a2e837eb41ab75278f8ef5d4930ddbfdb19facf4426efa6793858b4aa",
+      "preimage": "ABSENT",
+      "donor_preimage": "ABSENT",
+      "donor_report": "3f8a5e87c8f8f10c10ac8c5ffa57845d256b2100",
+      "lane": "enrichment-fresh-membership"
+    },
+    "src/slaif_raggedized_helper/enriched_retrieval.py": {
+      "path": "src/slaif_raggedized_helper/enriched_retrieval.py",
+      "blob": "97b7cb9a2fc1369315cf6da22dee385b91bc8e8d",
+      "bytes": 13925,
+      "sha256": "8e9f034ff1d83c5b2a2f38248ac01c0ed35826773a90d6638e839669978808c3",
+      "preimage": "981dd7fb251a5eb456440b027446213276f30e80",
+      "donor_preimage": "981dd7fb251a5eb456440b027446213276f30e80",
+      "donor_report": "788ee2f99feb5736a5574306be683a07a0fbcb56",
+      "lane": "enrichment-verified-partition"
+    },
+    "src/slaif_raggedized_helper/enriched_snapshot_source_rows.py": {
+      "path": "src/slaif_raggedized_helper/enriched_snapshot_source_rows.py",
+      "blob": "9f55b34b22d10b5a542171e6900143efa8fb17ae",
+      "bytes": 20984,
+      "sha256": "7f8184cdb60088ebe970ab47f6157335dc962a9bac6d9d5038d3c11c0ba8dc84",
+      "preimage": "0e5256ef45b6e244d16c71bdcf4c51123ec661ff",
+      "donor_preimage": "0e5256ef45b6e244d16c71bdcf4c51123ec661ff",
+      "donor_report": "788ee2f99feb5736a5574306be683a07a0fbcb56",
+      "lane": "enrichment-verified-partition"
+    },
+    "src/slaif_raggedized_helper/enriched_snapshot_partitions.py": {
+      "path": "src/slaif_raggedized_helper/enriched_snapshot_partitions.py",
+      "blob": "68512f01e0140712b5d7d187b71530f96a8fb7e5",
+      "bytes": 22744,
+      "sha256": "e664fab20f901f538ea6f898ca4e5fee613bc7c34c5496cebdd77ad4edbd61d1",
+      "preimage": "b34e701d3c567ebbcb32a97c381905aa0cc357a3",
+      "donor_preimage": "b34e701d3c567ebbcb32a97c381905aa0cc357a3",
+      "donor_report": "788ee2f99feb5736a5574306be683a07a0fbcb56",
+      "lane": "enrichment-verified-partition"
+    },
+    "tests/integration/test_enriched_verified_partition_composition.py": {
+      "path": "tests/integration/test_enriched_verified_partition_composition.py",
+      "blob": "696a8fedb4144b3023a37ede5f891cc56309b87a",
+      "bytes": 17408,
+      "sha256": "6889ad11ba1c2e6d8534cae525835473621fa8106a0bceaa649728a46276ce51",
+      "preimage": "ABSENT",
+      "donor_preimage": "ABSENT",
+      "donor_report": "788ee2f99feb5736a5574306be683a07a0fbcb56",
+      "lane": "enrichment-verified-partition"
+    }
+  },
+  "donors": [
+    {
+      "lane": "enrichment-owned-gpu-producer",
+      "report": "2c9980e03bb3d65ecb77c1713b1426ecc1db0123",
+      "implementation": "16a7cb62aee454caec000c08a22b4e615422fe85",
+      "effective_base": "e6d033df5e824cd3b8800ad4c58bcb53569013f3",
+      "preparation_heads": [],
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-enrichment-owned-gpu-producer-local-resolution.json",
+        "bytes": 2571,
+        "sha256": "467b7ca21f547596da6e8b456b8c796cfe4dcbe9d71030bd2c023f50ffba6e1b"
+      },
+      "receipt": {
+        "path": "parallel/enrichment-owned-gpu-producer/response-consumed.json",
+        "bytes": 728,
+        "sha256": "2a2d5353655612df910d9192223fb9d18db63afac662e0244b1f403ee7cc4ee6"
+      }
+    },
+    {
+      "lane": "enrichment-source-membership-wire",
+      "report": "3ab552d9393884cf0c131094a94d160515e0a2fc",
+      "implementation": "442f90717e533f68b914aa7da6b8ec98d3450bd9",
+      "effective_base": "61992c16cb89a380240f329dafa0e82776069b8e",
+      "preparation_heads": [],
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-enrichment-source-membership-wire-local-resolution.json",
+        "bytes": 1919,
+        "sha256": "298cf4b98ca091080dff457e99a4dac112cc115784558f8d0aef49f21507da30"
+      },
+      "receipt": {
+        "path": "parallel/enrichment-source-membership-wire/response-consumed.json",
+        "bytes": 724,
+        "sha256": "bed215f417c3b1978c59eb731af1b284b3da608e47cbe0f7d859f75fd9a6dc31"
+      }
+    },
+    {
+      "lane": "enrichment-fresh-membership",
+      "report": "3f8a5e87c8f8f10c10ac8c5ffa57845d256b2100",
+      "implementation": "e2028bd5dc062a0d382ed33a67bce256bdf4c7f0",
+      "effective_base": "3ab552d9393884cf0c131094a94d160515e0a2fc",
+      "preparation_heads": [],
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-enrichment-fresh-membership-local-resolution.json",
+        "bytes": 2675,
+        "sha256": "ebbff0761a5c81f898c9269a402d2bd34579178ea7a5f1d3f84a87d3c964e3df"
+      },
+      "receipt": {
+        "path": "parallel/enrichment-fresh-membership/response-consumed.json",
+        "bytes": 717,
+        "sha256": "1264231b1e461478c0b61186dc2a1f1039e591f7289f5128534565fe4de9401b"
+      }
+    },
+    {
+      "lane": "enrichment-verified-partition",
+      "report": "788ee2f99feb5736a5574306be683a07a0fbcb56",
+      "implementation": "b18ac006d7545ceb0484be4e59b8dde1b8972e8f",
+      "effective_base": "b5773a35289888f84dcd8852f6be13f0d5a100f4",
+      "preparation_heads": [],
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-enrichment-verified-partition-local-resolution.json",
+        "bytes": 2847,
+        "sha256": "6e4736d500571e28113b9200996a3caecd2c4b56e8ca622998d7571112d078d3"
+      },
+      "receipt": {
+        "path": "parallel/enrichment-verified-partition/response-consumed.json",
+        "bytes": 855,
+        "sha256": "9735f1ed580f2afae748afbf48da9cf10bcc7080f8cc672566102cdc6554df78"
+      }
+    }
+  ],
+  "focus_groups": {
+    "producer": {
+      "count": 1,
+      "tests": [
+        "tests/integration/test_enriched_gpu_embedding_producer_composition.py::test_owned_enriched_gpu_producer_composition"
+      ],
+      "log": {
+        "path": "audit/contextualization-order-preparation/Root-011-e-final-preview-producer.log",
+        "bytes": 99,
+        "sha256": "63e7202663164aafdbe0c16b7e45a562151807c20a01d893d1e7419e882cd17e"
+      }
+    },
+    "producer_guards": {
+      "count": 4,
+      "tests": [
+        "tests/integration/test_enriched_gpu_embedding_producer_composition.py::test_owned_enriched_gpu_producer_epoch_change_before_encode",
+        "tests/integration/test_enriched_gpu_embedding_producer_composition.py::test_enriched_entry_invalid_journal_root_refuses_before_preparation",
+        "tests/integration/test_enriched_gpu_embedding_producer_composition.py::test_raw_entry_invalid_journal_root_refuses_before_preparation",
+        "tests/integration/test_gpu_embedding_producer_composition.py::test_owned_gpu_encode_cpu_boundary"
+      ],
+      "log": {
+        "path": "audit/contextualization-order-preparation/Root-011-e-final-preview-producer_guards.log",
+        "bytes": 99,
+        "sha256": "0fafca7ff98eaa108450dd3764476de8d5501b465962ad71b1e91fc8f2132d4a"
+      }
+    },
+    "membership_sources": {
+      "count": 52,
+      "tests": [
+        "tests/integration/test_enriched_fresh_membership_composition.py",
+        "tests/unit/test_enriched_snapshot_membership_wire.py",
+        "tests/unit/test_raw_snapshot_membership.py",
+        "tests/integration/test_raw_snapshot_files_composition.py"
+      ],
+      "log": {
+        "path": "audit/contextualization-order-preparation/Root-011-e-final-preview-membership_sources.log",
+        "bytes": 100,
+        "sha256": "8c6532a3494de5e3ebd4559f58f580e3e86ab2ff6f56c0f26f3990b65890ad82"
+      }
+    },
+    "membership_neighbors": {
+      "count": 59,
+      "tests": [
+        "tests/unit/test_enriched_snapshot_manifest_wire.py",
+        "tests/unit/test_raw_snapshot_manifest.py",
+        "tests/unit/test_enriched_row_map_wire.py"
+      ],
+      "log": {
+        "path": "audit/contextualization-order-preparation/Root-011-e-final-preview-membership_neighbors.log",
+        "bytes": 99,
+        "sha256": "83a773661aafa061d519a0714341cdb96315daac560b87439f7b84575706c774"
+      }
+    },
+    "verified_owner_partition": {
+      "count": 21,
+      "tests": [
+        "tests/integration/test_enriched_verified_partition_composition.py",
+        "tests/integration/test_enriched_existing_complete_row_owner.py",
+        "tests/integration/test_owned_enriched_dual_partition_composition.py",
+        "tests/integration/test_enriched_snapshot_source_rows_composition.py"
+      ],
+      "log": {
+        "path": "audit/contextualization-order-preparation/Root-011-e-final-preview-verified_owner_partition.log",
+        "bytes": 100,
+        "sha256": "23c1c916253fb610e4caa23b751b03e60e12de61c6b9467782acddb1dfbf1747"
+      }
+    }
+  },
+  "focus_count": 137,
+  "node_inventories": {
+    "A": {
+      "count": 1678,
+      "sha256": "89d9e1f4bcffd468f8227734bb0f1cf0aab0541da8280c37a4bad6f18880fbf0"
+    },
+    "B": {
+      "count": 2061,
+      "sha256": "56cd3fd02e358550e5b7c8994a0c18057ce61c08cf621e875a7f618188dc1f67"
+    },
+    "integration": {
+      "count": 1260,
+      "sha256": "d0d2ff20047d57e408e4d43db0d9365f9caef63b19222c2a567033c313dcf612"
+    }
+  },
+  "added_unit_a": [
+    "tests/unit/test_enriched_snapshot_membership_wire.py::test_multi_source_positive",
+    "tests/unit/test_enriched_snapshot_membership_wire.py::test_raw_parse_and_bind_parity",
+    "tests/unit/test_enriched_snapshot_membership_wire.py::test_cross_family_kind_and_descriptor_refusals",
+    "tests/unit/test_enriched_snapshot_membership_wire.py::test_mismatched_source_scope_and_row_map",
+    "tests/unit/test_enriched_snapshot_membership_wire.py::test_duplicate_or_missing_ordinal[references0]",
+    "tests/unit/test_enriched_snapshot_membership_wire.py::test_duplicate_or_missing_ordinal[references1]",
+    "tests/unit/test_enriched_snapshot_membership_wire.py::test_duplicate_or_missing_ordinal[references2]",
+    "tests/unit/test_enriched_snapshot_membership_wire.py::test_duplicate_or_missing_ordinal[references3]",
+    "tests/unit/test_enriched_snapshot_membership_wire.py::test_duplicate_or_missing_ordinal[references4]",
+    "tests/unit/test_enriched_snapshot_membership_wire.py::test_malformed_evidence_reference[<lambda>0]",
+    "tests/unit/test_enriched_snapshot_membership_wire.py::test_malformed_evidence_reference[<lambda>1]",
+    "tests/unit/test_enriched_snapshot_membership_wire.py::test_malformed_evidence_reference[<lambda>2]",
+    "tests/unit/test_enriched_snapshot_membership_wire.py::test_malformed_evidence_reference[<lambda>3]",
+    "tests/unit/test_enriched_snapshot_membership_wire.py::test_malformed_evidence_reference[<lambda>4]",
+    "tests/unit/test_enriched_snapshot_membership_wire.py::test_malformed_evidence_reference[<lambda>5]",
+    "tests/unit/test_enriched_snapshot_membership_wire.py::test_malformed_evidence_reference[<lambda>6]",
+    "tests/unit/test_enriched_snapshot_membership_wire.py::test_reference_cardinality_bounded",
+    "tests/unit/test_enriched_snapshot_membership_wire.py::test_value_only_no_authority",
+    "tests/unit/test_enriched_snapshot_membership_wire.py::test_no_store_or_file_access",
+    "tests/unit/test_enriched_snapshot_membership_wire.py::test_wire_and_limit_refusals"
+  ],
+  "added_unit_b": [],
+  "added_integration": [
+    "tests/integration/test_enriched_fresh_membership_composition.py::test_actual_multi_source_positive_with_empty_source",
+    "tests/integration/test_enriched_fresh_membership_composition.py::test_no_model_or_tokenizer_after_originals",
+    "tests/integration/test_enriched_fresh_membership_composition.py::test_refreshed_hash_cannot_make_invented_scope_valid",
+    "tests/integration/test_enriched_fresh_membership_composition.py::test_refreshed_hash_cannot_make_invented_bundle_valid",
+    "tests/integration/test_enriched_fresh_membership_composition.py::test_changed_original_fixture_refused_and_restored",
+    "tests/integration/test_enriched_fresh_membership_composition.py::test_absent_original_fixture_refused",
+    "tests/integration/test_enriched_fresh_membership_composition.py::test_entry_scope_and_metadata_mismatches_refused",
+    "tests/integration/test_enriched_fresh_membership_composition.py::test_reference_cardinality_checked_before_work",
+    "tests/integration/test_enriched_fresh_membership_composition.py::test_owner_references_stay_value_only",
+    "tests/integration/test_enriched_gpu_embedding_producer_composition.py::test_owned_enriched_gpu_producer_composition",
+    "tests/integration/test_enriched_gpu_embedding_producer_composition.py::test_owned_enriched_gpu_producer_epoch_change_before_encode",
+    "tests/integration/test_enriched_gpu_embedding_producer_composition.py::test_enriched_entry_invalid_journal_root_refuses_before_preparation",
+    "tests/integration/test_enriched_gpu_embedding_producer_composition.py::test_raw_entry_invalid_journal_root_refuses_before_preparation",
+    "tests/integration/test_enriched_verified_partition_composition.py::test_verified_partition_positive",
+    "tests/integration/test_enriched_verified_partition_composition.py::test_verified_partition_missing_journal_refuses",
+    "tests/integration/test_enriched_verified_partition_composition.py::test_verified_partition_running_locator_refuses",
+    "tests/integration/test_enriched_verified_partition_composition.py::test_verified_partition_current_authority_and_owner_refusals",
+    "tests/integration/test_enriched_verified_partition_composition.py::test_verified_partition_row_and_wire_refusals"
+  ],
+  "evidence": {
+    "path": "audit/contextualization-order-preparation/Root-011-e-final-receiving-preview.json",
+    "bytes": 11292,
+    "sha256": "4652974ce41dd5838defad9f99a59fcd65b31404b5770deb272d9b15aa55fb70"
+  },
+  "proof_helper": {
+    "path": "audit/contextualization-order-preparation/check-011-selected-receiving-proof.sh",
+    "bytes": 2615,
+    "sha256": "2320f50190e25690e54c1b09b283c87f299b3fa918ece7682866c5d27b40a2a7"
+  }
+}

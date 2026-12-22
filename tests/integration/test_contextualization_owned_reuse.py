@@ -63,6 +63,7 @@ from __future__ import annotations
 import hashlib
 import json
 import inspect
+import dataclasses
 from dataclasses import replace
 
 import pytest
@@ -484,6 +485,321 @@ def test_owned_reuse_clean_publish_then_reuse(tmp_path, server):
             ) as reused:
                 assert reused.status == "COMPLETE"
                 assert reused.accepted == outcome.accepted
+        finally:
+            store_reuse.close()
+        assert srv.count("/v1/responses") == 1
+        _assert_raw_available(store, rev_a, blocks)
+    finally:
+        store.close()
+
+
+def test_owned_reuse_source_handoff_binds_verified_record_to_target(tmp_path, server):
+    """The private owner entry issues the owner-verified handoff.
+
+    completion -> reopen -> the private owner-scoped entry over the
+    verified COMPLETE evidence: it invokes the existing verified
+    reuse context under the actual trusted current declarations and
+    the existing observation and reader gates, and yields the bound
+    data inside that live context (exact target, generation,
+    original view, support scope and text), with a counted
+    no-new-transport observation, the ordinary reuse result shape and
+    the public exports preserved, and the original raw availability
+    intact.
+    """
+    (
+        store,
+        rev_a,
+        rev_b,
+        struct_a,
+        struct_b,
+        registry,
+        blocks,
+        extraction_id,
+        target1,
+        target2,
+        result_a,
+        result_b,
+    ) = _journey(tmp_path)
+    try:
+        support = _widest_source_fragment(target1)
+        ctx1 = _grounded_context(support)
+        srv = server(
+            _completed_scenario(
+                [_message_item("m_acc", _annotation_json(ctx1, [support.block_id]))]
+            )
+        )
+        generator, _ = make_generator(srv.url)
+        builder = make_builder(registry, model=MODEL_ROUTE)
+        built1, plan1 = _plan_for(builder, rev_a, extraction_id, blocks, target1)
+        journal_root = _journal_root(tmp_path, "journal-handoff")
+        store_root = _store_root(tmp_path, "store-handoff")
+        store_pub = derived_store.Store(store_root)
+        try:
+            with _dispatch(
+                journal_root,
+                plan1.plan_bytes,
+                builder,
+                generator,
+                rev_a=rev_a,
+                registry=registry,
+                blocks=blocks,
+                target=target1,
+            ) as outcome:
+                with outcome.publish(store_pub):
+                    pass
+        finally:
+            store_pub.close()
+        assert srv.count("/v1/responses") == 1
+
+        # The ordinary reuse result shape and the public exports are
+        # preserved: the handoff is not added to either.
+        assert [f.name for f in dataclasses.fields(cw.OwnedReuseOutcome)] == [
+            "job_id",
+            "status",
+            "accepted",
+            "revision",
+            "journal",
+        ]
+        assert cw.__all__ == [
+            "ContextWorkerError",
+            "OwnedDispatchOutcome",
+            "owned_annotation_attempt",
+            "OwnedPublishOutcome",
+            "OwnedReuseOutcome",
+            "owned_annotation_reuse",
+        ]
+
+        # The private owner-scoped entry over the reopened verified
+        # evidence, under the actual trusted current declarations
+        # (the same policy as the bound plan) and the existing live
+        # observation gate, yields the bound data inside the live
+        # context.
+        store_reuse = derived_store.Store(store_root)
+        try:
+            with cw._owned_source_handoff(
+                journal_root,
+                plan1.plan_bytes,
+                builder,
+                original=rev_a,
+                registry=registry,
+                approved_blocks=blocks,
+                target=target1,
+                grants=GRANTS_OK,
+                restrictions=None,
+                template_id=TEMPLATE_ID,
+                policy=POLICY,
+                policy_observation=lambda: POLICY,
+                store=store_reuse,
+            ) as handoff:
+                assert type(handoff) is cw._SourceHandoff
+                assert handoff.job_id == plan1.job_id
+                # The exact original target chunk: the admitted
+                # current source/target identity is the live chunk
+                # itself, not a copy carried by the record.
+                assert handoff.target is target1
+                assert handoff.target.chunk_id == target1.chunk_id
+                # The exact target, generation, original view, support
+                # scope and text of the durably verified record.
+                assert handoff.accepted == outcome.accepted
+                assert handoff.accepted.target_chunk_id == target1.chunk_id
+                assert (
+                    handoff.accepted.generation_fingerprint
+                    == built1.generation_fingerprint
+                )
+                assert (
+                    handoff.accepted.original_view_fingerprint
+                    == built1.parent.fingerprint
+                )
+                assert handoff.accepted.support_block_ids == (support.block_id,)
+                assert handoff.accepted.enriched_scope == registry.bind_chunk(target1)
+                assert handoff.accepted.context == ctx1
+        finally:
+            store_reuse.close()
+        # The counted no-new-transport observation: the handoff was
+        # issued on the reopened verified evidence with the transport
+        # count unchanged since the one dispatch invocation.
+        assert srv.count("/v1/responses") == 1
+        _assert_raw_available(store, rev_a, blocks)
+    finally:
+        store.close()
+
+
+def test_owned_reuse_source_handoff_bounded_refusals(tmp_path, server):
+    """Bounded fixed refusals around the owner-verified handoff.
+
+    The closed entry surface accepts no detached AcceptedContext,
+    accepted value or carrier as a parameter (no detached admission
+    path); the negative authority comes from the actual owner gate
+    through the private entry: a wrong caller-supplied target and an
+    incompatible generation are fixed pre-journal refusals over the
+    verified COMPLETE evidence, with no journal mutation, no new
+    transport and the raw availability preserved.
+    """
+    (
+        store,
+        rev_a,
+        rev_b,
+        struct_a,
+        struct_b,
+        registry,
+        blocks,
+        extraction_id,
+        target1,
+        target2,
+        result_a,
+        result_b,
+    ) = _journey(tmp_path)
+    try:
+        support = _widest_source_fragment(target1)
+        ctx1 = _grounded_context(support)
+        srv = server(
+            _completed_scenario(
+                [_message_item("m_acc", _annotation_json(ctx1, [support.block_id]))]
+            )
+        )
+        generator, _ = make_generator(srv.url)
+        builder = make_builder(registry, model=MODEL_ROUTE)
+        built1, plan1 = _plan_for(builder, rev_a, extraction_id, blocks, target1)
+        journal_root = _journal_root(tmp_path, "journal-handoff-refusal")
+        store_root = _store_root(tmp_path, "store-handoff-refusal")
+        store_pub = derived_store.Store(store_root)
+        try:
+            with _dispatch(
+                journal_root,
+                plan1.plan_bytes,
+                builder,
+                generator,
+                rev_a=rev_a,
+                registry=registry,
+                blocks=blocks,
+                target=target1,
+            ) as outcome:
+                with outcome.publish(store_pub) as pub:
+                    container = pub.container_id
+        finally:
+            store_pub.close()
+        assert srv.count("/v1/responses") == 1
+        envelope = _read_journal(journal_root, plan1.plan_bytes)
+        assert envelope["events"][-1]["state"]["status"] == "COMPLETE"
+
+        # The closed entry surface: the private owner entry carries
+        # the same authoritative boundary as the reuse context and no
+        # parameter accepts a detached decoded record, an accepted
+        # value or a carrier; the public entries are unchanged.
+        handoff_params = list(inspect.signature(cw._owned_source_handoff).parameters)
+        assert handoff_params == [
+            "journal_root",
+            "plan_bytes",
+            "builder",
+            "original",
+            "registry",
+            "approved_blocks",
+            "target",
+            "grants",
+            "restrictions",
+            "template_id",
+            "policy",
+            "runtime",
+            "policy_observation",
+            "store",
+        ]
+        reuse_params = list(inspect.signature(cw.owned_annotation_reuse).parameters)
+        assert reuse_params == [
+            "journal_root",
+            "plan_bytes",
+            "builder",
+            "original",
+            "registry",
+            "approved_blocks",
+            "target",
+            "grants",
+            "restrictions",
+            "template_id",
+            "policy",
+            "runtime",
+            "policy_observation",
+            "store",
+        ]
+        dispatch_params = list(inspect.signature(cw.owned_annotation_attempt).parameters)
+        assert dispatch_params == [
+            "journal_root",
+            "plan_bytes",
+            "builder",
+            "generator",
+            "original",
+            "registry",
+            "approved_blocks",
+            "target",
+            "grants",
+            "restrictions",
+            "template_id",
+            "policy",
+            "runtime",
+        ]
+
+        store_reuse = derived_store.Store(store_root)
+        try:
+            # The detached codec record: the durable member decodes
+            # out-of-band to the same value, but no entry accepts it
+            # and the decode alone carries no ownership.
+            member = store_reuse.load(container).members[0].data
+            detached = ca.decode_accepted(member)
+            assert detached == outcome.accepted
+
+            # Wrong caller-supplied target over the verified COMPLETE
+            # evidence through the actual owner gate: the supplied
+            # plan is not the complete admission plan of the
+            # reconstruction of that target; the fixed pre-journal
+            # refusal, no handoff, no journal mutation.
+            with pytest.raises(cw.ContextWorkerError) as refused:
+                with cw._owned_source_handoff(
+                    journal_root,
+                    plan1.plan_bytes,
+                    builder,
+                    original=rev_a,
+                    registry=registry,
+                    approved_blocks=blocks,
+                    target=target2,
+                    grants=GRANTS_OK,
+                    restrictions=None,
+                    template_id=TEMPLATE_ID,
+                    policy=POLICY,
+                    store=store_reuse,
+                ):
+                    pass
+            assert refused.value.code == "plan"
+
+            # Incompatible generation through the actual owner gate:
+            # a changed sampling recomputes the generation, so the
+            # bound plan is not that builder's complete admission
+            # plan; the fixed pre-journal refusal, no cross-generation
+            # availability.
+            builder_prompt = make_builder(
+                registry, model=MODEL_ROUTE, sampling=Sampling(temperature=0.5, top_p=0.9)
+            )
+            with pytest.raises(cw.ContextWorkerError) as refused:
+                with cw._owned_source_handoff(
+                    journal_root,
+                    plan1.plan_bytes,
+                    builder_prompt,
+                    original=rev_a,
+                    registry=registry,
+                    approved_blocks=blocks,
+                    target=target1,
+                    grants=GRANTS_OK,
+                    restrictions=None,
+                    template_id=TEMPLATE_ID,
+                    policy=POLICY,
+                    store=store_reuse,
+                ):
+                    pass
+            assert refused.value.code == "plan"
+
+            # The verified evidence is unchanged by the refusals.
+            envelope = _read_journal(journal_root, plan1.plan_bytes)
+            assert envelope["events"][-1]["state"]["status"] == "COMPLETE"
+            assert envelope["events"][-1]["state"]["output"]["ref"] == "sha256:" + container
+            assert store_reuse.load(container).members[0].data == member
         finally:
             store_reuse.close()
         assert srv.count("/v1/responses") == 1

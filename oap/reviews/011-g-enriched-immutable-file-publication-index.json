@@ -1,0 +1,250 @@
+{
+  "identifier": "011-g",
+  "base": "c248652bf6912356098261df1adb292d747846bb",
+  "order": "011-g-enriched-immutable-file-publication.md",
+  "prior_resolution": "011-g-prior-resolution.json",
+  "objects": {
+    "src/slaif_raggedized_helper/raw_snapshot_file_builder.py": {
+      "path": "src/slaif_raggedized_helper/raw_snapshot_file_builder.py",
+      "blob": "e82858b87759908274283ef85806dc09d4b925d8",
+      "bytes": 21103,
+      "sha256": "d1432bec04ce39c3c4ef2d27d844fe91d01999913181cb28c5214c94e31b84d7",
+      "preimage": "01ff65ad00cb064ef2ae68aff1676de65d005eb2",
+      "donor_preimage": "01ff65ad00cb064ef2ae68aff1676de65d005eb2",
+      "donor_report": "e5c4bd9a44245326e2a4c38dd51f9edd1e3c810b",
+      "lane": "enrichment-staged-file-builder"
+    },
+    "tests/integration/test_enriched_snapshot_file_builder_composition.py": {
+      "path": "tests/integration/test_enriched_snapshot_file_builder_composition.py",
+      "blob": "e02094146b8f147508a4c408efefa051e5727d27",
+      "bytes": 18167,
+      "sha256": "bcf30f13bc1654479b1e4aa1a63679b2c86167a90c02dd519a21d99bd5acd802",
+      "preimage": "ABSENT",
+      "donor_preimage": "ABSENT",
+      "donor_report": "e5c4bd9a44245326e2a4c38dd51f9edd1e3c810b",
+      "lane": "enrichment-staged-file-builder"
+    },
+    "src/slaif_raggedized_helper/raw_snapshot_files.py": {
+      "path": "src/slaif_raggedized_helper/raw_snapshot_files.py",
+      "blob": "568eee0e99916a706eac5f13464720086e8bd927",
+      "bytes": 19389,
+      "sha256": "2c3cefca09b943436f6bd882926eea9c529f221aef9c4285bda42e4b348e1c8f",
+      "preimage": "ba4697e674ebb5a0afa6003ca35383b25d04da7f",
+      "donor_preimage": "ba4697e674ebb5a0afa6003ca35383b25d04da7f",
+      "donor_report": "d7eee886ea978a4567814ad09086ad97f33b77be",
+      "lane": "enrichment-whole-file-validation"
+    },
+    "tests/integration/test_enriched_snapshot_files_composition.py": {
+      "path": "tests/integration/test_enriched_snapshot_files_composition.py",
+      "blob": "d29ef0f1309f59e76f368c1bb38417eedb593c1e",
+      "bytes": 24864,
+      "sha256": "c2990cb0774efdd9959591eb5bbf90bf980588e06331efa5ca79556fdc7cfba4",
+      "preimage": "ABSENT",
+      "donor_preimage": "ABSENT",
+      "donor_report": "d7eee886ea978a4567814ad09086ad97f33b77be",
+      "lane": "enrichment-whole-file-validation"
+    },
+    "src/slaif_raggedized_helper/raw_snapshot_directory.py": {
+      "path": "src/slaif_raggedized_helper/raw_snapshot_directory.py",
+      "blob": "3b76c05556e858b05099952d18f7fe44116002bd",
+      "bytes": 11523,
+      "sha256": "3c8b17818800c368cd2c55834516e5397fdf59f2e58fcd90c13a0582d5f4fb1d",
+      "preimage": "0bc283b2b4484e9fb0d2ed7b7f08b4c380b2d4d4",
+      "donor_preimage": "0bc283b2b4484e9fb0d2ed7b7f08b4c380b2d4d4",
+      "donor_report": "bdad051b9fcf64c988d14562dbfa2167632643f9",
+      "lane": "enrichment-directory-reopen"
+    },
+    "tests/integration/test_enriched_snapshot_directory_composition.py": {
+      "path": "tests/integration/test_enriched_snapshot_directory_composition.py",
+      "blob": "eb7370b8b21f19fe1f4e9c26a0606325dfef521a",
+      "bytes": 12682,
+      "sha256": "10ee29c498419b6a33c393bbc0e65f92f83153c29078ee2766b76c8ee91eb713",
+      "preimage": "ABSENT",
+      "donor_preimage": "ABSENT",
+      "donor_report": "bdad051b9fcf64c988d14562dbfa2167632643f9",
+      "lane": "enrichment-directory-reopen"
+    },
+    "src/slaif_raggedized_helper/raw_snapshot_publication.py": {
+      "path": "src/slaif_raggedized_helper/raw_snapshot_publication.py",
+      "blob": "c739971aa0b87ca7c89e6c8f52d56ca93a9d2c0f",
+      "bytes": 17885,
+      "sha256": "e9f35e98111af61470eceb1a0d272305b921d8bd8437985f776fa8db503716f2",
+      "preimage": "a9907ff684216f9e844e2ca5b82ca0acea7a1e53",
+      "donor_preimage": "a9907ff684216f9e844e2ca5b82ca0acea7a1e53",
+      "donor_report": "6c7b2499a1d9b70dce7c782720a54ddbb4600e67",
+      "lane": "enrichment-immutable-publication"
+    },
+    "tests/integration/test_enriched_snapshot_publication_composition.py": {
+      "path": "tests/integration/test_enriched_snapshot_publication_composition.py",
+      "blob": "da42a182dca143fcb341e48586ae6084badd8502",
+      "bytes": 14759,
+      "sha256": "689f4e33b13b333c452f4c2ada0cac390865618aa220238f6425e0191c249878",
+      "preimage": "ABSENT",
+      "donor_preimage": "ABSENT",
+      "donor_report": "6c7b2499a1d9b70dce7c782720a54ddbb4600e67",
+      "lane": "enrichment-immutable-publication"
+    }
+  },
+  "donors": [
+    {
+      "lane": "enrichment-staged-file-builder",
+      "report": "e5c4bd9a44245326e2a4c38dd51f9edd1e3c810b",
+      "implementation": "033cb2d2fe382a6e063e6a242721979fc007ef0d",
+      "effective_base": "18354533a97d0a27ee31b7d450251e850093267f",
+      "preparation_heads": [],
+      "receipt": {
+        "path": "parallel/enrichment-staged-file-builder/response-consumed.json",
+        "bytes": 719,
+        "sha256": "962ae366a9ab17cd7229208eaaa07f958905a5c27b9340cf9e1c5e6e10847028"
+      },
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-enrichment-staged-file-builder-local-resolution.json",
+        "bytes": 2161,
+        "sha256": "9fdd1b06a761aed633bc28d580fc96ef9f4d822b14aeb7e39407c7ca6a440c6a"
+      }
+    },
+    {
+      "lane": "enrichment-whole-file-validation",
+      "report": "d7eee886ea978a4567814ad09086ad97f33b77be",
+      "implementation": "3b02d6ac8764422d6845d8adc8d73c2ce08bd02c",
+      "effective_base": "8bf67958cbc0f013225a4ef217d598ab5779d4f2",
+      "preparation_heads": [],
+      "receipt": {
+        "path": "parallel/enrichment-whole-file-validation/response-consumed.json",
+        "bytes": 725,
+        "sha256": "c3e36fda7820bd97a8edcb0e65c40e80da3f7390176e19ecf73d954d538c9de7"
+      },
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-enrichment-whole-file-validation-local-resolution.json",
+        "bytes": 1894,
+        "sha256": "5f2f8686c27cafb9f5d5b287e33efbd64cc38ce8fc7d3a8cc231a15a997806f9"
+      }
+    },
+    {
+      "lane": "enrichment-directory-reopen",
+      "report": "bdad051b9fcf64c988d14562dbfa2167632643f9",
+      "implementation": "49c89a221f5fc2e3b76e3a0c5e400ef6ff04f5d4",
+      "effective_base": "d7eee886ea978a4567814ad09086ad97f33b77be",
+      "preparation_heads": [],
+      "receipt": {
+        "path": "parallel/enrichment-directory-reopen/response-consumed.json",
+        "bytes": 718,
+        "sha256": "d69c42a2c7462c2a9f3ccf07b20ea3a804575d4b0f934095759ace307e729620"
+      },
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-enrichment-directory-reopen-local-resolution.json",
+        "bytes": 1839,
+        "sha256": "dc0f76df90dfe048e10937aeaa31ecf5d3ee107d00c36fb5d42001ec006cce6e"
+      }
+    },
+    {
+      "lane": "enrichment-immutable-publication",
+      "report": "6c7b2499a1d9b70dce7c782720a54ddbb4600e67",
+      "implementation": "b73d45a1de35b07e056742034796edf2d69b1cbe",
+      "effective_base": "174b2d93160efd97b74a8c3217e31a862ee7489b",
+      "preparation_heads": [
+        "174b2d93160efd97b74a8c3217e31a862ee7489b"
+      ],
+      "receipt": {
+        "path": "parallel/enrichment-immutable-publication/response-consumed.json",
+        "bytes": 737,
+        "sha256": "1698e82da8a66d3e2afbb9b96f6bbf9620437797c6b6ac9d9452024ac0fdb545"
+      },
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-enrichment-immutable-publication-local-resolution.json",
+        "bytes": 1939,
+        "sha256": "0150589b8be2b5d8e5e48623e4c588b62a451cbabf2c911de70aff2442274a40"
+      }
+    }
+  ],
+  "focus_groups": {
+    "staged": {
+      "count": 8,
+      "tests": [
+        "tests/integration/test_enriched_snapshot_file_builder_composition.py",
+        "tests/integration/test_raw_snapshot_file_builder_composition.py"
+      ]
+    },
+    "whole-file": {
+      "count": 17,
+      "tests": [
+        "tests/integration/test_enriched_snapshot_files_composition.py",
+        "tests/integration/test_raw_snapshot_files_composition.py"
+      ]
+    },
+    "directory": {
+      "count": 16,
+      "tests": [
+        "tests/integration/test_enriched_snapshot_directory_composition.py",
+        "tests/integration/test_raw_snapshot_directory_composition.py",
+        "tests/unit/test_raw_snapshot_directory.py"
+      ]
+    },
+    "publication": {
+      "count": 32,
+      "tests": [
+        "tests/integration/test_enriched_snapshot_publication_composition.py",
+        "tests/integration/test_raw_snapshot_publication_composition.py",
+        "tests/unit/test_raw_snapshot_publication.py"
+      ]
+    }
+  },
+  "node_inventories": {
+    "A": {
+      "count": 1679,
+      "sha256": "cadb26758f580938983214900e16d6b21eb2be6da1496f93883fd0241d09631d"
+    },
+    "B": {
+      "count": 2061,
+      "sha256": "56cd3fd02e358550e5b7c8994a0c18057ce61c08cf621e875a7f618188dc1f67"
+    },
+    "integration": {
+      "count": 1295,
+      "sha256": "f4018941aa615cb28b1baa495df18d480030cc29ae7066a92f1d1b9699358e90"
+    }
+  },
+  "added_unit_a": [],
+  "added_unit_b": [],
+  "added_integration": [
+    "tests/integration/test_enriched_snapshot_directory_composition.py::test_enriched_directory_reopens_deterministically",
+    "tests/integration/test_enriched_snapshot_directory_composition.py::test_raw_entry_refuses_enriched_directory",
+    "tests/integration/test_enriched_snapshot_directory_composition.py::test_enriched_entry_refuses_raw_directory",
+    "tests/integration/test_enriched_snapshot_directory_composition.py::test_coherent_file_mismatch_refused_at_correspondence",
+    "tests/integration/test_enriched_snapshot_directory_composition.py::test_missing_current_owner_refuses_without_initializing",
+    "tests/integration/test_enriched_snapshot_file_builder_composition.py::test_staged_candidate_positive",
+    "tests/integration/test_enriched_snapshot_file_builder_composition.py::test_default_raw_byte_parity",
+    "tests/integration/test_enriched_snapshot_file_builder_composition.py::test_wrong_query_context_refuses",
+    "tests/integration/test_enriched_snapshot_file_builder_composition.py::test_stale_or_missing_owner_refuses",
+    "tests/integration/test_enriched_snapshot_file_builder_composition.py::test_conflicting_original_and_withdrawn_refuses",
+    "tests/integration/test_enriched_snapshot_files_composition.py::test_whole_enriched_files_positive",
+    "tests/integration/test_enriched_snapshot_files_composition.py::test_rehashed_mismatched_lexical_refused_at_correspondence",
+    "tests/integration/test_enriched_snapshot_files_composition.py::test_rehashed_reference_swap_refused_at_correspondence",
+    "tests/integration/test_enriched_snapshot_files_composition.py::test_missing_current_owner_refuses_without_initializing",
+    "tests/integration/test_enriched_snapshot_files_composition.py::test_non_complete_current_owner_refuses_and_journals_stay",
+    "tests/integration/test_enriched_snapshot_files_composition.py::test_differing_runtime_declaration_refused",
+    "tests/integration/test_enriched_snapshot_files_composition.py::test_aggregate_rendered_cutoff_refused_before_retention",
+    "tests/integration/test_enriched_snapshot_files_composition.py::test_file_shape_refused_before_store_or_owner_access",
+    "tests/integration/test_enriched_snapshot_files_composition.py::test_declared_mismatches_and_closed_stores",
+    "tests/integration/test_enriched_snapshot_files_composition.py::test_family_gate_refuses_cross_family_cores",
+    "tests/integration/test_enriched_snapshot_publication_composition.py::test_staged_candidate_publishes_final_directory",
+    "tests/integration/test_enriched_snapshot_publication_composition.py::test_descriptor_correct_mismatch_refuses_before_namespace",
+    "tests/integration/test_enriched_snapshot_publication_composition.py::test_non_staged_core_refuses_before_owner_or_namespace",
+    "tests/integration/test_enriched_snapshot_publication_composition.py::test_missing_current_owner_refuses_before_namespace",
+    "tests/integration/test_enriched_snapshot_publication_composition.py::test_synthetic_failure_after_rename_keeps_truthful_may_exist"
+  ],
+  "evidence": {
+    "path": "audit/contextualization-order-preparation/Root-011-g-initial-receiving-preview.json",
+    "bytes": 12207,
+    "sha256": "c9d4db26b5f8a406a6cf8c216ad548db6f1cb1e8f61754edae0b776865a8052e"
+  },
+  "proof_helper": {
+    "path": "audit/contextualization-order-preparation/check-011-selected-receiving-proof.sh",
+    "bytes": 2615,
+    "sha256": "2320f50190e25690e54c1b09b283c87f299b3fa918ece7682866c5d27b40a2a7"
+  },
+  "transfer_checker": {
+    "path": "audit/contextualization-order-preparation/check-011-receiving-transfer.py",
+    "bytes": 3583,
+    "sha256": "fd4a36075125896d13dac43921301b8ab14929907f2f82b71674f078b66e2a70"
+  }
+}

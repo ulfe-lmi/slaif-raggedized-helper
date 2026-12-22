@@ -1,0 +1,323 @@
+{
+  "identifier": "011-c",
+  "base": "38d8c9cf50287313e6071109f338aacf95ca1cc3",
+  "order": "011-c-owned-plan-and-read-evidence.md",
+  "prior_resolution": "011-c-prior-resolution.json",
+  "objects": {
+    "src/slaif_raggedized_helper/enriched_retrieval.py": {
+      "path": "src/slaif_raggedized_helper/enriched_retrieval.py",
+      "blob": "4add24c96b7a3bf42cb29fb8405c23602dd4cde4",
+      "bytes": 9223,
+      "sha256": "3082a2d9d9c87b302d49f9ce77f3c83a1220f78f2ede31cd920a9fc36d894d64",
+      "preimage": "f6739a00bc4fe28dbb9282f7fb65ae29941e226f",
+      "donor_preimage": "f6739a00bc4fe28dbb9282f7fb65ae29941e226f",
+      "donor_report": "9d5838d860615677746222eaba793ebfadbe1771",
+      "lane": "enrichment-owned-text-reopen"
+    },
+    "src/slaif_raggedized_helper/retrieval_representation.py": {
+      "path": "src/slaif_raggedized_helper/retrieval_representation.py",
+      "blob": "0511fd895d7b7d1d6277392a56b26de5a5fe2f76",
+      "bytes": 18643,
+      "sha256": "fcc29e9c2cdfc87635a10e2dc32c37bf85885696c3ff1b994bdc0efe2a2ace64",
+      "preimage": "cedffc52337ac8a710b645b720cb78b20e242edc",
+      "donor_preimage": "cedffc52337ac8a710b645b720cb78b20e242edc",
+      "donor_report": "9d5838d860615677746222eaba793ebfadbe1771",
+      "lane": "enrichment-owned-text-reopen"
+    },
+    "tests/integration/test_enriched_retrieval_composition.py": {
+      "path": "tests/integration/test_enriched_retrieval_composition.py",
+      "blob": "ef9d2d9a1487fec6c983946bd766fc56609dae12",
+      "bytes": 46703,
+      "sha256": "90598096ba10e6b015a8bec8bfe7e2110218513ae1925cc2ff675e71e5ed6d6b",
+      "preimage": "966d5f82088a9d08212fd34a3f57ddb64098de31",
+      "donor_preimage": "966d5f82088a9d08212fd34a3f57ddb64098de31",
+      "donor_report": "9d5838d860615677746222eaba793ebfadbe1771",
+      "lane": "enrichment-owned-text-reopen"
+    },
+    "src/slaif_raggedized_helper/embedding_batch_plan.py": {
+      "path": "src/slaif_raggedized_helper/embedding_batch_plan.py",
+      "blob": "4c5b39679c6cbb53979307915ad08595c44268fb",
+      "bytes": 14044,
+      "sha256": "3fdeef58f84882aa8f578636252a93ae0c2a197f1a6a40e48e349069fae995a4",
+      "preimage": "b14d85d089b6c87bb2fcf0f55c53c3ac0d21b785",
+      "donor_preimage": "a3ced1c2636756f8e9a65f8e7fe6cc1b377a54e3",
+      "donor_report": "a4c98a4001a97a2f01a177279c9780fe4b10ede2",
+      "lane": "enrichment-owned-batch-plan"
+    },
+    "tests/integration/test_enriched_embedding_plan_rows_composition.py": {
+      "path": "tests/integration/test_enriched_embedding_plan_rows_composition.py",
+      "blob": "c15bf7bb689eee3d0e3a89ae382e5f3a3928a044",
+      "bytes": 7055,
+      "sha256": "e27fa32c162c7691d4ba026456e29d4e7074c24523606955cae8ef101490f9a1",
+      "preimage": "ABSENT",
+      "donor_preimage": "ABSENT",
+      "donor_report": "378f989d3de63d36a77fb178888ea7b8157bcbc2",
+      "lane": "enrichment-counted-plan-rows"
+    },
+    "src/slaif_raggedized_helper/enriched_embedding_batch_plan.py": {
+      "path": "src/slaif_raggedized_helper/enriched_embedding_batch_plan.py",
+      "blob": "ca9d66047295ee7e242b962eb08405aa8ec40bfd",
+      "bytes": 13167,
+      "sha256": "eb40b6ca391a6013087a175b45ab984b9e2fc3ca1f95c5cf476f248292718186",
+      "preimage": "ABSENT",
+      "donor_preimage": "ABSENT",
+      "donor_report": "a4c98a4001a97a2f01a177279c9780fe4b10ede2",
+      "lane": "enrichment-owned-batch-plan"
+    },
+    "tests/integration/test_owned_enriched_embedding_batch_plan_composition.py": {
+      "path": "tests/integration/test_owned_enriched_embedding_batch_plan_composition.py",
+      "blob": "9e56c8113c82d6b303bf21d913c50dfb11863853",
+      "bytes": 23905,
+      "sha256": "0f9b2f58a9951c59fe92451b2e7ed9590eb5a3bbc395bd49da9e755275a984d5",
+      "preimage": "ABSENT",
+      "donor_preimage": "ABSENT",
+      "donor_report": "a4c98a4001a97a2f01a177279c9780fe4b10ede2",
+      "lane": "enrichment-owned-batch-plan"
+    },
+    "src/slaif_raggedized_helper/raw_snapshot_lexical.py": {
+      "path": "src/slaif_raggedized_helper/raw_snapshot_lexical.py",
+      "blob": "7ef387c4bc6b25174a83b9e909b6f6336d4f79d6",
+      "bytes": 12983,
+      "sha256": "b837eda9fcb038ce952c7b69baa087dcc40be8c274ee3cb55b2fbe257b5e1b5e",
+      "preimage": "25d7bbaccb42d12ead8cd332688618bb9ddd6156",
+      "donor_preimage": "25d7bbaccb42d12ead8cd332688618bb9ddd6156",
+      "donor_report": "e4e93cc0841e86d97ce5662652b4861da8e62c4f",
+      "lane": "enrichment-lexical-bound-partition"
+    },
+    "tests/unit/test_enriched_lexical_bound_partition.py": {
+      "path": "tests/unit/test_enriched_lexical_bound_partition.py",
+      "blob": "14a235b2347cc06a5efb5e1722b3ba09aaff867b",
+      "bytes": 7268,
+      "sha256": "c32d30b9b7eb32c23bfa3a7c836bb6127e577caf6dd8e86b682a1cc062b27a7b",
+      "preimage": "ABSENT",
+      "donor_preimage": "ABSENT",
+      "donor_report": "e4e93cc0841e86d97ce5662652b4861da8e62c4f",
+      "lane": "enrichment-lexical-bound-partition"
+    },
+    "src/slaif_raggedized_helper/raw_snapshot_rows.py": {
+      "path": "src/slaif_raggedized_helper/raw_snapshot_rows.py",
+      "blob": "5b118bd24396ebc74dae3761b2da5909841c3e5b",
+      "bytes": 10142,
+      "sha256": "b410e9bb2a4edf1f815aee5e53480567f37e16b9889e6d6132e1145a3067eaf6",
+      "preimage": "2c7658ee5d48f95c5330eae20b66548600551e2c",
+      "donor_preimage": "2c7658ee5d48f95c5330eae20b66548600551e2c",
+      "donor_report": "3fc1d42f9a4ed46a3ff6bce829570f13fb255704",
+      "lane": "enrichment-row-map-wire"
+    },
+    "tests/unit/test_enriched_row_map_wire.py": {
+      "path": "tests/unit/test_enriched_row_map_wire.py",
+      "blob": "9ee1e90f25899a30e07954836e50b096c1470139",
+      "bytes": 8908,
+      "sha256": "1cee5c4c2d8e5185de70d531b2b9d95717110aa67018c6c16716e3c591c87d4f",
+      "preimage": "ABSENT",
+      "donor_preimage": "ABSENT",
+      "donor_report": "3fc1d42f9a4ed46a3ff6bce829570f13fb255704",
+      "lane": "enrichment-row-map-wire"
+    },
+    "src/slaif_raggedized_helper/enriched_snapshot_source_rows.py": {
+      "path": "src/slaif_raggedized_helper/enriched_snapshot_source_rows.py",
+      "blob": "cd3cbeae4edcf53d54cc8949e07b2f659fc862bf",
+      "bytes": 16493,
+      "sha256": "f235bdcb9034b9c92fa4990b8162739d490b6909f8a21bb918b1a4d708b2ed73",
+      "preimage": "ABSENT",
+      "donor_preimage": "ABSENT",
+      "donor_report": "19e6e6e7832e94667af8a148ebfe5f5a1fbc5a72",
+      "lane": "enrichment-owned-stored-row"
+    },
+    "tests/integration/test_enriched_snapshot_source_rows_composition.py": {
+      "path": "tests/integration/test_enriched_snapshot_source_rows_composition.py",
+      "blob": "5fa138f89c704e371ace265e9ab4e28d81715c05",
+      "bytes": 30339,
+      "sha256": "5cd85dc8de5c83a29f1b2f893b82f65e7f30780503189ed581886dd5cd280db2",
+      "preimage": "ABSENT",
+      "donor_preimage": "ABSENT",
+      "donor_report": "19e6e6e7832e94667af8a148ebfe5f5a1fbc5a72",
+      "lane": "enrichment-owned-stored-row"
+    }
+  },
+  "donors": [
+    {
+      "lane": "enrichment-owned-text-reopen",
+      "report": "9d5838d860615677746222eaba793ebfadbe1771",
+      "implementation": "0ed67a06002921fc4e040fdd9ee4a20364df0d0c",
+      "effective_base": "38d8c9cf50287313e6071109f338aacf95ca1cc3",
+      "preparation_heads": [],
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-enrichment-owned-text-reopen-local-resolution.json",
+        "bytes": 2281,
+        "sha256": "74b13f99aa5ac420f64fd18e115871c14e777b7cba113753892591a1f2f0c1fe"
+      },
+      "receipt": {
+        "path": "parallel/enrichment-owned-text-reopen/response-consumed.json",
+        "bytes": 771,
+        "sha256": "db85023bcebcd5c5271a668142e3d50ca244d59123b965ffac280e486b58fbdb"
+      }
+    },
+    {
+      "lane": "enrichment-counted-plan-rows",
+      "report": "378f989d3de63d36a77fb178888ea7b8157bcbc2",
+      "implementation": "0412726487ef06bca47d3abea49e7a24a52e7448",
+      "effective_base": "21840c9d2c627942784e687520faea8b32df25a4",
+      "preparation_heads": [
+        "21840c9d2c627942784e687520faea8b32df25a4"
+      ],
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-enrichment-counted-plan-rows-local-resolution.json",
+        "bytes": 2182,
+        "sha256": "c3e4b4882464bcf6af94bfe5a609c9071338bb8caf9c53af9b8c413638375119"
+      },
+      "receipt": {
+        "path": "parallel/enrichment-counted-plan-rows/response-consumed.json",
+        "bytes": 720,
+        "sha256": "80a3885575ab50986fab67fd5f84affc5f6640826947743146c9c3da7abb4cc6"
+      }
+    },
+    {
+      "lane": "enrichment-owned-batch-plan",
+      "report": "a4c98a4001a97a2f01a177279c9780fe4b10ede2",
+      "implementation": "fd15bf785b3a14bd2ee45ae285c566b75a081db4",
+      "effective_base": "624f905e9799c3e9f787f01a08cf33434084f8e9",
+      "preparation_heads": [
+        "624f905e9799c3e9f787f01a08cf33434084f8e9"
+      ],
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-enrichment-owned-batch-plan-local-resolution.json",
+        "bytes": 2494,
+        "sha256": "3a0f394b155dfdede97a3e3ec08138ea514e315a2a2331cabea477bf9b3bb3ad"
+      },
+      "receipt": {
+        "path": "parallel/enrichment-owned-batch-plan/response-consumed.json",
+        "bytes": 792,
+        "sha256": "419b28a327fba09a4713ee9a82956b7586fb41bcbedb0b11170933cac2126faa"
+      }
+    },
+    {
+      "lane": "enrichment-lexical-bound-partition",
+      "report": "e4e93cc0841e86d97ce5662652b4861da8e62c4f",
+      "implementation": "cdcc306db748d9bb06d168c4c5e009def073ecc8",
+      "effective_base": "9d5838d860615677746222eaba793ebfadbe1771",
+      "preparation_heads": [],
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-enrichment-lexical-bound-partition-local-resolution.json",
+        "bytes": 2183,
+        "sha256": "9b76c2ff47e656b3b3283ae730980f150659bd139e70db0344d96126d743bcdc"
+      },
+      "receipt": {
+        "path": "parallel/enrichment-lexical-bound-partition/response-consumed.json",
+        "bytes": 723,
+        "sha256": "17c24088f5498d68a5b42ad06b8524fc73a712c64c55dab4f7c267c0b4933daf"
+      }
+    },
+    {
+      "lane": "enrichment-row-map-wire",
+      "report": "3fc1d42f9a4ed46a3ff6bce829570f13fb255704",
+      "implementation": "d9e63f7e4289b9def4e458e1122cbc85bfa6c311",
+      "effective_base": "e4e93cc0841e86d97ce5662652b4861da8e62c4f",
+      "preparation_heads": [],
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-enrichment-row-map-wire-local-resolution.json",
+        "bytes": 2306,
+        "sha256": "d365af1fbfe4f486ffc76c358446afbf4271d5a4a800f55eb14486bd884eb123"
+      },
+      "receipt": {
+        "path": "parallel/enrichment-row-map-wire/response-consumed.json",
+        "bytes": 676,
+        "sha256": "9842b233d42325680a1ea81036f75b61cea52e5500afd596b511ec9aeac84849"
+      }
+    },
+    {
+      "lane": "enrichment-owned-stored-row",
+      "report": "19e6e6e7832e94667af8a148ebfe5f5a1fbc5a72",
+      "implementation": "a3f5bfde52a97f6f8579a96815ee38e9594de3f8",
+      "effective_base": "9d5838d860615677746222eaba793ebfadbe1771",
+      "preparation_heads": [],
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-enrichment-owned-stored-row-local-resolution.json",
+        "bytes": 2081,
+        "sha256": "dd5c824d71ee9e7196c0ce15d6406a4165c46177afa043cb348e8bb403373f05"
+      },
+      "receipt": {
+        "path": "parallel/enrichment-owned-stored-row/response-consumed.json",
+        "bytes": 727,
+        "sha256": "883630f05bfa87575ad7d399291bb753ecb2c5edea71f394ce9900c05365afe9"
+      }
+    }
+  ],
+  "focus_count": 105,
+  "focus_tests": [
+    "tests/integration/test_enriched_embedding_plan_rows_composition.py",
+    "tests/integration/test_enriched_retrieval_composition.py",
+    "tests/integration/test_enriched_snapshot_source_rows_composition.py",
+    "tests/integration/test_owned_enriched_embedding_batch_plan_composition.py",
+    "tests/unit/test_enriched_lexical_bound_partition.py",
+    "tests/unit/test_enriched_row_map_wire.py",
+    "tests/unit/test_embedding_batch_plan.py",
+    "tests/unit/test_raw_snapshot_rows.py",
+    "tests/unit/test_raw_snapshot_lexical.py"
+  ],
+  "node_inventories": {
+    "A": {
+      "count": 1611,
+      "sha256": "9eab71b7f0f7a4cce8fce5d6d0d6d1bd74005b4cfa4c344765766eb2249904e5"
+    },
+    "B": {
+      "count": 2061,
+      "sha256": "56cd3fd02e358550e5b7c8994a0c18057ce61c08cf621e875a7f618188dc1f67"
+    },
+    "integration": {
+      "count": 1229,
+      "sha256": "b30cf45e08ac2040f0e834b5176d9d96aa5d2fdd5232cfd5def86060565ea2d3"
+    }
+  },
+  "added_unit_a": [
+    "tests/unit/test_enriched_lexical_bound_partition.py::test_variant_versioned_private_boundary",
+    "tests/unit/test_enriched_lexical_bound_partition.py::test_enriched_payload_pure_control",
+    "tests/unit/test_enriched_lexical_bound_partition.py::test_enriched_payload_fixed_refusals",
+    "tests/unit/test_enriched_row_map_wire.py::test_enriched_parse_identity_and_subset_binding",
+    "tests/unit/test_enriched_row_map_wire.py::test_raw_byte_and_subset_parity",
+    "tests/unit/test_enriched_row_map_wire.py::test_cross_kind_refusals",
+    "tests/unit/test_enriched_row_map_wire.py::test_enriched_structural_refusals[<lambda>0]",
+    "tests/unit/test_enriched_row_map_wire.py::test_enriched_structural_refusals[<lambda>1]",
+    "tests/unit/test_enriched_row_map_wire.py::test_enriched_structural_refusals[<lambda>2]",
+    "tests/unit/test_enriched_row_map_wire.py::test_enriched_structural_refusals[<lambda>3]",
+    "tests/unit/test_enriched_row_map_wire.py::test_enriched_structural_refusals[<lambda>4]",
+    "tests/unit/test_enriched_row_map_wire.py::test_enriched_structural_refusals[<lambda>5]",
+    "tests/unit/test_enriched_row_map_wire.py::test_enriched_structural_refusals[<lambda>6]",
+    "tests/unit/test_enriched_row_map_wire.py::test_enriched_structural_refusals[<lambda>7]",
+    "tests/unit/test_enriched_row_map_wire.py::test_enriched_structural_refusals[<lambda>8]",
+    "tests/unit/test_enriched_row_map_wire.py::test_enriched_structural_refusals[<lambda>9]",
+    "tests/unit/test_enriched_row_map_wire.py::test_enriched_structural_refusals[<lambda>10]",
+    "tests/unit/test_enriched_row_map_wire.py::test_enriched_structural_refusals[<lambda>11]",
+    "tests/unit/test_enriched_row_map_wire.py::test_enriched_structural_refusals[<lambda>12]",
+    "tests/unit/test_enriched_row_map_wire.py::test_enriched_structural_refusals[<lambda>13]",
+    "tests/unit/test_enriched_row_map_wire.py::test_enriched_structural_refusals[<lambda>14]",
+    "tests/unit/test_enriched_row_map_wire.py::test_enriched_structural_refusals[<lambda>15]",
+    "tests/unit/test_enriched_row_map_wire.py::test_enriched_structural_refusals[<lambda>16]",
+    "tests/unit/test_enriched_row_map_wire.py::test_enriched_structural_refusals[<lambda>17]",
+    "tests/unit/test_enriched_row_map_wire.py::test_enriched_structural_refusals[<lambda>18]",
+    "tests/unit/test_enriched_row_map_wire.py::test_enriched_caps_and_wire_refusals",
+    "tests/unit/test_enriched_row_map_wire.py::test_fresh_recheck_and_subset_identity",
+    "tests/unit/test_enriched_row_map_wire.py::test_enriched_carriers_are_frozen"
+  ],
+  "added_unit_b": [],
+  "added_integration": [
+    "tests/integration/test_enriched_embedding_plan_rows_composition.py::test_counted_enriched_row_projects_and_raw_plan_stays_byte_identical",
+    "tests/integration/test_enriched_embedding_plan_rows_composition.py::test_expected_identity_and_receipt_mismatches_refuse",
+    "tests/integration/test_enriched_retrieval_composition.py::test_owned_enriched_text_reopen_parity_with_counted_representation",
+    "tests/integration/test_enriched_retrieval_composition.py::test_owned_enriched_text_owner_refusals_before_render_evidence",
+    "tests/integration/test_enriched_snapshot_source_rows_composition.py::test_owned_enriched_stored_row_positive",
+    "tests/integration/test_enriched_snapshot_source_rows_composition.py::test_expected_row_mismatches_refuse",
+    "tests/integration/test_enriched_snapshot_source_rows_composition.py::test_vector_position_mismatch_refuses",
+    "tests/integration/test_enriched_snapshot_source_rows_composition.py::test_annotation_mismatch_refusals",
+    "tests/integration/test_enriched_snapshot_source_rows_composition.py::test_reader_gate_and_boundary_refusals",
+    "tests/integration/test_enriched_snapshot_source_rows_composition.py::test_entry_spawns_no_worker_and_publishes_nothing",
+    "tests/integration/test_owned_enriched_embedding_batch_plan_composition.py::test_owned_enriched_plan_composition",
+    "tests/integration/test_owned_enriched_embedding_batch_plan_composition.py::test_owned_enriched_plan_refuses_mismatched_owner_and_stale_or_rejected",
+    "tests/integration/test_owned_enriched_embedding_batch_plan_composition.py::test_owned_enriched_plan_refuses_total_limit"
+  ],
+  "evidence": {
+    "path": "audit/contextualization-order-preparation/Root-011-c-final-receiving-preview.json",
+    "bytes": 10532,
+    "sha256": "f32c606b71791395eb492a2fb7889c52714a18d1156050be40634deffde51660"
+  }
+}

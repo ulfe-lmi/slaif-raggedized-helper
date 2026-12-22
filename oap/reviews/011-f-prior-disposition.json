@@ -1,0 +1,88 @@
+{
+  "at": "2026-12-22T03:40:19.240448+00:00",
+  "identifier": "011-e",
+  "pr": 13,
+  "implementation": "8bf67958cbc0f013225a4ef217d598ab5779d4f2",
+  "report": "18354533a97d0a27ee31b7d450251e850093267f",
+  "main": "89a62ba6ad2991803b1862270bcf09ac6dc6c1a3",
+  "last_qualified": "b5773a35289888f84dcd8852f6be13f0d5a100f4",
+  "decision": "FAILED_REQUIRED_PRODUCT_CHECKS_CORRECT_WITHIN_011",
+  "cause": "The original raw current-source refusal and coherent structural bind execute successfully. A test-only whole-module occurrence assertion sees both raw and newly introduced enriched checks and stops before the raw causal control.",
+  "review_gap": "The exact focused archive coverage omitted the raw membership integration file, which carries the old occurrence assumption.",
+  "required_checks": [
+    {
+      "id": 157321347731,
+      "name": "Product tests (Python 3.12)",
+      "conclusion": "failure",
+      "started_at": "2026-12-22T03:09:22Z",
+      "completed_at": "2026-12-22T03:35:22Z"
+    },
+    {
+      "id": 157321347986,
+      "name": "OAP tests (Python 3.13)",
+      "conclusion": "success",
+      "started_at": "2026-12-22T03:09:22Z",
+      "completed_at": "2026-12-22T03:10:24Z"
+    },
+    {
+      "id": 157321348027,
+      "name": "OAP tests (Python 3.12)",
+      "conclusion": "success",
+      "started_at": "2026-12-22T03:09:21Z",
+      "completed_at": "2026-12-22T03:10:23Z"
+    },
+    {
+      "id": 157321348105,
+      "name": "OAP tests (Python 3.14)",
+      "conclusion": "success",
+      "started_at": "2026-12-22T03:09:22Z",
+      "completed_at": "2026-12-22T03:10:31Z"
+    },
+    {
+      "id": 157321348248,
+      "name": "Product tests (Python 3.14)",
+      "conclusion": "failure",
+      "started_at": "2026-12-22T03:09:36Z",
+      "completed_at": "2026-12-22T03:30:26Z"
+    }
+  ],
+  "hosted_run": 50960461609,
+  "attempt": 1,
+  "case": "tests/integration/test_raw_snapshot_membership_composition.py::test_actual_fresh_correspondence_control",
+  "correction": "011-f",
+  "evidence": [
+    {
+      "path": "audit/contextualization-order-preparation/hosted-50960461609/run-terminal.json",
+      "bytes": 14922,
+      "sha256": "857882953065665765ffbe7cb68cd629ca061c367bf28e67dc0e9376b459ec07"
+    },
+    {
+      "path": "audit/contextualization-order-preparation/hosted-50960461609/jobs-terminal.json",
+      "bytes": 18058,
+      "sha256": "de7c27e271b10295a4264e4f81ea15f61d470e198368ef492d163d9b57437ee0"
+    },
+    {
+      "path": "audit/contextualization-order-preparation/hosted-50960461609/product-312-job-157321347731-attempt-1-failure.log",
+      "bytes": 15436,
+      "sha256": "f0080422be0df860e13bf6693e1d79e950e3e6f0c6a56f46f474216023b2ad13"
+    },
+    {
+      "path": "audit/contextualization-order-preparation/hosted-50960461609/product-314-job-157321348248-attempt-1-failure.log",
+      "bytes": 739833,
+      "sha256": "795e7154990f0004242ccd7215890083a83e0f4c628c268a9d27430bbc8a1f3d"
+    },
+    {
+      "path": "audit/contextualization-order-preparation/Root-011-e-raw-membership-b5773a35289888f84dcd8852f6be13f0d5a100f4.log",
+      "bytes": 208,
+      "sha256": "d10f62cdb68736dea61898a92831130fc79dad25d1c1abfda92d159f089e4ec6"
+    },
+    {
+      "path": "audit/contextualization-order-preparation/Root-011-e-raw-membership-8bf67958cbc0f013225a4ef217d598ab5779d4f2.log",
+      "bytes": 2497,
+      "sha256": "6a4d1527f0474a2ff43f76a708ca4a7a8838c4bea4b309cef7c0c7092a458ad7"
+    }
+  ],
+  "scope": "No acceptance or merge. Preserve the existing raw control and exact independently verified component transfers.",
+  "dha": "NONE",
+  "baseline": "NOT_RUN"
+}

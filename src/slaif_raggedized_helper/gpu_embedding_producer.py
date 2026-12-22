@@ -471,7 +471,7 @@ class Result:
     reused: bool
 
 
-def produce(
+def _produce_lifecycle(
     original_store,
     bundle_metadata_bytes,
     bundle_members,
@@ -488,19 +488,19 @@ def produce(
     journal_root,
     authorization_provider,
     *,
-    purpose="prepare",
-    representation_policy=None,
-    batch_policy=None,
+    preflight,
+    rebuild,
 ):
-    """Produce one batch or verify a complete batch with current authorization."""
-    from . import derived_store, embedding_batch_plan as source, embedding_job_journal as journal
-    from . import gpu_embedding_plan as plan, gpu_embedding_worker as parent
+    """The shared one-batch GPU lifecycle: preparation, pre-model,
+    pre-encode, pre-publish, completion and reuse checks over the actual
+    durable typed journal, dispatch, publication and cleanup.  The entry
+    supplies its own source preflight and exact plan rebuild; the raw and
+    enriched entries share everything from the launch snapshot on."""
+    from . import embedding_job_journal as journal
+    from . import gpu_embedding_worker as parent
     from . import gpu_worker_launch as launch
     from . import isolated_cpu_embedding, isolated_gpu_embedding as bridge
-    from . import retrieval_representation
 
-    if type(store) is not derived_store.Store or not callable(authorization_provider):
-        raise ProducerRefused()
     handle = prep = capture = session = worker = attempt = None
     entered = dispatch = False
     owner = None
@@ -509,43 +509,8 @@ def produce(
             raise ValueError
         if isolated_cpu_embedding._path(journal_root) == "/":
             raise ValueError
-        policy = (
-            retrieval_representation.Policy()
-            if representation_policy is None
-            else representation_policy
-        )
-        bp = retrieval_representation.BatchPolicy() if batch_policy is None else batch_policy
-        source._preflight(
-            original_store,
-            bundle_metadata_bytes,
-            bundle_members,
-            chunk_ids,
-            manifest_bytes,
-            artifact_root,
-            embedding_definition,
-            tokenizer_definition,
-            expected_inventory_id,
-            runtime,
-            purpose,
-            policy,
-            bp,
-        )
+        preflight()
         snapshot = _launch_snapshot(launch_inputs, reservation)
-        source_args = (
-            original_store,
-            bundle_metadata_bytes,
-            bundle_members,
-            chunk_ids,
-            manifest_bytes,
-            artifact_root,
-            embedding_definition,
-            tokenizer_definition,
-            expected_inventory_id,
-            runtime,
-        )
-        kwargs = dict(
-            purpose=purpose, representation_policy=representation_policy, batch_policy=batch_policy
-        )
 
         def prepare(actual_capture):
             return _prepare(
@@ -560,14 +525,14 @@ def produce(
                 actual_capture,
             )
 
-        def rebuild(candidate):
+        def rebuild_checked(candidate):
             if _launch_snapshot(launch_inputs, reservation) != snapshot:
                 raise ValueError
-            return plan.build(*source_args, candidate, **kwargs)
+            return rebuild(candidate)
 
         capture = launch.PreparationOwner()
         prep = prepare(capture)
-        planned = rebuild(prep)
+        planned = rebuild_checked(prep)
         obj = json.loads(planned.plan_bytes)
         epoch = _authorize(authorization_provider, planned.plan_bytes, "before_model")
         handle = journal.Journal(journal_root).own(planned.plan_bytes)
@@ -576,7 +541,7 @@ def produce(
         envelope, revision = handle.read()
         current = envelope["events"][-1]["state"]
         if current["status"] == "COMPLETE":
-            fresh = rebuild(prep)
+            fresh = rebuild_checked(prep)
             if fresh != planned:
                 raise ValueError
             metadata = _reuse_metadata(store, current["output"]["ref"], obj)
@@ -609,7 +574,7 @@ def produce(
             session = bridge.GPUTextEmbeddingSession.__new__(bridge.GPUTextEmbeddingSession)
             bridge.GPUTextEmbeddingSession.__init__(session, worker, runtime)
             _observe(session, planned, embedding_definition)
-            fresh = rebuild(prep)
+            fresh = rebuild_checked(prep)
             if fresh != planned:
                 raise ValueError
             _authorize(authorization_provider, fresh.plan_bytes, "before_encode", epoch)
@@ -628,14 +593,14 @@ def produce(
                 )
             capture = launch.PreparationOwner()
             prep = prepare(capture)
-            fresh = rebuild(prep)
+            fresh = rebuild_checked(prep)
             if fresh != planned:
                 raise ValueError
             _authorize(authorization_provider, fresh.plan_bytes, "before_publish", epoch)
             metadata = _metadata(obj, vector)
             identifier = batch.publish(store, metadata, vector.container)
             batch.load(store, identifier, metadata)
-            fresh = rebuild(prep)
+            fresh = rebuild_checked(prep)
             if fresh != planned:
                 raise ValueError
             _authorize(authorization_provider, fresh.plan_bytes, "before_complete", epoch)
@@ -718,3 +683,276 @@ def produce(
                     refusal = ProducerRefused(owner=owner)
                     _attach_owner(refusal, owner)
                     raise refusal from None
+
+
+def produce(
+    original_store,
+    bundle_metadata_bytes,
+    bundle_members,
+    chunk_ids,
+    manifest_bytes,
+    artifact_root,
+    embedding_definition,
+    tokenizer_definition,
+    expected_inventory_id,
+    runtime,
+    launch_inputs,
+    reservation,
+    store,
+    journal_root,
+    authorization_provider,
+    *,
+    purpose="prepare",
+    representation_policy=None,
+    batch_policy=None,
+):
+    """Produce one batch or verify a complete batch with current authorization."""
+    from . import derived_store, embedding_batch_plan as source, gpu_embedding_plan as plan
+    from . import retrieval_representation
+
+    if type(store) is not derived_store.Store or not callable(authorization_provider):
+        raise ProducerRefused()
+    policy = (
+        retrieval_representation.Policy()
+        if representation_policy is None
+        else representation_policy
+    )
+    bp = retrieval_representation.BatchPolicy() if batch_policy is None else batch_policy
+    source_args = (
+        original_store,
+        bundle_metadata_bytes,
+        bundle_members,
+        chunk_ids,
+        manifest_bytes,
+        artifact_root,
+        embedding_definition,
+        tokenizer_definition,
+        expected_inventory_id,
+        runtime,
+    )
+    kwargs = dict(
+        purpose=purpose, representation_policy=representation_policy, batch_policy=batch_policy
+    )
+
+    def preflight():
+        source._preflight(*source_args, purpose, policy, bp)
+
+    def rebuild(candidate):
+        return plan.build(*source_args, candidate, **kwargs)
+
+    return _produce_lifecycle(
+        *source_args,
+        launch_inputs,
+        reservation,
+        store,
+        journal_root,
+        authorization_provider,
+        preflight=preflight,
+        rebuild=rebuild,
+    )
+
+
+def _produce_enriched(
+    original_store,
+    bundle_metadata_bytes,
+    bundle_members,
+    chunk_ids,
+    manifest_bytes,
+    artifact_root,
+    embedding_definition,
+    tokenizer_definition,
+    expected_inventory_id,
+    runtime,
+    launch_inputs,
+    reservation,
+    store,
+    journal_root,
+    authorization_provider,
+    *,
+    requests,
+    purpose="prepare",
+    enriched_policy=None,
+    batch_policy=None,
+):
+    """Produce one owner-admitted enriched batch or verify a complete
+    batch with current authorization (private internal seam).
+
+    The source authority is the actual fresh owned source planner through
+    the fixed gpu_embedding_plan._build_enriched and its source preflight
+    (the bounded source declaration, the exact request tuple and the
+    selected-count limits); no caller-supplied plan, text, adapter, fake
+    owner or injectable plan builder supplies authority.  The lifecycle,
+    authorization boundaries, journal, dispatch, publication, reuse and
+    cleanup are the shared raw producer's."""
+    from . import derived_store, enriched_embedding_batch_plan as source
+    from . import gpu_embedding_plan as plan
+    from . import retrieval_representation
+
+    if type(store) is not derived_store.Store or not callable(authorization_provider):
+        raise ProducerRefused()
+    enriched = (
+        retrieval_representation.EnrichedPolicy() if enriched_policy is None else enriched_policy
+    )
+    bp = retrieval_representation.BatchPolicy() if batch_policy is None else batch_policy
+    source_args = (
+        original_store,
+        bundle_metadata_bytes,
+        bundle_members,
+        chunk_ids,
+        manifest_bytes,
+        artifact_root,
+        embedding_definition,
+        tokenizer_definition,
+        expected_inventory_id,
+        runtime,
+    )
+    kwargs = dict(purpose=purpose, enriched_policy=enriched_policy, batch_policy=batch_policy)
+
+    def preflight():
+        source._preflight_enriched(*source_args, purpose, enriched, bp, requests)
+
+    def rebuild(candidate):
+        return plan._build_enriched(*source_args, candidate, **kwargs, requests=requests)
+
+    return _produce_lifecycle(
+        *source_args,
+        launch_inputs,
+        reservation,
+        store,
+        journal_root,
+        authorization_provider,
+        preflight=preflight,
+        rebuild=rebuild,
+    )
+
+
+def _produce_enriched_overflow(
+    original_store,
+    bundle_metadata_bytes,
+    bundle_members,
+    chunk_ids,
+    manifest_bytes,
+    artifact_root,
+    embedding_definition,
+    tokenizer_definition,
+    expected_inventory_id,
+    runtime,
+    launch_inputs,
+    reservation,
+    store,
+    journal_root,
+    authorization_provider,
+    *,
+    requests,
+    generator,
+    purpose="prepare",
+    enriched_policy=None,
+    batch_policy=None,
+):
+    """Produce one enriched batch through bounded overflow recovery
+    (private internal seam).
+
+    The fixed private preparation composes the existing bounded source
+    preflight and the original-backed bundle/ordered chunk binding with
+    the actual bounded recovery route
+    (``enriched_overflow_recovery._owned_enriched_overflow_recovery_owner_request``):
+    the exact trusted owner declarations are established before any
+    annotation work, each selected owner is resolved across preparation
+    at most once per individual chunk, the ordinary fit retains the same
+    declaration, and a successful replacement changes only its admitted
+    plan and builder.  No detached owner result, rendered text, plan or
+    callback supplies source or batch authority: the normal fixed
+    producer then consumes those exact selected requests through its own
+    existing independent owner/plan rebuilds and current-policy checks
+    at every established boundary, including reuse, where a rebuild only
+    reopens the selected owners and never regenerates or replaces
+    annotations.  Annotation preparation (the recovery route's bounded
+    dispatch, when one is selected) and the embedding work keep distinct
+    lifetimes; the producer's launch, dispatch, publication, reuse,
+    reservation and cleanup are the shared raw producer's.  The typed
+    over-budget refusal retained by the recovery route, and the
+    established stale, unavailable and mismatched refusals, surface
+    before the producer lifecycle begins or at its own boundaries, so no
+    batch is returned.  An invalid embedding journal root is refused at
+    the seam by the existing journal root admission before any source
+    preflight, preparation or annotation work; the shared lifecycle keeps
+    the identical check at the same boundary.
+    """
+    from . import derived_store, enriched_embedding_batch_plan as source
+    from . import enriched_overflow_recovery as recovery
+    from . import ingestion_bundle
+    from . import isolated_cpu_embedding
+    from . import retrieval_representation
+
+    if type(store) is not derived_store.Store or not callable(authorization_provider):
+        raise ProducerRefused()
+    # The existing journal root admission at the seam boundary: the
+    # shared lifecycle keeps the identical check at the same place, so
+    # an invalid root is refused before any source preflight,
+    # preparation or annotation work.
+    try:
+        invalid_journal_root = isolated_cpu_embedding._path(journal_root) == "/"
+    except ValueError:
+        invalid_journal_root = True
+    if invalid_journal_root:
+        raise ProducerRefused()
+    enriched = (
+        retrieval_representation.EnrichedPolicy() if enriched_policy is None else enriched_policy
+    )
+    bp = retrieval_representation.BatchPolicy() if batch_policy is None else batch_policy
+    # The existing bounded source preflight and the original-backed
+    # bundle/ordered chunk binding establish the exact trusted owner
+    # declarations before any annotation work.
+    source._preflight_enriched(
+        original_store,
+        bundle_metadata_bytes,
+        bundle_members,
+        chunk_ids,
+        manifest_bytes,
+        artifact_root,
+        embedding_definition,
+        tokenizer_definition,
+        expected_inventory_id,
+        runtime,
+        purpose,
+        enriched,
+        bp,
+        requests,
+    )
+    validated = ingestion_bundle.validate(original_store, bundle_metadata_bytes, bundle_members)
+    for index, request in enumerate(requests):
+        source._bind_request(request, index, chunk_ids, validated)
+    # The actual bounded recovery route resolves each selected owner
+    # across preparation at most once per individual chunk: the ordinary
+    # fit retains the same declaration, and a successful replacement
+    # changes only its admitted plan and builder.
+    selected = tuple(
+        recovery._owned_enriched_overflow_recovery_owner_request(
+            request, generator, tokenizer_definition, runtime, enriched
+        )
+        for request in requests
+    )
+    # The normal fixed producer consumes those exact selected requests:
+    # its existing independent owner/plan rebuilds and current-policy
+    # checks apply at every established boundary, including reuse.
+    return _produce_enriched(
+        original_store,
+        bundle_metadata_bytes,
+        bundle_members,
+        chunk_ids,
+        manifest_bytes,
+        artifact_root,
+        embedding_definition,
+        tokenizer_definition,
+        expected_inventory_id,
+        runtime,
+        launch_inputs,
+        reservation,
+        store,
+        journal_root,
+        authorization_provider,
+        requests=selected,
+        purpose=purpose,
+        enriched_policy=enriched,
+        batch_policy=bp,
+    )

@@ -1,0 +1,156 @@
+{
+  "identifier": "011-f",
+  "base": "18354533a97d0a27ee31b7d450251e850093267f",
+  "objects": {
+    "src/slaif_raggedized_helper/raw_snapshot_row_builder.py": {
+      "path": "src/slaif_raggedized_helper/raw_snapshot_row_builder.py",
+      "blob": "68ed20e79639e45b3cb305f3afd4365a7dd34c7b",
+      "bytes": 14158,
+      "sha256": "112612799d360ef8c2ee5c44ae355a036ac4d32387cffa6c3515d9852a8c92e9",
+      "preimage": "c471bef554ad3a1dbe187aee78a476fe4a5da582",
+      "donor_preimage": "c471bef554ad3a1dbe187aee78a476fe4a5da582",
+      "donor_report": "6fc15872fdf24eb746044c482439ca1590a3ff1b",
+      "lane": "enrichment-stored-row-map"
+    },
+    "tests/integration/test_enriched_stored_row_map_composition.py": {
+      "path": "tests/integration/test_enriched_stored_row_map_composition.py",
+      "blob": "994b8f63485d26c68e6412296abfbe9e7feca8e5",
+      "bytes": 18502,
+      "sha256": "fd5da9ef23b77d7d07d5884782941f3fa8eaaeab90437a55e291bf3da0a7fc1d",
+      "preimage": "ABSENT",
+      "donor_preimage": "ABSENT",
+      "donor_report": "6fc15872fdf24eb746044c482439ca1590a3ff1b",
+      "lane": "enrichment-stored-row-map"
+    },
+    "src/slaif_raggedized_helper/retrieval_representation.py": {
+      "path": "src/slaif_raggedized_helper/retrieval_representation.py",
+      "blob": "4f8c530bcbdfc1f4cb7a854474d271314e89be7c",
+      "bytes": 23269,
+      "sha256": "5bc5d6370a17c23a51e76519fabc259d368f2c7503735c6a51f7c0450bb2994a",
+      "preimage": "0511fd895d7b7d1d6277392a56b26de5a5fe2f76",
+      "donor_preimage": "0511fd895d7b7d1d6277392a56b26de5a5fe2f76",
+      "donor_report": "2ad750f949a1d23629d88f8e31d693e64d8c3b56",
+      "lane": "enrichment-token-overflow"
+    },
+    "tests/unit/test_enriched_retrieval_representation.py": {
+      "path": "tests/unit/test_enriched_retrieval_representation.py",
+      "blob": "0dc47d89d12e60f7df0d2b740cbb3d463841859e",
+      "bytes": 28295,
+      "sha256": "8f6972e6d9c119d69c6b0b0b09509c007002b8cf121ffd93038b334b2cd2e43a",
+      "preimage": "6738d645e5dd23ea69e97d331f710ca731f2ef5c",
+      "donor_preimage": "6738d645e5dd23ea69e97d331f710ca731f2ef5c",
+      "donor_report": "2ad750f949a1d23629d88f8e31d693e64d8c3b56",
+      "lane": "enrichment-token-overflow"
+    },
+    "tests/integration/test_enriched_retrieval_composition.py": {
+      "path": "tests/integration/test_enriched_retrieval_composition.py",
+      "blob": "17c4d5447def162f8c0c5ffc21893ff1ae3f965f",
+      "bytes": 50966,
+      "sha256": "3ddab482cf08499163694aed7445d9b2ab3e5ee1bc18f5fd3dca8fafd6598c2f",
+      "preimage": "ef9d2d9a1487fec6c983946bd766fc56609dae12",
+      "donor_preimage": "ef9d2d9a1487fec6c983946bd766fc56609dae12",
+      "donor_report": "2ad750f949a1d23629d88f8e31d693e64d8c3b56",
+      "lane": "enrichment-token-overflow"
+    },
+    "tests/integration/test_raw_snapshot_membership_composition.py": {
+      "path": "tests/integration/test_raw_snapshot_membership_composition.py",
+      "preimage": "be9b90f6890061f9a9e19b85409c38553e18e67a",
+      "preimage_sha256": "30b99997c16e8965924987560a225570bbc6d1d55cb1226d0ea3ba345fe70f8d",
+      "action": "SCOPE_RAW_CAUSAL_CONTROL_TO_FUNCTION"
+    }
+  },
+  "focus_groups": {
+    "member-causal": {
+      "count": 14,
+      "tests": [
+        "tests/integration/test_raw_snapshot_membership_composition.py",
+        "tests/integration/test_enriched_fresh_membership_composition.py"
+      ]
+    },
+    "row-map": {
+      "count": 32,
+      "tests": [
+        "tests/unit/test_raw_snapshot_row_builder.py",
+        "tests/integration/test_raw_snapshot_row_builder_composition.py",
+        "tests/integration/test_enriched_stored_row_map_composition.py"
+      ]
+    },
+    "token-budget": {
+      "count": 93,
+      "tests": [
+        "tests/unit/test_enriched_retrieval_representation.py",
+        "tests/unit/test_retrieval_representation.py",
+        "tests/integration/test_enriched_retrieval_composition.py",
+        "tests/integration/test_retrieval_representation_composition.py"
+      ]
+    }
+  },
+  "donors": [
+    {
+      "lane": "enrichment-stored-row-map",
+      "report": "6fc15872fdf24eb746044c482439ca1590a3ff1b",
+      "implementation": "0d8abf36469147e5db7bf553e180fd8e5f638765",
+      "effective_base": "b5773a35289888f84dcd8852f6be13f0d5a100f4",
+      "preparation_heads": [],
+      "resolution": "audit/contextualization-order-preparation/Root-enrichment-stored-row-map-local-resolution.json"
+    },
+    {
+      "lane": "enrichment-token-overflow",
+      "report": "2ad750f949a1d23629d88f8e31d693e64d8c3b56",
+      "implementation": "ff27977c9db4ecbe66f7af8d675ab605daec248c",
+      "effective_base": "b5773a35289888f84dcd8852f6be13f0d5a100f4",
+      "preparation_heads": [],
+      "resolution": "audit/contextualization-order-preparation/Root-enrichment-token-overflow-local-resolution.json"
+    }
+  ],
+  "node_inventories": {
+    "A": {
+      "count": 1679,
+      "sha256": "cadb26758f580938983214900e16d6b21eb2be6da1496f93883fd0241d09631d"
+    },
+    "B": {
+      "count": 2061,
+      "sha256": "56cd3fd02e358550e5b7c8994a0c18057ce61c08cf621e875a7f618188dc1f67"
+    },
+    "integration": {
+      "count": 1270,
+      "sha256": "93fce6e70dbc1e78923e27b6302e3de2e1ce857dc65cccdf99f669235163315a"
+    }
+  },
+  "evidence": {
+    "path": "audit/contextualization-order-preparation/Root-011-f-initial-receiving-preview.json",
+    "bytes": 6582,
+    "sha256": "4f41aeccd54e79640cde7f8e4e2ed25047ecbcf877b74e3d0f6360f5ff97de16"
+  },
+  "prior_disposition": {
+    "path": "workorders/011-f-prior-disposition.json",
+    "bytes": 3603,
+    "sha256": "bf6336cba21c1a0e058b77c22663261f4500fa67cc29869d534dc86ebca67eb2"
+  },
+  "proof_helper": {
+    "path": "audit/contextualization-order-preparation/check-011-selected-receiving-proof.sh",
+    "bytes": 2615,
+    "sha256": "2320f50190e25690e54c1b09b283c87f299b3fa918ece7682866c5d27b40a2a7"
+  },
+  "renamed_existing_node": {
+    "tests/integration/test_enriched_retrieval_composition.py::test_owned_enriched_render_count_overflow_refuses_after_owner_reopen": "tests/integration/test_enriched_retrieval_composition.py::test_owned_enriched_render_count_overflow_typed_after_owner_reopen"
+  },
+  "added": {
+    "A": [
+      "tests/unit/test_enriched_retrieval_representation.py::test_token_budget_outcome_boundaries"
+    ],
+    "B": [],
+    "integration": [
+      "tests/integration/test_enriched_stored_row_map_composition.py::test_enriched_positive_and_raw_parity",
+      "tests/integration/test_enriched_stored_row_map_composition.py::test_frozen_raw_before_and_after",
+      "tests/integration/test_enriched_stored_row_map_composition.py::test_mixed_family_raw_entry_refuses",
+      "tests/integration/test_enriched_stored_row_map_composition.py::test_mixed_family_enriched_entry_refuses",
+      "tests/integration/test_enriched_stored_row_map_composition.py::test_wrong_source_refuses",
+      "tests/integration/test_enriched_stored_row_map_composition.py::test_unrelated_pair_refuses",
+      "tests/integration/test_enriched_stored_row_map_composition.py::test_duplicate_record_refuses",
+      "tests/integration/test_enriched_stored_row_map_composition.py::test_row_bound_exact_and_over",
+      "tests/integration/test_enriched_stored_row_map_composition.py::test_wrong_tokenizer_refuses",
+      "tests/integration/test_enriched_stored_row_map_composition.py::test_out_of_budget_refuses"
+    ]
+  }
+}

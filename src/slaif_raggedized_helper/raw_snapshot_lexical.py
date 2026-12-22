@@ -1,4 +1,22 @@
-"""Canonical lexical partition declarations and fresh source correspondence."""
+"""Canonical lexical partition declarations, shared bounded analysis, and fresh
+source correspondence.
+
+The raw entry loads and verifies actual source groups and parses only the raw
+row map; the private enriched consumer takes the admission owner's already
+variant-admitted ordered declarations, the owner's exact verified row-map
+subset bytes and admitted subset digest, the owner's header, and bound rows
+already verified against the source. Before analysis or encoding it checks the
+subset bytes against the admitted digest and then checks ordered row and
+rendered digest correspondence, retaining the exact subset digest without
+parsing any row-map variant: the enriched row-map parser keeps its own gate.
+Both share the same bounded analysis and partition encoding. The
+variant-versioned private payload boundary keeps raw admission exact: the
+public parser admits only the raw kind and refuses the enriched kind, and no
+variant authority is inferred from policy or file names. Manifest, publication
+and catalog reopening remain separate. Analyzer offsets are positions in the
+rendered string; answer and citation offsets still use original coordinate
+evidence. This module does not expose a product interface.
+"""
 
 from dataclasses import asdict, dataclass
 import hashlib
@@ -54,6 +72,10 @@ _HEADER = ('partition_id', 'row_map_sha256', 'space_id', 'definition_fingerprint
 _MAX_CHARS = 1000000
 _MAX_RENDERED_BYTES = 8 * 1048576
 _DERIVATIONS = {'literal', 'nfkc-casefold', 'component', 'component-nfkc-casefold'}
+_RAW_KIND = 'slaif-raw-lexical-v1'
+_ENRICHED_KIND = 'slaif-enriched-lexical-v1'
+_HEADER_FIELDS = ('space_id', 'definition_fingerprint', 'representation_policy_fingerprint',
+                  'chunk_policy_fingerprint', 'normalization_policy_id')
 
 
 def _check(value):
@@ -91,6 +113,10 @@ def parse(payload_bytes):
 
 
 def _parse(data):
+    return _record(data, _RAW_KIND)
+
+
+def _record(data, kind):
     _check(type(data) is bytes and 0 < len(data) <= 16 * 1048576)
 
     def reject(_):
@@ -100,8 +126,7 @@ def _parse(data):
                      parse_float=reject, parse_constant=reject)
     _check(type(obj) is dict and set(obj) == set(_HEADER) | {'schema', 'kind', 'rows'})
     _check(_canonical(obj) == data)
-    _check(type(obj['schema']) is int and obj['schema'] == 1
-           and obj['kind'] == 'slaif-raw-lexical-v1')
+    _check(type(obj['schema']) is int and obj['schema'] == 1 and obj['kind'] == kind)
     _hex(obj['partition_id'], 'sha256:')
     _hex(obj['definition_fingerprint'], 'sha256:')
     for key in ('row_map_sha256', 'space_id', 'representation_policy_fingerprint',
@@ -194,13 +219,23 @@ def _build(originals, derived, row_map_bytes, partition_id):
                 actual[bound.declaration.ordinal] = rendered
         del bound, group
     _check(set(actual) == {r.ordinal for r in selected})
+    header = {key: getattr(row_map, key) for key in _HEADER if hasattr(row_map, key)}
+    data = _encode_partition(header, selected, actual, partition_id, subset, _RAW_KIND,
+                             check_time)
+    _parse(data)
+    check_time()
+    return data
+
+
+def _encode_partition(header, selected, rendered, partition_id, subset, kind, check_time):
+    """Shared bounded analysis and canonical encoding for one payload kind."""
     policy = technical_analyzer.Policy()
     analyzer_id = technical_analyzer.analyzer_id(policy)
     check_time()
     output, term_count = [], 0
     for row in selected:
         check_time()
-        text = actual[row.ordinal]
+        text = rendered[row.ordinal]
         analysis = technical_analyzer.analyze(text, policy)
         check_time()
         _check(analysis.analyzer_id == analyzer_id)
@@ -210,13 +245,66 @@ def _build(originals, derived, row_map_bytes, partition_id):
                            chunk_id=row.chunk_id, representation_id=row.representation_id,
                            rendered_sha256=row.rendered_sha256,
                            terms=[asdict(term) for term in analysis.terms]))
-    obj = {key: getattr(row_map, key) for key in _HEADER if hasattr(row_map, key)}
-    obj.update(schema=1, kind='slaif-raw-lexical-v1', partition_id=partition_id,
+    obj = dict(header)
+    obj.update(schema=1, kind=kind, partition_id=partition_id,
                row_map_sha256=hashlib.sha256(subset).hexdigest(),
                analyzer_fingerprint=analyzer_id.removeprefix('sha256:'), rows=output)
     data = _canonical(obj)
     check_time()
-    _parse(data)
+    return data
+
+
+def _enriched_payload(header, declarations, subset_bytes, subset_sha256, bound_rows):
+    """Consume the owner's admitted declarations and bound rows; no store or text input."""
+    try:
+        return _enriched_build(header, declarations, subset_bytes, subset_sha256,
+                               bound_rows)
+    except Exception:
+        raise LexicalError('lexical payload refused') from None
+
+
+def _enriched_build(header, declarations, subset_bytes, subset_sha256, bound_rows):
+    deadline = time.monotonic() + 30
+
+    def check_time():
+        _check(time.monotonic() < deadline)
+
+    _check(type(header) is dict and set(header) == set(_HEADER_FIELDS))
+    _hex(header['space_id'])
+    _hex(header['definition_fingerprint'], 'sha256:')
+    _hex(header['representation_policy_fingerprint'])
+    _hex(header['chunk_policy_fingerprint'])
+    _check(header['normalization_policy_id'] == POLICY_ID)
+    _check(type(subset_bytes) is bytes and 0 < len(subset_bytes) <= 16 * 1048576)
+    _hex(subset_sha256)
+    _check(hashlib.sha256(subset_bytes).hexdigest() == subset_sha256)
+    _check(type(declarations) is tuple and 1 <= len(declarations) <= 4096)
+    partition_id = None
+    for declaration in declarations:
+        _check(type(declaration) is raw_snapshot_rows.Row)
+        _hex(declaration.partition_id, 'sha256:')
+        _check(partition_id in (None, declaration.partition_id))
+        partition_id = declaration.partition_id
+    _check(type(bound_rows) is tuple and len(bound_rows) == len(declarations))
+    check_time()
+    rendered, chars, byte_count = {}, 0, 0
+    for declaration, bound in zip(declarations, bound_rows):
+        check_time()
+        _check(type(bound) is raw_snapshot_source_rows.BoundRow
+               and bound.declaration == declaration)
+        text = bound.rendered_text
+        _check(type(text) is str)
+        _check(hashlib.sha256(text.encode('utf-8', 'strict')).hexdigest()
+               == declaration.rendered_sha256)
+        chars += len(text)
+        byte_count += len(text.encode('utf-8', 'strict'))
+        _check(chars <= _MAX_CHARS and byte_count <= _MAX_RENDERED_BYTES)
+        _check(declaration.ordinal not in rendered)
+        rendered[declaration.ordinal] = text
+    _check(set(rendered) == {row.ordinal for row in declarations})
+    data = _encode_partition(header, declarations, rendered, partition_id, subset_bytes,
+                             _ENRICHED_KIND, check_time)
+    _record(data, _ENRICHED_KIND)
     check_time()
     return data
 

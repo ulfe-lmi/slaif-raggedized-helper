@@ -92,6 +92,36 @@ declaration has no automatic retry under this order.  Reuse performs no new tran
 invocation and cannot widen current scope: the same trusted scope
 gate re-runs on the fresh re-verification.
 
+Owner-verified source handoff (this slice).  The verified
+live-owner path issues one internal handoff for later rendering
+consumption: the exact original target chunk of the admitted
+construction paired with the durably verified accepted record.  The
+private owner-scoped entry (``_owned_source_handoff``) invokes the
+existing verified reuse context on the same authoritative source and
+target and yields the bound data only inside that live context; the
+carrier it yields (``_SourceHandoff``) holds the data, but its
+construction or nominal type supplies no admission authority -- the
+authority is the owner gate verified at the yield (the journal's
+verified COMPLETE state, the verified durable artifact, the bounded
+codec decode, the fresh typed re-verification and the final
+current-policy observation, with no new gate, I/O, transport or
+parallel verifier).  No entry accepts a detached decoded record or
+an accepted value as the pairing's authority.  A later renderer
+takes original text from the live target (the record binds the
+target by ID) and re-checks the current reader gate on the record's
+restrictive effective scope before any representation use; the
+handoff is not authorization beyond that verified moment.
+
+The fixed existing-COMPLETE verification path
+(``owned_annotation_complete`` and ``_owned_source_handoff_complete``)
+shares the dispatch pre-journal admission, the current-declarations
+gate and the verified COMPLETE record logic with the current owner,
+and reopens the durable journal read-only through the journal's
+``verify_complete`` route: an absent journal directory or job record
+refuses without initialization, and every state other than a verified
+COMPLETE refuses before any repair, append, annotation transport or
+output publication.
+
 Journal discipline (ARCHITECTURE 8.4). The durable
 :class:`.jobs.AnnotationJournal` is the only state. The worker opens
 the caller's owned handle on the exact admitted plan bytes and
@@ -1088,6 +1118,66 @@ def owned_annotation_reuse(
     fixed recovery refusal.  The store and journal keep their normal
     existing scope validation; reuse cannot widen current scope.
     """
+    with _owned_annotation_lifecycle(
+        journal_root,
+        plan_bytes,
+        builder,
+        original=original,
+        registry=registry,
+        approved_blocks=approved_blocks,
+        target=target,
+        grants=grants,
+        restrictions=restrictions,
+        template_id=template_id,
+        policy=policy,
+        runtime=runtime,
+        policy_observation=policy_observation,
+        store=store,
+        complete_only=False,
+    ) as outcome:
+        yield outcome
+
+
+@contextlib.contextmanager
+def _owned_annotation_lifecycle(
+    journal_root: object,
+    plan_bytes: object,
+    builder: object,
+    *,
+    original: object,
+    registry: object,
+    approved_blocks: object,
+    target: object,
+    grants: object,
+    restrictions: object,
+    template_id: object,
+    policy: object,
+    runtime: object = None,
+    policy_observation: object = None,
+    store: object,
+    complete_only: bool,
+):
+    """The shared private owner admission and lifecycle.
+
+    The single actual owner admission the ordinary and the fixed
+    COMPLETE-only entries share: the shared pre-journal admission
+    (the durable plan's exact wire format selects the established
+    whole-parent entry or the admitted section entry) runs under the
+    durable plan's own declarations, the caller's exact current
+    declarations gate the bound plan with no retry, and the durable
+    job state decides the fixed path with the exact existing failure
+    classifications and policy observation semantics.
+
+    ``complete_only`` is the fixed existing-COMPLETE mode, selected
+    only by the COMPLETE-only entry and never exposed: the journal
+    is reopened read-only through the existing-only COMPLETE handle
+    (``verify_complete``) -- never initialized or modified -- and
+    every state other than a verified COMPLETE refuses before any
+    repair, append, annotation transport or output publication.  The
+    ordinary mode keeps the established behavior, including the
+    allowed initialization and the repair of a retained RUNNING with
+    a verified locator.
+    """
     if type(store) is not derived_store.Store:
         raise ContextWorkerError("artifact")
     if policy_observation is not None and not callable(policy_observation):
@@ -1134,8 +1224,15 @@ def owned_annotation_reuse(
             raise ContextWorkerError("retry")
         return value
 
+    journal = jobs.AnnotationJournal(journal_root)
     try:
-        handle = jobs.AnnotationJournal(journal_root).own(plan_bytes)
+        if complete_only:
+            # The fixed existing-COMPLETE mode selects the
+            # existing-only handle; the journal is never
+            # initialized or modified.
+            handle = journal.verify_complete(plan_bytes)
+        else:
+            handle = journal.own(plan_bytes)
     except jobs.JobError:
         raise ContextWorkerError("plan") from None
     with handle:
@@ -1170,6 +1267,11 @@ def owned_annotation_reuse(
                 journal=handle,
             )
         elif status == "RUNNING":
+            if complete_only:
+                # COMPLETE only: the retained RUNNING refuses
+                # before any repair, append, annotation transport
+                # or output publication.
+                raise ContextWorkerError("retry")
             entries = [
                 entry
                 for entry in envelope["outputs"]
@@ -1251,3 +1353,258 @@ def owned_annotation_reuse(
             # reusable accepted evidence under this order.
             raise ContextWorkerError("retry")
         yield outcome
+
+
+
+
+@contextlib.contextmanager
+def owned_annotation_complete(
+    journal_root: object,
+    plan_bytes: object,
+    builder: object,
+    *,
+    original: object,
+    registry: object,
+    approved_blocks: object,
+    target: object,
+    grants: object,
+    restrictions: object,
+    template_id: object,
+    policy: object,
+    runtime: object = None,
+    policy_observation: object = None,
+    store: object,
+):
+    """Verify one already COMPLETE owned annotation target, read-only.
+
+    The fixed existing-COMPLETE verification path.  Selects the fixed
+    existing-COMPLETE mode of the shared private owner admission and
+    lifecycle (``_owned_annotation_lifecycle``) with the exact same
+    signature and the exact same failure classifications and policy
+    observation semantics as the current owner: the shared
+    pre-journal admission runs under the durable plan's own
+    declarations, the caller's exact current declarations gate the
+    bound plan with no retry, and the journal's fixed
+    existing-COMPLETE route (``verify_complete``) reopens the same
+    durable journal through the existing ownership protocol without
+    initializing or modifying it -- an absent journal directory or
+    job record refuses without initialization, and every terminal or
+    in-flight state other than a verified COMPLETE refuses before any
+    repair, append, annotation transport or output publication.  The
+    verified COMPLETE evidence is revalidated through the same shared
+    logic as the current owner (the store member bytes, the bounded
+    codec decode and the fresh typed re-verification against the
+    fresh trusted accepted, with the bounded current-policy
+    observation before reusable data is returned); the outcome
+    carries the same exact accepted record with no new transport
+    invocation.
+    """
+    with _owned_annotation_lifecycle(
+        journal_root,
+        plan_bytes,
+        builder,
+        original=original,
+        registry=registry,
+        approved_blocks=approved_blocks,
+        target=target,
+        grants=grants,
+        restrictions=restrictions,
+        template_id=template_id,
+        policy=policy,
+        runtime=runtime,
+        policy_observation=policy_observation,
+        store=store,
+        complete_only=True,
+    ) as outcome:
+        yield outcome
+
+
+@dataclass(frozen=True, slots=True)
+class _SourceHandoff:
+    """The private carrier of the owner-verified record-to-chunk pairing.
+
+    ``target`` is the exact original target chunk of the admitted
+    construction (the admitted current source/target identity; a
+    later renderer takes original text from this live chunk, never
+    from the record).  ``accepted`` is the durably verified accepted
+    record (target chunk ID, generation and original-view
+    fingerprints, request identity, model, context text, support
+    block IDs and the restrictive effective scope).  This carrier
+    holds the data only: its construction or nominal type supplies no
+    admission authority; authority is the owner gate verified inside
+    the live context of ``_owned_source_handoff``.
+    """
+
+    job_id: str
+    target: p.Chunk
+    accepted: cv.AcceptedContext
+
+
+@contextlib.contextmanager
+def _owned_source_handoff(
+    journal_root: object,
+    plan_bytes: object,
+    builder: object,
+    *,
+    original: object,
+    registry: object,
+    approved_blocks: object,
+    target: object,
+    grants: object,
+    restrictions: object,
+    template_id: object,
+    policy: object,
+    runtime: object = None,
+    policy_observation: object = None,
+    store: object,
+):
+    """The private owner-scoped entry for the owner-verified handoff.
+
+    Invokes the existing verified reuse context
+    (``owned_annotation_reuse``) on the same authoritative source and
+    target and yields the bound record-to-chunk data only inside that
+    live context: the carrier is constructed from the outcome of the
+    verified live-owner path at its yield, after the journal's
+    verified COMPLETE state, the verified durable artifact, the
+    bounded codec decode, the fresh typed re-verification and the
+    final current-policy observation.  No parameter accepts a
+    detached decoded record or an accepted value, the entry performs
+    no new transport invocation and adds no parallel verifier; the
+    existing verification and scope checks are the only ones that
+    run.  The carrier's construction or nominal type supplies no
+    admission authority, and the handoff is not authorization beyond
+    the verified moment of the live context.  The fixed
+    existing-COMPLETE counterpart (``_owned_source_handoff_complete``)
+    shares this exact construction through the fixed existing-COMPLETE
+    mode.
+    """
+    with _owned_source_handoff_lifecycle(
+        journal_root,
+        plan_bytes,
+        builder,
+        original=original,
+        registry=registry,
+        approved_blocks=approved_blocks,
+        target=target,
+        grants=grants,
+        restrictions=restrictions,
+        template_id=template_id,
+        policy=policy,
+        runtime=runtime,
+        policy_observation=policy_observation,
+        store=store,
+        complete_only=False,
+    ) as handoff:
+        yield handoff
+
+
+@contextlib.contextmanager
+def _owned_source_handoff_lifecycle(
+    journal_root: object,
+    plan_bytes: object,
+    builder: object,
+    *,
+    original: object,
+    registry: object,
+    approved_blocks: object,
+    target: object,
+    grants: object,
+    restrictions: object,
+    template_id: object,
+    policy: object,
+    runtime: object = None,
+    policy_observation: object = None,
+    store: object,
+    complete_only: bool,
+):
+    """The shared private owner-scoped handoff construction.
+
+    The single actual handoff the ordinary and the fixed COMPLETE-only
+    entries share: the same verified live-owner context (the ordinary
+    verified reuse or the fixed existing-COMPLETE verification) on the
+    same authoritative source and target, yielding the bound
+    record-to-chunk data only inside that live context.  The carrier
+    is constructed from the outcome of the verified live-owner path at
+    its yield, after the journal's verified COMPLETE state, the
+    verified durable artifact, the bounded codec decode, the fresh
+    typed re-verification and the final current-policy observation.
+    No parameter accepts a detached decoded record or an accepted
+    value, the entry performs no new transport invocation and adds no
+    parallel verifier; the carrier's construction or nominal type
+    supplies no admission authority, and the handoff is not
+    authorization beyond the verified moment of the live context.
+    """
+    context = owned_annotation_complete if complete_only else owned_annotation_reuse
+    with context(
+        journal_root,
+        plan_bytes,
+        builder,
+        original=original,
+        registry=registry,
+        approved_blocks=approved_blocks,
+        target=target,
+        grants=grants,
+        restrictions=restrictions,
+        template_id=template_id,
+        policy=policy,
+        runtime=runtime,
+        policy_observation=policy_observation,
+        store=store,
+    ) as outcome:
+        yield _SourceHandoff(
+            job_id=outcome.job_id,
+            target=target,
+            accepted=outcome.accepted,
+        )
+
+
+@contextlib.contextmanager
+def _owned_source_handoff_complete(
+    journal_root: object,
+    plan_bytes: object,
+    builder: object,
+    *,
+    original: object,
+    registry: object,
+    approved_blocks: object,
+    target: object,
+    grants: object,
+    restrictions: object,
+    template_id: object,
+    policy: object,
+    runtime: object = None,
+    policy_observation: object = None,
+    store: object,
+):
+    """The private COMPLETE-only owner-scoped handoff.
+
+    Invokes the fixed existing-COMPLETE verification context
+    (``owned_annotation_complete``) on the same authoritative source
+    and target and yields the same bound record-to-chunk data only
+    inside that live context, through the shared private
+    construction with the fixed existing-COMPLETE mode: the journal
+    is neither initialized nor modified, the carrier is constructed
+    from the outcome of the verified live-owner path at its yield,
+    and no parameter accepts a detached decoded record or an accepted
+    value.  The carrier's construction or nominal type supplies no
+    admission authority, and the handoff is not authorization beyond
+    the verified moment of the live context.
+    """
+    with _owned_source_handoff_lifecycle(
+        journal_root,
+        plan_bytes,
+        builder,
+        original=original,
+        registry=registry,
+        approved_blocks=approved_blocks,
+        target=target,
+        grants=grants,
+        restrictions=restrictions,
+        template_id=template_id,
+        policy=policy,
+        runtime=runtime,
+        policy_observation=policy_observation,
+        store=store,
+        complete_only=True,
+    ) as handoff:
+        yield handoff

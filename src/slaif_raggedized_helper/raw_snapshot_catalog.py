@@ -1,4 +1,15 @@
-"""Immutable, original-backed conversion of one explicitly named raw snapshot."""
+"""Immutable, original-backed conversion of one explicitly named snapshot.
+
+The public raw entry and its result, identity and errors stay byte-stable.
+The fixed private enriched entry materializes a bounded original-backed
+enriched catalog from the enriched directory reader and the live
+COMPLETE-owner evidence, reusing the shared bounded budget, provenance
+serialization and row encoding while keeping the raw path untouched and
+granting no query authority.
+The fixed private retained entry materializes the same exact catalog
+through one active held enriched pin, revalidating the held data before
+and after materialization, while granting no query authority.
+"""
 
 from dataclasses import asdict, dataclass
 import hashlib
@@ -6,9 +17,13 @@ import json
 import re
 import time
 import unicodedata
+from pathlib import Path
 
-from . import derived_store, ingestion_store, provenance_records, raw_snapshot_dense
-from . import raw_snapshot_directory, raw_snapshot_source_rows
+from . import context_generation, derived_store, enriched_snapshot_partitions, ingestion_store
+from . import provenance_records, raw_snapshot_dense
+from . import raw_snapshot_directory, raw_snapshot_files, raw_snapshot_lexical
+from . import raw_snapshot_pin as pin, raw_snapshot_selection as selection
+from . import raw_snapshot_source_rows
 from .source_admission import OriginalStore
 
 
@@ -203,3 +218,287 @@ def _load(originals, derived, root, snapshot_id, deadline_ms):
     deadline()
     _check(fresh == snapshot)
     return Catalog(snapshot_id, core, map_bytes, rev, dep, blk, rows, catalog_id)
+
+
+@dataclass(frozen=True, slots=True)
+class EnrichedCatalog:
+    snapshot_id: str
+    core_bytes: bytes
+    row_map_bytes: bytes
+    membership_bytes: bytes
+    revisions: tuple[bytes, ...]
+    dependencies: tuple[bytes, ...]
+    blocks: tuple[bytes, ...]
+    rows: tuple[CatalogRow, ...]
+    catalog_id: str
+
+
+def _declared_policy(value):
+    return (type(value) is str and len(value) == 71
+            and value.startswith('sha256:')
+            and re.fullmatch(r'[0-9a-f]{64}', value[7:]) is not None)
+
+
+def _enriched_catalog_identity(
+    snapshot_id, core, map_bytes, membership_bytes, revisions, dependencies, blocks, rows
+):
+    """The canonical enriched catalog identity over the materialized data."""
+    identity = {
+        "version": 1,
+        "snapshot_id": snapshot_id,
+        "core": _digest(core),
+        "row_map": _digest(map_bytes),
+        "membership": _digest(membership_bytes),
+        "revisions": list(map(_digest, revisions)),
+        "dependencies": list(map(_digest, dependencies)),
+        "blocks": list(map(_digest, blocks)),
+        "rows": [
+            [
+                _digest(r.declaration_bytes),
+                _digest(r.chunk_bytes),
+                _digest(r.source_bytes),
+                _digest(r.scope_bytes),
+                _digest(r.rendered_bytes),
+                r.representation_id,
+                _digest(r.vector_bytes),
+                r.terms,
+            ]
+            for r in rows
+        ],
+    }
+    return "sha256:" + _digest(_json(identity))
+
+
+def load_enriched_catalog(originals, derived, store_root, snapshot_id, *, owners, grants,
+                          restrictions, template_id, policy, deadline_ms=120000, runtime=None,
+                          policy_observation=None):
+    """Load a bounded original-backed enriched catalog; this grants no query authority."""
+    try:
+        return _load_enriched(originals, derived, store_root, snapshot_id, owners, grants,
+                              restrictions, template_id, policy, deadline_ms, runtime,
+                              policy_observation)
+    except Exception:
+        raise CatalogError('catalog refused') from None
+
+
+def _load_enriched(originals, derived, root, snapshot_id, owners, grants, restrictions,
+                   template_id, policy, deadline_ms, runtime, policy_observation):
+    # Boundary shapes: content-free, before any store, owner or loader access.
+    _check(type(originals) is OriginalStore and type(derived) is derived_store.Store)
+    _check(type(root) is str and root.startswith('/') and root != '/'
+           and len(root.encode('utf-8')) <= 4096
+           and all(unicodedata.category(c) != 'Cc' for c in root)
+           and all(p not in ('', '.', '..') for p in root[1:].split('/')))
+    _check(type(snapshot_id) is str and re.fullmatch(r'sha256:[0-9a-f]{64}', snapshot_id))
+    _check(type(deadline_ms) is int and 1 <= deadline_ms <= 120000)
+    _check(type(owners) is tuple and 1 <= len(owners) <= 4096)
+    for declaration in owners:
+        _check(type(declaration) is enriched_snapshot_partitions.OwnerDeclaration)
+        _check(type(declaration.chunk_id) is str
+               and re.fullmatch(r'sha256:[0-9a-f]{64}', declaration.chunk_id) is not None)
+        _check(type(declaration.journal_root) is type(Path()))
+        _check(type(declaration.plan_bytes) is bytes
+               and 1 <= len(declaration.plan_bytes) <= 131072)
+        _check(type(declaration.builder) is context_generation.ParentRequestBuilder)
+    _check(type(grants) is provenance_records.Grants)
+    _check(restrictions is None or type(restrictions) is provenance_records.Restrictions)
+    _check(type(template_id) is str and 1 <= len(template_id) <= 128)
+    _check(_declared_policy(policy))
+    _check(runtime is None or _declared_policy(runtime))
+    _check(policy_observation is None or callable(policy_observation))
+    end = time.monotonic() + deadline_ms / 1000
+
+    def deadline():
+        _check(time.monotonic() < end)
+
+    budget = _Budget()
+    deadline()
+
+    def read_enriched():
+        return raw_snapshot_directory.load_enriched_directory(
+            originals, derived, root, snapshot_id, owners=owners, grants=grants,
+            restrictions=restrictions, template_id=template_id, policy=policy,
+            runtime=runtime, policy_observation=policy_observation)
+
+    snapshot = read_enriched()
+    deadline()
+    _check(type(snapshot) is raw_snapshot_files.BoundEnrichedSnapshotData
+           and snapshot.snapshot_id == snapshot_id)
+    (core, map_bytes, membership_bytes, revisions, dependencies, blocks, rows) = \
+        _materialize_enriched(originals, derived, snapshot, budget, deadline)
+    deadline()
+    catalog_id = _enriched_catalog_identity(
+        snapshot_id, core, map_bytes, membership_bytes, revisions, dependencies, blocks, rows
+    )
+    budget.retain(catalog_id.encode('utf-8'))
+    deadline()
+    fresh = read_enriched()
+    deadline()
+    _check(fresh == snapshot)
+    return EnrichedCatalog(snapshot_id, core, map_bytes, membership_bytes, revisions,
+                           dependencies, blocks, rows, catalog_id)
+
+
+def _materialize_enriched(originals, derived, snapshot, budget, deadline):
+    """Bounded original-backed enriched row materialization, reusable in-process."""
+    retain = budget.retain
+    mapping = snapshot.row_map
+    core = retain(snapshot.core_bytes)
+    map_bytes = retain(mapping.map_bytes)
+    membership_bytes = retain(snapshot.membership.membership_bytes)
+    retain(snapshot.snapshot_id.encode())
+    _check(len(mapping.rows) <= 4096 and len(snapshot.partitions) <= 128
+           and len(snapshot.membership.entries) <= 128
+           and len({(r.bundle_container_id, r.batch_container_id) for r in mapping.rows}) <= 128)
+    bundles = sorted({e.bundle_container_id for e in snapshot.membership.entries})
+    _check(len(bundles) <= 128)
+    expected_metadata = {}
+    for entry in snapshot.membership.entries:
+        _check(expected_metadata.setdefault(entry.bundle_container_id,
+                                            entry.bundle_metadata_sha256)
+               == entry.bundle_metadata_sha256)
+    _check({r.bundle_container_id for r in mapping.rows} <= set(bundles))
+    revisions, dependencies, blocks = {}, {}, {}
+    scope_by_bundle = {}
+    source_by_bundle = {}
+    for bundle_id in bundles:
+        deadline()
+        bundle = ingestion_store.load(originals, derived, bundle_id)
+        deadline()
+        _check(hashlib.sha256(bundle.metadata_json).hexdigest() == expected_metadata[bundle_id])
+        _insert(revisions, bundle.revision.revision_id, bundle.revision, 128, budget)
+        _insert(dependencies, (bundle.dependency.revision_id, bundle.dependency.extraction_id),
+                bundle.dependency, 128, budget)
+        for block in bundle.blocks:
+            deadline()
+            _insert(blocks, block.block_id, block, 4096, budget)
+        scope_by_bundle[bundle_id] = retain(_json(bundle.scope.model_dump(mode='json')))
+        source_by_bundle[bundle_id] = retain(_json(bundle.revision.source.model_dump(mode='json')))
+        del bundle
+    registry = None
+    if mapping.rows:
+        registry = provenance_records.Registry(
+            tuple(revisions[k][1] for k in sorted(revisions)),
+            tuple(dependencies[k][1] for k in sorted(dependencies)),
+            tuple(blocks[k][1] for k in sorted(blocks)))
+    parts = {p.partition_id: p for p in snapshot.partitions}
+    _check(len(parts) == len(snapshot.partitions))
+    result = {}
+    for partition_id, part in parts.items():
+        deadline()
+        decoded = raw_snapshot_dense.parse(part.dense.container_bytes,
+                                           part.dense.container_sha256, part.dense.row_count)
+        deadline()
+        record = raw_snapshot_lexical._record(part.lexical_bytes,
+                                              raw_snapshot_lexical._ENRICHED_KIND)
+        _check(len(part.rows) == len(part.bound_rows) == part.dense.row_count == len(record.rows))
+        for row, bound, lexical in zip(part.rows, part.bound_rows, record.rows):
+            deadline()
+            _check((lexical.ordinal, lexical.partition_row, lexical.chunk_id,
+                    lexical.representation_id, lexical.rendered_sha256)
+                   == (row.ordinal, row.partition_row, row.chunk_id,
+                       row.representation_id, row.rendered_sha256)
+                   and bound.declaration == row and row.partition_id == part.partition_id)
+            chunk = provenance_records.admit_record('Chunk', bound.chunk_bytes)
+            _check(chunk.chunk_id == row.chunk_id and chunk.revision_id == row.revision_id
+                   and chunk.extraction_id == row.extraction_id
+                   and bound.chunk_bytes == _json(chunk.model_dump(mode='json')))
+            scope = registry.bind_chunk(chunk)
+            _check(bound.scope_bytes == scope_by_bundle[row.bundle_container_id]
+                   and scope_by_bundle[row.bundle_container_id]
+                   == _json(scope.model_dump(mode='json'))
+                   and bound.source_bytes == source_by_bundle[row.bundle_container_id])
+            vector = retain(decoded.matrix[row.partition_row].tobytes(order='C'))
+            terms = tuple((t.text, t.start, t.end, t.derivation) for t in lexical.terms)
+            declaration = retain(_json(asdict(row)))
+            chunk_bytes = retain(bound.chunk_bytes)
+            source_bytes = retain(bound.source_bytes)
+            scope_bytes = retain(bound.scope_bytes)
+            rendered = retain(bound.rendered_text.encode('utf-8'))
+            retain(_json(terms))
+            retain(row.representation_id.encode())
+            _check(row.ordinal not in result and len(vector) == 4096)
+            result[row.ordinal] = CatalogRow(declaration, chunk_bytes, source_bytes, scope_bytes,
+                                             rendered, row.representation_id, vector, terms)
+        del decoded, record
+    _check(set(result) == set(range(len(mapping.rows))))
+    rows = tuple(result[i] for i in range(len(result)))
+    rev = tuple(revisions[k][0] for k in sorted(revisions))
+    dep = tuple(dependencies[k][0] for k in sorted(dependencies))
+    blk = tuple(blocks[k][0] for k in sorted(blocks))
+    return core, map_bytes, membership_bytes, rev, dep, blk, rows
+
+
+def load_retained_enriched_catalog(owner, originals, derived, store_root, *, deadline_ms=120000):
+    """Load DATA through one active held enriched pin; this grants no query authority."""
+    try:
+        return _load_retained_enriched(owner, originals, derived, store_root, deadline_ms)
+    except Exception:
+        raise CatalogError("catalog refused") from None
+
+
+def _load_retained_enriched(owner, originals, derived, root, deadline_ms):
+    # Boundary shapes: content-free, before any revalidation or load.
+    _check(type(owner) is pin.PinOwner)
+    _check(owner.state == "ACTIVE")
+    _check(owner.op.kind == selection._ENRICHED_KIND)
+    _check(owner.originals is originals and owner.derived is derived)
+    _check(
+        type(root) is str
+        and root.startswith("/")
+        and root != "/"
+        and len(root.encode("utf-8")) <= 4096
+        and all(unicodedata.category(c) != "Cc" for c in root)
+        and all(p not in ("", ".", "..") for p in root[1:].split("/"))
+    )
+    _check(root == owner.op.path)
+    _check(type(deadline_ms) is int and 1 <= deadline_ms <= 120000)
+    end = time.monotonic() + deadline_ms / 1000
+
+    def deadline():
+        _check(time.monotonic() < end)
+
+    # The first bounded revalidation of the exact held target and
+    # pinned snapshot identity, inside the same cooperative deadline
+    # as the final one.
+    deadline()
+    remaining_ms = int((end - time.monotonic()) * 1000)
+    _check(1 <= remaining_ms)
+    held = owner.check(deadline_ms=min(remaining_ms, deadline_ms))
+    deadline()
+    _check(held is owner.value)
+    pointer, data = held.pointer, held.data
+    _check(
+        type(pointer) is selection.Pointer
+        and type(data) is raw_snapshot_files.BoundEnrichedSnapshotData
+    )
+    snapshot_id = pointer.snapshot_id
+    _check(data.snapshot_id == snapshot_id)
+    budget = _Budget()
+    (core, map_bytes, membership_bytes, revisions, dependencies, blocks, rows) = (
+        _materialize_enriched(originals, derived, data, budget, deadline)
+    )
+    deadline()
+    catalog_id = _enriched_catalog_identity(
+        snapshot_id, core, map_bytes, membership_bytes, revisions, dependencies, blocks, rows
+    )
+    budget.retain(catalog_id.encode("utf-8"))
+    # The same held PinData freshly revalidates before the detached
+    # result is released.
+    remaining_ms = int((end - time.monotonic()) * 1000)
+    _check(1 <= remaining_ms)
+    deadline()
+    held2 = owner.check(deadline_ms=min(remaining_ms, deadline_ms))
+    deadline()
+    _check(held2 is owner.value and held2.data == data)
+    return EnrichedCatalog(
+        snapshot_id,
+        core,
+        map_bytes,
+        membership_bytes,
+        revisions,
+        dependencies,
+        blocks,
+        rows,
+        catalog_id,
+    )

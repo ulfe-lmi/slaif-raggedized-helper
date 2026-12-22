@@ -50,6 +50,13 @@ unavailable (the store cannot produce the container) and unverified (the
 container exists but does not bind to the job) - and the journal exit
 preserves the earliest interruption even when cleanup also fails
 (ARCHITECTURE 8.3, 8.4, 21.1).
+
+A fixed existing-COMPLETE verification route reopens the same durable
+journal read-only through the same ownership protocol: it refuses an
+absent journal directory or job record without initializing it, refuses
+every state other than a verified COMPLETE before any repair, append,
+annotation transport or output publication, and re-validates the
+retained verified output exactly as the fresh owner does.
 """
 
 import functools
@@ -675,6 +682,26 @@ class AnnotationJournal:
         except Exception:
             raise JobError("job refused") from None
 
+    def verify_complete(self, plan_bytes):
+        """The fixed existing-COMPLETE verification route (read-only).
+
+        The journal directory and the job record must already exist;
+        they are never initialized.  The state must already be
+        COMPLETE; every other terminal or in-flight state refuses
+        before any repair, append, annotation transport or output
+        publication.  Lease acquisition and cleanup follow the
+        existing ownership protocol.
+        """
+        try:
+            plan = _any_plan(plan_bytes)
+            if plan["format"] == PLAN_FORMAT:
+                spec = make_spec(_json(plan))
+            else:
+                spec = make_section_spec(_json(plan))
+            return _AnnotationVerified(self.root, plan, spec)
+        except Exception:
+            raise JobError("job refused") from None
+
 
 class _AnnotationOwned:
     def __init__(self, root, plan, spec):
@@ -684,6 +711,7 @@ class _AnnotationOwned:
         self.pid = os.getpid()
         self.creator_thread = None
         self.active = False
+        self.complete_only = False
         self.name = spec.job_id[7:]
         self.cleanup_attempts = []
         self.pending_owners = []
@@ -711,10 +739,11 @@ class _AnnotationOwned:
             lease_root = os.fstat(self.lease._rootfd)
             if (root_st.st_dev, root_st.st_ino) != (lease_root.st_dev, lease_root.st_ino):
                 raise ValueError
-            try:
-                os.mkdir(JOURNAL_DIR, 0o700, dir_fd=self.rootfd)
-            except FileExistsError:
-                pass
+            if not self.complete_only:
+                try:
+                    os.mkdir(JOURNAL_DIR, 0o700, dir_fd=self.rootfd)
+                except FileExistsError:
+                    pass
             self.dirfd = os.open(JOURNAL_DIR, flags, dir_fd=self.rootfd)
             st = os.fstat(self.dirfd)
             _checked_file(st, 0o700, stat.S_ISDIR)
@@ -724,8 +753,11 @@ class _AnnotationOwned:
             self._assert()
             os.fsync(self.rootfd)
             try:
-                self._read()
+                envelope, _revision = self._read()
             except FileNotFoundError:
+                # Existing only: the job record is never initialized.
+                if self.complete_only:
+                    raise
                 initial = {
                     "version": 1,
                     "format": JOURNAL_FORMAT,
@@ -748,6 +780,12 @@ class _AnnotationOwned:
                     ],
                 }
                 self._commit(initial, None)
+            else:
+                # COMPLETE only: every other terminal or in-flight
+                # state refuses before any repair, append, annotation
+                # transport or output publication.
+                if self.complete_only and envelope["events"][-1]["state"]["status"] != "COMPLETE":
+                    raise ValueError
             return self
         except BaseException as exc:
             nested = getattr(exc, "cleanup_owner", None)
@@ -1413,3 +1451,29 @@ class _AnnotationOwned:
             }
         )
         return self._commit(envelope, expected_revision)
+
+
+class _AnnotationVerified(_AnnotationOwned):
+    """The fixed existing-COMPLETE verification handle.
+
+    The existing-only route never initializes the journal directory or
+    the job record, and the COMPLETE-only route refuses every state
+    other than a verified COMPLETE before any repair, append,
+    annotation transport or output publication.  Lease acquisition and
+    cleanup follow the existing ownership protocol unchanged; the
+    mutation entries are structural refusals, so this handle is
+    read-only.
+    """
+
+    def __init__(self, root, plan, spec):
+        super().__init__(root, plan, spec)
+        self.complete_only = True
+
+    def repair_running_output(self, *args, **kwargs):
+        raise JobError("job refused")
+
+    def attach_running_locator(self, *args, **kwargs):
+        raise JobError("job refused")
+
+    def append(self, *args, **kwargs):
+        raise JobError("job refused")
