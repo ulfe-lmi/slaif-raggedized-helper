@@ -1,0 +1,39 @@
+{
+  "at": "2026-12-22T08:00:40.572850+00:00",
+  "identifier": "011-h",
+  "pr": 13,
+  "implementation": "bcf9294f96d3d28f849b2bb14a287a9c0af43f59",
+  "report": "3fd739b75e2c37b67d099f276c52eae9ae89274f",
+  "decision": "QUALIFIED_CORRECTIVE_RECEIVING_CONTINUE_SAME_011",
+  "hosted_run": 51001793669,
+  "attempt": 1,
+  "required_jobs": {
+    "path": "audit/contextualization-order-preparation/hosted-51001793669/exact-required-proof.json",
+    "bytes": 1311,
+    "sha256": "61f88c4c0e5f09eed618d2c06dff18e2c4ae014c0871b80a6d34ca7638796314"
+  },
+  "ordered_unit_evidence": {
+    "path": "audit/contextualization-order-preparation/hosted-51001793669/exact-unit-proof.json",
+    "bytes": 3433,
+    "sha256": "9fd6d8766b390ae7a83d64788053e10404252632ed360b373bf7a4ebfff20617"
+  },
+  "review_threads": {
+    "path": "audit/contextualization-order-preparation/hosted-51001793669/review-threads-terminal.json",
+    "bytes": 174,
+    "sha256": "0d9e1486ca71d07952729dd0b2cd969dc69359ec33349f94bfeb3aa1deee172c"
+  },
+  "report_identity": {
+    "path": "audit/contextualization-order-preparation/Root-011-h-canonical-report-identity.json",
+    "bytes": 10511,
+    "sha256": "7a3d5bc98067a02e5d7ce063e61a96cae8df54cd7489c3be84abab05a72cd73a"
+  },
+  "local_evidence": {
+    "path": "audit/contextualization-order-preparation/Root-011-h-canonical-local-evidence.json",
+    "bytes": 1514,
+    "sha256": "b2a22a8c30613c3e83c8a249bca4730b86e57e9735b9f25f102495487f3a96e9"
+  },
+  "strongest_remaining_concern": "The fresh exact checks verify the receiving slice and the CI correction. Development acceptance still requires the live-authorized held-enriched query, the bounded producer and section witnesses, and the normal matched held-out software comparison assembled on one exact PR head.",
+  "next": "Continue on PR 13 with qualified local component and paired evidence. Preserve the 40-minute timeout, the actual successful CI job and the fixed ordered suite inventory.",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}
