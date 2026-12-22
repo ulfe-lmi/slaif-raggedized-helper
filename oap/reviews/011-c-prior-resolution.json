@@ -1,0 +1,58 @@
+{
+  "at": "2026-12-21T23:22:49.528326+00:00",
+  "decision": "ACCEPTED_QUALIFIED_OWNED_ENRICHED_RENDERING_CONTINUE_SAME_011",
+  "identifier": "011-b",
+  "pr": 13,
+  "head": "38d8c9cf50287313e6071109f338aacf95ca1cc3",
+  "implementation": "35d8faffff990178ab86260d95882d2bb9c2f801",
+  "transcript": "749deba09b057a77682f71b01c7d935ebbfa56a6",
+  "main": "89a62ba6ad2991803b1862270bcf09ac6dc6c1a3",
+  "response_receipt": {
+    "path": ".oap-state/response-consumed-011-b.json",
+    "bytes": 346,
+    "sha256": "5be575f130751b0575b36e902d85cf2aed0ca5ee123098bd62b89680c13cd84e"
+  },
+  "independent_review": {
+    "path": "audit/contextualization-order-preparation/Root-011-b-independent-report-review.json",
+    "bytes": 3411,
+    "sha256": "7b49544970c60d8d04314038bbc95c3569dc14713f90cf43c8cd3f2bfb0b76eb"
+  },
+  "required_hosted": {
+    "path": "audit/contextualization-order-preparation/hosted-50919011967/exact-required-proof.json",
+    "bytes": 1311,
+    "sha256": "1b42ecfde458573c970f20b2fb1c73a1aa80c78d05ede449fd81d3c9e181c1d5"
+  },
+  "ordered_unit_proof": {
+    "path": "audit/contextualization-order-preparation/hosted-50919011967/exact-unit-proof.json",
+    "bytes": 3433,
+    "sha256": "40888c210baab0f897cea6a3fd92af7c61793ecb526d61d2d4ce01609a51dcf3"
+  },
+  "exact_terminal_pr": {
+    "path": "audit/contextualization-order-preparation/hosted-50919011967/pr-13-terminal.json",
+    "bytes": 1759,
+    "sha256": "c7357c411a3763c290e258595e2471cd4fd17de7cd1d3d313b218d0b6d0ae5b7"
+  },
+  "threads_base": {
+    "path": "audit/contextualization-order-preparation/hosted-50919011967/pr-13-threads-base-terminal.json",
+    "bytes": 276,
+    "sha256": "781abb931284042b6feb03b52ea069034ae1b95b160a9fb2d50c107407b3ba1c"
+  },
+  "hosted_run": 50919011967,
+  "attempt": 1,
+  "required_jobs": 5,
+  "required_steps": 78,
+  "per_product": {
+    "unit_a": 1583,
+    "unit_b": 2061,
+    "integration": 1216
+  },
+  "product_job_wall_seconds": [
+    1707.0,
+    1529.0
+  ],
+  "strongest_defer_reason": "Verified owner render composition ends at counted text. Native dense encoding, shared bound row consumption, variant publication, controlled fixed-input comparison and comparative quality are downstream obligations.",
+  "continuation": "Keep PR 13 open. Independent local counted plan, fresh text, stored row and comparison experiment work proceeds before the next bounded receiving order.",
+  "baseline": "NOT_RUN",
+  "installed_runtime": "UNPROVEN",
+  "DHA": "NONE"
+}
