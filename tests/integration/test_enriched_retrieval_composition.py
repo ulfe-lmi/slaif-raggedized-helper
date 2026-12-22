@@ -39,10 +39,16 @@ Acceptance coverage (order PAR-011-OWNED-RENDERING-A):
   the exact owner) and it changes the representation identity; a real
   count overflow (the declared bounded token policy at max_tokens=1
   against the actual fixture count) refuses through the same actual
-  owned adapter after the owner reopen, with identical durable accepted
-  bytes, the unchanged complete original, no new annotation transport
-  and the fixed refusal (the pre-worker character/byte caps are covered
-  by the existing frozen renderer tests).
+  owned adapter after the owner reopen with the private content-free
+  typed token-budget refusal - an ordinary RepresentationError with the
+  exact content-free message and the bounded evidence (the exact
+  over-budget count, the applicable limit, the exact committed
+  accepted-member and rendered input identities and the immutable
+  original identity; no rendered text, count receipt, policy, full
+  source or scope object or annotation record) - with identical durable
+  accepted bytes, the unchanged complete original, no new annotation
+  transport and no recovery authority (the pre-worker character/byte
+  caps are covered by the existing frozen renderer tests).
 
 PAR-011-OWNED-ENRICHED-TEXT-REOPEN-A additions: both adapters now
 consume the shared private original-owner context
@@ -60,12 +66,29 @@ wrong target, stale or rejected owner evidence plus the reader gate
 refusing through the actual shared owner path before any render
 evidence is handed back.
 
+PAR-011-ENRICHED-TOKEN-OVERFLOW-A: the verified native receipt whose
+count exceeds the declared bounded token policy now raises the private
+``retrieval_representation._EnrichedTokenOverflowError`` refusal - a
+RepresentationError carrying the exact existing content-free message
+and the bounded evidence (the exact bounded count, the applicable
+limit, and the immutable original, exact input and accepted-member
+identities; no full source or scope objects) - constructed only after
+the valid receipt checks and the successful Session closure, so it
+propagates through the existing owner path and existing callers still
+see the ordinary refusal with no counted result.  The extended real
+bounded owner overflow witness below proves the refusal on the cached
+synthetic native tokenizer, and the unit receipt controls keep a
+receipt at the exact limit admitted and a malformed, mismatched,
+unavailable or failed receipt, a closing failure and the pre-count
+bounds as ordinary refusals.
+
 All synthetic and offline: owned 127.0.0.1 loopback, unique synthetic
 canary key, no external network, product services, real keys, GPU or
 model downloads.  No raw entry changes, no encoder dispatch, no row or
 snapshot admission, no CLI wiring or representative claim.  DHA NONE.
 """
 
+import dataclasses
 import hashlib
 import json
 import sys
@@ -558,17 +581,22 @@ def test_owned_enriched_render_reader_gate_refuses_before_tokenizer(
         store.close()
 
 
-def test_owned_enriched_render_count_overflow_refuses_after_owner_reopen(
+def test_owned_enriched_render_count_overflow_typed_after_owner_reopen(
         tmp_path, server):
-    """Bounded count overflow through the same actual owned adapter.
+    """Real bounded owner overflow witness: the typed token-budget refusal.
 
     Reuses the existing verified COMPLETE fixture and a durable-evidence
     observation: the declared bounded token policy (max_tokens=1)
     against the actual cached native fixture count of the rendered
-    text triggers the fixed refusal after the owner reopen, with
-    identical durable accepted bytes, the unchanged complete original
-    and no new annotation transport.  The pre-worker character/byte
-    caps are covered by the existing frozen renderer tests.
+    text refuses after the owner reopen with the private content-free
+    typed token-budget refusal - an ordinary RepresentationError with
+    the exact content-free message and the bounded evidence (the exact
+    over-budget count, the applicable limit, the exact committed
+    accepted-member and rendered input identities and the immutable
+    original identity) - with identical durable accepted bytes, the
+    unchanged complete original, no new annotation transport and no
+    recovery authority.  The pre-worker character/byte caps are covered
+    by the existing frozen renderer tests.
     """
     (store, rev_a, rev_b, struct_a, struct_b, registry, blocks, extraction_id,
      target1, target2, result_a, result_b) = v2._journey(tmp_path)
@@ -619,22 +647,67 @@ def test_owned_enriched_render_count_overflow_refuses_after_owner_reopen(
         definition = make(paths[0], "bge_representation")
         rendered_text = _rendered_text(rev_a.source.title, target1.heading_path,
                                        ctx1, target1.text)
-        assert nt.count(definition, runtime, rendered_text).count > 1
+        direct = nt.count(definition, runtime, rendered_text)
+        assert direct.count > 1
+        expected_digest = hashlib.sha256(ca.encode_accepted(outcome.accepted)).hexdigest()
+        overflow_policy = rr.EnrichedPolicy(max_tokens=1)
 
         store_reuse = derived_store.Store(store_root)
         try:
-            with pytest.raises(rr.RepresentationError,
-                               match="^enriched representation refused$"):
+            with pytest.raises(rr._EnrichedTokenOverflowError,
+                               match="^enriched representation refused$") as caught:
                 er._owned_enriched_render(
                     journal_root, plan1.plan_bytes, builder,
                     original=rev_a, registry=registry, approved_blocks=blocks,
                     target=target1, grants=v2.GRANTS_OK, restrictions=None,
                     template_id=v2.TEMPLATE_ID, policy=v2.POLICY,
                     store=store_reuse, definition=definition, native_runtime=runtime,
-                    enriched_policy=rr.EnrichedPolicy(max_tokens=1),
+                    enriched_policy=overflow_policy,
                 )
         finally:
             store_reuse.close()
+
+        # The private content-free typed token-budget refusal through
+        # the existing owner path: the ordinary RepresentationError
+        # with the exact content-free message and the bounded evidence
+        # - the exact over-budget count against the applicable limit,
+        # the exact committed accepted-member and rendered input
+        # identities, and the immutable original identity; no rendered
+        # text, count receipt, policy, full source or scope objects or
+        # annotation record, and no authority for a retry, plan or
+        # journal change.
+        assert isinstance(caught.value, rr.RepresentationError)
+        evidence = caught.value.evidence
+        assert (evidence.count, evidence.limit) == (direct.count, 1)
+        assert evidence.revision_id == rev_a.revision_id == target1.revision_id
+        assert evidence.extraction_id == extraction_id
+        assert evidence.chunk_id == target1.chunk_id
+        assert evidence.annotation_digest == expected_digest
+        rendered_sha256 = hashlib.sha256(rendered_text.encode("utf-8")).hexdigest()
+        assert evidence.rendered_sha256 == rendered_sha256
+        assert evidence.input_sha256 == hashlib.sha256(
+            json.dumps([rendered_text, None], ensure_ascii=True,
+                       separators=(",", ":")).encode()).hexdigest()
+        expected_rid = hashlib.sha256(json.dumps(dict(
+            revision_id=target1.revision_id,
+            extraction_id=extraction_id,
+            chunk_id=target1.chunk_id,
+            source=rev_a.source.model_dump(mode="json"),
+            scope=outcome.accepted.enriched_scope.model_dump(mode="json"),
+            variant="enriched",
+            provenance=rr.ENRICHMENT_PROVENANCE,
+            annotation_digest=expected_digest,
+            policy=asdict(overflow_policy),
+            rendered_sha256=rendered_sha256,
+        ), sort_keys=True, ensure_ascii=True,
+                          separators=(",", ":")).encode()).hexdigest()
+        assert evidence.representation_id == expected_rid
+        assert {f.name for f in dataclasses.fields(evidence)} == {
+            "count", "limit", "revision_id", "extraction_id", "chunk_id",
+            "rendered_sha256", "input_sha256", "annotation_digest",
+            "representation_id",
+        }
+        assert type(evidence.count) is int
 
         # Identical durable accepted bytes and the unchanged complete
         # original; no new annotation transport was issued.

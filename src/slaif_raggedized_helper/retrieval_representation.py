@@ -234,6 +234,61 @@ class EnrichedTextEvidence:
     text: str
 
 
+@dataclass(frozen=True)
+class _EnrichedTokenOverflowEvidence:
+    """Bounded token-budget evidence for the private typed refusal.
+
+    Only the immutable original, exact input and accepted-member
+    identities and the bounded budget values the recovery route needs:
+    the verified count, the applicable limit, the revision, extraction
+    and chunk identity, the rendered byte digest, the canonical input
+    digest, the accepted-member digest and the exact enriched
+    representation identity.  No rendered text, count receipt, policy,
+    full source or scope object or annotation record is carried, and
+    the evidence itself grants no authority for a retry, plan or
+    journal change.
+    """
+    count: int
+    limit: int
+    revision_id: str
+    extraction_id: str
+    chunk_id: str
+    rendered_sha256: str
+    input_sha256: str
+    annotation_digest: str
+    representation_id: str
+
+
+class _EnrichedTokenOverflowError(RepresentationError):
+    """Private typed token-budget refusal; the ordinary content-free message.
+
+    The private classification raised by ``_build_enriched`` when the
+    exact verified native receipt's count is above the declared bounded
+    token policy.  It is a RepresentationError carrying the exact
+    existing content-free message, so it propagates through the
+    existing owner path and existing callers still see the ordinary
+    refusal with no counted result.  The count reached the refusal only
+    after the exact nonnegative bounded token count (the actual 200,000
+    upper bound enforced by the existing
+    ``tokenizer_session.Session.count`` receipt validation, consistent
+    with the pinned ``native_tokenizers.Policy.max_count = 200_000``
+    cap) and every other verified receipt field - input digest, role,
+    artifact, backend, model revision, preprocessing, mode and
+    serialization - were checked, and after the ordinary worker
+    closure completed successfully at the existing boundary, so
+    unrelated worker or closing failures cannot masquerade as
+    overflow.  A receipt at the exact limit stays the ordinary counted
+    success; a malformed, mismatched, unavailable or failed receipt, a
+    closing failure and the pre-count render byte/character bounds,
+    invalid source or stale/current scope refusals remain ordinary
+    content-free refusals without the typed evidence.
+    """
+
+    def __init__(self, evidence):
+        super().__init__('enriched representation refused')
+        self.evidence = evidence
+
+
 def _format_enriched(components, policy):
     """Render Architecture 11.1 order and preflight the exact count request.
 
@@ -336,9 +391,23 @@ def _build_enriched(components, definition, runtime, policy=None):
     and the read-side render evidence cannot diverge; this entry adds the
     native count receipt over that exact result. The pinned provenance name
     and the annotation digest together distinguish accepted annotations with
-    identical rendered text and scope. Synthetic fixture values are the only
-    execution admitted to this candidate; no ingest, CLI, persisted-job or
-    other normal product entry is added.
+    identical rendered text and scope. A verified receipt exactly at the
+    declared bounded token limit stays the ordinary counted success; a
+    verified receipt above it raises the private content-free
+    _EnrichedTokenOverflowError refusal - a RepresentationError carrying
+    the exact existing content-free message and the bounded evidence: the
+    exact bounded count, the applicable limit and the immutable original,
+    exact input and accepted-member identities, no full source or scope
+    objects - after the valid receipt checks and the successful Session
+    closure, so it propagates through the existing owner path and
+    existing callers still see the ordinary refusal with no counted
+    result.  A malformed, mismatched, unavailable or failed receipt, a
+    closing failure and the pre-count render byte/character bounds,
+    invalid source or stale/current scope refusals remain the existing
+    ordinary content-free refusal; the ordinary worker closure completes
+    at the existing boundary in every case.  Synthetic fixture values are
+    the only execution admitted to this candidate; no ingest, CLI,
+    persisted-job or other normal product entry is added.
     """
     try:
         if (type(definition) is not native_tokenizers.Definition
@@ -354,8 +423,15 @@ def _build_enriched(components, definition, runtime, policy=None):
         evidence = _enriched_render_evidence(components, policy)
         with Session((definition,), runtime) as session:
             count = session.count('bge_representation', evidence.text)
+            # The exact nonnegative bounded token count: the existing
+            # Session receipt validation enforces the actual 200,000
+            # upper bound (tokenizer_session.Session.count:
+            # 0 <= result['count'] <= 200_000), consistent with the
+            # pinned native_tokenizers.Policy.max_count = 200_000 cap.
+            # Every other verified receipt field is checked before the
+            # count can reach the typed budget outcome below.
             if (type(count) is not native_tokenizers.Count or type(count.count) is not int
-                    or not 0 <= count.count <= evidence.policy.max_tokens
+                    or not 0 <= count.count <= 200_000
                     or count.artifact_sha256 != definition.sha256
                     or count.backend_version != definition.backend_version
                     or count.role != definition.role
@@ -365,11 +441,26 @@ def _build_enriched(components, definition, runtime, policy=None):
                     or count.mode != 'single' or count.serialization !=
                     'utf8-json-v1;no-truncation;no-padding;special-tokens'):
                 raise ValueError
-            return EnrichedRepresentation(evidence.revision_id,
-                               evidence.extraction_id, evidence.chunk_id,
-                               evidence.scope, evidence.source, 'enriched',
-                               evidence.provenance, evidence.annotation_digest,
-                               evidence.policy, evidence.rendered_sha256,
-                               evidence.representation_id, evidence.text, count)
     except Exception:
         raise RepresentationError('enriched representation refused') from None
+    # The token-budget classification is placed below the Session
+    # validation try/except: only the exact verified count with the
+    # completed ordinary close can reach the typed refusal, so an
+    # unrelated worker or closing failure cannot masquerade as a
+    # token overflow.
+    if count.count > evidence.policy.max_tokens:
+        raise _EnrichedTokenOverflowError(
+            _EnrichedTokenOverflowEvidence(
+                count.count, evidence.policy.max_tokens,
+                evidence.revision_id, evidence.extraction_id,
+                evidence.chunk_id, evidence.rendered_sha256,
+                evidence.input_sha256, evidence.annotation_digest,
+                evidence.representation_id,
+            )
+        )
+    return EnrichedRepresentation(evidence.revision_id,
+                       evidence.extraction_id, evidence.chunk_id,
+                       evidence.scope, evidence.source, 'enriched',
+                       evidence.provenance, evidence.annotation_digest,
+                       evidence.policy, evidence.rendered_sha256,
+                       evidence.representation_id, evidence.text, count)

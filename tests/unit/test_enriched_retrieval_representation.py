@@ -371,12 +371,12 @@ def test_forged_receipts_and_close(monkeypatch):
              dict(artifact_sha256='0' * 64), dict(backend_version='bad'),
              dict(model_revision='bad'), dict(preprocessing='bad'), dict(mode='pair'),
              dict(serialization='bad'), dict(count=True), dict(count=1.5), dict(count=-1),
-             dict(count=1025)]
+             dict(count=200_001)]
     closed = []
     class FakeSession:
         def __init__(self, *args): pass
         def __enter__(self): return self
-        def __exit__(self, *args): closed.append(True)
+        def __exit__(self, exc_type, exc, tb): closed.append(exc_type)
         def count(self, *args): return current[0]
     monkeypatch.setattr(rr, 'Session', FakeSession)
     args = (make_components(), definition, controlled_runtime())
@@ -385,17 +385,121 @@ def test_forged_receipts_and_close(monkeypatch):
     assert isinstance(positive, rr.EnrichedRepresentation)
     assert positive.rendered_sha256 == hashlib.sha256(expected.encode()).hexdigest()
     assert positive.count == count
+    assert closed == [None]
     for change in cases:
         current = [replace(count, **change)]
-        with pytest.raises(rr.RepresentationError, match='^enriched representation refused$'):
+        with pytest.raises(
+                rr.RepresentationError,
+                match='^enriched representation refused$') as caught:
             rr._build_enriched(*args)
+        # Ordinary content-free refusal: never the typed overflow refusal.
+        assert type(caught.value) is rr.RepresentationError
     assert len(closed) == 1 + len(cases)
+    assert all(t is ValueError for t in closed[1:])
+    # A fully verified receipt above the declared bounded token policy
+    # is the private typed token-budget refusal, classified below the
+    # Session validation try/except: only the valid count with the
+    # completed close reaches it.
+    current = [replace(count, count=1025)]
+    with pytest.raises(
+            rr._EnrichedTokenOverflowError,
+            match='^enriched representation refused$') as caught:
+        rr._build_enriched(*args)
+    assert isinstance(caught.value, rr.RepresentationError)
+    # The successful close recorded no active typed exception.
+    assert closed[-1] is None
+    evidence = caught.value.evidence
+    assert (evidence.count, evidence.limit) == (1025, 1024)
+    assert (evidence.revision_id, evidence.extraction_id,
+            evidence.chunk_id) == ('revision', 'extraction', 'chunk')
+    assert evidence.annotation_digest == 'b' * 64
+    assert evidence.rendered_sha256 == hashlib.sha256(expected.encode()).hexdigest()
+    assert evidence.input_sha256 == digest
+    assert evidence.representation_id == expected_identity(evidence, rr.EnrichedPolicy())
+    assert {f.name for f in dataclasses.fields(evidence)} == {
+        'count', 'limit', 'revision_id', 'extraction_id', 'chunk_id',
+        'rendered_sha256', 'input_sha256', 'annotation_digest',
+        'representation_id'}
+    assert len(closed) == 1 + len(cases) + 1
     class FailingSession(FakeSession):
         def count(self, *args): raise ValueError('secret')
     monkeypatch.setattr(rr, 'Session', FailingSession)
-    with pytest.raises(rr.RepresentationError, match='^enriched representation refused$'):
+    with pytest.raises(
+            rr.RepresentationError,
+            match='^enriched representation refused$') as caught:
         rr._build_enriched(*args)
-    assert len(closed) == 1 + len(cases) + 1
+    assert type(caught.value) is rr.RepresentationError
+    assert closed[-1] is ValueError
+    assert len(closed) == 1 + len(cases) + 2
+    # A closing failure under a verified over-budget receipt stays the
+    # exact ordinary refusal; it cannot masquerade as the typed
+    # overflow.
+    class ClosingFailureSession(FakeSession):
+        def __exit__(self, exc_type, exc, tb): raise ValueError('secret')
+    current = [replace(count, count=1025)]
+    monkeypatch.setattr(rr, 'Session', ClosingFailureSession)
+    with pytest.raises(
+            rr.RepresentationError,
+            match='^enriched representation refused$') as caught:
+        rr._build_enriched(*args)
+    assert type(caught.value) is rr.RepresentationError
+    assert len(closed) == 1 + len(cases) + 2
+
+
+def test_token_budget_outcome_boundaries(monkeypatch):
+    """Receipt at the exact limit admitted; above it the typed outcome."""
+    definition = controlled_definition()
+    expected = 'Titre\n\n# Head\n\n\ncontext description\n\nhello'
+    digest = hashlib.sha256(json.dumps([expected, None], ensure_ascii=True,
+                                      separators=(',', ':')).encode()).hexdigest()
+    closed = []
+    def make_count(n):
+        return rr.native_tokenizers.Count(n, definition.sha256, '0.21.4',
+                                          'bge_representation', 'revision', 'raw',
+                                          digest, 'single')
+    current = [make_count(1024)]
+    class FakeSession:
+        def __init__(self, *args): pass
+        def __enter__(self): return self
+        def __exit__(self, exc_type, exc, tb): closed.append(exc_type)
+        def count(self, *args): return current[0]
+    monkeypatch.setattr(rr, 'Session', FakeSession)
+    components = make_components()
+    args = (components, definition, controlled_runtime())
+    # Exact limit: admitted as the ordinary counted success.
+    at_limit = rr._build_enriched(*args)
+    assert isinstance(at_limit, rr.EnrichedRepresentation)
+    assert at_limit.count.count == 1024
+    assert closed == [None]
+    # One over: the private typed token-budget refusal with the
+    # bounded evidence, classified below the Session validation
+    # try/except after the completed close.
+    current[0] = make_count(1025)
+    with pytest.raises(rr._EnrichedTokenOverflowError,
+                       match='^enriched representation refused$') as caught:
+        rr._build_enriched(*args)
+    evidence = caught.value.evidence
+    assert (evidence.count, evidence.limit) == (1025, 1024)
+    assert evidence.revision_id == components.revision_id
+    assert evidence.extraction_id == components.extraction_id
+    assert evidence.chunk_id == components.chunk_id
+    assert evidence.annotation_digest == 'b' * 64
+    assert evidence.rendered_sha256 == at_limit.rendered_sha256
+    assert evidence.input_sha256 == at_limit.count.input_sha256 == digest
+    assert evidence.representation_id == at_limit.representation_id
+    assert len(closed) == 2
+    # The successful close recorded no active typed exception.
+    assert closed[1] is None
+    # The same apparent count with a mismatched input digest or
+    # preprocessing stays the ordinary refusal.
+    for change in (dict(input_sha256='0' * 64), dict(preprocessing='bad')):
+        current[0] = replace(make_count(1025), **change)
+        with pytest.raises(rr.RepresentationError,
+                           match='^enriched representation refused$') as caught:
+            rr._build_enriched(*args)
+        assert type(caught.value) is rr.RepresentationError
+    assert len(closed) == 4
+    assert closed[2:] == [ValueError, ValueError]
 
 
 def test_session_failure_is_content_free(monkeypatch):
@@ -426,6 +530,26 @@ def test_enriched_native_cached_fixture(tmp_path):
     ).hexdigest()
     again = rr._build_enriched(components, d, runtime)
     assert again == value
-    with pytest.raises(rr.RepresentationError, match='^enriched representation refused$'):
-        rr._build_enriched(components, d, runtime,
-                          rr.EnrichedPolicy(max_tokens=value.count.count - 1))
+    # A verified receipt above the declared bounded token limit is the
+    # private typed token-budget refusal on the same cached fixture.
+    overflow_policy = rr.EnrichedPolicy(max_tokens=value.count.count - 1)
+    with pytest.raises(rr._EnrichedTokenOverflowError,
+                       match='^enriched representation refused$') as caught:
+        rr._build_enriched(components, d, runtime, overflow_policy)
+    evidence = caught.value.evidence
+    assert (evidence.count, evidence.limit) == (value.count.count,
+                                                value.count.count - 1)
+    assert evidence.rendered_sha256 == value.rendered_sha256
+    assert evidence.input_sha256 == value.count.input_sha256
+    assert evidence.annotation_digest == 'e' * 64
+    # The exact pinned enriched identity under the overflow policy.
+    identity = dict(revision_id='revision', extraction_id='extraction',
+                    chunk_id='chunk',
+                    source=make_source(title='Titre \u017d').model_dump(mode='json'),
+                    scope=make_scope().model_dump(mode='json'), variant='enriched',
+                    provenance=rr.ENRICHMENT_PROVENANCE, annotation_digest='e' * 64,
+                    policy=asdict(overflow_policy),
+                    rendered_sha256=evidence.rendered_sha256)
+    assert evidence.representation_id == hashlib.sha256(json.dumps(
+        identity, sort_keys=True, ensure_ascii=True,
+        separators=(',', ':')).encode()).hexdigest()
