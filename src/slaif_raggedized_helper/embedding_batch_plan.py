@@ -162,6 +162,123 @@ def _preflight(
     _path(runtime.packages)
 
 
+def _counted_row(rep, policy, space, tokenizer_definition, embedding_definition):
+    """Shared private native count receipt check and row projection.
+
+    The normal raw build and the private counted enriched projection share
+    this operation, so the native count receipt checks are not duplicated.
+    Each caller performs its own nominal representation checks first; the
+    row reuses the exact existing eight-field schema.
+    """
+    count = rep.count
+    input_hash = hashlib.sha256(
+        json.dumps([rep.text, None], ensure_ascii=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    if (
+        type(count) is not native_tokenizers.Count
+        or type(count.count) is not int
+        or not 2 <= count.count <= policy.max_tokens
+        or count.artifact_sha256 != space.tokenizer_sha256
+        or count.backend_version != tokenizer_definition.backend_version
+        or count.role != tokenizer_definition.role
+        or count.model_revision != embedding_definition.checkpoint_revision
+        or count.preprocessing != space.preprocessing
+        or count.input_sha256 != input_hash
+        or count.mode != "single"
+        or count.serialization != "utf8-json-v1;no-truncation;no-padding;special-tokens"
+    ):
+        raise ValueError
+    return (
+        dict(
+            chunk_id=rep.chunk_id,
+            revision_id=rep.revision_id,
+            extraction_id=rep.extraction_id,
+            representation_id=rep.representation_id,
+            rendered_sha256=rep.rendered_sha256,
+            source_scope_sha256=_unprefix(
+                schema.fingerprint(
+                    {
+                        "kind": "embedding-source-scope-v1",
+                        "scope": rep.scope.model_dump(mode="json"),
+                    }
+                )
+            ),
+            input_sha256=count.input_sha256,
+            token_count=count.count,
+        ),
+        rep.text,
+    )
+
+
+def _project_enriched_counted_row(
+    rep,
+    expected_chunk_id,
+    policy,
+    space,
+    tokenizer_definition,
+    embedding_definition,
+    expected_representation_id,
+):
+    """Project one counted enriched row from the qualified renderer (private).
+
+    The trusted internal caller supplies the expected chunk and policy and
+    the exact expected representation ID from the already verified owner
+    composition; both the trusted caller and the live-owner path remain
+    preconditions. The supplied admitted space is bound to the same
+    embedding and tokenizer definitions as the raw path. The pinned
+    provenance and the accepted-member digest carrier are nominal: they are
+    not authority to supply an accepted annotation. After owner admission
+    this operation only checks consistency and binds the row to the
+    supplied expectation.
+    """
+    if (
+        type(policy) is not retrieval_representation.EnrichedPolicy
+        or policy.version != "enriched-v1"
+        or type(space) is not embedding_space.AdmittedSpace
+        or type(tokenizer_definition) is not native_tokenizers.Definition
+        or type(embedding_definition) is not schema.EmbeddingDefinition
+        or space.definition_fingerprint != embedding_definition.fingerprint()
+        or space.tokenizer_sha256 != tokenizer_definition.sha256
+        or space.preprocessing != tokenizer_definition.preprocessing
+        or type(expected_chunk_id) is not str
+        or not 1 <= len(expected_chunk_id) <= 71
+        or not _hex(expected_representation_id)
+        or type(rep) is not retrieval_representation.EnrichedRepresentation
+        or rep.variant != "enriched"
+        or rep.provenance != retrieval_representation.ENRICHMENT_PROVENANCE
+        or not _hex(rep.annotation_digest)
+        or rep.chunk_id != expected_chunk_id
+        or rep.policy != policy
+        or type(rep.text) is not str
+        or rep.representation_id != expected_representation_id
+        or rep.rendered_sha256 != hashlib.sha256(rep.text.encode("utf-8")).hexdigest()
+    ):
+        raise ValueError
+    return _counted_row(rep, policy, space, tokenizer_definition, embedding_definition)
+
+
+def _assemble(purpose, dependencies, rows, texts):
+    """Canonical plan/spec assembly shared by the raw and enriched builds.
+
+    The plan format, canonical serialization, bounded wire limit and the
+    job spec identity are the existing ones; the caller supplies its exact
+    dependencies and projected rows.
+    """
+    plan = dict(
+        format="embedding-job-plan-v1",
+        purpose=purpose,
+        dependencies=dependencies,
+        rows=rows,
+        codec_policy_fingerprint=embedding_batch_store.POLICY.fingerprint(),
+    )
+    data = json.dumps(
+        plan, sort_keys=True, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+    ).encode("utf-8")
+    if len(data) > 131072:
+        raise ValueError
+    return Prepared(data, embedding_job_journal.make_spec(data), tuple(texts))
+
+
 def build(
     original_store,
     bundle_metadata_bytes,
@@ -240,46 +357,9 @@ def build(
                 or rep.rendered_sha256 != hashlib.sha256(rep.text.encode("utf-8")).hexdigest()
             ):
                 raise ValueError
-            count = rep.count
-            input_hash = hashlib.sha256(
-                json.dumps([rep.text, None], ensure_ascii=True, separators=(",", ":")).encode(
-                    "utf-8"
-                )
-            ).hexdigest()
-            if (
-                type(count) is not native_tokenizers.Count
-                or type(count.count) is not int
-                or not 2 <= count.count <= policy.max_tokens
-                or count.artifact_sha256 != space.tokenizer_sha256
-                or count.backend_version != tokenizer_definition.backend_version
-                or count.role != tokenizer_definition.role
-                or count.model_revision != embedding_definition.checkpoint_revision
-                or count.preprocessing != space.preprocessing
-                or count.input_sha256 != input_hash
-                or count.mode != "single"
-                or count.serialization != "utf8-json-v1;no-truncation;no-padding;special-tokens"
-            ):
-                raise ValueError
-            rows.append(
-                dict(
-                    chunk_id=rep.chunk_id,
-                    revision_id=rep.revision_id,
-                    extraction_id=rep.extraction_id,
-                    representation_id=rep.representation_id,
-                    rendered_sha256=rep.rendered_sha256,
-                    source_scope_sha256=_unprefix(
-                        schema.fingerprint(
-                            {
-                                "kind": "embedding-source-scope-v1",
-                                "scope": rep.scope.model_dump(mode="json"),
-                            }
-                        )
-                    ),
-                    input_sha256=count.input_sha256,
-                    token_count=count.count,
-                )
-            )
-            texts.append(rep.text)
+            row, text = _counted_row(rep, policy, space, tokenizer_definition, embedding_definition)
+            rows.append(row)
+            texts.append(text)
         dependencies = dict(
             space_id=space.space_id,
             inventory_id=space.inventory_id,
@@ -301,18 +381,6 @@ def build(
                 )
             ),
         )
-        plan = dict(
-            format="embedding-job-plan-v1",
-            purpose=purpose,
-            dependencies=dependencies,
-            rows=rows,
-            codec_policy_fingerprint=embedding_batch_store.POLICY.fingerprint(),
-        )
-        data = json.dumps(
-            plan, sort_keys=True, ensure_ascii=False, allow_nan=False, separators=(",", ":")
-        ).encode("utf-8")
-        if len(data) > 131072:
-            raise ValueError
-        return Prepared(data, embedding_job_journal.make_spec(data), tuple(texts))
+        return _assemble(purpose, dependencies, rows, texts)
     except Exception:
         raise PlanError("embedding batch plan refused") from None

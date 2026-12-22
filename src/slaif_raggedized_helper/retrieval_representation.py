@@ -208,6 +208,32 @@ class EnrichedRepresentation:
     count: native_tokenizers.Count
 
 
+@dataclass(frozen=True)
+class EnrichedTextEvidence:
+    """Read-side render evidence: the shared pure bounded render result.
+
+    The exact versioned component order, rendered bytes, canonical input
+    digest, source identity, restrictive scope, accepted-member digest,
+    policy and representation identity, with no count.  Produced only by
+    the shared pure seam ``_enriched_render_evidence``; a later stored-row
+    reader independently binds this verified text to the previously
+    admitted native count and declared vector row.
+    """
+    revision_id: str
+    extraction_id: str
+    chunk_id: str
+    scope: object
+    source: object
+    variant: str
+    provenance: str
+    annotation_digest: str
+    policy: EnrichedPolicy
+    rendered_sha256: str
+    input_sha256: str
+    representation_id: str
+    text: str
+
+
 def _format_enriched(components, policy):
     """Render Architecture 11.1 order and preflight the exact count request.
 
@@ -233,23 +259,20 @@ def _format_enriched(components, policy):
     return text
 
 
-def _build_enriched(components, definition, runtime, policy=None):
-    """Count one owner-supplied enriched representation at the private seam.
+def _enriched_render_evidence(components, policy=None):
+    """Shared pure bounded render and enriched identity; no worker or count.
 
-    Local candidate for later exact composition with the authoritative 011-a
-    handoff: the adapter supplies trusted title, heading path, admitted
-    description and complete original chunk text after live ownership
-    verification. No production caller exists in this local candidate; the
-    name is private. Reuses the actual native representation definition and
-    Session discipline, the exact input and receipt identity checks and the
-    existing bounds. The identity is a pinned separate enriched variant
-    binding source+target, restrictive scope, enrichment provenance, encoding
+    The single versioned render and identity computation consumed by both
+    the counted seam and the read-side original-owner reopen.  Validates
+    the component and pinned policy shapes, renders the exact Architecture
+    11.1 order within the pinned character and canonical escaped byte
+    bounds, and derives the rendered byte digest, the canonical input
+    digest and the single pinned enriched representation identity binding
+    source+target, restrictive scope, enrichment provenance, encoding
     policy, the exact accepted-annotation member digest and exact rendered
-    bytes. The pinned provenance name and the annotation digest together
-    distinguish accepted annotations with identical rendered text and scope.
-    Synthetic fixture values are the only execution admitted to this
-    candidate; no ingest, CLI, persisted-job or other normal product entry
-    is added.
+    bytes.  No second identity formula exists: the counted adapter and the
+    read-side reopen both consume this one result.  No tokenizer, session,
+    model or transport is involved.
     """
     try:
         policy = EnrichedPolicy() if policy is None else policy
@@ -274,8 +297,51 @@ def _build_enriched(components, definition, runtime, policy=None):
                 or policy.version != 'enriched-v1' or type(policy.separator) is not str
                 or policy.separator != '\n\n' or type(policy.max_codepoints) is not int
                 or policy.max_codepoints != 100000 or type(policy.max_request_bytes) is not int
-                or policy.max_request_bytes != 200000
-                or type(definition) is not native_tokenizers.Definition
+                or policy.max_request_bytes != 200000):
+            raise ValueError
+        text = _format_enriched(components, policy)
+        digest = hashlib.sha256(text.encode('utf-8')).hexdigest()
+        input_digest = hashlib.sha256(json.dumps([text, None], ensure_ascii=True,
+                                      separators=(',', ':')).encode()).hexdigest()
+        identity = dict(revision_id=components.revision_id,
+                        extraction_id=components.extraction_id,
+                        chunk_id=components.chunk_id,
+                        source=components.source.model_dump(mode='json'),
+                        scope=components.scope.model_dump(mode='json'),
+                        variant='enriched', provenance=ENRICHMENT_PROVENANCE,
+                        annotation_digest=components.annotation_digest,
+                        policy=asdict(policy), rendered_sha256=digest)
+        rid = hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=True,
+                             separators=(',', ':')).encode()).hexdigest()
+        return EnrichedTextEvidence(components.revision_id, components.extraction_id,
+                          components.chunk_id, components.scope, components.source,
+                          'enriched', ENRICHMENT_PROVENANCE,
+                          components.annotation_digest, policy, digest,
+                          input_digest, rid, text)
+    except Exception:
+        raise RepresentationError('enriched render evidence refused') from None
+
+
+def _build_enriched(components, definition, runtime, policy=None):
+    """Count one owner-supplied enriched representation at the private seam.
+
+    Local candidate for later exact composition with the authoritative 011-a
+    handoff: the adapter supplies trusted title, heading path, admitted
+    description and complete original chunk text after live ownership
+    verification. No production caller exists in this local candidate; the
+    name is private. Reuses the actual native representation definition and
+    Session discipline, the exact input and receipt identity checks and the
+    existing bounds. The versioned render and identity come from the shared
+    pure seam ``_enriched_render_evidence``, so the counted representation
+    and the read-side render evidence cannot diverge; this entry adds the
+    native count receipt over that exact result. The pinned provenance name
+    and the annotation digest together distinguish accepted annotations with
+    identical rendered text and scope. Synthetic fixture values are the only
+    execution admitted to this candidate; no ingest, CLI, persisted-job or
+    other normal product entry is added.
+    """
+    try:
+        if (type(definition) is not native_tokenizers.Definition
                 or definition.role != 'bge_representation' or definition.backend_version != '0.21.4'
                 or type(definition.sha256) is not str
                 or not re.fullmatch('[0-9a-f]{64}', definition.sha256)
@@ -285,37 +351,25 @@ def _build_enriched(components, definition, runtime, policy=None):
             raise ValueError
         definition.model_revision.encode('utf-8', errors='strict')
         definition.preprocessing.encode('utf-8', errors='strict')
-        text = _format_enriched(components, policy)
+        evidence = _enriched_render_evidence(components, policy)
         with Session((definition,), runtime) as session:
-            digest = hashlib.sha256(text.encode('utf-8')).hexdigest()
-            input_digest = hashlib.sha256(json.dumps([text, None], ensure_ascii=True,
-                                          separators=(',', ':')).encode()).hexdigest()
-            count = session.count('bge_representation', text)
+            count = session.count('bge_representation', evidence.text)
             if (type(count) is not native_tokenizers.Count or type(count.count) is not int
-                    or not 0 <= count.count <= policy.max_tokens
+                    or not 0 <= count.count <= evidence.policy.max_tokens
                     or count.artifact_sha256 != definition.sha256
                     or count.backend_version != definition.backend_version
                     or count.role != definition.role
                     or count.model_revision != definition.model_revision
                     or count.preprocessing != definition.preprocessing
-                    or count.input_sha256 != input_digest
+                    or count.input_sha256 != evidence.input_sha256
                     or count.mode != 'single' or count.serialization !=
                     'utf8-json-v1;no-truncation;no-padding;special-tokens'):
                 raise ValueError
-            identity = dict(revision_id=components.revision_id,
-                            extraction_id=components.extraction_id,
-                            chunk_id=components.chunk_id,
-                            source=components.source.model_dump(mode='json'),
-                            scope=components.scope.model_dump(mode='json'),
-                            variant='enriched', provenance=ENRICHMENT_PROVENANCE,
-                            annotation_digest=components.annotation_digest,
-                            policy=asdict(policy), rendered_sha256=digest)
-            rid = hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=True,
-                                 separators=(',', ':')).encode()).hexdigest()
-            return EnrichedRepresentation(components.revision_id,
-                               components.extraction_id, components.chunk_id,
-                               components.scope, components.source, 'enriched',
-                               ENRICHMENT_PROVENANCE, components.annotation_digest,
-                               policy, digest, rid, text, count)
+            return EnrichedRepresentation(evidence.revision_id,
+                               evidence.extraction_id, evidence.chunk_id,
+                               evidence.scope, evidence.source, 'enriched',
+                               evidence.provenance, evidence.annotation_digest,
+                               evidence.policy, evidence.rendered_sha256,
+                               evidence.representation_id, evidence.text, count)
     except Exception:
         raise RepresentationError('enriched representation refused') from None

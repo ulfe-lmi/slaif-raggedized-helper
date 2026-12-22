@@ -1,4 +1,11 @@
-"""Pure codec for declared raw row maps; this does not validate stored payloads."""
+"""Pure codec for declared raw row maps; this does not validate stored payloads.
+
+The private enriched row map reuses the same bounded canonical parsing and
+subset machinery under its own versioned kinds and map identity. The public
+raw parser, RawRowMap and bind paths stay raw-specific and byte-stable; a
+detached structural carrier grants no source or annotation trust, and this
+codec admits no publication or runtime access.
+"""
 
 import hashlib
 import json
@@ -46,6 +53,31 @@ class RawRowMap:
     partition_hashes: tuple[tuple[str, str], ...]
 
 
+@dataclass(frozen=True, slots=True)
+class EnrichedRowMap:
+    map_bytes: bytes
+    space_id: str
+    definition_fingerprint: str
+    representation_policy_fingerprint: str
+    chunk_policy_fingerprint: str
+    normalization_policy_id: str
+    rows: tuple[Row, ...]
+    partition_hashes: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class EnrichedPartitionSubset:
+    space_id: str
+    definition_fingerprint: str
+    representation_policy_fingerprint: str
+    chunk_policy_fingerprint: str
+    normalization_policy_id: str
+    partition_id: str
+    rows: tuple[Row, ...]
+    subset_bytes: bytes
+    subset_sha256: str
+
+
 _HEADER = (
     "space_id",
     "definition_fingerprint",
@@ -55,6 +87,10 @@ _HEADER = (
 )
 _ROW_FIELDS = tuple(Row.__dataclass_fields__)
 _LIMIT = 16 * 1048576
+_RAW_KIND = "slaif-raw-row-map-v1"
+_RAW_SUBSET_KIND = "slaif-raw-partition-row-map-v1"
+_ENRICHED_KIND = "slaif-enriched-row-map-v1"
+_ENRICHED_SUBSET_KIND = "slaif-enriched-partition-row-map-v1"
 
 
 def _check(condition):
@@ -86,11 +122,11 @@ def _canonical(obj):
     ).encode("ascii")
 
 
-def _subset(obj, partition):
+def _subset(obj, partition, subset_kind):
     sub = {k: obj[k] for k in _HEADER}
     sub.update(
         schema=1,
-        kind="slaif-raw-partition-row-map-v1",
+        kind=subset_kind,
         partition_id=partition,
         rows=[r for r in obj["rows"] if r["partition_id"] == partition],
     )
@@ -108,6 +144,10 @@ def parse(row_map_bytes: bytes) -> RawRowMap:
 
 
 def _parse(data):
+    return _record(data, _RAW_KIND, _RAW_SUBSET_KIND, RawRowMap)
+
+
+def _record(data, kind, subset_kind, carrier):
     _check(type(data) is bytes and 0 < len(data) <= _LIMIT)
 
     def reject(_):
@@ -118,9 +158,7 @@ def _parse(data):
     )
     _check(type(obj) is dict and set(obj) == set(_HEADER) | {"schema", "kind", "rows"})
     _check(_canonical(obj) == data)
-    _check(
-        type(obj["schema"]) is int and obj["schema"] == 1 and obj["kind"] == "slaif-raw-row-map-v1"
-    )
+    _check(type(obj["schema"]) is int and obj["schema"] == 1 and obj["kind"] == kind)
     for key in ("space_id", "representation_policy_fingerprint", "chunk_policy_fingerprint"):
         _hex(obj[key])
     _hex(obj["definition_fingerprint"], "sha256:")
@@ -174,8 +212,8 @@ def _parse(data):
         _check(batches.setdefault(row["batch_container_id"], batch) == batch)
         _check(bundles.setdefault(row["bundle_container_id"], bundle) == bundle)
         parsed.append(Row(**row))
-    hashes = tuple((p, hashlib.sha256(_subset(obj, p)).hexdigest()) for p in counts)
-    return RawRowMap(data, *(obj[k] for k in _HEADER), tuple(parsed), hashes)
+    hashes = tuple((p, hashlib.sha256(_subset(obj, p, subset_kind)).hexdigest()) for p in counts)
+    return carrier(data, *(obj[k] for k in _HEADER), tuple(parsed), hashes)
 
 
 def subset_bytes(row_map: RawRowMap, partition_id: str) -> bytes:
@@ -186,7 +224,7 @@ def subset_bytes(row_map: RawRowMap, partition_id: str) -> bytes:
         _check(row_map == fresh)
         _hex(partition_id, "sha256:")
         _check(partition_id in dict(fresh.partition_hashes))
-        return _subset(json.loads(fresh.map_bytes), partition_id)
+        return _subset(json.loads(fresh.map_bytes), partition_id, _RAW_SUBSET_KIND)
     except Exception:
         raise RowMapError() from None
 
@@ -200,7 +238,7 @@ def bind(core_bytes: bytes, row_map_bytes: bytes) -> RawRowMap:
         f = next(f for f in core.files if f.path == obj["row_map_path"])
         _check(
             f.role == "row_map"
-            and f.schema == "slaif-raw-row-map-v1"
+            and f.schema == _RAW_KIND
             and f.bytes == len(row_map_bytes)
             and f.sha256 == hashlib.sha256(row_map_bytes).hexdigest()
         )
@@ -227,5 +265,36 @@ def bind(core_bytes: bytes, row_map_bytes: bytes) -> RawRowMap:
             == embedding["corpus_execution_fingerprints"]
         )
         return row_map
+    except Exception:
+        raise RowMapError() from None
+
+
+def _parse_enriched(map_bytes: bytes) -> EnrichedRowMap:
+    """Private bounded parse of enriched row-map bytes; the raw parser is untouched."""
+    try:
+        return _record(map_bytes, _ENRICHED_KIND, _ENRICHED_SUBSET_KIND, EnrichedRowMap)
+    except Exception:
+        raise RowMapError() from None
+
+
+def _enriched_subset(map_bytes: bytes, partition_id: str) -> EnrichedPartitionSubset:
+    """Freshly recheck enriched row-map bytes; return one bound selected subset."""
+    try:
+        row_map = _record(map_bytes, _ENRICHED_KIND, _ENRICHED_SUBSET_KIND, EnrichedRowMap)
+        _hex(partition_id, "sha256:")
+        _check(partition_id in dict(row_map.partition_hashes))
+        subset = _subset(json.loads(map_bytes), partition_id, _ENRICHED_SUBSET_KIND)
+        rows = tuple(r for r in row_map.rows if r.partition_id == partition_id)
+        return EnrichedPartitionSubset(
+            row_map.space_id,
+            row_map.definition_fingerprint,
+            row_map.representation_policy_fingerprint,
+            row_map.chunk_policy_fingerprint,
+            row_map.normalization_policy_id,
+            partition_id,
+            rows,
+            subset,
+            hashlib.sha256(subset).hexdigest(),
+        )
     except Exception:
         raise RowMapError() from None

@@ -10,6 +10,27 @@ versioned enriched text (Architecture 11.1 order: trusted title, trusted
 heading path, validated contextual description, original chunk text) and
 counts it at the native seam while the exact owner remains open.
 
+Both adapters consume one shared private context manager
+(``_owned_enriched_components``) that performs the original-owner reopen
+once and yields the verified enriched components while the exact owner
+is still open: the same current reader gate on the record's restrictive
+effective scope, the exact accepted-member digest derived within the
+live context and the exact component assembly (the same admitted
+original's source record and title, the handoff target's exact heading
+path and complete original text, and the same accepted record's
+description and restrictive scope) are shared between the counted and
+the count-free adapters without copying the authorization and
+provenance path.  The counted adapter
+(``_owned_enriched_render``) executes the native count inside that
+scope; the read-side adapter (``_owned_enriched_text``) re-derives the
+same render evidence from the actual accepted owner without starting a
+tokenizer or an annotation transport, returning only the read-side
+render evidence needed by the later original-backed row reader.  The
+versioned render and identity both adapters consume are the shared pure
+seam (``retrieval_representation._enriched_render_evidence``) that the
+counted seam uses, so the counted representation and the read-side
+evidence cannot diverge.
+
 Authority: the owner gate verified inside the live handoff context is the
 only authority for the pairing; the carrier, the nominal types and every
 value consumed here supply no admission authority.  The annotation
@@ -24,17 +45,86 @@ policy/runtime declarations (``policy``, ``runtime``,
 
 No production caller exists in this local candidate: no new annotation
 transport, CLI wiring, encoder dispatch, row or snapshot admission is
-added.  DHA NONE.
+added.  The read-side entry writes no durable data and invokes no
+tokenizer, session or model.  DHA NONE.
 """
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import hashlib
 
 from . import context_artifacts as ca
 from . import context_worker as cw
 from . import provenance_records as p
 from . import retrieval_representation as rr
+
+
+@contextmanager
+def _owned_enriched_components(
+    journal_root,
+    plan_bytes,
+    builder,
+    *,
+    original,
+    registry,
+    approved_blocks,
+    target,
+    grants,
+    restrictions,
+    template_id,
+    policy,
+    store,
+    runtime=None,
+    policy_observation=None,
+):
+    """Yield the verified enriched components while the exact owner is open.
+
+    The shared original-owner reopen: the exact owner path re-verifies
+    the durable accepted evidence inside its live ownership and yields
+    the bound record-to-chunk carrier (the actual independently verified
+    COMPLETE record and the exact live target through the existing
+    worker); this context applies the same current reader gate on the
+    record's restrictive effective scope, derives the exact
+    accepted-member digest within the live context and assembles the
+    exact enriched components once, so the counted and the count-free
+    adapters consume the same verified data while the actual owner is
+    still open, without copying the authorization and provenance path.
+    The carrier and the components confer no authority outside this
+    live context; a bounded wrong target, stale or rejected owner
+    refuses through the actual owner gate before any yield.
+    """
+    with cw._owned_source_handoff(
+        journal_root,
+        plan_bytes,
+        builder,
+        original=original,
+        registry=registry,
+        approved_blocks=approved_blocks,
+        target=target,
+        grants=grants,
+        restrictions=restrictions,
+        template_id=template_id,
+        policy=policy,
+        runtime=runtime,
+        policy_observation=policy_observation,
+        store=store,
+    ) as handoff:
+        if not p.reader_allows(handoff.accepted.enriched_scope, grants, restrictions):
+            raise cw.ContextWorkerError("scope") from None
+        annotation_digest = hashlib.sha256(ca.encode_accepted(handoff.accepted)).hexdigest()
+        yield rr.EnrichedComponents(
+            revision_id=handoff.target.revision_id,
+            extraction_id=handoff.target.extraction_id,
+            chunk_id=handoff.target.chunk_id,
+            title=original.source.title,
+            heading_path=handoff.target.heading_path,
+            description=handoff.accepted.context,
+            chunk_text=handoff.target.text,
+            source=original.source,
+            scope=handoff.accepted.enriched_scope,
+            annotation_digest=annotation_digest,
+        )
 
 
 def _owned_enriched_render(
@@ -59,17 +149,18 @@ def _owned_enriched_render(
 ):
     """Render and count one owner-verified enriched representation.
 
-    Consumes the handoff within its live ownership: the same admitted
-    original's source record and title, the handoff target's exact heading
-    path and complete original text, and the same accepted record's
-    description and restrictive scope.  The current reader gate on the
-    record's restrictive effective scope is applied before any tokenizer
-    invocation, and the annotation provenance is the digest of the
-    canonical re-encoding of the accepted member from that exact owner.
-    Returns the verified private enriched representation with its exact
-    count receipt.
+    Consumes the shared original-owner context
+    (``_owned_enriched_components``) and executes the native count inside
+    that scope while the exact owner remains open: the same admitted
+    original's source record and title, the handoff target's exact
+    heading path and complete original text, and the same accepted
+    record's description and restrictive scope, with the current reader
+    gate applied before any tokenizer invocation and the annotation
+    provenance the digest of the canonical re-encoding of the accepted
+    member from that exact owner.  Returns the verified private enriched
+    representation with its exact count receipt.
     """
-    with cw._owned_source_handoff(
+    with _owned_enriched_components(
         journal_root,
         plan_bytes,
         builder,
@@ -84,20 +175,62 @@ def _owned_enriched_render(
         runtime=runtime,
         policy_observation=policy_observation,
         store=store,
-    ) as handoff:
-        if not p.reader_allows(handoff.accepted.enriched_scope, grants, restrictions):
-            raise cw.ContextWorkerError("scope") from None
-        annotation_digest = hashlib.sha256(ca.encode_accepted(handoff.accepted)).hexdigest()
-        components = rr.EnrichedComponents(
-            revision_id=handoff.target.revision_id,
-            extraction_id=handoff.target.extraction_id,
-            chunk_id=handoff.target.chunk_id,
-            title=original.source.title,
-            heading_path=handoff.target.heading_path,
-            description=handoff.accepted.context,
-            chunk_text=handoff.target.text,
-            source=original.source,
-            scope=handoff.accepted.enriched_scope,
-            annotation_digest=annotation_digest,
-        )
+    ) as components:
         return rr._build_enriched(components, definition, native_runtime, enriched_policy)
+
+
+def _owned_enriched_text(
+    journal_root,
+    plan_bytes,
+    builder,
+    *,
+    original,
+    registry,
+    approved_blocks,
+    target,
+    grants,
+    restrictions,
+    template_id,
+    policy,
+    store,
+    runtime=None,
+    policy_observation=None,
+    enriched_policy=None,
+):
+    """Re-derive one owner-verified enriched render evidence, no count.
+
+    The private original-owner read-side reopen.  Consumes the shared
+    original-owner context (``_owned_enriched_components``): the same
+    verified components the counted adapter consumes, re-derived from
+    the actual independently verified COMPLETE record and the exact
+    live target while the actual owner is still open.  The shared pure
+    bounded render and the single pinned enriched identity from
+    ``retrieval_representation._enriched_render_evidence`` produce the
+    exact versioned component order, rendered bytes, canonical input
+    and representation identity the counted adapter verifies.
+
+    Returns only the read-side render evidence (no count).  No tokenizer,
+    session or model invocation happens at this entry; no new durable
+    data is written; no detached accepted record or caller-supplied
+    digest participates; no annotation transport is issued.  A bounded
+    wrong target, stale or rejected owner and a reader whose grants do
+    not cover the restrictive scope refuse through the actual owner gate
+    before any render evidence is handed back.
+    """
+    with _owned_enriched_components(
+        journal_root,
+        plan_bytes,
+        builder,
+        original=original,
+        registry=registry,
+        approved_blocks=approved_blocks,
+        target=target,
+        grants=grants,
+        restrictions=restrictions,
+        template_id=template_id,
+        policy=policy,
+        runtime=runtime,
+        policy_observation=policy_observation,
+        store=store,
+    ) as components:
+        return rr._enriched_render_evidence(components, enriched_policy)
