@@ -33,7 +33,13 @@ components through the fixed existing-COMPLETE verification path
 neither initialized nor modified, every state other than a verified
 COMPLETE refuses before any repair, append, annotation transport or
 output publication, and the same count-free render evidence is
-returned.  The
+returned together with the bounded verified owner observation
+(``VerifiedOwnerEvidence``): the verified job ID of the journal the
+fixed route re-opened, the bare SHA-256 of the exact plan bytes the
+live owner admitted and the bare SHA-256 of the verified accepted
+member, all captured once inside the live context and reused without
+another annotation open.  The observation carries no path, builder or
+accepted object and confers no authority.  The
 versioned render and identity both adapters consume are the shared pure
 seam (``retrieval_representation._enriched_render_evidence``) that the
 counted seam uses, so the counted representation and the read-side
@@ -60,12 +66,33 @@ tokenizer, session or model.  DHA NONE.
 from __future__ import annotations
 
 from contextlib import contextmanager
+from dataclasses import dataclass
 import hashlib
 
 from . import context_artifacts as ca
 from . import context_worker as cw
 from . import provenance_records as p
 from . import retrieval_representation as rr
+
+
+@dataclass(frozen=True, slots=True)
+class VerifiedOwnerEvidence:
+    """Bounded per-row observation of a verified existing-COMPLETE reopen.
+
+    ``job_id`` is the verified job ID of the journal the fixed
+    existing-COMPLETE route re-opened, ``plan_sha256`` the bare
+    SHA-256 of the exact plan bytes that live owner admitted and
+    ``accepted_member_sha256`` the bare SHA-256 of the verified
+    accepted member (the canonical re-encoding digest the shared
+    components derive within the live context).  The value carries
+    no path, builder, accepted object or wire value and confers no
+    authority: the fixed owner route that produced it is the only
+    annotation authority, and no owner path is resolved from it.
+    """
+
+    job_id: str
+    plan_sha256: str
+    accepted_member_sha256: str
 
 
 @contextmanager
@@ -105,7 +132,7 @@ def _owned_enriched_components(handoff, *, original, grants, restrictions):
             source=original.source,
             scope=owned.accepted.enriched_scope,
             annotation_digest=annotation_digest,
-        )
+        ), owned.job_id
 
 
 def _owned_enriched_render(
@@ -159,7 +186,7 @@ def _owned_enriched_render(
     )
     with _owned_enriched_components(
         handoff, original=original, grants=grants, restrictions=restrictions
-    ) as components:
+    ) as (components, _):
         return rr._build_enriched(components, definition, native_runtime, enriched_policy)
 
 
@@ -219,7 +246,7 @@ def _owned_enriched_text(
     )
     with _owned_enriched_components(
         handoff, original=original, grants=grants, restrictions=restrictions
-    ) as components:
+    ) as (components, _):
         return rr._enriched_render_evidence(components, enriched_policy)
 
 
@@ -258,7 +285,14 @@ def _owned_enriched_text_complete(
     versioned component order, rendered bytes, canonical input and
     representation identity.
 
-    Returns only the read-side render evidence (no count).  No
+    Returns the read-side render evidence (no count) together with
+    the bounded verified owner observation (``VerifiedOwnerEvidence``):
+    the verified job ID from the live handoff, the bare SHA-256 of
+    the exact plan bytes that same live owner admitted and the bare
+    SHA-256 of the verified accepted member the shared components
+    already derive within the live context.  The observation reuses
+    that evidence without another annotation open; it carries no
+    path, builder or accepted object and confers no authority.  No
     tokenizer, session or model invocation happens at this entry; no
     journal or durable data is written or modified; no detached
     accepted record or caller-supplied digest participates; no
@@ -285,5 +319,11 @@ def _owned_enriched_text_complete(
     )
     with _owned_enriched_components(
         handoff, original=original, grants=grants, restrictions=restrictions
-    ) as components:
-        return rr._enriched_render_evidence(components, enriched_policy)
+    ) as (components, job_id):
+        evidence = rr._enriched_render_evidence(components, enriched_policy)
+        observation = VerifiedOwnerEvidence(
+            job_id,
+            hashlib.sha256(plan_bytes).hexdigest(),
+            components.annotation_digest,
+        )
+    return evidence, observation

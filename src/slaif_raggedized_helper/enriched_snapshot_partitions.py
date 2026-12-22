@@ -62,7 +62,17 @@ separately scoped existing-COMPLETE owner path.  The entry performs no
 derived payload publication, invokes no tokenizer, session or model,
 and issues no new annotation transport on genuine completed inputs; the
 existing owner lifecycle applies and does not establish a read-only
-catalog.  DHA NONE.
+catalog.  The fixed verified entry
+(``load_verified_enriched_partition``) shares the exact same subset
+admission, source and scope verification, stored positional vectors,
+count-free verified render and both projections through the journal's
+fixed existing-COMPLETE route (the journal is never initialized or
+modified), and returns the same staged value plus the bounded
+per-row verified owner observations
+(``enriched_retrieval.VerifiedOwnerEvidence``) in the wire row order,
+so each observation is matched to the exact partition row's ordinal.
+Entry selection is fixed in source: no public mode, detached accepted
+value or wire-driven choice of lifecycle.  DHA NONE.
 """
 
 from __future__ import annotations
@@ -76,6 +86,7 @@ from pathlib import Path
 
 from . import context_generation
 from . import derived_store
+from . import enriched_retrieval
 from . import enriched_snapshot_source_rows
 from . import provenance_records as p
 from . import raw_snapshot_dense
@@ -144,6 +155,35 @@ class OwnedEnrichedPartition:
     lexical_sha256: str
 
 
+@dataclass(frozen=True, slots=True)
+class VerifiedEnrichedPartition:
+    """One verified partition re-open through the fixed existing-COMPLETE route.
+
+    The same staged fields as ``OwnedEnrichedPartition`` plus
+    ``owner_evidence``: the bounded verified owner observations
+    (``enriched_retrieval.VerifiedOwnerEvidence``; the verified job
+    ID, the bare SHA-256 of the exact admitted plan bytes and the
+    bare SHA-256 of the verified accepted member) in the wire row
+    order, so each observation is matched to the exact partition
+    row's ordinal.  The observations carry no path, builder or
+    accepted object.  This value is staged in memory only: it is not
+    a persisted format and confers no authority to admit an enriched
+    snapshot or to resolve an owner path from the declarations.
+    """
+
+    partition_id: str
+    subset_sha256: str
+    subset_bytes: bytes
+    space_id: str
+    definition_fingerprint: str
+    rows: tuple[raw_snapshot_rows.Row, ...]
+    bound_rows: tuple[raw_snapshot_source_rows.BoundRow, ...]
+    dense: raw_snapshot_dense.DensePartition
+    lexical_bytes: bytes
+    lexical_sha256: str
+    owner_evidence: tuple[enriched_retrieval.VerifiedOwnerEvidence, ...]
+
+
 def _check(condition):
     if not condition:
         raise ValueError
@@ -186,19 +226,57 @@ def load_owned_enriched_partition(
     new annotation transport on genuine completed inputs.
     """
     try:
-        return _load_owned_enriched_partition(
+        return _load_enriched_partition(
             originals, derived, row_map_bytes, partition_id, owners,
             grants, restrictions, template_id, policy, space_id,
             definition_fingerprint, runtime, policy_observation,
+            complete_only=False,
         )
     except Exception:
         raise EnrichedPartitionsError('enriched partition refused') from None
 
 
-def _load_owned_enriched_partition(
+def load_verified_enriched_partition(
+    originals, derived, row_map_bytes, partition_id, *, owners,
+    grants, restrictions, template_id, policy, space_id,
+    definition_fingerprint, runtime=None, policy_observation=None,
+):
+    """Re-open one verified enriched partition through the fixed route.
+
+    The same bounded exact subset admission, original-backed source
+    and scope verification, stored positional vectors, count-free
+    verified render and both projections as the ordinary offline
+    entry, with every selected row bound through the fixed verified
+    stored-row route (``enriched_snapshot_source_rows.
+    load_verified_enriched_row``): the journal's fixed
+    existing-COMPLETE verification route is the only owner path, the
+    journal directory and job record are never initialized or
+    modified, and every state other than a verified COMPLETE refuses
+    before any repair, append, annotation transport or output
+    publication.  The result is the same staged partition value plus
+    the bounded per-row verified owner observations in the wire row
+    order (matched to each partition row's ordinal).  The entry
+    performs no derived payload publication, invokes no tokenizer,
+    session or model, and issues no new annotation transport on
+    genuine verified inputs; the existing durable annotation journal
+    and derived inventory stay byte-unchanged on every refusal.
+    """
+    try:
+        return _load_enriched_partition(
+            originals, derived, row_map_bytes, partition_id, owners,
+            grants, restrictions, template_id, policy, space_id,
+            definition_fingerprint, runtime, policy_observation,
+            complete_only=True,
+        )
+    except Exception:
+        raise EnrichedPartitionsError('enriched partition refused') from None
+
+
+def _load_enriched_partition(
     originals, derived, row_map_bytes, partition_id, owners,
     grants, restrictions, template_id, policy, space_id,
     definition_fingerprint, runtime, policy_observation,
+    complete_only,
 ):
     end = time.monotonic() + 30
 
@@ -259,14 +337,24 @@ def _load_owned_enriched_partition(
     #    the wire order, with the common partition identity,
     #    definition, normalization, representation and chunk policy
     #    checked from the actual evidence and bounded aggregate work,
-    #    vector bytes, text and total time retained.
+    #    vector bytes, text and total time retained.  The lifecycle
+    #    selection is fixed in source: the ordinary offline entry
+    #    binds through the established owner lease and the fixed
+    #    verified entry through the journal's fixed
+    #    existing-COMPLETE route; no mode, detached accepted value or
+    #    wire value chooses it.
+    if complete_only:
+        loader = enriched_snapshot_source_rows.load_verified_enriched_row
+    else:
+        loader = enriched_snapshot_source_rows.load_owned_enriched_row
     bound_rows = []
     pairs = []
+    observations = []
     total_chars = total_bytes = 0
     for row in subset.rows:
         check_time()
         declaration = declarations[row.chunk_id]
-        value = enriched_snapshot_source_rows.load_owned_enriched_row(
+        value = loader(
             originals, derived, row,
             journal_root=declaration.journal_root,
             plan_bytes=declaration.plan_bytes,
@@ -277,6 +365,23 @@ def _load_owned_enriched_partition(
             runtime=runtime, policy_observation=policy_observation,
         )
         check_time()
+        # The verified entry carries exactly one bounded owner
+        # observation per row (the verified job ID in the journal's
+        # declared sha256-prefixed form and the bare SHA-256 of the
+        # exact admitted plan bytes and of the verified accepted
+        # member), matched to the wire row order; the ordinary
+        # offline entry carries none.  The observation holds no
+        # path, builder or accepted object.
+        if complete_only:
+            _check(type(value.owner_evidence) is
+                   enriched_retrieval.VerifiedOwnerEvidence
+                   and _declared_digest(value.owner_evidence.job_id)
+                   and _unprefixed_hex(value.owner_evidence.plan_sha256)
+                   and _unprefixed_hex(
+                       value.owner_evidence.accepted_member_sha256))
+            observations.append(value.owner_evidence)
+        else:
+            _check(value.owner_evidence is None)
         rendered = value.bound_row.rendered_text
         total_chars += len(rendered)
         total_bytes += len(rendered.encode('utf-8', 'strict'))
@@ -353,6 +458,20 @@ def _load_owned_enriched_partition(
                and declared.representation_id == wire.representation_id
                and declared.rendered_sha256 == wire.rendered_sha256)
     check_time()
+    if complete_only:
+        return VerifiedEnrichedPartition(
+            subset.partition_id,
+            subset.subset_sha256,
+            subset.subset_bytes,
+            subset.space_id,
+            subset.definition_fingerprint,
+            subset.rows,
+            bound_rows,
+            dense,
+            lexical,
+            _digest(lexical),
+            tuple(observations),
+        )
     return OwnedEnrichedPartition(
         subset.partition_id,
         subset.subset_sha256,

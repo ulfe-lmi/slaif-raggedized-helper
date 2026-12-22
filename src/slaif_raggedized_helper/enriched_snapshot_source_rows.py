@@ -63,12 +63,18 @@ and the fixed verified entry (``load_verified_enriched_row``)
 reopens the same stored-row binding, count-free rendering and exact
 positional vector checks through the journal's fixed
 existing-COMPLETE verification route without initializing or
-modifying the durable annotation journal.  DHA NONE.
+modifying the durable annotation journal, and additionally returns
+the bounded verified owner observation
+(``enriched_retrieval.VerifiedOwnerEvidence``: the verified job ID,
+the bare SHA-256 of the exact admitted plan bytes and the bare
+SHA-256 of the verified accepted member) captured inside the live
+owner context.  The observation carries no path, builder or accepted
+object and confers no authority.  DHA NONE.
 """
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 import hashlib
 import json
 import re
@@ -111,13 +117,23 @@ class OwnedEnrichedRow:
     ``batch_metadata`` and ``normalization_policy_id`` are the stored
     batch declaration values for the dependent assembly.  This value is
     not a persisted format and confers no authority to admit an
-    enriched snapshot.
+    enriched snapshot.  ``owner_evidence`` is the bounded verified
+    owner observation (``enriched_retrieval.VerifiedOwnerEvidence``,
+    verified job ID in the journal's declared sha256-prefixed form,
+    bare SHA-256 of the exact admitted plan bytes and bare SHA-256 of
+    the verified accepted member) carried only by the fixed verified
+    entry; the ordinary offline entry keeps it unset.  The
+    observation carries no path, builder or accepted object and is
+    excluded from value comparison, so the two entries' carriers stay
+    comparable on the shared bound-row fields.
     """
 
     bound_row: raw_rows.BoundRow
     vector_bytes: bytes
     batch_metadata: bytes
     normalization_policy_id: str
+    owner_evidence: enriched_retrieval.VerifiedOwnerEvidence | None = field(
+        default=None, compare=False)
 
 
 def _check(condition):
@@ -197,7 +213,11 @@ def load_verified_enriched_row(originals, derived, row, *, journal_root, plan_by
     and the COMPLETE-only count-free read-side adapter): the journal
     directory and job record are never initialized, and every state
     other than a verified COMPLETE refuses before any repair, append,
-    annotation transport or output publication.  The route reaches
+    annotation transport or output publication.  The result also
+    carries the bounded verified owner observation (verified job ID,
+    bare SHA-256 of the exact admitted plan bytes and bare SHA-256 of
+    the verified accepted member) captured inside the live owner
+    context and matched to this row.  The route reaches
     verified row evidence only: no tokenizer, session or model
     invocation, no derived payload publication, and no detached
     accepted record or caller-supplied digest becomes authority.
@@ -282,13 +302,22 @@ def _load_enriched_row(originals, derived, row, journal_root, plan_bytes, builde
     _check(type(registry) is p.Registry)
     _check(registry.bind_chunk(chunk) == bundle.scope)
     if complete_only:
-        evidence = enriched_retrieval._owned_enriched_text_complete(
+        evidence, owner_evidence = enriched_retrieval._owned_enriched_text_complete(
             journal_root, plan_bytes, builder,
             original=bundle.revision, registry=registry, approved_blocks=bundle.blocks,
             target=chunk, grants=grants, restrictions=restrictions,
             template_id=template_id, policy=policy, runtime=runtime,
             policy_observation=policy_observation, store=derived,
         )
+        # The bounded verified owner observation: the verified job ID
+        # in the journal's declared sha256-prefixed form and the bare
+        # SHA-256 of the exact admitted plan bytes and of the verified
+        # accepted member.  It carries no path, builder or accepted
+        # object.
+        _check(type(owner_evidence) is enriched_retrieval.VerifiedOwnerEvidence
+               and _declared_digest(owner_evidence.job_id)
+               and _unprefixed_hex(owner_evidence.plan_sha256)
+               and _unprefixed_hex(owner_evidence.accepted_member_sha256))
     else:
         evidence = enriched_retrieval._owned_enriched_text(
             journal_root, plan_bytes, builder,
@@ -297,6 +326,7 @@ def _load_enriched_row(originals, derived, row, journal_root, plan_bytes, builde
             template_id=template_id, policy=policy, runtime=runtime,
             policy_observation=policy_observation, store=derived,
         )
+        owner_evidence = None
     check_time()
     _check(evidence.revision_id == chunk.revision_id
            and evidence.extraction_id == chunk.extraction_id
@@ -359,4 +389,4 @@ def _load_enriched_row(originals, derived, row, journal_root, plan_bytes, builde
     _check(len(vector_bytes) == 1024 * 4)
     check_time()
     return OwnedEnrichedRow(bound_row, vector_bytes, batch_metadata,
-                            deps['normalization_policy_id'])
+                            deps['normalization_policy_id'], owner_evidence)
