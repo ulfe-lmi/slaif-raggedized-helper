@@ -491,15 +491,43 @@ def test_verified_principal_refusal(tmp_path):
     client = _client(root)
     clients = [client]
     try:
+        # Independent proof of the exact server gate and the stable refusal
+        # payload, kept apart from the delivery race: a raw connection that
+        # reads before it writes anything.  The worker's pre-parse peer
+        # check refuses this peer, so the fixed 403 frame is pushed before
+        # any request byte is sent, and the kernel buffers the frame across
+        # the server close; no client write is in flight to lose it.  The
+        # owned bounded response primitives read the whole exchange under
+        # one monotonic end.
+        from slaif_raggedized_helper.rerank_local_transport import _ClientReader
+        gate_end = time.monotonic() + 5.0
+        raw = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        raw.settimeout(5.0)
+        try:
+            raw.connect(str(root / RERANK_SOCKET_NAME))
+            reader = _ClientReader(raw, gate_end)
+            status, content_length = client._read_status(reader)
+            expected = b'{"error":"peer not verified"}'
+            assert status == 403
+            assert content_length == len(expected)
+            assert reader.read_exact(content_length) == expected
+        finally:
+            raw.close()
+        # The ordinary client routes can observe the fixed peer refusal
+        # (the 403 frame arrives before the client write is torn down) or
+        # the typed interrupted reply (the early gate closes while the
+        # client write is in flight); the gate and payload proof above is
+        # independent of that delivery race.
+        allowed = {"peer not verified", "reply interrupted"}
         with pytest.raises(RerankTransportRefusal) as exc:
             client.readiness()
-        assert exc.value.reason == "peer not verified"
+        assert exc.value.reason in allowed
         with pytest.raises(RerankTransportRefusal) as exc:
             client.rerank(_wire_request("req-peer-1"))
-        assert exc.value.reason == "peer not verified"
+        assert exc.value.reason in allowed
         with pytest.raises(RerankTransportRefusal) as exc:
             client.cancel("req-peer-1", "op-0000000001")
-        assert exc.value.reason == "peer not verified"
+        assert exc.value.reason in allowed
         assert collaborator.starts == []
         assert collaborator.cancelled == []
         assert transport.pending_count == 0
@@ -1278,19 +1306,31 @@ def test_close_release_verified_against_path_state(tmp_path, monkeypatch):
         assert type(executed) is RerankWireExecuted
         # An ordinary non-absence metadata failure (EIO) on the recorded
         # owned socket: close cannot confirm the release, reports
-        # not-released, and removes nothing unverified.
-        real_lstat = os.lstat
+        # not-released, and removes nothing unverified.  Bind the fault to
+        # the exact Path.lstat method both production cleanup
+        # observations call (the interpreter method, not an os lookup),
+        # for the exact owned socket only, and verify it was observed.
+        path_cls = type(socket_path)
+        real_lstat = path_cls.lstat
+        lstat_state = {"faults": 0}
 
-        def failing_lstat(path, *args, **kwargs):
-            if os.fspath(path) == str(socket_path):
+        def failing_lstat(self, *args, **kwargs):
+            if os.fspath(self) == str(socket_path):
+                lstat_state["faults"] += 1
                 raise OSError(5, "Input/output error")
-            return real_lstat(path, *args, **kwargs)
+            return real_lstat(self, *args, **kwargs)
 
-        monkeypatch.setattr(os, "lstat", failing_lstat)
-        assert transport.close() is False
-        assert socket_path.exists()
-        assert transport.owned_threads == 0
-        monkeypatch.setattr(os, "lstat", real_lstat)
+        monkeypatch.setattr(path_cls, "lstat", failing_lstat)
+        try:
+            assert transport.close() is False
+            # Both production cleanup observations (the unlink identity
+            # check and the released check) observed the fault.
+            assert lstat_state["faults"] >= 2
+            assert socket_path.exists()
+            assert transport.owned_threads == 0
+        finally:
+            # Restore normal test state even if an assertion failed.
+            monkeypatch.setattr(path_cls, "lstat", real_lstat)
         # Retry after the metadata state recovers: the exact recorded
         # identity is removed and the confirmed absence publishes True.
         assert transport.close() is True
