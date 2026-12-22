@@ -1,6 +1,6 @@
 """Private, borrowed pinned query composition; not an authentication boundary."""
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import hashlib
 import json
 import math
@@ -13,6 +13,16 @@ from . import raw_lexical_search as lexical, raw_snapshot_manifest as manifest
 from . import raw_snapshot_pin as pin, raw_snapshot_publication as publication
 from . import raw_snapshot_files as files, raw_snapshot_selection as selection
 from . import raw_snapshot_catalog as catalog
+from . import rerank_candidate_projection as projection
+from . import native_tokenizers as native
+from . import rerank_pair_admission as admission
+from . import rerank_local_transport as rlt
+from . import rerank_pair_request as rpr
+from . import rerank_profile_readiness as rro
+from . import rerank_result_ordering as ordering
+from . import rerank_wire as rw
+from .config import DegradationPolicy, RaggedizedConfig
+from .schema import ModelManifest
 from .source_admission import OriginalStore
 
 
@@ -58,6 +68,84 @@ class PinnedQueryResult:
     execution_origin: str = "SUPPLIED_UNVERIFIED"
     authorization_status: str = "SUPPLIED_POLICY_PROVIDER_ONLY"
     qualification: str = "NOT_QUALIFIED"
+
+
+@dataclass(frozen=True, slots=True)
+class RetainedEnrichedProjection:
+    query: PinnedQueryResult
+    projection: projection.RerankCandidateProjection
+
+
+@dataclass(frozen=True, slots=True)
+class RetainedRerankControls:
+    """Trusted rerank collaborators for one private retained query.  The
+    dispatch effect is supplied by the trusted internal composition;
+    request data selects or supplies no collaborator."""
+
+    definition: native.Definition
+    runtime: native.Runtime
+    limit: int
+    request_id: str
+    model_fingerprint: str
+    dispatch: object
+    policy: DegradationPolicy | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RetainedRerankResult:
+    """The preserved ordinary result, the private projection, the
+    strict pair request or the distinct empty interaction, the typed
+    wire response and the ordered per-request result, both absent for
+    the empty interaction."""
+
+    query: PinnedQueryResult
+    projection: projection.RerankCandidateProjection
+    pair_request: rpr.SourceOwnedPairRequest | rpr.EmptySourceOwnedPairRequest
+    response: rw.RerankWireExecuted | rw.RerankWireRefusal | None
+    ordered: ordering.OrderedRerankResult | ordering.RrfOnlyResult | None
+
+
+@dataclass(frozen=True, slots=True)
+class RetainedRerankComposition:
+    """The fixed bound state of the normal path for one private
+    retained query.
+
+    Prepared by the fixed trusted setup: the existing profile
+    readiness report (the selected rerank profile over the qualified
+    warmed worker bound to the exact serving scope and both named
+    gate facts), the actual bounded warmed observation taken on the
+    bound private local client, and the wire identity block tied to
+    the verified selected manifest artifact (the consistent sha256
+    representation) and the exact native tokenizer definition.  The
+    bound client performs both the setup observation and the
+    subsequent dispatch; the approved dispatch is the actual bounded
+    client exchange under the one absolute query end supplied by the
+    guarded kernel.  Request data supplies no collaborator."""
+
+    definition: native.Definition
+    runtime: native.Runtime
+    limit: int
+    request_id: str
+    model_fingerprint: str
+    artifact_sha256: str
+    client: rlt.RerankLocalClient
+    profile: rro.ProfileReadinessReport
+    worker: rlt.RerankReadiness
+    policy: DegradationPolicy | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RetainedRerankCompositionResult:
+    """The normal caller surface: the ordered retrieval evidence and
+    the bounded stage result - the labeled RERANKED per-request result
+    with the observed worker identity and the observed timings, the
+    distinct labeled RRF-only admitted prefix with the fixed reason,
+    or the absent stage for the distinct empty interaction.  The
+    private projection, the wire request and the rendered pair material
+    stay internal."""
+
+    query: PinnedQueryResult
+    stage: ordering.OrderedRerankResult | ordering.RrfOnlyResult | None
 
 
 def _check(value):
@@ -323,8 +411,311 @@ def search_retained_enriched_data(
         raise PinnedQueryError("pinned query refused") from None
 
 
+def search_retained_enriched_projection_data(
+    originals,
+    derived,
+    store_root,
+    pin_owner,
+    encoder,
+    text,
+    authorization_provider,
+    *,
+    dense_k=60,
+    lexical_k=60,
+    partition_cap=60,
+    k=60,
+    deadline_ms=120000,
+    pair_cap=projection.DEFAULT_PAIR_CAP,
+):
+    """Fixed private retained enriched query with the bounded rerank
+    candidate projection; borrows one active held enriched pin and the
+    exact opened resident CPU encoder.  The caller retains exclusive
+    lifetime ownership; this grants no query authority."""
+    try:
+        result, projection_value = _search_retained_enriched(
+            originals,
+            derived,
+            store_root,
+            pin_owner,
+            encoder,
+            text,
+            authorization_provider,
+            dense_k,
+            lexical_k,
+            partition_cap,
+            k,
+            deadline_ms,
+            project=True,
+            pair_cap=pair_cap,
+        )
+        return RetainedEnrichedProjection(result, projection_value)
+    except _Unavailable:
+        raise ScopeUnavailableError("query scope unavailable") from None
+    except Exception:
+        raise PinnedQueryError("pinned query refused") from None
+
+
+def _search_retained_rerank_data(
+    originals,
+    derived,
+    store_root,
+    pin_owner,
+    encoder,
+    text,
+    authorization_provider,
+    *,
+    dense_k=60,
+    lexical_k=60,
+    partition_cap=60,
+    k=60,
+    deadline_ms=120000,
+    pair_cap=projection.DEFAULT_PAIR_CAP,
+    controls,
+):
+    """Fixed private retained query with the bounded rerank kernel; the
+    same held pin, selected original candidate prefix and current
+    authorization as the fixed retained-query flow, with the private
+    projection, the strict source-owned pair request, the typed wire
+    response and the ordered per-request result.  The trusted controls
+    supply the native tokenizer identity, the protected expected model
+    identity, the request identity and the private dispatch effect;
+    request data supplies no collaborator.  The one absolute query end
+    is carried through the native pair admission and the rerank
+    request; the full held pin and the same current policy revalidate
+    before the native pair exposure, immediately before the actual
+    nonempty dispatch effect and after the last full pin revalidation
+    before the detached result is released; the strict response
+    validation and result ordering complete before that release check.
+    An empty result has no pair or rerank effect.  The caller retains
+    exclusive lifetime ownership; this grants no query authority."""
+    try:
+        _check(type(controls) is RetainedRerankControls)
+        _check(callable(controls.dispatch))
+        _check(controls.policy is None or type(controls.policy) is DegradationPolicy)
+        return _search_retained_enriched(
+            originals,
+            derived,
+            store_root,
+            pin_owner,
+            encoder,
+            text,
+            authorization_provider,
+            dense_k,
+            lexical_k,
+            partition_cap,
+            k,
+            deadline_ms,
+            project=True,
+            pair_cap=pair_cap,
+            rerank=controls,
+        )
+    except _Unavailable:
+        raise ScopeUnavailableError("query scope unavailable") from None
+    except Exception:
+        raise PinnedQueryError("pinned query refused") from None
+
+
+def prepare_retained_rerank_composition(
+    client,
+    config,
+    manifest,
+    worker,
+    *,
+    expected_epoch,
+    gate_evidence,
+    serving_scope,
+    definition,
+    runtime,
+    limit,
+    request_id,
+    rerank_profile=rro.DEFAULT_RERANK_PROFILE,
+    query_profile=rro.DEFAULT_QUERY_PROFILE,
+    policy=None,
+):
+    """The separately scoped fixed trusted setup for the normal
+    retained rerank path.
+
+    Runs the existing profile readiness assessment over the manifest,
+    the exact serving scope, the current epoch, the trusted worker
+    observation and both named gate facts; only over a selected
+    profile and a ready assessment does it take the actual bounded
+    warmed observation on the same fixed client.  The wire model
+    fingerprint is the consistent sha256 representation of the
+    verified selected manifest artifact, and the wire tokenizer
+    fingerprint is bound to that verified serving scope and the
+    actual native definition.  The returned bound state carries the
+    fixed client for the subsequent dispatch; the query itself keeps
+    zero per-query socket activity for empty retrieval."""
+    try:
+        return _prepare_retained_rerank_composition(
+            client, config, manifest, worker, expected_epoch,
+            gate_evidence, serving_scope, definition, runtime, limit,
+            request_id, rerank_profile, query_profile, policy,
+        )
+    except Exception:
+        raise PinnedQueryError("pinned query refused") from None
+
+
+def _prepare_retained_rerank_composition(
+    client, config, manifest, worker, expected_epoch, gate_evidence,
+    serving_scope, definition, runtime, limit, request_id,
+    rerank_profile, query_profile, policy,
+):
+    _check(type(client) is rlt.RerankLocalClient)
+    _check(type(config) is RaggedizedConfig)
+    _check(type(manifest) is ModelManifest)
+    _check(type(expected_epoch) is int and type(expected_epoch) is not bool
+           and expected_epoch >= 0)
+    _check(type(gate_evidence) is dict)
+    _check(type(definition) is native.Definition)
+    _check(type(runtime) is native.Runtime)
+    _check(type(limit) is int and type(limit) is not bool and limit >= 1)
+    _check(type(request_id) is str and 1 <= len(request_id) <= 128)
+    _check(policy is None or type(policy) is DegradationPolicy)
+    # The existing enabled profile contract over the trusted inputs;
+    # a profile that requires reranking stays unready without a
+    # qualified warmed worker.
+    report = rro.assess_profile_readiness(
+        config, manifest, worker, rerank_profile=rerank_profile,
+        query_profile=query_profile, expected_epoch=expected_epoch,
+        gate_evidence=gate_evidence, serving_scope=serving_scope,
+    )
+    _check(type(report) is rro.ProfileReadinessReport)
+    _check(
+        report.selection.status == rro.SELECTION_SELECTED
+        and report.selection.rerank is not None
+        and report.readiness is not None
+        and report.readiness.status == rro.READINESS_READY
+    )
+    # The actual bounded warmed observation on the same fixed client
+    # that performs the subsequent dispatch.
+    worker_observation = client.readiness()
+    _check(type(worker_observation) is rlt.RerankReadiness)
+    _check(worker_observation.status == "warmed")
+    # The wire model fingerprint is the consistent sha256
+    # representation of the verified selected manifest artifact.
+    artifact_sha256 = manifest.lock.artifact_sha256
+    _check(_hex(artifact_sha256))
+    model_fingerprint = "sha256:" + artifact_sha256
+    _check(worker_observation.model_fingerprint == model_fingerprint)
+    # The wire tokenizer fingerprint is bound to the verified serving
+    # scope and the actual native definition.
+    _check(type(serving_scope) is rro.TrustedServingScope)
+    tokenizer_fingerprint = "sha256:" + admission.definition_fingerprint(definition)
+    _check(serving_scope.tokenizer_definition_fingerprint == tokenizer_fingerprint)
+    _check(worker_observation.tokenizer_fingerprint == tokenizer_fingerprint)
+    return RetainedRerankComposition(
+        definition, runtime, limit, request_id, model_fingerprint,
+        artifact_sha256, client, report, worker_observation, policy,
+    )
+
+
+def search_retained_rerank_data(
+    originals,
+    derived,
+    store_root,
+    pin_owner,
+    encoder,
+    text,
+    authorization_provider,
+    *,
+    dense_k=60,
+    lexical_k=60,
+    partition_cap=60,
+    k=60,
+    deadline_ms=120000,
+    pair_cap=projection.DEFAULT_PAIR_CAP,
+    composition,
+):
+    """Fixed normal retained rerank path: the guarded retained query
+    kernel composed with the bound private worker exchange.  The
+    prepared bound state - the existing profile readiness report over
+    the verified selected manifest artifact, the warmed socket
+    observation on the bound client, and the wire identity block tied
+    to the exact native tokenizer definition - is revalidated before
+    the kernel's final pre-dispatch held-pin and current-policy
+    observations, and the approved dispatch callback performs the
+    actual bounded client exchange with the supplied absolute query
+    end.  The empty result preserves the established empty outcome
+    without any per-query private socket activity.  The caller surface
+    carries only the ordered retrieval evidence and the bounded stage
+    result; the private projection, the wire request and the rendered
+    pair material stay internal.  The caller retains exclusive lifetime
+    ownership; this grants no query authority."""
+    try:
+        controls = _normal_rerank_controls(composition)
+    except Exception:
+        raise PinnedQueryError("pinned query refused") from None
+    result = _search_retained_rerank_data(
+        originals,
+        derived,
+        store_root,
+        pin_owner,
+        encoder,
+        text,
+        authorization_provider,
+        dense_k=dense_k,
+        lexical_k=lexical_k,
+        partition_cap=partition_cap,
+        k=k,
+        deadline_ms=deadline_ms,
+        pair_cap=pair_cap,
+        controls=controls,
+    )
+    return RetainedRerankCompositionResult(result.query, result.ordered)
+
+
+def _normal_rerank_controls(composition):
+    """Validate the prepared bound state before any kernel
+    observation: the selected rerank profile over a qualified warmed
+    worker, the warmed socket observation bound to the verified
+    selected manifest artifact and the exact native tokenizer
+    definition, and the bound client.  The readiness binding completes
+    before the kernel's final pre-dispatch held-pin and current-policy
+    observations; a profile that requires reranking stays unready
+    without a qualified warmed worker."""
+    _check(type(composition) is RetainedRerankComposition)
+    _check(type(composition.definition) is native.Definition)
+    _check(type(composition.runtime) is native.Runtime)
+    _check(type(composition.client) is rlt.RerankLocalClient)
+    _check(type(composition.profile) is rro.ProfileReadinessReport)
+    _check(type(composition.worker) is rlt.RerankReadiness)
+    _check(composition.policy is None or type(composition.policy) is DegradationPolicy)
+    _check(_hex(composition.artifact_sha256))
+    _check(composition.model_fingerprint == "sha256:" + composition.artifact_sha256)
+    selection = composition.profile.selection
+    _check(
+        selection.status == rro.SELECTION_SELECTED
+        and selection.rerank is not None
+        and composition.profile.readiness is not None
+        and composition.profile.readiness.status == rro.READINESS_READY
+    )
+    _check(composition.worker.status == "warmed")
+    _check(composition.worker.model_fingerprint == composition.model_fingerprint)
+    _check(
+        composition.worker.tokenizer_fingerprint
+        == "sha256:" + admission.definition_fingerprint(composition.definition)
+    )
+
+    def dispatch(request, operation_end):
+        # The actual bounded client exchange under the one absolute
+        # query end supplied by the guarded kernel.
+        return composition.client.rerank(request, operation_end)
+
+    return RetainedRerankControls(
+        composition.definition,
+        composition.runtime,
+        composition.limit,
+        composition.request_id,
+        composition.model_fingerprint,
+        dispatch,
+        composition.policy,
+    )
+
+
 def _search_retained_enriched(
-    originals, derived, root, owner, encoder, text, provider, dk, lk, cap, k, deadline_ms
+    originals, derived, root, owner, encoder, text, provider, dk, lk, cap, k, deadline_ms,
+    *, project=False, pair_cap=None, rerank=None,
 ):
     _check(type(deadline_ms) is int and 1 <= deadline_ms <= 120000)
     end = time.monotonic() + deadline_ms / 1000
@@ -352,6 +743,12 @@ def _search_retained_enriched(
     _check(type(encoder) is query_embedding.ResidentQueryEncoder and encoder._state == "open")
     _check(callable(provider))
     _check(all(type(v) is int and 1 <= v <= 60 for v in (dk, lk, cap, k)))
+    _check(type(project) is bool)
+    if project:
+        _check(type(pair_cap) is int and 1 <= pair_cap <= projection.MAX_PAIR_CAP)
+    if rerank is not None:
+        _check(project and type(pair_cap) is int
+               and 1 <= pair_cap <= projection.MAX_PAIR_CAP)
     query_embedding._query(text)
     question_sha = hashlib.sha256(text.encode("utf-8")).hexdigest()
     remaining()
@@ -507,9 +904,81 @@ def _search_retained_enriched(
             and hit.scope_bytes == row.scope_bytes
             and hit.original_chunk_bytes == row.chunk_bytes
         )
+    projection_value = None
+    if project:
+        projection_value = _project_retained_candidates(
+            text, question_sha, pointer, data, source, result, first, pair_cap
+        )
+    if rerank is not None:
+        # The full held pin revalidates and the same current policy
+        # revalidates before the native pair exposure; the one
+        # absolute query end is carried through the native admission
+        # and the rerank request, and a shorter stage cutoff can only
+        # reduce it.
+        check_pin()
+        same_policy("before_pair_exposure")
+        deadline = end - time.monotonic()
+        _check(deadline > 0)
+        request_value = rpr.build_source_owned_pair_request(
+            projection_value,
+            rerank.definition,
+            rerank.runtime,
+            rerank.limit,
+            rerank.request_id,
+            rerank.model_fingerprint,
+            deadline,
+            operation_end=end,
+        )
+        if type(request_value) is rpr.SourceOwnedPairRequest:
+            # The full held pin revalidates and the same current
+            # policy revalidates immediately before the actual
+            # nonempty dispatch effect, under the same end.
+            check_pin()
+            same_policy("before_dispatch")
+            response = rerank.dispatch(request_value.request, end)
+            # The strict response validation and result ordering
+            # complete before the final full pin/current-policy
+            # release check; the absent values are reserved for the
+            # distinct empty interaction.
+            prefix = tuple(result.fusion.hits[:pair_cap])
+            association = tuple(
+                (item.pair_id, prefix[position])
+                for position, item in enumerate(request_value.associations)
+            )
+            ordered = ordering.join_reranked_results(
+                prefix, association, request_value.request, response,
+                rerank.policy,
+            )
+        else:
+            # The distinct empty interaction: no dispatch effect and
+            # no ordered result.
+            response = None
+            ordered = None
+        # The exact held data revalidates before the detached result
+        # is released; the fresh release policy is observed after the
+        # last full pin revalidation and after the synthetic ordered
+        # result, when present, has been formed.
+        check_pin()
+        same_policy("before_return")
+        output = PinnedQueryResult(
+            pointer.snapshot_id,
+            pointer.generation,
+            pointer.pointer_bytes,
+            question_sha,
+            encoded.payload_sha256,
+            execution,
+            first[4],
+            first[0],
+            result,
+        )
+        remaining()
+        return RetainedRerankResult(
+            output, projection_value, request_value, response, ordered
+        )
     # The exact held data revalidates before the detached result is
-    # released; the fresh release policy is observed after that last
-    # full pin revalidation.
+    # released; with the projection, before the detached result and the
+    # private projection are released; the fresh release policy is
+    # observed after that last full pin revalidation.
     check_pin()
     same_policy("before_return")
     output = PinnedQueryResult(
@@ -524,4 +993,50 @@ def _search_retained_enriched(
         result,
     )
     remaining()
-    return output
+    return (output, projection_value) if project else output
+
+
+def _project_retained_candidates(
+    text, question_sha, pointer, data, source, result, first, pair_cap
+):
+    # The held bound rows are the correspondence authority for the
+    # projected candidates: every materialized catalog row must be the
+    # exact canonical bytes of the held bound row, so a detached DTO or
+    # a recalculated catalog digest alone cannot pass the control.
+    held_by_ordinal = {}
+    for part in data.partitions:
+        for declaration, bound in zip(part.rows, part.bound_rows):
+            _check(declaration.ordinal not in held_by_ordinal)
+            held_by_ordinal[declaration.ordinal] = bound
+    candidates = []
+    for hit in result.fusion.hits[:pair_cap]:
+        _check(hit.ordinal in held_by_ordinal)
+        row = source.rows[hit.ordinal]
+        bound = held_by_ordinal[hit.ordinal]
+        _check(
+            row.declaration_bytes == catalog._json(asdict(bound.declaration))
+            and row.chunk_bytes == bound.chunk_bytes
+            and row.source_bytes == bound.source_bytes
+            and row.scope_bytes == bound.scope_bytes
+            and row.rendered_bytes == bound.rendered_text.encode("utf-8")
+            and row.representation_id == bound.declaration.representation_id
+            and (hit.ordinal, hit.partition_id, hit.chunk_id, hit.revision_id,
+                 hit.representation_id)
+            == (bound.declaration.ordinal, bound.declaration.partition_id,
+                bound.declaration.chunk_id, bound.declaration.revision_id,
+                bound.declaration.representation_id)
+            and hit.scope_bytes == bound.scope_bytes
+            and hit.original_chunk_bytes == bound.chunk_bytes
+        )
+        candidates.append(projection.RerankCandidate(
+            hit.ordinal, hit.partition_id, hit.chunk_id, hit.revision_id,
+            hit.representation_id, hit.dense_rank, hit.lexical_rank,
+            hit.rank, hit.score, row.rendered_bytes, row.chunk_bytes,
+            row.source_bytes, row.scope_bytes,
+        ))
+    _check(result.query_id == result.fusion.query_id)
+    return projection.assemble(
+        text, question_sha, pointer.snapshot_id, pointer.generation,
+        source.catalog_id, result.query_id, first[0], first[4],
+        tuple(candidates), pair_cap,
+    )

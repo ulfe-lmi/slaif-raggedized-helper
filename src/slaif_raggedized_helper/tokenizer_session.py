@@ -1,8 +1,19 @@
-"""Explicit bounded sessions for isolated native tokenizer counts."""
+"""Explicit bounded sessions for isolated native tokenizer counts.
+
+An optional trusted monotonic operation end clips the existing startup,
+readiness, write, read and count deadlines to that same end, is
+re-verified immediately before the worker starts and again before the
+warmed session is published, so preparation or readiness that crosses
+the end refuses with the fixed session refusal and the started worker is
+cleaned up; an elapsed or malformed end refuses before any worker
+process effect, and a valid count received after expiry cannot
+authorize a returned result.
+"""
 from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import selectors
@@ -18,14 +29,26 @@ from . import native_tokenizers as native
 class Session:
     """Own one isolated worker; definitions and inputs are explicit and bounded."""
 
-    def __init__(self, definitions, runtime):
+    def __init__(self, definitions, runtime, operation_end=None):
         self._child = None
         self._tmp = None
         self._buffer = bytearray()
         self._calls = self._input = self._output = 0
         started = time.monotonic()
         self._deadline = started + 20
+        op_end = None
         try:
+            if operation_end is not None:
+                if (type(operation_end) not in (int, float)
+                        or operation_end <= started):
+                    raise ValueError
+                try:
+                    op_end = float(operation_end)
+                except OverflowError:
+                    raise ValueError from None
+                if not math.isfinite(op_end):
+                    raise ValueError
+                self._deadline = min(self._deadline, op_end)
             if type(definitions) not in (list, tuple) or not 1 <= len(definitions) <= 3:
                 raise ValueError
             if type(runtime) is not native.Runtime:
@@ -72,12 +95,16 @@ class Session:
             argv = ['/usr/bin/timeout', '--signal=KILL', '20s'] + argv
             argv.extend(['/artifact.json'] + [f'/artifact{i}.json'
                                               for i in range(1, len(paths))])
+            if op_end is not None and time.monotonic() >= op_end:
+                raise ValueError
             self._child = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                            stderr=subprocess.DEVNULL, close_fds=True)
             os.set_blocking(self._child.stdin.fileno(), False)
             os.set_blocking(self._child.stdout.fileno(), False)
             ready = self._read(min(self._deadline, started + 5))
             if self._parse(ready) != {'ready': '0.21.4'}:
+                raise ValueError
+            if op_end is not None and time.monotonic() >= op_end:
                 raise ValueError
         except BaseException as error:
             self.close()
