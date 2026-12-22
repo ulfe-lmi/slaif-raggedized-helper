@@ -1,0 +1,38 @@
+{
+  "at": "2026-12-22T06:30:13.766915+00:00",
+  "identifier": "011-g",
+  "pr": 13,
+  "report": "654c6fa5b657335bf7677961b7527062968c53ee",
+  "implementation": "79f48f05d2d3d79a60ccd473ee0bb0cfeac61b7b",
+  "decision": "FAILED_REQUIRED_HOSTED_JOB_TIMEOUT_CONTINUE_SAME_011",
+  "hosted_run": 50982362009,
+  "attempt": 2,
+  "required_jobs": {
+    "path": "audit/contextualization-order-preparation/hosted-50982362009/attempt-2-exact-test-proof-and-timeout.json",
+    "bytes": 2224,
+    "sha256": "b3b3baf39731687bf13a9b0ba8256b7075252c121fc18725f3f4d221ec1a7534"
+  },
+  "exact_report_identity": {
+    "path": "audit/contextualization-order-preparation/Root-011-g-canonical-report-identity.json",
+    "bytes": 2681,
+    "sha256": "d0337a8e732731b7a5be9045417935957bc8b9120e47cdbde42c0ebd78b1d78a"
+  },
+  "exact_focused_and_inventory": {
+    "path": "audit/contextualization-order-preparation/Root-011-g-canonical-local-evidence.json",
+    "bytes": 1454,
+    "sha256": "e3309111efd747f885fe1dc8c9e9b9d434349fa27f89d1fd071523b5a5d1416c"
+  },
+  "exact_unit_logs": {
+    "path": "audit/contextualization-order-preparation/hosted-50982362009/attempt-2-exact-unit-proof.json",
+    "bytes": 3433,
+    "sha256": "bded67ddc19c1b2aee82ac22842370a5f87f4fd601ff62ef8c3ae0cb40172988"
+  },
+  "attempt_1_failure": {
+    "path": "audit/contextualization-order-preparation/Root-011-g-attempt-1-early-failure.json",
+    "bytes": 1689,
+    "sha256": "40de9e4af1b5c5594a52187dac8ce78db6a5abcd1725f8347d8bfb1c4884825a"
+  },
+  "summary": "Python 3.12 completed the job and all 1,295 integration cases. The Python 3.14 rerun completed all 24 recorded steps, both exact ordered unit groups and all 1,295 integration cases. GitHub cancelled that required job at its 30-minute scheduler limit. No acceptance or merge. Preserve all requirements using one bounded 40-minute Product matrix job timeout in the next 011 suffix, with no change to suite or per-process limits.",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}
