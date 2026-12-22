@@ -1,0 +1,45 @@
+{
+  "at": "2026-12-22T11:14:13.541697+00:00",
+  "identifier": "011-i",
+  "pr": 13,
+  "decision": "FAILED_REQUIRED_PRODUCT_CHECK_FIX_PORTABLE_SYNTHETIC_CPU_FIXTURE_IN_SAME_011",
+  "report": "9e8a1c0f88dfca6823ca0b242212fc2aa6247f47",
+  "premerge_main": "89a62ba6ad2991803b1862270bcf09ac6dc6c1a3",
+  "workflow_run": 51037693254,
+  "workflow_attempt": 1,
+  "failed_required_job": {
+    "id": 157577603814,
+    "name": "Product tests (Python 3.14)",
+    "terminal": "failure",
+    "evidence": {
+      "path": "audit/contextualization-order-preparation/hosted-51037693254/required-job-failure-observed.json",
+      "bytes": 26176,
+      "sha256": "4d4394ed46da4264640d13c1fe6ecd24d9847763789a143470a5f330661e0a69"
+    },
+    "log": {
+      "path": "audit/contextualization-order-preparation/hosted-51037693254/product-314-job-157577603814.log",
+      "bytes": 745139,
+      "sha256": "b9da84e3e39aa550fdf412131f50186fc8a34afe2a71c7a7e1eb2c88be087ca0"
+    },
+    "test": "tests/integration/test_contextual_comparison_run.py::test_matched_evaluation_fixture"
+  },
+  "cause": {
+    "path": "tests/integration/test_contextual_comparison_run.py",
+    "blob": "3828c2a6d077e953290a36f95c06db90db11ff11",
+    "sha256": "effa7eda781d76271f5a4ec10ba806e5189106066eda942407b828a84abb81ac",
+    "source_lines": [
+      136,
+      139,
+      366,
+      367
+    ],
+    "workflow_lines": [
+      206,
+      207
+    ],
+    "explanation": "The test creates the synthetic CPU runtime from two workstation-only constants. GitHub exports its own exact runtime and package roots. The published test does not consume them. The failure appears when the owned resident encoder enters with that runtime, before any matched evaluation query."
+  },
+  "correction": "Continue in PR 13 as 011-j. Bind only the synthetic CPU fixture roots through the established required environment variables. Keep the resident encoder, observed fixture, all evidence assertions, timeout, resource policies and prior inventories.",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}
