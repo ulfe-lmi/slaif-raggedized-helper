@@ -211,6 +211,19 @@ def _wire_bytes(text):
     )
 
 
+def _enriched_policy_fingerprint(enriched, bp):
+    """The reviewed enriched representation policy formula, unprefixed."""
+    return _unprefix(
+        schema.fingerprint(
+            {
+                "kind": "embedding-enriched-representation-policy-v1",
+                "enriched_policy": asdict(enriched),
+                "batch_policy": asdict(bp),
+            }
+        )
+    )
+
+
 def build(
     original_store,
     bundle_metadata_bytes,
@@ -338,15 +351,7 @@ def build(
             ),
             tokenizer_sha256=space.tokenizer_sha256,
             normalization_policy_id=embedding_vectors.POLICY_ID,
-            representation_policy_fingerprint=_unprefix(
-                schema.fingerprint(
-                    {
-                        "kind": "embedding-enriched-representation-policy-v1",
-                        "enriched_policy": asdict(enriched),
-                        "batch_policy": asdict(bp),
-                    }
-                )
-            ),
+            representation_policy_fingerprint=_enriched_policy_fingerprint(enriched, bp),
         )
         return embedding_batch_plan._assemble(purpose, dependencies, rows, texts)
     except Exception:

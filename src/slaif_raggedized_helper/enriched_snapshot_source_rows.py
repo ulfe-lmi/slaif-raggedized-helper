@@ -58,8 +58,12 @@ COMPLETE evidence with no new transport invocation, while the owner's
 own lease still permits initializing an absent journal record as
 PENDING and completing a verified RUNNING output to COMPLETE through
 the existing repair path.  This seam is for owner-authorized offline
-assembly; a COMPLETE-only read-only catalog gate remains a dependent
-order.  DHA NONE.
+assembly: the ordinary entry keeps the established journal behavior,
+and the fixed verified entry (``load_verified_enriched_row``)
+reopens the same stored-row binding, count-free rendering and exact
+positional vector checks through the journal's fixed
+existing-COMPLETE verification route without initializing or
+modifying the durable annotation journal.  DHA NONE.
 """
 
 from __future__ import annotations
@@ -170,18 +174,48 @@ def load_owned_enriched_row(originals, derived, row, *, journal_root, plan_bytes
     through the existing repair path.
     """
     try:
-        return _load_owned_enriched_row(originals, derived, row, journal_root,
-                                        plan_bytes, builder, grants, restrictions,
-                                        template_id, policy, space_id,
-                                        definition_fingerprint, runtime,
-                                        policy_observation)
+        return _load_enriched_row(originals, derived, row, journal_root,
+                                  plan_bytes, builder, grants, restrictions,
+                                  template_id, policy, space_id,
+                                  definition_fingerprint, runtime,
+                                  policy_observation, complete_only=False)
     except Exception:
         raise EnrichedSourceRowsError('enriched source row refused') from None
 
 
-def _load_owned_enriched_row(originals, derived, row, journal_root, plan_bytes, builder,
-                             grants, restrictions, template_id, policy, space_id,
-                             definition_fingerprint, runtime, policy_observation):
+def load_verified_enriched_row(originals, derived, row, *, journal_root, plan_bytes, builder,
+                               grants, restrictions, template_id, policy,
+                               space_id, definition_fingerprint,
+                               runtime=None, policy_observation=None):
+    """Freshly bind one enriched row through the fixed verified route.
+
+    The same stored-row binding, count-free rendering and exact
+    positional vector checks as ``load_owned_enriched_row``, with the
+    already verified row's accepted owner revalidated only through the
+    journal's fixed existing-COMPLETE verification route (the shared
+    owner admission and lifecycle in its fixed existing-COMPLETE mode
+    and the COMPLETE-only count-free read-side adapter): the journal
+    directory and job record are never initialized, and every state
+    other than a verified COMPLETE refuses before any repair, append,
+    annotation transport or output publication.  The route reaches
+    verified row evidence only: no tokenizer, session or model
+    invocation, no derived payload publication, and no detached
+    accepted record or caller-supplied digest becomes authority.
+    """
+    try:
+        return _load_enriched_row(originals, derived, row, journal_root,
+                                  plan_bytes, builder, grants, restrictions,
+                                  template_id, policy, space_id,
+                                  definition_fingerprint, runtime,
+                                  policy_observation, complete_only=True)
+    except Exception:
+        raise EnrichedSourceRowsError('enriched source row refused') from None
+
+
+def _load_enriched_row(originals, derived, row, journal_root, plan_bytes, builder,
+                       grants, restrictions, template_id, policy, space_id,
+                       definition_fingerprint, runtime, policy_observation,
+                       complete_only):
     end = time.monotonic() + 30
 
     def check_time():
@@ -233,11 +267,13 @@ def _load_owned_enriched_row(originals, derived, row, journal_root, plan_bytes, 
     _check(row.partition_id == partition)
     check_time()
 
-    # 2. The live accepted owner through the count-free adapter, with
-    #    the actual source bundle values, the current policy observation
-    #    and the reader scope.  The trusted configuration is the
-    #    caller's builder registry itself, bound to the reopened bundle
-    #    (the reopened selected chunk must bind fully in it and the
+    # 2. The live accepted owner through the count-free adapter (the
+    #    established owner lease, or the fixed existing-COMPLETE
+    #    verification route in the verified entry), with the actual
+    #    source bundle values, the current policy observation and the
+    #    reader scope.  The trusted configuration is the caller's
+    #    builder registry itself, bound to the reopened bundle (the
+    #    reopened selected chunk must bind fully in it and the
     #    registry's scope for the reopened revision must equal the
     #    bundle's own scope); the owner admission then correlates it
     #    with the builder by identity, rebinds the chunk and
@@ -245,13 +281,22 @@ def _load_owned_enriched_row(originals, derived, row, journal_root, plan_bytes, 
     registry = builder._registry
     _check(type(registry) is p.Registry)
     _check(registry.bind_chunk(chunk) == bundle.scope)
-    evidence = enriched_retrieval._owned_enriched_text(
-        journal_root, plan_bytes, builder,
-        original=bundle.revision, registry=registry, approved_blocks=bundle.blocks,
-        target=chunk, grants=grants, restrictions=restrictions,
-        template_id=template_id, policy=policy, runtime=runtime,
-        policy_observation=policy_observation, store=derived,
-    )
+    if complete_only:
+        evidence = enriched_retrieval._owned_enriched_text_complete(
+            journal_root, plan_bytes, builder,
+            original=bundle.revision, registry=registry, approved_blocks=bundle.blocks,
+            target=chunk, grants=grants, restrictions=restrictions,
+            template_id=template_id, policy=policy, runtime=runtime,
+            policy_observation=policy_observation, store=derived,
+        )
+    else:
+        evidence = enriched_retrieval._owned_enriched_text(
+            journal_root, plan_bytes, builder,
+            original=bundle.revision, registry=registry, approved_blocks=bundle.blocks,
+            target=chunk, grants=grants, restrictions=restrictions,
+            template_id=template_id, policy=policy, runtime=runtime,
+            policy_observation=policy_observation, store=derived,
+        )
     check_time()
     _check(evidence.revision_id == chunk.revision_id
            and evidence.extraction_id == chunk.extraction_id

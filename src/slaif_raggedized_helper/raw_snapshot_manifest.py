@@ -1,4 +1,21 @@
-"""Pure, bounded codec for declared raw snapshot cores."""
+"""Pure, bounded codec for declared snapshot cores.
+
+The public raw entry admits only kind slaif-raw-snapshot-core-v1 with
+representation raw and the raw descriptor schemas.  The private enriched
+entry admits the distinct enriched core kind slaif-enriched-snapshot-core-v1
+with representation enriched and the distinct enriched row-map,
+source-membership and lexical descriptor schemas, sharing the normalized
+FP32 dense descriptor schema, through the same finite descriptor and
+compatibility machinery: canonical ASCII bytes, exact key sets, the prior
+limits, relative path admission, role uniqueness, manifest identity and
+row/partition/file count correspondence.  Both validate declarative bytes,
+media/role, limits and identity only: no file is opened, no data staged, no
+runtime qualification established and no current snapshot admitted.  The
+enriched source-membership descriptor leaves room for binding exact
+admitted original and owner evidence in the later membership codec; it
+confers no permission to access a journal path.  This module does not
+expose an enriched product interface.
+"""
 
 import hashlib
 import json
@@ -38,6 +55,35 @@ class RawSnapshotManifest:
     partitions: tuple[PartitionDescriptor, ...]
     active_revisions: tuple[str, ...]
     withdrawn_revisions: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class EnrichedSnapshotManifest:
+    """The distinct enriched core; the same declared fields, separate family."""
+
+    core_bytes: bytes
+    snapshot_id: str
+    files: tuple[FileDescriptor, ...]
+    partitions: tuple[PartitionDescriptor, ...]
+    active_revisions: tuple[str, ...]
+    withdrawn_revisions: tuple[str, ...]
+
+
+_RAW_KIND = "slaif-raw-snapshot-core-v1"
+_ENRICHED_KIND = "slaif-enriched-snapshot-core-v1"
+_DENSE_SCHEMA = "slaif-normalized-fp32le-d1024-npy-v1"
+_RAW_ROLES = {
+    "row_map": "slaif-raw-row-map-v1",
+    "source_membership": "slaif-raw-source-membership-v1",
+    "dense": _DENSE_SCHEMA,
+    "lexical_terms": "slaif-raw-lexical-terms-v1",
+}
+_ENRICHED_ROLES = {
+    "row_map": "slaif-enriched-row-map-v1",
+    "source_membership": "slaif-enriched-source-membership-v1",
+    "dense": _DENSE_SCHEMA,
+    "lexical_terms": "slaif-enriched-lexical-terms-v1",
+}
 
 
 def _check(value):
@@ -87,12 +133,22 @@ def _pairs(pairs):
 def parse(core_bytes: bytes) -> RawSnapshotManifest:
     """Parse canonical bytes; validity only describes the declared core."""
     try:
-        return _parse(core_bytes)
+        return _record(core_bytes, _RAW_KIND, "raw", _RAW_ROLES, RawSnapshotManifest)
     except Exception:
         raise ManifestError() from None
 
 
-def _parse(data):
+def _parse_enriched(core_bytes: bytes) -> EnrichedSnapshotManifest:
+    """Private enriched core admission; declarative bytes only, no authority."""
+    try:
+        return _record(
+            core_bytes, _ENRICHED_KIND, "enriched", _ENRICHED_ROLES, EnrichedSnapshotManifest
+        )
+    except Exception:
+        raise ManifestError() from None
+
+
+def _record(data, kind, representation, roles, carrier):
     _check(type(data) is bytes and 0 < len(data) <= 262144)
     obj = json.loads(
         data.decode("ascii"),
@@ -115,8 +171,8 @@ def _parse(data):
     _check(
         type(obj["schema"]) is int
         and obj["schema"] == 1
-        and obj["kind"] == "slaif-raw-snapshot-core-v1"
-        and obj["representation"] == "raw"
+        and obj["kind"] == kind
+        and obj["representation"] == representation
     )
     _integer(obj["row_count"], 0, 4096)
     for k in ("chunk_policy_fingerprint", "representation_policy_fingerprint"):
@@ -162,12 +218,6 @@ def _parse(data):
         _check(v["validator_fingerprint"] is None)
     else:
         _hex(v["validator_fingerprint"])
-    roles = {
-        "row_map": "slaif-raw-row-map-v1",
-        "source_membership": "slaif-raw-source-membership-v1",
-        "dense": "slaif-normalized-fp32le-d1024-npy-v1",
-        "lexical_terms": "slaif-raw-lexical-terms-v1",
-    }
     _list(obj["files"], 258)
     files = []
     for f in obj["files"]:
@@ -201,7 +251,7 @@ def _parse(data):
         partitions.append(PartitionDescriptor(**p))
     _ordered([p.partition_id for p in partitions])
     _check(sum(p.row_count for p in partitions) == obj["row_count"] and len(used) == len(files))
-    return RawSnapshotManifest(
+    return carrier(
         data,
         "sha256:" + hashlib.sha256(data).hexdigest(),
         tuple(files),
