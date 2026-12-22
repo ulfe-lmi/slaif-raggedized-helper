@@ -112,7 +112,14 @@ class _Capture:
     def _load(self, snapshot_id):
         op = self.op
         op.deadline()
-        data = directory.load_directory(self.originals, self.derived, op.path, snapshot_id)
+        if op.directory is None:
+            data = directory.load_directory(self.originals, self.derived, op.path, snapshot_id)
+        else:
+            # The fixed private enriched route: the same gated full
+            # load through the actual enriched directory reader and
+            # its exact final-core verification, bound to the
+            # explicit trusted in-process owner declarations.
+            data = op.directory(self.originals, self.derived, op.path, snapshot_id)
         op.deadline()
         return data
 
@@ -265,7 +272,16 @@ class PinOwner(_Capture):
         finally:
             self.guard.release()
 
-    def _start_expected(self, originals, derived, root, snapshot_id, generation, end):
+    def _start_expected(
+        self,
+        originals,
+        derived,
+        root,
+        snapshot_id,
+        generation,
+        end,
+        enriched_directory=None,
+    ):
         directory._check(self.state == "NEW")
         self.state = "ACQUIRING"
         started = time.monotonic()
@@ -284,7 +300,20 @@ class PinOwner(_Capture):
         remaining = end - started
         directory._check(0 < remaining <= 120.0)
         self.originals, self.derived = originals, derived
-        self.op = selection._Operation(root, math.ceil(remaining * 1000))
+        if enriched_directory is None:
+            self.op = selection._Operation(root, math.ceil(remaining * 1000))
+        else:
+            # The fixed private enriched route: the distinct enriched
+            # pointer kind and the actual enriched directory reader
+            # given only the explicit trusted in-process owner
+            # declarations, which require the exact admitted final
+            # validation policy and passed identity.
+            self.op = selection._Operation(
+                root,
+                math.ceil(remaining * 1000),
+                kind=selection._ENRICHED_KIND,
+                directory=enriched_directory,
+            )
         # The working operation is fixed to the original absolute end,
         # not a re-derived relative one, before any namespace work.
         self.op.end = end
@@ -429,6 +458,94 @@ class PinOwner(_Capture):
                 return self._selected_acquisition(
                     op, originals, derived,
                     (expected_snapshot_id, expected_generation), admission)
+            except BaseException as exc:
+                self._failure(exc)
+        finally:
+            self.guard.release()
+
+    def _acquire_expected_enriched_selected_data(
+        self,
+        originals,
+        derived,
+        store_root,
+        expected_snapshot_id,
+        expected_generation,
+        *,
+        end,
+        owners,
+        grants,
+        restrictions,
+        template_id,
+        policy,
+        runtime=None,
+        policy_observation=None,
+    ):
+        """Fixed private expected-ID-and-generation acquisition of the
+        enriched family for the named evaluation over already opened,
+        approved stores.  Takes the current exact store types and
+        root, one already established absolute monotonic end bounded
+        by the existing 120-second acquisition ceiling, the exact
+        expected enriched pointer identity and generation, and the
+        trusted current owner declarations, grants, restrictions,
+        runtime and policy observation carried through the fixed
+        enriched directory route.  The exact root, expected-pointer
+        and deadline shape checks run before any namespace resource,
+        the working operation is fixed to that original end before
+        namespace work, and the owner evidence is admitted by the
+        fixed full load after the locked expectation.  Reuses the
+        fixed enriched selection operation - the
+        distinct enriched pointer kind and the actual enriched
+        directory reader requiring the exact admitted final
+        validation policy and passed identity - and the one actual
+        acquisition body shared with the closed raw owner, where the
+        exact enriched pointer, final snapshot identity and
+        generation are compared immediately after the actual pointer
+        read under the same selection lock and before any load or
+        target open, the retained target handoff, the independent
+        complete-data equality and the final pointer observation
+        share that same actual selection lock, and the retained
+        revalidation reopens the same final enriched snapshot through
+        the same gated route while preserving the exact captured
+        data.  On success the exact owned PinData and operation are
+        retained with the unchanged original absolute end, one
+        original timeout is preserved at each actual protected
+        start/check, late output is refused at the caller's cutoff,
+        and the existing independent finite cleanup, truthful
+        pending ownership and non-Exception interruption
+        propagation apply.  No authorization, alternate loader,
+        callback, clock or new public API is added.
+        """
+        self._enter()
+        try:
+            if self.state != "NEW":
+                raise PinError("snapshot lifetime refused")
+            try:
+                self._start_expected(
+                    originals,
+                    derived,
+                    store_root,
+                    expected_snapshot_id,
+                    expected_generation,
+                    end,
+                    selection._enriched_directory(
+                        owners,
+                        grants,
+                        restrictions,
+                        template_id,
+                        policy,
+                        runtime,
+                        policy_observation,
+                    ),
+                )
+                op = self.op
+                # The existing open may open namespace descriptors
+                # before its own first deadline check, so the enriched
+                # route checks the fixed original end immediately
+                # before it.
+                op.deadline()
+                return self._selected_acquisition(
+                    op, originals, derived, (expected_snapshot_id, expected_generation)
+                )
             except BaseException as exc:
                 self._failure(exc)
         finally:
