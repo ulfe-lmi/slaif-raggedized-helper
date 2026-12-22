@@ -1,0 +1,71 @@
+{
+  "at": "2026-12-22T19:39:29.171496+00:00",
+  "decision": "CONTINUATION_REQUIRED_HOSTED_TRANSPORT_FIXTURE_FAILURE",
+  "identifier": "012-a",
+  "pr": 14,
+  "report_head": "cb994c5e8f026d4aad6199afc77ae46a3b7ece83",
+  "implementation": "3eb7baa84229580219bf0aa4fba7f1c96a694160",
+  "base": "10cabfc868fe75bc0eb83defbf50c9af1bf20db5",
+  "run": 51144855523,
+  "attempt": 1,
+  "results": {
+    "Product tests (Python 3.12)": "failure",
+    "Product tests (Python 3.14)": "success",
+    "OAP tests (Python 3.13)": "success",
+    "OAP tests (Python 3.12)": "success",
+    "OAP tests (Python 3.14)": "success"
+  },
+  "jobs": {
+    "path": "audit/contextualization-order-preparation/012-hosted-51144855523-attempt-1-failure/jobs-terminal.json",
+    "bytes": 18038,
+    "sha256": "14cd71d0cd2ecf47f4734fb3af461e5f6eaa74fe8698e176d210639484482c65"
+  },
+  "run_identity": {
+    "path": "audit/contextualization-order-preparation/012-hosted-51144855523-attempt-1-failure/run-terminal.json",
+    "bytes": 13893,
+    "sha256": "42eee818bdc38d2236e4ba8d4e92d852cd8313e4e1dab1e6b10f173cd55cddda"
+  },
+  "product_logs": {
+    "3.12": {
+      "path": "audit/contextualization-order-preparation/012-hosted-51144855523-attempt-1-failure/product-312-job-157949995288.log",
+      "bytes": 762445,
+      "sha256": "485010381efc046d8b0e22b80712bd7585d98d1f4c0f81d98c387b579553ef43"
+    },
+    "3.14": {
+      "path": "audit/contextualization-order-preparation/012-hosted-51144855523-attempt-1-failure/product-314-job-157949995735.log",
+      "bytes": 788927,
+      "sha256": "be6fd1e331eb29bdf696ef25b5f07bdbe1c09e4ae17127f3cfef74fc86478b62"
+    }
+  },
+  "python314_integration": {
+    "log": "audit/contextualization-order-preparation/012-hosted-51144855523-attempt-1-failure/product-314-job-157949995735.log",
+    "sha256": "be6fd1e331eb29bdf696ef25b5f07bdbe1c09e4ae17127f3cfef74fc86478b62",
+    "pass_marks": 1440,
+    "completed": true
+  },
+  "exact_old_python312_failure": {
+    "path": "audit/contextualization-order-preparation/012-hosted-51144855523-attempt-1-failure/python312-exact-old-close-fixture.log",
+    "bytes": 2322,
+    "sha256": "9ea8beb14e2e5927d8a67c31484393b59a6cd7404f32ec74537a24c7d3f5782f"
+  },
+  "findings": [
+    {
+      "test": "test_verified_principal_refusal",
+      "hosted": "Expected peer not verified and received reply interrupted.",
+      "source": "The verified peer branch refuses before reading the client request. Client writes can race with early connection close. The exact peer-gate proof and the wire delivery behavior need distinct bounded assertions."
+    },
+    {
+      "test": "test_close_release_verified_against_path_state",
+      "hosted": "Expected False under an injected metadata fault and received True.",
+      "source": "The Python 3.12 pathlib method delegates through stat(follow_symlinks=False). The fixture hooked os.lstat and missed the cleanup call, which left no metadata fault to verify. The exact original failure reproduced under the locked local Python 3.12 fixture."
+    }
+  ],
+  "scoped_fix_lanes": {
+    "path": "audit/contextualization-order-preparation/Root-012-hosted-transport-fixtures-activated.json",
+    "bytes": 1968,
+    "sha256": "2effb485efec03dcfc78b0fb69edbae79fe73be8dd3bf15e98cc94228555e9bb"
+  },
+  "next_identifier": "012-b",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}
