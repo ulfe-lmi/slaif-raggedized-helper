@@ -824,3 +824,135 @@ def _produce_enriched(
         preflight=preflight,
         rebuild=rebuild,
     )
+
+
+def _produce_enriched_overflow(
+    original_store,
+    bundle_metadata_bytes,
+    bundle_members,
+    chunk_ids,
+    manifest_bytes,
+    artifact_root,
+    embedding_definition,
+    tokenizer_definition,
+    expected_inventory_id,
+    runtime,
+    launch_inputs,
+    reservation,
+    store,
+    journal_root,
+    authorization_provider,
+    *,
+    requests,
+    generator,
+    purpose="prepare",
+    enriched_policy=None,
+    batch_policy=None,
+):
+    """Produce one enriched batch through bounded overflow recovery
+    (private internal seam).
+
+    The fixed private preparation composes the existing bounded source
+    preflight and the original-backed bundle/ordered chunk binding with
+    the actual bounded recovery route
+    (``enriched_overflow_recovery._owned_enriched_overflow_recovery_owner_request``):
+    the exact trusted owner declarations are established before any
+    annotation work, each selected owner is resolved across preparation
+    at most once per individual chunk, the ordinary fit retains the same
+    declaration, and a successful replacement changes only its admitted
+    plan and builder.  No detached owner result, rendered text, plan or
+    callback supplies source or batch authority: the normal fixed
+    producer then consumes those exact selected requests through its own
+    existing independent owner/plan rebuilds and current-policy checks
+    at every established boundary, including reuse, where a rebuild only
+    reopens the selected owners and never regenerates or replaces
+    annotations.  Annotation preparation (the recovery route's bounded
+    dispatch, when one is selected) and the embedding work keep distinct
+    lifetimes; the producer's launch, dispatch, publication, reuse,
+    reservation and cleanup are the shared raw producer's.  The typed
+    over-budget refusal retained by the recovery route, and the
+    established stale, unavailable and mismatched refusals, surface
+    before the producer lifecycle begins or at its own boundaries, so no
+    batch is returned.  An invalid embedding journal root is refused at
+    the seam by the existing journal root admission before any source
+    preflight, preparation or annotation work; the shared lifecycle keeps
+    the identical check at the same boundary.
+    """
+    from . import derived_store, enriched_embedding_batch_plan as source
+    from . import enriched_overflow_recovery as recovery
+    from . import ingestion_bundle
+    from . import isolated_cpu_embedding
+    from . import retrieval_representation
+
+    if type(store) is not derived_store.Store or not callable(authorization_provider):
+        raise ProducerRefused()
+    # The existing journal root admission at the seam boundary: the
+    # shared lifecycle keeps the identical check at the same place, so
+    # an invalid root is refused before any source preflight,
+    # preparation or annotation work.
+    try:
+        invalid_journal_root = isolated_cpu_embedding._path(journal_root) == "/"
+    except ValueError:
+        invalid_journal_root = True
+    if invalid_journal_root:
+        raise ProducerRefused()
+    enriched = (
+        retrieval_representation.EnrichedPolicy() if enriched_policy is None else enriched_policy
+    )
+    bp = retrieval_representation.BatchPolicy() if batch_policy is None else batch_policy
+    # The existing bounded source preflight and the original-backed
+    # bundle/ordered chunk binding establish the exact trusted owner
+    # declarations before any annotation work.
+    source._preflight_enriched(
+        original_store,
+        bundle_metadata_bytes,
+        bundle_members,
+        chunk_ids,
+        manifest_bytes,
+        artifact_root,
+        embedding_definition,
+        tokenizer_definition,
+        expected_inventory_id,
+        runtime,
+        purpose,
+        enriched,
+        bp,
+        requests,
+    )
+    validated = ingestion_bundle.validate(original_store, bundle_metadata_bytes, bundle_members)
+    for index, request in enumerate(requests):
+        source._bind_request(request, index, chunk_ids, validated)
+    # The actual bounded recovery route resolves each selected owner
+    # across preparation at most once per individual chunk: the ordinary
+    # fit retains the same declaration, and a successful replacement
+    # changes only its admitted plan and builder.
+    selected = tuple(
+        recovery._owned_enriched_overflow_recovery_owner_request(
+            request, generator, tokenizer_definition, runtime, enriched
+        )
+        for request in requests
+    )
+    # The normal fixed producer consumes those exact selected requests:
+    # its existing independent owner/plan rebuilds and current-policy
+    # checks apply at every established boundary, including reuse.
+    return _produce_enriched(
+        original_store,
+        bundle_metadata_bytes,
+        bundle_members,
+        chunk_ids,
+        manifest_bytes,
+        artifact_root,
+        embedding_definition,
+        tokenizer_definition,
+        expected_inventory_id,
+        runtime,
+        launch_inputs,
+        reservation,
+        store,
+        journal_root,
+        authorization_provider,
+        requests=selected,
+        purpose=purpose,
+        enriched_policy=enriched,
+        batch_policy=bp,
+    )

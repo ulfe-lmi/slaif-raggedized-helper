@@ -580,3 +580,187 @@ def search_pinned_case(admission, owner, dataset_bytes, case_id, query_payload, 
                               case_bytes=dataset_bytes, case_id=case_id)
     except Exception:
         raise HybridSearchError('hybrid search refused') from None
+
+
+def search_enriched(source, text, query_payload, *, query_space_id,
+                    query_definition_fingerprint, query_policy_id,
+                    query_execution_fingerprint, grants, restrictions=None,
+                    dense_k=60, lexical_k=60, partition_cap=60, k=60,
+                    deadline_ms=120000):
+    """Compose the fixed enriched modalities over one admitted catalog.
+
+    The family is fixed in source: only a materialized
+    ``raw_snapshot_catalog.EnrichedCatalog`` (the actual admitted
+    original-backed enriched catalog over the actual finalized
+    published directory) is accepted, through the shared fixed enriched
+    gate (the actual parsed snapshot identity bound to the catalog
+    snapshot ID, the exact final validation fingerprint of the frozen
+    publisher, and the actual map and membership bytes against the
+    fixed core descriptors).  The two modalities are the fixed enriched
+    dense and lexical engines over the same declared candidate set and
+    original scope; one eligible ordinal set computed from the admitted
+    membership and the ordered row evidence must be consumed exactly by
+    both.  The composition reuses the existing rank-fusion
+    contribution and tie-break behavior and is bound to the exact
+    enriched snapshot, catalog and canonical query context.  The
+    public :func:`search`, :func:`search_pinned` and
+    :func:`search_pinned_case` signatures, normal deadlines and every
+    original caller path stay exact.  Input data cannot select a
+    parser, ranking algorithm or trusted owner.
+    """
+    try:
+        return _search_enriched(source, text, query_payload, query_space_id,
+                                query_definition_fingerprint, query_policy_id,
+                                query_execution_fingerprint, grants, restrictions,
+                                dense_k, lexical_k, partition_cap, k, deadline_ms)
+    except Exception:
+        raise HybridSearchError('hybrid enriched search refused') from None
+
+
+def _search_enriched(source, text, payload, space, definition, policy, execution,
+                     grants, restrictions, dense_k, lexical_k, cap, k, deadline_ms):
+    _check(type(deadline_ms) is int and 1 <= deadline_ms <= 120000)
+    end = time.monotonic() + deadline_ms / 1000
+
+    def remaining():
+        ms = math.floor((end - time.monotonic()) * 1000)
+        _check(ms > 0)
+        return min(ms, 120000)
+
+    for value, prefix in ((space, ''), (definition, 'sha256:'), (policy, ''), (execution, '')):
+        _check(type(value) is str and re.fullmatch(re.escape(prefix) + r'[0-9a-f]{64}', value))
+    _check(all(type(value) is int and 1 <= value <= 60 for value in (dense_k, lexical_k, cap, k)))
+    _check(type(text) is str and len(text) <= 8192)
+    text_bytes = text.encode('utf-8')
+    _check(len(text_bytes) <= 32768 and type(payload) is bytes and len(payload) == 4096)
+    grants, restrictions = lexical._authority(grants, restrictions)
+    _check(grants is not None)
+    authority_pair = [grants.model_dump(mode='json'),
+                      None if restrictions is None else restrictions.model_dump(mode='json')]
+    authority_sha = _sha(_wire(authority_pair))
+    remaining()
+    for package, version in (('numpy', '2.5.4'), ('bm25s', '0.2.14'), ('scipy', '1.18.1')):
+        _check(importlib.metadata.version(package) == version)
+    import numpy as np
+
+    _check(np.__version__ == '2.5.4')
+    query = np.frombuffer(payload, dtype='<f4')
+    _check(bool(np.isfinite(query).all()) and abs(float(np.linalg.norm(query)) - 1) <= 1e-4)
+    text_sha, payload_sha = _sha(text_bytes), _sha(payload)
+    # The enriched family is admitted through the shared fixed gate,
+    # which binds each materialized row to its verified canonical
+    # entry scope bytes and returns the one checked scope per ordinal.
+    snapshot_id, core, mapping, scopes = dense._admitted_enriched_core(source)
+    analyzer_id = core['analyzer']['fingerprint']
+    # One eligible ordinal set from the admitted membership and the
+    # ordered row evidence under the one checked scope; both
+    # modalities must consume exactly it.
+    eligible = {}
+    eligible_ordinals = set()
+    for declaration in mapping.rows:
+        scope = scopes[declaration.ordinal]
+        if fusion._allowed(scope, grants, restrictions):
+            eligible[declaration.partition_id] = eligible.get(declaration.partition_id, 0) + 1
+            eligible_ordinals.add(declaration.ordinal)
+    query_id = _sha(_wire(dict(kind='enriched-hybrid-query/v1', snapshot_id=snapshot_id,
+                               catalog_id=source.catalog_id, query_text_sha256=text_sha,
+                               query_payload_sha256=payload_sha, query_space_id=space,
+                               query_definition_fingerprint=definition, query_policy_id=policy,
+                               query_execution_fingerprint=execution,
+                               authority_sha256=authority_sha,
+                               dense_k=dense_k, lexical_k=lexical_k, partition_cap=cap, k=k)))
+    dr = dense.search_enriched(source, payload, query_space_id=space,
+                               query_definition_fingerprint=definition,
+                               query_policy_id=policy,
+                               query_execution_fingerprint=execution, grants=grants,
+                               restrictions=restrictions,
+                               k=dense_k, partition_cap=cap, deadline_ms=remaining())
+    remaining()
+    _check(type(dr) is dense.DenseResult and
+           (dr.snapshot_id, dr.catalog_id, dr.query_payload_sha256, dr.query_origin,
+            dr.qualification) == (snapshot_id, source.catalog_id, payload_sha,
+                                  'SUPPLIED_UNVERIFIED', 'NOT_QUALIFIED'))
+    # The dense partition eligibility is exactly the one computed
+    # eligible set, and no hit may fall outside it.
+    _check([c.partition_id for c in dr.allowed_partition_counts] ==
+           sorted(c.partition_id for c in dr.allowed_partition_counts))
+    _check({c.partition_id: c.eligible for c in dr.allowed_partition_counts} == eligible)
+    _check(dr.eligible == len(eligible_ordinals))
+    _check(all(h.ordinal in eligible_ordinals for h in dr.hits))
+    remaining()
+    lr = lexical.search_enriched(source, text, grants=grants,
+                                 restrictions=restrictions, k=lexical_k, partition_cap=cap,
+                                 deadline_ms=remaining())
+    remaining()
+    _check(type(lr) is lexical.LexicalResult and
+           (lr.snapshot_id, lr.catalog_id, lr.query_text_sha256,
+            lr.analyzer_fingerprint, lr.backend, lr.method) ==
+           (snapshot_id, source.catalog_id, text_sha, analyzer_id,
+            'bm25s-lucene/0.2.14/2.5.4/1.18.1', 'lucene'))
+    # The lexical partition eligibility is the same one computed
+    # eligible set, and no hit may fall outside it.
+    _check([c.partition_id for c in lr.partitions] ==
+           sorted(c.partition_id for c in lr.partitions))
+    _check({c.partition_id: c.eligible for c in lr.partitions} == eligible)
+    _check(lr.eligible == len(eligible_ordinals))
+    _check(all(h.ordinal in eligible_ordinals for h in lr.hits))
+    _check(dr.trace is None and lr.trace is None)
+    candidates = {}
+    representations = {}
+    for ranking, modality in ((dr, 'dense'), (lr, 'lexical')):
+        for hit in ranking.hits:
+            remaining()
+            _check(hit.ordinal < len(source.rows))
+            row = source.rows[hit.ordinal]
+            declaration = json.loads(row.declaration_bytes)
+            chunk = provenance_records.admit_record('Chunk', row.chunk_bytes)
+            scope = scopes[hit.ordinal]
+            _check((declaration['ordinal'], declaration['partition_id'], declaration['chunk_id'],
+                    declaration['revision_id'], declaration['representation_id']) ==
+                   (hit.ordinal, hit.partition_id, hit.chunk_id, hit.revision_id,
+                    hit.representation_id))
+            _check((chunk.chunk_id, chunk.revision_id, row.representation_id) ==
+                   (hit.chunk_id, hit.revision_id, hit.representation_id))
+            _check(fusion._allowed(scope, grants, restrictions))
+            _check(hit.representation_id not in representations or
+                   representations[hit.representation_id] == hit.ordinal)
+            representations[hit.representation_id] = hit.ordinal
+            if hit.ordinal not in candidates:
+                candidates[hit.ordinal] = [hit, row, None, None]
+            item = candidates[hit.ordinal]
+            _check(item[0].partition_id == hit.partition_id and item[0].chunk_id == hit.chunk_id
+                   and item[0].revision_id == hit.revision_id
+                   and item[0].representation_id == hit.representation_id and item[1] is row)
+            item[2 if modality == 'dense' else 3] = hit.rank
+    remaining()
+    scored = []
+    for hit, row, dense_rank, lexical_rank in candidates.values():
+        remaining()
+        score = sum(fusion._contribution(rank)
+                    for rank in (dense_rank, lexical_rank) if rank is not None)
+        _check(math.isfinite(score) and score > 0)
+        scored.append((hit, row, dense_rank, lexical_rank, score))
+    scored.sort(key=lambda x: (-x[4], x[0].chunk_id, x[0].revision_id, x[0].representation_id))
+    hits = []
+    for rank, (entry, row, dense_rank, lexical_rank, score) in enumerate(scored[:k], 1):
+        remaining()
+        actual = source.rows[entry.ordinal]
+        declaration = json.loads(actual.declaration_bytes)
+        scope = scopes[entry.ordinal]
+        _check(actual is row and (declaration['ordinal'], declaration['partition_id'],
+               declaration['chunk_id'], declaration['revision_id'],
+               declaration['representation_id'])
+               == (entry.ordinal, entry.partition_id, entry.chunk_id, entry.revision_id,
+                   entry.representation_id) and fusion._allowed(scope, grants, restrictions))
+        hits.append(fusion.Hit(entry.ordinal, entry.partition_id, entry.chunk_id,
+                               entry.revision_id, entry.representation_id, actual.scope_bytes,
+                               actual.chunk_bytes, dense_rank, lexical_rank, score, rank))
+    fr = fusion.FusionResult(snapshot_id, source.catalog_id, query_id, 'SUPPLIED_UNVERIFIED',
+                             'NOT_QUALIFIED', 'COMPLETE', 'COMPLETE', False, tuple(hits),
+                             len(dr.hits), len(lr.hits), len(scored),
+                             sum(1 for x in scored if x[2] is not None and x[3] is not None),
+                             len(hits), len(scored) > k)
+    result = HybridResult(snapshot_id, source.catalog_id, query_id, text_sha, payload_sha,
+                          authority_sha, 'SUPPLIED_UNVERIFIED', 'NOT_QUALIFIED', dr, lr, fr)
+    remaining()
+    return result

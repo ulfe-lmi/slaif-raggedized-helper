@@ -422,3 +422,164 @@ def _search(originals, derived, root, snapshot_id, text, grants, restrictions,
                            captured)
     remaining()
     return result
+
+
+def search_enriched(source, text, *, grants, restrictions=None, k=60, partition_cap=60,
+                    deadline_ms=120000):
+    """Rank the fixed admitted enriched catalog; callers provide static authority.
+
+    The family is fixed in source: only a materialized
+    ``raw_snapshot_catalog.EnrichedCatalog`` over the actual finalized
+    published directory is accepted, and the admission is the shared
+    fixed enriched gate (the actual parsed snapshot identity bound to
+    the catalog snapshot ID, the exact final validation fingerprint of
+    the frozen publisher, and the actual map and membership bytes
+    against the fixed core descriptors).  The lexical analyzer, the
+    exact bm25s lucene scoring parameters, the reader scope gate, the
+    ordered row identity and the deterministic tie-break are the raw
+    engine's own behavior; the public raw entry, its result identity
+    and every raw caller path stay exact.  Input data cannot select a
+    parser, ranking algorithm or trusted owner.
+    """
+    start = time.monotonic()
+    try:
+        return _search_enriched(source, text, grants, restrictions, k, partition_cap,
+                                deadline_ms, start)
+    except Exception:
+        raise LexicalSearchError('lexical enriched search refused') from None
+
+
+def _search_enriched(source, text, grants, restrictions, k, partition_cap, deadline_ms,
+                     start):
+    import importlib.metadata
+
+    from . import raw_dense_search, technical_analyzer
+
+    def check(condition):
+        if not condition:
+            raise ValueError
+
+    # The enriched family is admitted through the shared fixed gate,
+    # which binds each materialized row to its verified canonical
+    # entry scope bytes and returns the one checked scope per ordinal.
+    snapshot_id, core, mapping, scopes = raw_dense_search._admitted_enriched_core(source)
+    check(type(deadline_ms) is int and 1 <= deadline_ms <= 120000)
+    end = start + deadline_ms / 1000
+
+    def remaining():
+        ms = int((end - time.monotonic()) * 1000)
+        check(ms > 0)
+        return ms
+
+    check(type(k) is int and 1 <= k <= 60 and
+          type(partition_cap) is int and 1 <= partition_cap <= 60)
+    check(type(text) is str and len(text) <= 8192)
+    text_bytes = text.encode('utf-8', 'strict')
+    check(len(text_bytes) <= 32768)
+    grants, restrictions = _authority(grants, restrictions)
+    remaining()
+    for package, version in (('bm25s', '0.2.14'), ('numpy', '2.5.4'), ('scipy', '1.18.1')):
+        check(importlib.metadata.version(package) == version)
+    import bm25s
+    import numpy as np
+
+    remaining()
+    analysis = technical_analyzer.analyze(text, technical_analyzer.Policy())
+    remaining()
+    analyzer = core['analyzer']
+    check(analysis.analyzer_id == 'sha256:' + analyzer['fingerprint'])
+    check((analyzer['backend'], analyzer['bm25s_version'], analyzer['numpy_version'],
+           analyzer['scipy_version']) == ('bm25s-lucene', '0.2.14', '2.5.4', '1.18.1'))
+    query = [term.text for term in analysis.terms]
+    check(len(query) <= 2048)
+    allowed = []
+    token_count = 0
+    for row, decl in zip(source.rows, mapping.rows, strict=True):
+        remaining()
+        declaration = json.loads(row.declaration_bytes)
+        check(declaration == {name: getattr(decl, name)
+                              for name in decl.__dataclass_fields__}
+              and row.representation_id == decl.representation_id)
+        # The one checked scope from the shared admission.
+        scope = scopes[decl.ordinal]
+        chunk = provenance_records.admit_record('Chunk', row.chunk_bytes)
+        check((chunk.chunk_id, chunk.revision_id, scope.revision_id, row.representation_id) ==
+              (declaration['chunk_id'], declaration['revision_id'], declaration['revision_id'],
+               declaration['representation_id']))
+        if _allowed_before_index(scope, grants, restrictions):
+            token_count += len(row.terms)
+            check(token_count <= 200000)
+            allowed.append((row, declaration, scope))
+    check(len(query) * len(allowed) <= 4000000)
+    vocab = set()
+    postings = 0
+    token_rows = []
+    for row, _, _ in allowed:
+        remaining()
+        tokens = [term[0] for term in row.terms]
+        unique = set(tokens)
+        postings += len(unique)
+        check(postings <= 200000)
+        vocab.update(unique)
+        check(len(vocab) <= 100000)
+        token_rows.append(tokens)
+    qset = set(query)
+    candidates = []
+    counts = {}
+    for _, decl, _ in allowed:
+        remaining()
+        counts.setdefault(decl['partition_id'], [0, 0, 0, 0])[0] += 1
+    if allowed and vocab and qset & vocab:
+        scorer = bm25s.BM25(method='lucene', idf_method='lucene', k1=1.5, b=0.75,
+                            delta=0.5, dtype='float32', int_dtype='int32', backend='numpy')
+        check((scorer.method, scorer.idf_method, scorer.k1, scorer.b, scorer.delta,
+               scorer.dtype, scorer.int_dtype, scorer.backend) ==
+              ('lucene', 'lucene', 1.5, 0.75, 0.5, 'float32', 'int32', 'numpy'))
+        remaining()
+        _index(scorer, token_rows)
+        remaining()
+        check(scorer.scores['num_docs'] == len(allowed))
+        scores = _score(scorer, query)
+        remaining()
+        check(type(scores) is np.ndarray and scores.dtype == np.dtype('float32') and
+              scores.shape == (len(allowed),) and bool(np.isfinite(scores).all()))
+        for i, (row, decl, scope) in enumerate(allowed):
+            remaining()
+            if qset.intersection(token_rows[i]):
+                score = float(scores[i])
+                check(score > 0)
+                counts[decl['partition_id']][1] += 1
+                candidates.append((score, row, decl, scope))
+
+    def key(item):
+        score, _, decl, _ = item
+        return (-score, decl['chunk_id'], decl['revision_id'], decl['representation_id'])
+    remaining()
+    candidates.sort(key=key)
+    remaining()
+    selected = []
+    for item in candidates:
+        remaining()
+        count = counts[item[2]['partition_id']]
+        if count[2] < partition_cap:
+            count[2] += 1
+            selected.append(item)
+    returned = selected[:k]
+    hits = []
+    for rank, (score, row, decl, scope) in enumerate(returned, 1):
+        remaining()
+        check(provenance_records.reader_allows(scope, grants, restrictions))
+        counts[decl['partition_id']][3] += 1
+        hits.append(Hit(decl['ordinal'], decl['partition_id'], decl['chunk_id'],
+                        decl['revision_id'], row.representation_id, row.scope_bytes,
+                        row.chunk_bytes, score, rank))
+    partitions = tuple(PartitionCount(part, *counts[part]) for part in sorted(counts))
+    totals = tuple(sum(getattr(p, field) for p in partitions)
+                   for field in ('eligible', 'matching', 'selected', 'returned'))
+    query_hash = hashlib.sha256(text_bytes).hexdigest()
+    backend = 'bm25s-lucene/0.2.14/2.5.4/1.18.1'
+    result = LexicalResult(snapshot_id, source.catalog_id, query_hash,
+                           analyzer['fingerprint'], backend, 'lucene', tuple(hits),
+                           partitions, *totals, totals[1] > totals[2], totals[2] > totals[3])
+    remaining()
+    return result
