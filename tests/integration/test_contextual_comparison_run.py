@@ -51,6 +51,7 @@ from dataclasses import asdict, replace
 import hashlib
 import json
 import math
+import os
 import pytest
 from pathlib import Path
 import sys
@@ -133,10 +134,6 @@ HELD_ACQUIRE_DEADLINE_S = 30.0
 # The fixed query authority epoch returned by the shared fixed
 # provider at every boundary (supplied policy provider only).
 AUTHORITY_EPOCH = "7" * 64
-CPU_PYTHON_ROOT = Path(
-    "/home/janezp/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu"
-)
-CPU_PACKAGES_ROOT = Path("/tmp/slaif-root-011-synthetic-cpu-v2-654c6fa5/packages")
 
 
 def _canonical(obj):
@@ -364,7 +361,9 @@ def resident_encoder(d, tmp_path, monkeypatch):
 
     monkeypatch.setattr(cpu_embedding_worker, "_argv", isolated_fixture)
     cpu_runtime = native_tokenizers.Runtime(
-        CPU_PYTHON_ROOT, CPU_PACKAGES_ROOT, "python3.12"
+        Path(os.environ["SLAIF_CPU_V2_TEST_ROOT"]),
+        Path(os.environ["SLAIF_CPU_V2_TEST_PACKAGES"]),
+        "python3.12",
     )
     worker_policy = cpu_embedding_worker.Policy(
         address_bytes=1024 ** 3, cpu_seconds=30, lifetime_seconds=120
