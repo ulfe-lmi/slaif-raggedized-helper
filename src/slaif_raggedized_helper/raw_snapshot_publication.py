@@ -1,9 +1,32 @@
-"""Publish immutable, private snapshot DATA; this does not grant authority."""
+"""Publish immutable, private snapshot DATA; this does not grant authority.
+
+The public raw entry validates the supplied complete raw core with the
+raw whole-file entry, publishes the exact core bytes under the derived
+name and freshly re-reads the detached directory.  The fixed private
+enriched entry (``publish_enriched_directory``) accepts only the
+canonical enriched staged core with validation state unproven and a
+null validator fingerprint, establishes the fresh original, owner,
+ordered projection and file evidence with the actual enriched
+whole-file gate before any snapshot namespace mutation, then derives
+the canonical final core - the exact same descriptors, source and
+representation declarations with the explicitly versioned enriched
+verification-policy fingerprint in passed state - and its distinct
+final snapshot ID, leaving any synthetic or unqualified runtime
+declaration unchanged.  Both entries share the one private filesystem
+transaction: the stage ownership, the validation of bytes and
+signatures, the namespace locks and link rechecks, the no-replace
+rename, the flushes, the cleanup and the truthful uncertain-
+publication error semantics, and both freshly re-read the exact final
+directory through the fixed family read entries.  The result is
+bounded verified data only: no publication authority, no selection,
+no pin and no current query authority is granted.  DHA NONE.
+"""
 
 import ctypes
 import errno
 import fcntl
 import hashlib
+import json
 import os
 import secrets
 import stat
@@ -13,6 +36,26 @@ import unicodedata
 from dataclasses import dataclass
 
 from . import raw_snapshot_directory as reader, raw_snapshot_files, raw_snapshot_manifest
+
+# The explicitly versioned enriched verification-policy fingerprint
+# bound into the final core: the actual fixed structural whole-file
+# route and the fixed existing-COMPLETE current-owner route, both
+# fixed in raw_snapshot_files.validate_enriched_files.
+ENRICHED_VERIFICATION_POLICY_VERSION = "slaif-enriched-snapshot-verification-policy-v1"
+_ENRICHED_VERIFICATION_POLICY = (
+    ENRICHED_VERIFICATION_POLICY_VERSION,
+    ("structural", "raw_snapshot_files.validate_enriched_files"),
+    ("fresh_source", "raw_snapshot_membership._validate_enriched"),
+    ("current_owner", "enriched_snapshot_partitions.load_verified_enriched_partition"),
+)
+ENRICHED_VERIFICATION_FINGERPRINT = hashlib.sha256(
+    json.dumps(
+        _ENRICHED_VERIFICATION_POLICY,
+        sort_keys=True,
+        ensure_ascii=True,
+        separators=(",", ":"),
+    ).encode("ascii")
+).hexdigest()
 
 
 class PublicationError(ValueError):
@@ -32,7 +75,7 @@ class CleanupPendingError(RuntimeError):
 class Publication:
     snapshot_id: str
     created: bool
-    data: raw_snapshot_files.BoundSnapshotData
+    data: raw_snapshot_files.BoundSnapshotData | raw_snapshot_files.BoundEnrichedSnapshotData
 
 
 # Keep owners with uncertain cleanup reachable; do not retry uncertain descriptor closes.
@@ -200,11 +243,79 @@ def _stage(op, core, files):
     return dirs
 
 
-def _publish(op, originals, derived, store_root, core_bytes, files):
+def _finalize_raw(core_bytes):
+    return core_bytes, "sha256:" + hashlib.sha256(core_bytes).hexdigest()
+
+
+def _raw_candidate(core_bytes):
+    return (
+        "sha256:" + hashlib.sha256(core_bytes).hexdigest()
+        if type(core_bytes) is bytes and len(core_bytes) <= 262144
+        else None
+    )
+
+
+def _check_staged_enriched(core_bytes):
+    # The canonical staged enriched manifest and its exact unproven/null
+    # validation field are checked before any live owner verification.
+    staged = raw_snapshot_manifest._parse_enriched(core_bytes)
+    obj = json.loads(core_bytes)
+    reader._check(obj["validation"] == {"state": "unproven", "validator_fingerprint": None})
+    return staged, obj
+
+
+def _finalize_enriched(core_bytes):
+    # The canonical final core keeps the exact same descriptors, source
+    # and representation declarations and changes only the validation
+    # field to the passed state with the explicitly versioned
+    # verification-policy fingerprint, deriving a distinct final snapshot
+    # ID from its bytes; it follows the successful whole-file
+    # verification of the staged candidate.
+    staged, obj = _check_staged_enriched(core_bytes)
+    obj["validation"] = {
+        "state": "passed",
+        "validator_fingerprint": ENRICHED_VERIFICATION_FINGERPRINT,
+    }
+    final_core = json.dumps(obj, sort_keys=True, ensure_ascii=True, separators=(",", ":")).encode(
+        "ascii"
+    )
+    final = raw_snapshot_manifest._parse_enriched(final_core)
+    reader._check(
+        final.snapshot_id != staged.snapshot_id
+        and final.files == staged.files
+        and final.partitions == staged.partitions
+        and final.active_revisions == staged.active_revisions
+        and final.withdrawn_revisions == staged.withdrawn_revisions
+    )
+    return final_core, final.snapshot_id
+
+
+def _enriched_candidate(core_bytes):
+    if not (type(core_bytes) is bytes and len(core_bytes) <= 262144):
+        return None
+    try:
+        return _finalize_enriched(core_bytes)[1]
+    except Exception:
+        return None
+
+
+def _publish(
+    op,
+    originals,
+    derived,
+    store_root,
+    core_bytes,
+    files,
+    *,
+    validate,
+    finalize,
+    parse_core,
+    reopen,
+):
     # The actual original-backed validation precedes any filesystem mutation.
-    expected = raw_snapshot_files.validate_files(originals, derived, core_bytes, files)
-    snapshot_id = expected.snapshot_id
-    manifest = raw_snapshot_manifest.parse(core_bytes)
+    expected = validate(originals, derived, core_bytes, files)
+    publish_core, snapshot_id = finalize(core_bytes)
+    manifest = parse_core(publish_core)
     paths = {d.path for d in manifest.files} | {".core.json"}
     dirs = {"/".join(p.split("/")[:i]) for p in paths for i in range(1, len(p.split("/")))}
     reader._check(len(paths) == len(files) + 1 and not paths & dirs and len(paths | dirs) <= 1033)
@@ -231,9 +342,9 @@ def _publish(op, originals, derived, store_root, core_bytes, files):
             time.sleep(0.01)
     op.linked(op.root, "snapshots", op.parent)
     os.fsync(op.root)
-    _stage(op, core_bytes, files)
+    _stage(op, publish_core, files)
     before = reader._walk(op.owner, op.target, paths, dirs, lambda: None)
-    for path, expected_bytes in ((".core.json", core_bytes), *files):
+    for path, expected_bytes in ((".core.json", publish_core), *files):
         parent, name = reader._relative_parent(op.owner, op.target, path)
         try:
             blob, signature = reader._read(
@@ -265,8 +376,12 @@ def _publish(op, originals, derived, store_root, core_bytes, files):
     fresh = reader._root(op.owner, store_root)
     reader._check(_identity(os.fstat(fresh)) == _identity(os.fstat(op.root)))
     op.owner.close(fresh)
-    data = reader.load_directory(originals, derived, store_root, snapshot_id)
-    reader._check(data == expected and data.core_bytes == core_bytes)
+    data = reopen(originals, derived, store_root, snapshot_id)
+    reader._check(data.core_bytes == publish_core and data.snapshot_id == snapshot_id)
+    reader._check(
+        (data.row_map, data.membership, data.partitions)
+        == (expected.row_map, expected.membership, expected.partitions)
+    )
     op.linked(op.root, "snapshots", op.parent)
     reader._private(os.fstat(op.parent), 0o700, True)
     fresh = reader._root(op.owner, store_root)
@@ -277,13 +392,35 @@ def _publish(op, originals, derived, store_root, core_bytes, files):
     return Publication(snapshot_id, created, data)
 
 
-def publish_directory(originals, derived, store_root, core_bytes, files):
-    """Validate source, publish once, and freshly read detached snapshot DATA."""
+def _transact(
+    originals,
+    derived,
+    store_root,
+    core_bytes,
+    files,
+    *,
+    validate,
+    finalize,
+    parse_core,
+    reopen,
+    candidate,
+):
     op = _Operation()
     result = None
     error = None
     try:
-        result = _publish(op, originals, derived, store_root, core_bytes, files)
+        result = _publish(
+            op,
+            originals,
+            derived,
+            store_root,
+            core_bytes,
+            files,
+            validate=validate,
+            finalize=finalize,
+            parse_core=parse_core,
+            reopen=reopen,
+        )
     except BaseException as exc:
         error = exc
     guard = op.guard
@@ -297,11 +434,87 @@ def publish_directory(originals, derived, store_root, core_bytes, files):
         error = cleanup
     if error is not None:
         if isinstance(error, Exception):
-            candidate = (
-                "sha256:" + hashlib.sha256(core_bytes).hexdigest()
-                if type(core_bytes) is bytes and len(core_bytes) <= 262144
-                else None
-            )
-            raise PublicationError(candidate, op.rename_attempted) from None
+            raise PublicationError(candidate(core_bytes), op.rename_attempted) from None
         raise error
     return result
+
+
+def publish_directory(originals, derived, store_root, core_bytes, files):
+    """Validate source, publish once, and freshly read detached snapshot DATA."""
+    return _transact(
+        originals,
+        derived,
+        store_root,
+        core_bytes,
+        files,
+        validate=raw_snapshot_files.validate_files,
+        finalize=_finalize_raw,
+        parse_core=raw_snapshot_manifest.parse,
+        reopen=reader.load_directory,
+        candidate=_raw_candidate,
+    )
+
+
+def publish_enriched_directory(
+    originals,
+    derived,
+    store_root,
+    core_bytes,
+    files,
+    *,
+    owners,
+    grants,
+    restrictions,
+    template_id,
+    policy,
+    runtime=None,
+    policy_observation=None,
+):
+    """Validate the staged enriched candidate, publish the final core once, and
+    freshly re-read the exact final directory against live COMPLETE owners."""
+
+    def evidence(origins, derived_store, staged, payloads):
+        # The staged-core shape and state gate is the first step of the
+        # validation, before any live owner verification.
+        _check_staged_enriched(staged)
+        return raw_snapshot_files.validate_enriched_files(
+            origins,
+            derived_store,
+            staged,
+            payloads,
+            owners=owners,
+            grants=grants,
+            restrictions=restrictions,
+            template_id=template_id,
+            policy=policy,
+            runtime=runtime,
+            policy_observation=policy_observation,
+        )
+
+    def reopen(origins, derived_store, root, snapshot_id):
+        return reader.load_enriched_directory(
+            origins,
+            derived_store,
+            root,
+            snapshot_id,
+            owners=owners,
+            grants=grants,
+            restrictions=restrictions,
+            template_id=template_id,
+            policy=policy,
+            runtime=runtime,
+            policy_observation=policy_observation,
+        )
+
+    return _transact(
+        originals,
+        derived,
+        store_root,
+        core_bytes,
+        files,
+        validate=evidence,
+        finalize=_finalize_enriched,
+        parse_core=raw_snapshot_manifest._parse_enriched,
+        reopen=reopen,
+        candidate=_enriched_candidate,
+    )
