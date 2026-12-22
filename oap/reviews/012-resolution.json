@@ -1,0 +1,48 @@
+{
+  "at": "2026-12-22T21:27:13.563884+00:00",
+  "objective": "012",
+  "pr": 14,
+  "accepted_head": "07742950e5ad9ad41a7d868e1146065df357b4a9",
+  "premerge_main": "10cabfc868fe75bc0eb83defbf50c9af1bf20db5",
+  "merge_commit": "12a41a2734cfd0f99a3a5e5d1bb7a1b9c941bfdb",
+  "merge_tree": "11469f85897034f98654e172f71cc8377af992d8",
+  "merge_tree_matches_head": true,
+  "exact_merge_evidence": {
+    "path": "audit/contextualization-order-preparation/Root-012-exact-software-merge-resolution.json",
+    "bytes": 1241,
+    "sha256": "d8ccb1a26e3fa6de4002e3a76f5a715ff410638821d4092086b98112db454a19"
+  },
+  "merged_source_ICA": {
+    "path": "audit/contextualization-order-preparation/Root-012-merged-ICA-coverage-resolution.json",
+    "bytes": 5756,
+    "sha256": "a84e419da866eefd9631aaf0a8246e64f91de931f3a180b2069884c4607fb381"
+  },
+  "verified_main_checks": {
+    "path": "audit/contextualization-order-preparation/012-main-51166428602-attempt-1/exact-main-proof.json",
+    "bytes": 2347,
+    "sha256": "ca7820d52d8bc69d3d6eb8068b9c95e406053f6f4eb9ec011bc93e8b4ff122ec"
+  },
+  "software_scope_replan": {
+    "path": "audit/009-named-cli-fixture-release/Root-software-scope-replan.md",
+    "bytes": 5233,
+    "sha256": "07333e057374347f4dc0d35076d9c21dffe5e2b05079d0907e370fe34e372a7b"
+  },
+  "closed_software_scope": "Verified bounded private reranker worker and the normal owned retained-query software composition.",
+  "scope_decision": "Scoped development software closure with pending representative and installed-runtime qualification.",
+  "installed_runtime": "UNPROVEN",
+  "baseline": "NOT_RUN",
+  "RERANK_01": "NOT_RUN",
+  "V100_MEM_01": "NOT_RUN",
+  "DHA": "NONE",
+  "remaining_evidence_limits": [
+    "Authorized representative questions, permitted corpus, fixed held-out split and genuine quality outcomes.",
+    "Actual approved model, runtime, license, device and operating-envelope evidence.",
+    "Milestone-wide readiness and release decisions remain subject to the authorized downstream gates."
+  ],
+  "decision": "MERGED",
+  "strategic_software_closure": {
+    "path": "audit/contextualization-order-preparation/Root-012-software-closure.json",
+    "bytes": 2086,
+    "sha256": "e9588bd1a23100af0b3c3bc6b29189fe60caf80a476a41b40f9d5ebd8b1f5bd3"
+  }
+}
