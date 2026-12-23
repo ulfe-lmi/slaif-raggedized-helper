@@ -736,6 +736,236 @@ class PinOwner(_Capture):
         finally:
             self.guard.release()
 
+    def _start_admitted_online_route(
+        self,
+        route_admission,
+        originals,
+        derived,
+        root,
+        snapshot_id,
+        generation,
+        owners,
+        grants,
+        restrictions,
+        template_id,
+        policy,
+        runtime,
+        policy_observation,
+    ):
+        # The admitted online-route start requires the exact
+        # factory-produced online search or answer route admission
+        # before any namespace resource: the factory-only route
+        # envelope with its exact typed request shape bound to the
+        # admitted route, its exact bounded policy operation
+        # admission holding the exact legacy request admission
+        # record, created in this process and not latched invalid,
+        # whose exact trusted route operation pair - the owner
+        # binding for the admitted route, including sources:read -
+        # is covered by the matched principal's admitted operations
+        # in the verified selected policy, to which the record's
+        # detached granted operations are bound, under the
+        # admission's one original absolute monotonic end - equal to
+        # the retained record's own end - with at most 30 seconds
+        # remaining.  The admission supplies the one original
+        # monotonic end; no separate end is taken.  The same
+        # expected grammar and the operation construction are then
+        # the existing fixed expected enriched contract, which fixes
+        # the working operation to that same original absolute end
+        # and carries the trusted owner's exact selected snapshot
+        # identity and generation and the existing bounded admitted
+        # resource configuration as its explicit trusted in-process
+        # declarations.
+        from . import private_online_operation_admission as operation_admission
+        from . import private_online_request as online_request
+        from . import private_online_request_body as request_body
+        from . import private_online_route_admission as route_admission_module
+        from . import private_policy_pin_eligibility as pin_eligibility
+        from . import private_policy_request as policy_request
+
+        directory._check(
+            type(route_admission) is route_admission_module.OnlineRouteAdmission)
+        directory._check(
+            type(route_admission.route) is request_body.OnlineRoute)
+        # The exact typed request shape is bound to the admitted
+        # route: the search route carries the exact search request
+        # and the answer route the exact answer request, each
+        # declaring the envelope's own route.
+        request = route_admission.request
+        if route_admission.route is request_body.OnlineRoute.SEARCH:
+            directory._check(
+                type(request) is online_request.OnlineSearchRequest)
+        else:
+            directory._check(
+                type(request) is online_request.OnlineAnswerRequest)
+        directory._check(request.route == route_admission.route)
+        operation = route_admission.operation
+        directory._check(
+            type(operation) is operation_admission.OnlineOperationAdmission)
+        record = operation.admission
+        directory._check(
+            type(record) is policy_request.PolicyRequestAdmission)
+        # The exact trusted route operation pair, including
+        # sources:read: the owner binding is the fixed binding for
+        # the admitted route, covered by the matched principal's
+        # admitted operations in the verified selected policy.
+        directory._check(
+            operation.required_operations
+            == route_admission_module.ROUTE_OPERATIONS[route_admission.route])
+        directory._check(os.getpid() == record._owner_pid)
+        directory._check(record._invalid is False)
+        # The detached granted operations are bound to the matched
+        # principal of the verified selected policy: the reviewed
+        # isolated snapshot re-admits the admission's retained policy
+        # and verifies its exact semantic identity, and the matched
+        # principal's admitted operations are the anchor the record's
+        # detached tuple must equal, covering the fixed route pair.
+        try:
+            policy_snapshot = pin_eligibility._isolated_policy_snapshot(record)
+        except Exception:
+            policy_snapshot = None
+        directory._check(policy_snapshot is not None)
+        matched = next(
+            (principal for principal in policy_snapshot.principals
+             if principal.principal_id == record.principal_id),
+            None,
+        )
+        directory._check(matched is not None)
+        directory._check(record.operations == matched.operations)
+        directory._check(
+            set(operation.required_operations) <= set(matched.operations))
+        # The exact envelope end is the retained record's own end:
+        # one original absolute monotonic end with at most 30
+        # seconds remaining.
+        end = route_admission.end
+        directory._check(type(end) is float and math.isfinite(end))
+        directory._check(end == record._end)
+        directory._check(0 < end - time.monotonic() <= 30.0)
+        self._start_expected(
+            originals,
+            derived,
+            root,
+            snapshot_id,
+            generation,
+            end,
+            selection._enriched_directory(
+                owners,
+                grants,
+                restrictions,
+                template_id,
+                policy,
+                runtime,
+                policy_observation,
+            ),
+        )
+
+    def _acquire_admitted_online_route(
+        self,
+        route_admission,
+        originals,
+        derived,
+        store_root,
+        *,
+        expected_snapshot_id,
+        expected_generation,
+        owners,
+        grants,
+        restrictions,
+        template_id,
+        policy,
+        runtime=None,
+        policy_observation=None,
+    ):
+        """Bounded private owned enriched pin start, before normal
+        query work, from the exact factory-produced online search or
+        answer route admission, over already opened, approved
+        stores.
+
+        Takes the factory-produced route admission, the current
+        exact store types and root, the exact selected snapshot
+        identity and generation and the existing bounded admitted
+        resource configuration of the enriched route, all supplied
+        by the operator-owned profile; the admission supplies the
+        one original monotonic end, and the request supplies none of
+        the stores, loader context, snapshot identity, generation or
+        end.  The admission's exact route envelope with its exact
+        typed request shape bound to the admitted route, its policy
+        operation admission and legacy request admission record
+        types, the exact trusted route operation pair - the owner
+        binding for the admitted route, including sources:read,
+        covered by the matched principal's admitted operations in
+        the verified selected policy, to which the record's detached
+        granted operations are bound - the creator and owner state,
+        and the admission's original end equal to the retained
+        record's own end with at most 30 seconds remaining are
+        required before any namespace resource, and the fixed
+        expected enriched start then fixes the working operation to
+        that same original end.  Reuses the
+        one actual acquisition body: the genuine shared selection
+        lock and the exact selected-pointer comparison precede the
+        first full load, the first bounded genuine reobservation of
+        the same exact legacy record runs after that locked pointer
+        comparison and immediately before the protected start of the
+        first full load while it holds no snapshot lock of its own
+        (the policy selection writer uses its own policy-root lock
+        and the process-local guards are nonblocking), the same
+        record is observed again at the second existing full-load
+        boundary and once more at the final handoff, in every case
+        under the preserved original end and exact owner, with the
+        final cooperative cut at that end refusing a late result
+        before the open state becomes usable, so a different current
+        pointer or generation or an observed changed current
+        selection releases no usable pin.  On success the exact
+        owned PinData and operation are retained with the unchanged
+        original absolute end and the factory-produced route
+        authority is preserved for the next owner to consume: the
+        online owner starts no query, model, scoring, reranker or
+        source release, and the pin start performs no consume and no
+        latch.  The online owner keeps the exact enriched PinData
+        and its owned lifetime, with the original cooperative
+        cutoff and the existing independent finite cleanup,
+        truthful pending ownership and non-Exception interruption
+        propagation.  No authorization, alternate loader,
+        callback, clock or new public API is added.
+        """
+        self._enter()
+        try:
+            if self.state != "NEW":
+                raise PinError("snapshot lifetime refused")
+            try:
+                self._start_admitted_online_route(
+                    route_admission,
+                    originals,
+                    derived,
+                    store_root,
+                    expected_snapshot_id,
+                    expected_generation,
+                    owners,
+                    grants,
+                    restrictions,
+                    template_id,
+                    policy,
+                    runtime,
+                    policy_observation,
+                )
+                op = self.op
+                record = route_admission.operation.admission
+                # The existing open may open namespace descriptors
+                # before its own first deadline check, so the
+                # admitted online-route start checks the fixed
+                # original end immediately before it; the first
+                # genuine reobservation then runs in the shared
+                # acquisition body after the locked pointer
+                # comparison and immediately before the first full
+                # load.
+                op.deadline()
+                return self._selected_acquisition(
+                    op, originals, derived,
+                    (expected_snapshot_id, expected_generation), record)
+            except BaseException as exc:
+                self._failure(exc)
+        finally:
+            self.guard.release()
+
     def check(self, *, deadline_ms=30000):
         self._enter()
         try:

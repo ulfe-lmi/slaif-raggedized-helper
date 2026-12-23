@@ -55,6 +55,21 @@ the existing ordinary retrieval operation and the original source
 store's trust boundary are preserved unchanged; HTTP transport and
 public source error mapping stay outside this proof.
 
+The same shared original opener also serves the borrowed held-pin
+entry of ``private_online_source_read.read_source_span_held``: it
+takes the one supplied source-read authorization - this entry's own
+just established fresh request, or the admission's own actual fresh
+source-only authorization under its own one original absolute end -
+and, on the held route (the caller passes the exact established
+admission), the shared opener itself rechecks that same
+authorization under the same one exact end immediately before the
+held directory revalidation, before the retained catalog
+materialization and before the original excerpt work, revalidating
+the exact held snapshot, the retained catalog, the retained row and
+the original excerpt under the same one exact end through the
+unchanged fixed boundary sequence; the fresh direct entry passes no
+held admission and keeps its legacy fixed profile.
+
 The raw supplied wire bytes are used only for the bounded initial
 match and are cleared from this entry's own retained frame on
 success and on every failure; they are not retained in the record,
@@ -404,12 +419,51 @@ def _open_cited_original_source(originals, derived, store_root, owner, reader,
         or authorization.scope_bytes != scope_bytes
     ):
         raise ValueError
+    # The shared original opener: this entry's own just established
+    # fresh request is the one supplied source-read authorization,
+    # with no held admission, keeping the legacy fixed profile.
+    return _open_held_cited_original_source(
+        originals, derived, store_root, owner, authorization, end,
+        selector, scope_bytes, scope_sha256, chunk_id, representation_id,
+        catalog_id
+    )
+
+
+def _open_held_cited_original_source(originals, derived, store_root, owner,
+                                     authorization, end, selector,
+                                     scope_bytes, scope_sha256, chunk_id,
+                                     representation_id, catalog_id,
+                                     held_admission=None):
+    # The shared original opener over the one supplied source-read
+    # authorization under the same one exact end: the fresh direct
+    # entry supplies the request it just established with no held
+    # admission and keeps the legacy fixed profile, and the
+    # borrowed held entry supplies the admission's own actual fresh
+    # source-only authorization with the exact established
+    # admission, whose one supplied source-read authorization the
+    # shared opener itself rechecks under the same end immediately
+    # before the held directory revalidation, before the retained
+    # catalog materialization and before the original excerpt work;
+    # the usable release reobservation is the fixed boundary
+    # sequence's own selection recheck at release.
     # The actual held snapshot: the selector's held snapshot identity
     # must be the pin's captured snapshot, and the retained catalog
     # must be the retained catalog of that same held snapshot.
+    if held_admission is not None:
+        # The held route's first bounded observation: the shared
+        # opener's own fixed recheck of the one supplied source-
+        # read authorization under the same one exact end,
+        # immediately before the held directory revalidation.
+        if not authorization.recheck(deadline_ms=_remaining_ms(end)):
+            raise ValueError
     captured = owner.check(deadline_ms=_remaining_ms(end))
     if captured.pointer.snapshot_id != selector.snapshot_id:
         raise ValueError
+    if held_admission is not None:
+        # The same fixed recheck immediately before the retained
+        # catalog materialization.
+        if not authorization.recheck(deadline_ms=_remaining_ms(end)):
+            raise ValueError
     source = catalog.load_retained_enriched_catalog(
         owner, originals, derived, store_root, deadline_ms=_remaining_ms(end)
     )
@@ -447,10 +501,10 @@ def _open_cited_original_source(originals, derived, store_root, owner, reader,
 
     def provider(boundary, admission):
         # The one verified source-read authorization maps to the
-        # existing excerpt authority at every seam boundary; the fresh
-        # selection recheck under the same one exact end is required
-        # at release (the reader allowance is proven by the seam under
-        # each observed authority).
+        # existing excerpt authority at every seam boundary; the
+        # selection recheck of that authorization under the same one
+        # exact end is required at release (the reader allowance is
+        # proven by the seam under each observed authority).
         if boundary == "before_return":
             if not authorization.recheck(deadline_ms=_remaining_ms(end)):
                 raise ValueError
@@ -462,6 +516,11 @@ def _open_cited_original_source(originals, derived, store_root, owner, reader,
             scope_sha256,
         )
 
+    if held_admission is not None:
+        # The same fixed recheck immediately before the original
+        # excerpt work.
+        if not authorization.recheck(deadline_ms=_remaining_ms(end)):
+            raise ValueError
     excerpt = source_excerpt.expose_retained_original_excerpt(
         originals, derived, store_root, owner, hit, provider, end=end
     )
