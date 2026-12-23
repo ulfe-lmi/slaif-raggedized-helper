@@ -166,6 +166,25 @@ def _per_document(scope, document_id, revision_id, scope_sha256):
     )
 
 
+def verify_original_read(originals, revision, *, end):
+    """One bounded explicit verified read of the exact concrete
+    revision and its blob under the trusted original store, capped at
+    the exact declared source size; returns the verified bytes."""
+    _check(type(originals) is OriginalStore and type(revision) is Revision)
+    _check(type(end) is float and math.isfinite(end))
+    _check(0 < end - time.monotonic() <= 120.0)
+    read_revision, blob = originals.read_verified(
+        revision.revision_id, max_bytes=revision.source.size
+    )
+    _check(
+        read_revision.revision_id == revision.revision_id
+        and read_revision.source == revision.source
+        and len(blob) == revision.source.size
+        and _digest(blob) == revision.source.sha256
+    )
+    return blob
+
+
 def expose_retained_original_excerpt(
     originals, derived, store_root, owner, hit, authorization_provider, *, end
 ):
@@ -396,15 +415,8 @@ def _expose(originals, derived, root, owner, hit, provider, end):
     # The explicit verified original read of the exact concrete
     # revision and its blob under the trusted original store.
     check_pin()
-    read_revision, blob = originals.read_verified(declared.revision_id,
-                                                  max_bytes=declared.source.size)
+    verify_original_read(originals, declared, end=end)
     check()
-    _check(
-        read_revision.revision_id == declared.revision_id
-        and read_revision.source == declared.source
-        and len(blob) == declared.source.size
-        and _digest(blob) == declared.source.sha256
-    )
     # Release: after the explicit read, the held pin and the same
     # current authorization revalidate immediately before the bytes
     # are released; the fresh observation revalidates the reader

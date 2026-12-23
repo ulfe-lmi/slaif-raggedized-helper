@@ -1,0 +1,412 @@
+"""Bounded exact cited original reopen over the held retained original
+evidence (objective 013).
+
+Composes the reviewed 013-a components for one server-owned citation
+association: the exact validated citation registry selector, the fresh
+private source-read authorization boundary and the retained original
+excerpt owner.  The caller holds the active enriched pin over the
+exact retained stores and configured root, supplies the trusted
+operator-owned reader, the exact supplied-policy wire bytes and the
+validated selector, under one owner-established absolute monotonic
+end.
+
+The selector's validated Scope is canonically re-serialized and
+re-admitted through the existing provenance validation with its
+retained checksum before any phase runs; authority is one fresh
+``("sources:read",)`` request for the exact document/revision under
+the same one exact end, requiring the current per-document admission
+of the exact revision/policy-scope-digest pair.  The selector then
+binds to the actual held snapshot (the pin's captured pointer), and
+the server-owned approved retained row identifiers of the approved
+original excerpt associated with the validated selector (the exact
+chunk and representation identity), together with the selector's
+revision and retained scope checksum, select the one exact retained
+row of the held snapshot's retained catalog: no first-row choice on
+revision and scope alone - the architecture deliberately admits
+overlapping source chunks, so an already allocated citation may be
+contained in more than one retained row of the same original, and
+the approved identifiers are what select the exact row the internal
+verified association uses, with the published span identity staying
+independent of retrieval overlap while the approved seam enforces
+the exact row identity and native span evidence; a selector of a
+different held snapshot, of a wrong approved row identity, or of a
+row the held snapshot does not carry, refuses even when the
+reconstructed bytes would match.  The
+approved original excerpt owner reopens the exact immutable revision
+from the verified original store through the actual held enriched
+snapshot and row boundary: the validated native fragment of the
+bound chunk, the explicit verified original read and the held pin
+revalidation, with the authorization mapped to the existing excerpt
+authority at the seam's fixed boundary sequence.  The fresh selection
+recheck under the same one exact end and the reader allowance are
+required at release, and the same absolute end is checked again
+immediately before the fully assembled result is released.  A spent
+or sub-millisecond remainder of the fixed end refuses before any
+protected held pin or catalog operation starts: the per-call budget
+only tightens the one absolute end and never floors it.
+
+A matching substring of an original blob is never provenance here:
+the released bytes are the literal native block text slice at the
+retained row's validated native fragment offsets.  The permitted
+newer revision sharing the same verified blob is served by its own
+retained record, and the exact older selector refuses at the held
+pin revalidation boundary when its revision record is unavailable;
+the existing ordinary retrieval operation and the original source
+store's trust boundary are preserved unchanged; HTTP transport and
+public source error mapping stay outside this proof.
+
+The raw supplied wire bytes are used only for the bounded initial
+match and are cleared from this entry's own retained frame on
+success and on every failure; they are not retained in the record,
+errors or diagnostics (not a zeroization claim).  Every ordinary
+failure is one fixed content-free :class:`CitationSourceError`; a
+non-Exception interruption object propagates by identity.
+"""
+
+from dataclasses import dataclass
+import hashlib
+import json
+import math
+import re
+import time
+
+from . import derived_store
+from . import raw_snapshot_catalog as catalog
+from . import raw_snapshot_pin as pin
+from . import raw_snapshot_selection as selection
+from . import source_evidence as source_excerpt
+from .citation_registry import CitationSpanSelector
+from .private_policy_capture import PolicyCaptureReader
+from .private_policy_request import _MAX_DEADLINE_MS
+from .private_source_read import _authorize_source_read_fixed_end
+from .provenance_records import (
+    MAX_ADMISSION_BYTES,
+    admit_record,
+)
+from .source_admission import OriginalStore
+
+
+class CitationSourceError(ValueError):
+    """Content-free refusal of the cited original reopen."""
+
+
+@dataclass(frozen=True, slots=True)
+class CitedOriginalSpan:
+    """The released cited original span, bound to the held retained
+    snapshot and the exact verified original revision."""
+
+    span_bytes: bytes
+    character_count: int
+    document_id: str
+    snapshot_id: str
+    revision_id: str
+    block_id: str
+    start: int
+    end: int
+    block_chars: int
+    anchor: str
+    extraction_id: str
+    text_sha256: str
+    scope_sha256: str
+    scope_digest: str
+    source_sha256: str
+    authorization_status: str
+    qualification: str = "NOT_QUALIFIED"
+
+
+def open_cited_original_source(originals, derived, store_root, owner, reader,
+                               supplied, selector, *, end, chunk_id,
+                               representation_id):
+    """Reopen one exact cited original span for one server-owned
+    citation association over the actual held enriched snapshot.
+
+    ``originals`` and ``derived`` are the exact verified stores,
+    ``store_root`` the configured root, ``owner`` the caller's active
+    enriched pin over them, ``reader`` the trusted operator-owned
+    reader, ``supplied`` the exact supplied-policy wire bytes,
+    ``selector`` the exact validated citation registry selector,
+    ``end`` the one owner-established absolute
+    ``time.monotonic()`` float established before any work, and
+    ``chunk_id``/``representation_id`` the server-owned approved
+    retained row identifiers taken from the approved original excerpt
+    associated with the validated selector (validated at entry in the
+    retained catalog's canonical row identity form; no public client
+    input field is added).  The selector's validated Scope is
+    re-admitted through the existing provenance validation with its
+    retained checksum, and one fresh ``("sources:read",)`` request
+    under the same one exact end requires the current per-document
+    admission of the exact revision/policy-scope-digest pair; the
+    selector then binds to the actual held snapshot, and its revision
+    and retained scope checksum together with the approved
+    identifiers select the one exact retained row - no first-row
+    choice on revision and scope alone, and overlapping source chunks
+    are deliberately admitted, so exactly one matching row is never
+    required - with the exact row identity and native span evidence
+    enforced at the approved seam's boundary.  The retained original
+    excerpt owner reopens
+    the exact immutable revision from the verified original store
+    through the validated native fragment, the explicit verified read
+    and the held pin revalidation, with the fresh source-read
+    authorization mapped to the existing excerpt authority, the fresh
+    selection recheck and the reader allowance required at release,
+    and the same absolute end checked again immediately before
+    release; a spent or sub-millisecond remainder of the fixed end
+    refuses before any protected held pin or catalog operation
+    starts.  Every ordinary failure is one fixed content-free
+    :class:`CitationSourceError`; a non-Exception interruption object
+    propagates by identity.
+    """
+    try:
+        error = None
+        result = None
+        try:
+            result = _open_cited_original_source(
+                originals, derived, store_root, owner, reader, supplied,
+                selector, end, chunk_id, representation_id
+            )
+        except Exception:
+            error = CitationSourceError("cited original source refused")
+        # Raised after the handler exits: no caught cause or context is
+        # retained; a non-Exception BaseException already propagated by
+        # identity through the outer span.
+        if error is not None:
+            raise error
+        return result
+    finally:
+        # The raw supplied wire bytes are cleared from this entry's own
+        # retained frame on success and on every failure, without
+        # changing the fixed content-free error or the identity
+        # propagation of a non-Exception BaseException.
+        supplied = None
+
+
+def _open_cited_original_source(originals, derived, store_root, owner, reader,
+                                supplied, selector, end, chunk_id,
+                                representation_id):
+    # The one owner-established absolute end, carried with no relative
+    # reset and within the existing whole-request ceiling.
+    if type(end) is not float or not math.isfinite(end):
+        raise ValueError
+    if not 0.0 < end - time.monotonic() <= _MAX_DEADLINE_MS / 1000.0:
+        raise ValueError
+    if type(originals) is not OriginalStore:
+        raise ValueError
+    if type(derived) is not derived_store.Store:
+        raise ValueError
+    if type(store_root) is not str:
+        raise ValueError
+    if (
+        type(owner) is not pin.PinOwner
+        or owner.state != "ACTIVE"
+        or owner.op.kind != selection._ENRICHED_KIND
+        or owner.op.path != store_root
+        or owner.originals is not originals
+        or owner.derived is not derived
+    ):
+        raise ValueError
+    if type(reader) is not PolicyCaptureReader:
+        raise ValueError
+    if type(supplied) is not bytes or not 1 <= len(supplied) <= MAX_ADMISSION_BYTES:
+        raise ValueError
+    if type(selector) is not CitationSpanSelector:
+        raise ValueError
+    # The server-owned approved retained row identifiers of the
+    # approved original excerpt associated with the validated
+    # selector, validated at entry in the retained catalog's
+    # canonical row identity form: the sha256 chunk identity and the
+    # bare hex representation identity.
+    if (
+        type(chunk_id) is not str
+        or re.fullmatch(r"sha256:[0-9a-f]{64}", chunk_id) is None
+        or type(representation_id) is not str
+        or re.fullmatch(r"[0-9a-f]{64}", representation_id) is None
+    ):
+        raise ValueError
+    # The exact original scope bytes of the selector's validated Scope
+    # and their retained checksum, re-admitted through the existing
+    # provenance validation (the strict byte parsing, duplicate-key
+    # and constant refusal and bounds are the only decode).
+    scope_bytes = _scope_bytes(selector.scope)
+    scope_sha256 = hashlib.sha256(scope_bytes).hexdigest()
+    scope = admit_record("Scope", scope_bytes)
+    if (
+        scope.document_id != selector.scope.document_id
+        or scope.revision_id != selector.scope.revision_id
+        or scope.corpus != selector.scope.corpus
+        or scope.version != selector.scope.version
+        or scope.labels != selector.scope.labels
+        or scope.processing_approved is not selector.scope.processing_approved
+        or scope.redistribution_rights != selector.scope.redistribution_rights
+    ):
+        raise ValueError
+    # One fresh source-read request for the exact
+    # ("sources:read",) operation set under the same one exact end:
+    # the current per-document admission of the exact
+    # revision/policy-scope-digest pair, established with the existing
+    # distinct policy scope fingerprint over the validated Scope.
+    authorization = _authorize_source_read_fixed_end(
+        reader,
+        supplied,
+        end=end,
+        document=selector.document_id,
+        revision=selector.revision_id,
+        scope_bytes=scope_bytes,
+    )
+    if (
+        authorization.document_id != selector.document_id
+        or authorization.revision_id != selector.revision_id
+        or authorization.scope_bytes != scope_bytes
+    ):
+        raise ValueError
+    # The actual held snapshot: the selector's held snapshot identity
+    # must be the pin's captured snapshot, and the retained catalog
+    # must be the retained catalog of that same held snapshot.
+    captured = owner.check(deadline_ms=_remaining_ms(end))
+    if captured.pointer.snapshot_id != selector.snapshot_id:
+        raise ValueError
+    source = catalog.load_retained_enriched_catalog(
+        owner, originals, derived, store_root, deadline_ms=_remaining_ms(end)
+    )
+    if source.snapshot_id != captured.pointer.snapshot_id:
+        raise ValueError
+    # The server-owned row binding of the validated selector in the
+    # held snapshot's retained catalog: the approved retained row
+    # identifiers of the approved original excerpt select the exact
+    # retained row, and the approved excerpt seam enforces its exact
+    # row identity and native span evidence at its own boundary.
+    ordinal, row, chunk = _bind_retained_row(
+        source, selector, scope_sha256, chunk_id, representation_id
+    )
+    hit = source_excerpt.OriginalHit(
+        ordinal,
+        selector.revision_id,
+        scope_sha256,
+        chunk.chunk_id,
+        row.representation_id,
+        selector.block_id,
+        selector.start,
+        selector.end,
+    )
+
+    def provider(boundary, admission):
+        # The one verified source-read authorization maps to the
+        # existing excerpt authority at every seam boundary; the fresh
+        # selection recheck under the same one exact end is required
+        # at release (the reader allowance is proven by the seam under
+        # each observed authority).
+        if boundary == "before_return":
+            if not authorization.recheck(deadline_ms=_remaining_ms(end)):
+                raise ValueError
+        return source_excerpt.ExcerptAuthority(
+            authorization.grants,
+            authorization.restrictions,
+            authorization.document_id,
+            authorization.revision_id,
+            scope_sha256,
+        )
+
+    excerpt = source_excerpt.expose_retained_original_excerpt(
+        originals, derived, store_root, owner, hit, provider, end=end
+    )
+    # The released excerpt binds field-for-field to the same validated
+    # selector over the actual held snapshot.
+    if (
+        excerpt.snapshot_id != selector.snapshot_id
+        or excerpt.document_id != selector.document_id
+        or excerpt.revision_id != selector.revision_id
+        or excerpt.block_id != selector.block_id
+        or excerpt.start != selector.start
+        or excerpt.end != selector.end
+        or excerpt.block_chars != selector.block_length
+        or excerpt.anchor != selector.anchor
+        or excerpt.extraction_id != selector.extraction_id
+        or excerpt.scope_sha256 != scope_sha256
+        or hashlib.sha256(excerpt.excerpt_bytes).hexdigest() != selector.text_sha256
+    ):
+        raise ValueError
+    # The same absolute end, immediately before the fully assembled
+    # result is released.
+    if not time.monotonic() < end:
+        raise ValueError
+    return CitedOriginalSpan(
+        excerpt.excerpt_bytes,
+        selector.end - selector.start,
+        excerpt.document_id,
+        excerpt.snapshot_id,
+        excerpt.revision_id,
+        excerpt.block_id,
+        excerpt.start,
+        excerpt.end,
+        excerpt.block_chars,
+        excerpt.anchor,
+        excerpt.extraction_id,
+        selector.text_sha256,
+        scope_sha256,
+        authorization.scope_digest,
+        excerpt.source_sha256,
+        authorization.authorization_status,
+    )
+
+
+def _remaining_ms(end):
+    # The per-call budget only tightens the one absolute end; it can
+    # never reset it, and a spent or sub-millisecond remainder refuses
+    # before the protected operation starts (the same bound the
+    # approved seam enforces at its own boundary), so a held pin or
+    # catalog revalidation can never start after the fixed end.
+    remaining_ms = (end - time.monotonic()) * 1000.0
+    if remaining_ms < 1:
+        raise ValueError
+    return min(int(remaining_ms), _MAX_DEADLINE_MS)
+
+
+def _scope_bytes(scope):
+    return json.dumps(
+        scope.model_dump(mode="json"),
+        sort_keys=True,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
+
+
+def _bind_retained_row(source, selector, scope_sha256, chunk_id, representation_id):
+    # The server-owned row binding of the validated selector in the
+    # held snapshot's retained catalog: the approved retained row
+    # identifiers (the approved original excerpt's exact chunk and
+    # representation identity) together with the selector's revision
+    # and retained scope bytes checksum select the one exact retained
+    # row - no first-row choice on revision and scope alone.  The
+    # architecture deliberately admits overlapping source chunks, so
+    # an already allocated citation may be contained in more than one
+    # retained row of the same original: the approved identifiers are
+    # what select the exact row the internal verified association
+    # uses, and the published span identity stays independent of
+    # retrieval overlap.  The approved excerpt seam enforces the exact
+    # row identity (ordinal, chunk/representation, revision, scope)
+    # and the native span evidence of the bound chunk at its own
+    # boundary.
+    for ordinal, row in enumerate(source.rows):
+        try:
+            declaration = json.loads(row.declaration_bytes)
+        except Exception:
+            continue
+        if (
+            type(declaration) is not dict
+            or declaration.get("ordinal") != ordinal
+            or declaration.get("revision_id") != selector.revision_id
+            or hashlib.sha256(row.scope_bytes).hexdigest() != scope_sha256
+            or row.representation_id != representation_id
+        ):
+            continue
+        try:
+            chunk = admit_record("Chunk", row.chunk_bytes)
+        except Exception:
+            continue
+        if (
+            chunk.chunk_id != chunk_id
+            or chunk.chunk_id != declaration.get("chunk_id")
+        ):
+            continue
+        return ordinal, row, chunk
+    raise ValueError
