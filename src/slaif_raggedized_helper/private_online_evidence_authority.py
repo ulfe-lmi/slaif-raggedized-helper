@@ -100,6 +100,26 @@ snapshot reload.  No material from another snapshot, a newer revision,
 a borrowed document identity or a variant enters the selected
 authority.
 
+A bounded private preparation for the admitted answer route binds the
+existing stage provider, the one stable checked Grants, the exact
+normalized Restrictions (absent stays absent), the one real held owner
+and the original finite absolute end into one scope view: the
+preparation admits the exact answer route only - the search tuple and
+every other tuple refuse at preparation, without a usable scope - and
+reading the view creates no source-read permission, cache or detached
+reusable authority: every read still runs the provider's genuine
+guarded observation, and the only route authority remains the original
+admitted answer operation and the borrowed held capture.  The view
+binds the checked references the same validation captured in the
+provider, taken from the one finite prepared result of the shared
+bounded preparation - never the supplier's input objects, never a
+re-read of the admission record and never an inspection of the
+provider closure - and the original finite absolute end is checked
+again after the view is staged and before the scope is returned.
+Every ordinary failure of the preparation is one fixed input-free
+:class:`OnlineEvidenceAuthorityError`, and a non-Exception
+BaseException propagates by identity.
+
 The provider does no product behavior, pin acquisition, pin close,
 routing, raw supplied bytes, status mapping or model work: it borrows
 the already created in-memory enriched capture, performs no full
@@ -114,6 +134,8 @@ invocation, no dispatch.  Baseline NOT_RUN.  DHA NONE.
 """
 
 from __future__ import annotations
+
+from dataclasses import dataclass
 
 import hashlib
 import re
@@ -374,8 +396,160 @@ def _stage_observation(
         owner.guard.release()
 
 
-def prepare_online_evidence_authority(operation, owner, *, restrictions=None):
-    """Prepare the trusted current evidence authority provider.
+@dataclass(frozen=True, slots=True)
+class _PreparedAuthority:
+    """The one finite prepared result of the shared bounded
+    preparation: the exact stage provider callable and the checked
+    references it actually binds - the one stable checked Grants, the
+    normalized Restrictions snapshot (absent stays absent), the one
+    real held owner and the original finite absolute end.  The
+    provider-only entry returns only the callable; the answer-only
+    entry takes the exact same captured references after its route
+    and end checks, never re-reading the admission record and never
+    inspecting the provider closure.
+    """
+
+    provider: object
+    grants: records.Grants
+    restrictions: records.Restrictions | None
+    owner: PinOwner
+    end: float
+
+
+@dataclass(frozen=True, slots=True)
+class _AnswerSupportScope:
+    """The bounded private answer support scope for one admitted
+    answer operation.
+
+    The exact existing stage provider, the one stable checked Grants
+    the provider releases at every stage, the exact normalized
+    Restrictions snapshot (absent stays absent) the provider releases,
+    the one real held owner and the original finite absolute end: the
+    checked references are the ones the same validation captured in
+    the provider, taken from the one finite prepared result of the
+    shared bounded preparation - never the supplier's input objects,
+    never a re-read of the admission record and never an inspection of
+    the provider closure.  The scope is a
+    view, not an
+    authority: it creates no source-read permission, cache or detached
+    reusable authority - every read still runs the provider's genuine
+    guarded observation, and the only route authority remains the
+    original admitted answer operation and the borrowed held capture.
+    """
+
+    provider: object
+    grants: records.Grants
+    restrictions: records.Restrictions | None
+    owner: PinOwner
+    end: float
+
+
+def _prepare_answer_support_scope(operation, owner, *, restrictions=None):
+    """Prepare the bounded private answer support scope.
+
+    The exact existing ``operation`` must be the OnlineOperationAdmission
+    of the admitted answer route - the exact answer plus sources:read
+    tuple derived exclusively from the operation's exact required
+    operations - and the exact borrowed ``owner`` carries the already
+    created in-memory enriched pin capture; the search tuple and every
+    other tuple, a bare ``PolicyRequestAdmission`` and a foreign owner
+    refuse at preparation, without a usable scope.  The optional
+    nominal ``restrictions`` only narrow, and the preserved entry's
+    normalized snapshot of them (absent stays absent) is the exact
+    normalized Restrictions the scope view carries, so the trusted
+    request-owned contextual builder can consume the exact reference
+    the provider releases.  The preparation runs the preserved
+    entry's full genuine preparation - the bounded operation
+    admission, the retained selected policy snapshot, the verified
+    selected principal bound to the route's exact required operations,
+    the stable checked Grants and the exact held
+    snapshot/core/membership binding - under the same original end,
+    and returns the one bounded scope view binding the existing stage
+    provider, the one stable checked Grants, the exact normalized
+    Restrictions (absent stays absent), the one real held owner and
+    the original finite absolute end, all read from the same
+    validation that captured the provider, with the same owner and
+    original end, never re-read from the admission record and never
+    inspected out of the provider closure.  The original finite
+    absolute end is checked again after the view is staged and before
+    the scope is returned, including equality with the same bound
+    admission end.  Reading the view creates no source-read
+    permission, cache or detached reusable authority, and the only
+    route authority remains the original admitted answer operation and
+    the borrowed held capture.  Every ordinary failure is one fixed
+    input-free :class:`OnlineEvidenceAuthorityError` carrying no caught
+    cause or context; a non-Exception BaseException propagates by
+    identity.  Baseline NOT_RUN.  DHA NONE.
+    """
+    error = None
+    scope = None
+    try:
+        try:
+            if (
+                type(operation) is not OnlineOperationAdmission
+                or type(owner) is not PinOwner
+            ):
+                raise _Refused()
+            admission = operation.admission
+            if type(admission) is not PolicyRequestAdmission:
+                raise _Refused()
+            # The admitted answer route only: the exact answer tuple,
+            # derived exclusively from the operation's exact required
+            # operations; the search tuple and every other tuple
+            # refuse at preparation, without a usable scope.
+            route_operations = operation.required_operations
+            if route_operations != ("answer", "sources:read"):
+                raise _Refused()
+            # The original finite absolute end bound before the scope
+            # is returned: every stage observes and releases under
+            # this captured end.
+            original_end = admission._end
+            _still_within(original_end)
+            # The one finite prepared result of the shared bounded
+            # preparation, taken after this entry's route and end
+            # checks - the answer-only handoff of the checked
+            # references the preparation actually binds in the
+            # provider: never the supplier's input objects, never a
+            # re-read of the admission record and never an inspection
+            # of the provider closure.
+            prepared = _prepare_bound_authority(
+                operation, owner, restrictions=restrictions
+            )
+            # The same validation that captured the provider returned
+            # the checked references it actually binds, with the same
+            # real held owner and the same original finite absolute
+            # end; the scope binds those captured references.
+            if prepared.owner is not owner or prepared.end != original_end:
+                raise _Refused()
+            scope = _AnswerSupportScope(
+                prepared.provider, prepared.grants, prepared.restrictions,
+                prepared.owner, prepared.end,
+            )
+            # The bounded clock may reach the original end as the
+            # prepared view is staged: check the same finite original
+            # end again after staging and before the scope is
+            # returned, including equality with the same bound
+            # admission end.
+            if admission._end != scope.end:
+                raise _Refused()
+            _still_within(scope.end)
+            return scope
+        except Exception:
+            error = OnlineEvidenceAuthorityError()
+        # Raised after the handler exits: no caught cause or context is
+        # retained; a non-Exception BaseException already propagated by
+        # identity through the outer span.
+        if error is not None:
+            raise error
+    finally:
+        # Clear the refusal locals from this retained frame.
+        error = None
+        scope = None
+
+
+def _prepare_bound_authority(operation, owner, *, restrictions=None):
+    """The shared bounded preparation of the trusted current
+    evidence authority.
 
     The exact existing ``operation`` is the OnlineOperationAdmission
     returned by the genuine trusted online-operation fixed-end entry:
@@ -571,12 +745,33 @@ def prepare_online_evidence_authority(operation, owner, *, restrictions=None):
         # identity through the outer span.
         if error is not None:
             raise error
-        return provider
+        return _PreparedAuthority(
+            provider, authority_grants, restrictions, owner, original_end
+        )
     finally:
-        # The entry retains the bound provider closure locals (the
-        # admission, the owner, the narrowed restrictions and their
-        # anchor, the captured original end and the one stable checked
-        # authority value) and no caught refusal state; clear the
-        # refusal locals from this retained frame.
+        # The preparation retains the bound provider closure locals
+        # (the admission, the owner, the narrowed restrictions and
+        # their anchor, the captured original end and the one stable
+        # checked authority value) and no caught refusal state; clear
+        # the refusal locals from this retained frame.
         error = None
         provider = None
+
+
+def prepare_online_evidence_authority(operation, owner, *, restrictions=None):
+    """Prepare the trusted current evidence authority provider.
+
+    The provider-only entry of the shared bounded preparation: it
+    returns only the existing stage provider callable, and it
+    accepts no deadline, caller callback, selector, view bytes, match
+    DTO, grants or caller-supplied output slot - the checked
+    references the preparation actually binds are handed off through
+    the answer-only preparation only, after its route and end
+    checks.  Every ordinary failure is one fixed input-free
+    :class:`OnlineEvidenceAuthorityError` carrying no caught cause or
+    context; a non-Exception BaseException propagates by identity.
+    Baseline NOT_RUN.  DHA NONE.
+    """
+    return _prepare_bound_authority(
+        operation, owner, restrictions=restrictions
+    ).provider

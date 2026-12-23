@@ -75,6 +75,7 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import inspect
 import json
 import os
 import sys
@@ -1230,15 +1231,20 @@ def test_refusal_modified_returned_restrictions(tmp_path, monkeypatch):
     # and the previously returned restriction value is then changed
     # in place; the stable outward Restrictions must agree with the
     # independently normalized anchor, so the changed value never
-    # affects later authority.
+    # affects later authority.  One dedicated narrowing instance
+    # carries the bounded in-place drift on the detached released
+    # snapshot, so the drift never touches the supplied object or
+    # another witness's restriction value.
     counts = _counts()
     sc = _build(tmp_path, monkeypatch, counts, documents=PAIRS_ALL)
     try:
         _install_counting(monkeypatch, sc)
-        provider = _prepare(sc, restrictions=_NARROW_RESTRICTIONS)
+        narrow = Restrictions(schema_version=1, corpora=CORPORA)
+        provider = _prepare(sc, restrictions=narrow)
         key = _key(ENTRY_A)
         first = provider("before_exposure", _admission_of(sc), key)
-        assert first.restrictions == _NARROW_RESTRICTIONS
+        assert first.restrictions == narrow
+        assert first.restrictions is not narrow
         # The bounded local test control: the previously returned
         # restriction value drifts in place, still a valid bounded
         # DTO, and the anchor is never placed in an ExcerptAuthority.
@@ -1309,6 +1315,131 @@ def test_refusal_prep_standalone_source_operations(tmp_path, monkeypatch):
             )
         ) is True
         assert counts["read_selection"] == 0
+    finally:
+        _release(sc)
+
+
+def test_refusal_prep_changed_supplied_restrictions(tmp_path, monkeypatch):
+    # The existing provider-only entry keeps its detached normalized
+    # narrowing: after preparation, changing only the original
+    # supplied Restrictions object never changes the provider's
+    # outward narrowing or its independently normalized anchor, so
+    # the stage still serves and releases the detached snapshot, not
+    # the changed input.
+    counts = _counts()
+    sc = _build(tmp_path, monkeypatch, counts, documents=PAIRS_ALL)
+    try:
+        _install_counting(monkeypatch, sc)
+        narrowing = Restrictions(schema_version=1, corpora=CORPORA)
+        provider = _prepare(sc, restrictions=narrowing)
+        object.__setattr__(narrowing, "corpora", ())
+        value = provider("before_exposure", _admission_of(sc), _key(ENTRY_A))
+        assert value.restrictions is not narrowing
+        assert value.restrictions.corpora == CORPORA
+        # The served stage performed its two genuine rechecks.
+        assert counts["read_selection"] == 2
+    finally:
+        _release(sc)
+
+
+def test_provider_only_entry_shape_and_restricted_handoff(tmp_path, monkeypatch):
+    # The existing provider-only entry keeps its exact call shape and
+    # returns only the callable: it accepts no caller-supplied output
+    # slot, so the bounded nominal SEARCH fixture receives no
+    # captured scope references through it - the checked references
+    # hand off through the answer-only entry only, after its route
+    # and end checks.
+    assert list(inspect.signature(
+        poea.prepare_online_evidence_authority
+    ).parameters) == ["operation", "owner", "restrictions"]
+    counts = _counts()
+    sc = _build(
+        tmp_path,
+        monkeypatch,
+        counts,
+        documents=PAIRS_ALL,
+        operations=("answer", "search", "sources:read"),
+        required_operations=SEARCH_OPERATIONS,
+    )
+    try:
+        with pytest.raises(TypeError):
+            poea.prepare_online_evidence_authority(
+                sc.admission, sc.owner, bound=object()
+            )
+        provider = poea.prepare_online_evidence_authority(
+            sc.admission, sc.owner
+        )
+        assert callable(provider)
+        value = provider("before_read", _admission_of(sc), _key(ENTRY_A))
+        assert type(value) is se.ExcerptAuthority
+        # The search fixture gains no answer-route reference or
+        # stage through the provider-only entry: the guarded-answer
+        # lifecycle stage still refuses.
+        assert _refused(
+            lambda: provider("before_exposure", _admission_of(sc), _key(ENTRY_A))
+        ) is True
+    finally:
+        _release(sc)
+
+
+def test_scope_exposes_provider_bound_grants(tmp_path, monkeypatch):
+    # The prepared view comes from the same validation that captures
+    # the provider: an equal-but-distinct Grants value substituted on
+    # the admission record after the shared bounded preparation is
+    # exposed by no part of the scope - the view carries the grants
+    # reference the preparation actually bound, not the record's
+    # later value.
+    counts = _counts()
+    sc = _build(tmp_path, monkeypatch, counts, documents=PAIRS_ALL)
+    record = sc.admission.admission
+    owned = record.grants
+    duplicate = owned.model_copy()
+    prepare = poea._prepare_bound_authority
+
+    def change_after_preparation(*args, **kwargs):
+        prepared = prepare(*args, **kwargs)
+        object.__setattr__(record, "grants", duplicate)
+        return prepared
+
+    try:
+        monkeypatch.setattr(
+            poea, "prepare_online_evidence_authority", change_after_preparation
+        )
+        scope = poea._prepare_answer_support_scope(sc.admission, sc.owner)
+        observed = scope.provider("before_exposure", _admission_of(sc), _key(ENTRY_A))
+        assert scope.grants is observed.grants
+        assert scope.grants is owned
+    finally:
+        _release(sc)
+
+
+def test_scope_refuses_expiry_after_staging(tmp_path, monkeypatch):
+    # The bounded clock reaches the original end as the prepared view
+    # is staged: the preparation checks the same finite original end
+    # again after staging and before the scope is returned, so the
+    # staged view is refused rather than returned usable.
+    counts = _counts()
+    sc = _build(tmp_path, monkeypatch, counts, documents=PAIRS_ALL)
+    try:
+        cls = poea._AnswerSupportScope
+        real_init = cls.__init__
+        staged = []
+        actual_clock = time.monotonic
+
+        def observed_init(self, *args, **kwargs):
+            real_init(self, *args, **kwargs)
+            staged.append(self.end)
+
+        def observed_end(end):
+            now = staged[0] if staged else actual_clock()
+            if now >= end:
+                raise poea._Refused()
+
+        monkeypatch.setattr(cls, "__init__", observed_init)
+        monkeypatch.setattr(poea, "_still_within", observed_end)
+        assert _refused(
+            lambda: poea._prepare_answer_support_scope(sc.admission, sc.owner)
+        ) is True
     finally:
         _release(sc)
 
@@ -1731,6 +1862,273 @@ def test_authority_real_retained_projection_pack_guard(
         invoke(authorize_revoke_after, source_budget)
     assert exc.value.reason == "release"
     assert [stage for stage, _identity in observations[-1:]] == ["after_completion"]
+
+    # -------------------------------------------------------------
+    # The prepared answer support scope: the bounded private
+    # preparation for the admitted answer route, binding the existing
+    # stage provider, the one stable checked Grants and the exact
+    # normalized Restrictions to the one real held owner and original
+    # end.  The nonempty narrowing's permitted contextual support and
+    # original citation resolve through the genuine COMPLETE owner
+    # and one guarded synthetic loopback generation exchange; the
+    # exact object sharing is proven through the verified builder's
+    # fixed composition boundary, widening is disabled, and the
+    # policy withdrawal and expiry refusals are unchanged.
+    # The nonempty narrowing: it admits exactly the retained
+    # fixture's selected document corpus, so the permitted
+    # contextual support and the original citation resolve
+    # under the narrowed authority while every other corpus
+    # stays refused.
+    narrow_restrictions = Restrictions(schema_version=1, corpora=("ctx",))
+    # The scoped phases run after the fixture's one shared
+    # absolute end window: a fresh owning-route admission
+    # carries their own live finite end, and every scoped
+    # observation and guarded exchange runs under that end.
+    narrow_end = time.monotonic() + 30.0
+
+    def invoke_narrow(authorizer, budget):
+        peer = loopback_scenario(server, answer_text=response)
+        config = make_config(peer.url)
+        exact_payload = expected_payload(expected_request, config)
+        capacity = count_units(exact_payload) + RESERVE
+        observe, attempts, counts = make_observe(
+            capacity, gateway_backend_fingerprint(config.route)
+        )
+        generator = _guarded_generator(config, observe=observe, capacity=capacity)
+        result = normal.compose_normal_evidence_answer(
+            fixture["result"],
+            world["store"],
+            world["derived"],
+            str(fixture["root"]),
+            fixture["owner"],
+            authorizer,
+            count=1,
+            end=narrow_end,
+            request_id=request_id,
+            budget=budget,
+            count_sequence=_character_count,
+            question=QUESTION,
+            history=HISTORY,
+            generator=generator,
+            output_reserve=RESERVE,
+            deadline_seconds=DEADLINE,
+            **support_kwargs,
+        )
+        return result, peer, exact_payload, attempts
+
+    _narrow_root, _narrow_reader, narrow_operation = _witness_admission(
+        tmp_path, "policy-root-narrowed", payload, end=narrow_end,
+    )
+    scope = poea._prepare_answer_support_scope(
+        narrow_operation, fixture["owner"], restrictions=narrow_restrictions
+    )
+    # The exact object sharing: the scope exposes the stable checked
+    # Grants the admission holds and the exact normalized
+    # Restrictions snapshot the provider releases - the captured
+    # reference of the same preparation, detached from the supplied
+    # object - over the one real held owner and original end.
+    assert scope.grants is narrow_operation.admission.grants
+    assert scope.restrictions == narrow_restrictions
+    assert scope.restrictions is not narrow_restrictions
+    assert scope.owner is fixture["owner"]
+    assert scope.end == narrow_end
+    # The search tuple refuses at the new entry, without a usable
+    # scope, before any observation or held work, and a bare
+    # PolicyRequestAdmission refuses as well.
+    search_operation = pooa.OnlineOperationAdmission(
+        narrow_operation.admission, SEARCH_OPERATIONS
+    )
+    assert _refused(
+        lambda: poea._prepare_answer_support_scope(
+            search_operation,
+            fixture["owner"],
+            restrictions=narrow_restrictions,
+        )
+    ) is True
+    assert _refused(
+        lambda: poea._prepare_answer_support_scope(
+            narrow_operation.admission, fixture["owner"]
+        )
+    ) is True
+    # The scoped annotation owner: the fixture's same verified owner
+    # declaration rebuilt around a builder that consumes the scope's
+    # exact stable references - the contextual builder's fixed
+    # object-identity guard against the first current evidence
+    # observation is kept unchanged.
+    scoped_narrow_owner = enriched_snapshot_partitions.OwnerDeclaration(
+        base_owner.chunk_id,
+        base_owner.journal_root,
+        base_owner.plan_bytes,
+        make_builder(
+            base_owner.builder._registry,
+            grants=scope.grants,
+            restrictions=scope.restrictions,
+            model=v2.MODEL_ROUTE,
+        ),
+    )
+    assert scoped_narrow_owner.builder._grants is scope.grants
+    assert scoped_narrow_owner.builder._restrictions is scope.restrictions
+    support_kwargs["annotation_owner"] = scoped_narrow_owner
+
+    def authorize_narrow(boundary, adm, identity):
+        observations.append((boundary, identity))
+        return scope.provider(boundary, adm, identity)
+
+    # Disabled widening: the builder configured with the absent
+    # (broader) restrictions cannot consume the released narrowing -
+    # the composition boundary's exact object guard refuses after the
+    # two current before-read observations, the pack reports the
+    # bounded support refusal, no guard stage runs, no generation
+    # starts, zero POSTs.
+    widened_owner = enriched_snapshot_partitions.OwnerDeclaration(
+        base_owner.chunk_id,
+        base_owner.journal_root,
+        base_owner.plan_bytes,
+        make_builder(
+            base_owner.builder._registry,
+            grants=scope.grants,
+            restrictions=None,
+            model=v2.MODEL_ROUTE,
+        ),
+    )
+    support_kwargs["annotation_owner"] = widened_owner
+    observations.clear()
+    result, peer, exact_payload, attempts = invoke_narrow(authorize_narrow, source_budget)
+    assert type(result) is packs.NormalEvidenceSupportUnknown
+    assert peer.count(RESPONSES_PATH) == 0
+    assert attempts == []
+    assert all(identity == key for _stage, identity in observations)
+    assert observations[-2:] == [("before_read", key), ("before_read", key)]
+    assert "before_exposure" not in [stage for stage, _ in observations]
+    assert "after_completion" not in [stage for stage, _ in observations]
+    # The one guarded synthetic loopback generation exchange over the
+    # exact object sharing: the verified builder's fixed identity
+    # guard passes because its Grants and Restrictions are the exact
+    # objects the provider releases, and the permitted contextual
+    # support and original citation resolve through the genuine
+    # COMPLETE owner.
+    support_kwargs["annotation_owner"] = scoped_narrow_owner
+    observations.clear()
+    result, peer, exact_payload, attempts = invoke_narrow(authorize_narrow, source_budget)
+    assert type(result) is normal.NormalEvidenceAnswer
+    answer_narrow, pack_narrow = result.answer, result.pack
+    assert type(answer_narrow) is generation.EvidenceAnswer
+    assert answer_narrow.citations[0].evidence is pack_narrow.excerpts[0]
+    assert peer.count(RESPONSES_PATH) == 1
+    assert peer.requests[0].body == exact_payload
+    assert len(attempts) == 1
+    assert [stage for stage, _identity in observations[-2:]] == [
+        "before_exposure",
+        "after_completion",
+    ]
+    assert all(identity == key for _stage, identity in observations)
+    assert "before_read" in [stage for stage, _identity in observations]
+    assert "before_return" in [stage for stage, _identity in observations]
+    # Unchanged rejection after policy withdrawal: the narrowed scope
+    # prepared over the current policy minus the real retained pair of
+    # the selected document releases no authority at the first
+    # invoked stage: the real owner refuses the pack, no guard stage
+    # runs, no generation starts, zero POSTs.
+    narrow_revoked = Restrictions(schema_version=1, corpora=("ctx",))
+    _nr_root, _nr_reader, narrow_revoked_operation = _witness_admission(
+        tmp_path, "policy-root-narrowed-revoked", _witness_payload(revoked_pairs),
+        end=narrow_end,
+    )
+    narrow_revoked_scope = poea._prepare_answer_support_scope(
+        narrow_revoked_operation, fixture["owner"],
+        restrictions=narrow_revoked,
+    )
+
+    def authorize_narrow_revoke(boundary, adm, identity):
+        observations.append((boundary, identity))
+        return narrow_revoked_scope.provider(boundary, adm, identity)
+
+    observations.clear()
+    result, peer, exact_payload, attempts = invoke_narrow(
+        authorize_narrow_revoke, source_budget
+    )
+    assert type(result) is packs.NormalEvidenceRefused
+    assert result.reason == packs.REASON_RELEASE
+    assert peer.count(RESPONSES_PATH) == 0
+    assert attempts == []
+    assert observations == [("before_read", key)]
+    # Unchanged rejection after expiry: a fresh owning-route
+    # admission prepared under its live end, whose one absolute
+    # request end is crossed after preparation, releases nothing at
+    # the first invoked stage.
+    narrow_late = Restrictions(schema_version=1, corpora=("ctx",))
+    _nl_root, _nl_reader, narrow_late_operation = _witness_admission(
+        tmp_path, "policy-root-narrowed-late", payload, end=narrow_end,
+    )
+    narrow_late_scope = poea._prepare_answer_support_scope(
+        narrow_late_operation, fixture["owner"], restrictions=narrow_late,
+    )
+    object.__setattr__(
+        narrow_late_operation.admission, "_end", time.monotonic() - 1.0
+    )
+
+    def authorize_narrow_late(boundary, adm, identity):
+        observations.append((boundary, identity))
+        return narrow_late_scope.provider(boundary, adm, identity)
+
+    observations.clear()
+    result, peer, exact_payload, attempts = invoke_narrow(
+        authorize_narrow_late, source_budget
+    )
+    assert type(result) is packs.NormalEvidenceRefused
+    assert result.reason == packs.REASON_RELEASE
+    assert peer.count(RESPONSES_PATH) == 0
+    assert attempts == []
+    assert observations == [("before_read", key)]
+    # The original citation of the narrowed answer resolves through
+    # the same server-owned registry association for the exact
+    # authorized request/pack and short ID.
+    narrow_old_scope = world["scope_b"]
+    assert narrow_old_scope.document_id == world["scope_t"].document_id
+    assert narrow_old_scope.revision_id != world["scope_t"].revision_id
+
+    def open_warning_narrow(cscope, scope_patch, name):
+        documents = [
+            (
+                cscope.document_id,
+                [(cscope.revision_id, _policy_scope_digest(cscope))],
+            )
+        ]
+        _, _, reader, counts = _install_policy_world(
+            tmp_path, scope_patch, name, versions=(cscope.version,),
+            documents=documents,
+        )
+        return counts, lambda: source.open_answer_citation_source(
+            answer_narrow,
+            pack_narrow,
+            request_id,
+            "E1",
+            world["store"],
+            world["derived"],
+            str(fixture["root"]),
+            fixture["owner"],
+            reader,
+            CITED_SUPPLIED,
+            end=time.monotonic() + 20.0,
+        )
+
+    with monkeypatch.context() as allowed_narrow_patch:
+        counts, action = open_warning_narrow(
+            narrow_old_scope, allowed_narrow_patch, "reader-allowed-narrow"
+        )
+        record = action()
+        assert record.span_bytes == fixture["oracle"]["warning_bytes"]
+        assert (record.snapshot_id, record.revision_id, record.block_id) == (
+            fixture["final"],
+            narrow_old_scope.revision_id,
+            world["ml_block"].block_id,
+        )
+        assert (record.start, record.end) == (
+            fixture["warning"].start,
+            fixture["warning"].end,
+        )
+        assert counts["match_operations"] == [("sources:read",)]
+
 
     # The verified original citation semantics: the later cited-original
     # reopen entry resolves the same server-owned registry association
