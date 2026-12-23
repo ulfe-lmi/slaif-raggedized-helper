@@ -9,6 +9,7 @@ import time
 import unicodedata
 
 from . import derived_store, private_policy_pin_eligibility as pin_eligibility
+from . import private_online_retained_scope as retained_scope
 from . import raw_dense_search as dense, raw_lexical_search as lexical
 from . import raw_rank_fusion as fusion, raw_snapshot_catalog as catalog
 from . import provenance_records
@@ -627,6 +628,32 @@ def _search_enriched(source, text, payload, space, definition, policy, execution
         _check(ms > 0)
         return min(ms, 120000)
 
+    return _enriched_hybrid(source, text, payload, space, definition, policy, execution,
+                            grants, restrictions, dense_k, lexical_k, cap, k,
+                            remaining=remaining)
+
+
+def _enriched_hybrid(source, text, payload, space, definition, policy, execution,
+                     grants, restrictions, dense_k, lexical_k, cap, k,
+                     *, remaining, product=None, end=None, admitted=None,
+                     materialized_id=None):
+    """The one enriched hybrid body shared by the public legacy entry
+    and the private selected product entry: the cheap query, vector
+    and authority preflight, the full core and membership catalog
+    admission, the route's candidate selection, the modality
+    eligibility and result verification and the fixed fusion
+    composition, all under the same cooperative deadline carried by
+    ``remaining``.  The explicit private selected inputs (``product``,
+    ``end``, ``admitted`` and ``materialized_id``) express the only
+    route differences: the ordinary route admits the full catalog
+    after the cheap preflight over the full reader allowance and
+    dispatches to the ordinary scorers with the legacy query
+    identity; the private route has already performed the exact
+    catalog preflight, admission and materialized identity rebind
+    before entering the body (``admitted`` carries that checked
+    context), and it selects the retained product/ordinal candidate
+    set, fixes the new query identity and dispatches to the private
+    selected scorers."""
     for value, prefix in ((space, ''), (definition, 'sha256:'), (policy, ''), (execution, '')):
         _check(type(value) is str and re.fullmatch(re.escape(prefix) + r'[0-9a-f]{64}', value))
     _check(all(type(value) is int and 1 <= value <= 60 for value in (dense_k, lexical_k, cap, k)))
@@ -647,34 +674,122 @@ def _search_enriched(source, text, payload, space, definition, policy, execution
     query = np.frombuffer(payload, dtype='<f4')
     _check(bool(np.isfinite(query).all()) and abs(float(np.linalg.norm(query)) - 1) <= 1e-4)
     text_sha, payload_sha = _sha(text_bytes), _sha(payload)
-    # The enriched family is admitted through the shared fixed gate,
-    # which binds each materialized row to its verified canonical
-    # entry scope bytes and returns the one checked scope per ordinal.
-    snapshot_id, core, mapping, scopes = dense._admitted_enriched_core(source)
-    analyzer_id = core['analyzer']['fingerprint']
-    # One eligible ordinal set from the admitted membership and the
-    # ordered row evidence under the one checked scope; both
-    # modalities must consume exactly it.
-    eligible = {}
-    eligible_ordinals = set()
-    for declaration in mapping.rows:
-        scope = scopes[declaration.ordinal]
-        if fusion._allowed(scope, grants, restrictions):
-            eligible[declaration.partition_id] = eligible.get(declaration.partition_id, 0) + 1
-            eligible_ordinals.add(declaration.ordinal)
-    query_id = _sha(_wire(dict(kind='enriched-hybrid-query/v1', snapshot_id=snapshot_id,
-                               catalog_id=source.catalog_id, query_text_sha256=text_sha,
-                               query_payload_sha256=payload_sha, query_space_id=space,
-                               query_definition_fingerprint=definition, query_policy_id=policy,
-                               query_execution_fingerprint=execution,
-                               authority_sha256=authority_sha,
-                               dense_k=dense_k, lexical_k=lexical_k, partition_cap=cap, k=k)))
-    dr = dense.search_enriched(source, payload, query_space_id=space,
-                               query_definition_fingerprint=definition,
-                               query_policy_id=policy,
-                               query_execution_fingerprint=execution, grants=grants,
-                               restrictions=restrictions,
-                               k=dense_k, partition_cap=cap, deadline_ms=remaining())
+    if admitted is None:
+        # The enriched family is admitted through the shared fixed
+        # gate, which binds each materialized row to its verified
+        # canonical entry scope bytes and returns the one checked
+        # scope per ordinal.
+        snapshot_id, core, mapping, scopes = dense._admitted_enriched_core(source)
+        analyzer_id = core['analyzer']['fingerprint']
+        # One eligible ordinal set from the admitted membership and
+        # the ordered row evidence under the one checked scope; both
+        # modalities must consume exactly it.
+        eligible = {}
+        eligible_ordinals = set()
+        for declaration in mapping.rows:
+            scope = scopes[declaration.ordinal]
+            if fusion._allowed(scope, grants, restrictions):
+                eligible[declaration.partition_id] = eligible.get(declaration.partition_id,
+                                                                 0) + 1
+                eligible_ordinals.add(declaration.ordinal)
+        query_id = _sha(_wire(dict(kind='enriched-hybrid-query/v1', snapshot_id=snapshot_id,
+                                   catalog_id=source.catalog_id, query_text_sha256=text_sha,
+                                   query_payload_sha256=payload_sha, query_space_id=space,
+                                   query_definition_fingerprint=definition,
+                                   query_policy_id=policy,
+                                   query_execution_fingerprint=execution,
+                                   authority_sha256=authority_sha,
+                                   dense_k=dense_k, lexical_k=lexical_k,
+                                   partition_cap=cap, k=k)))
+        dr = dense.search_enriched(source, payload, query_space_id=space,
+                                   query_definition_fingerprint=definition,
+                                   query_policy_id=policy,
+                                   query_execution_fingerprint=execution, grants=grants,
+                                   restrictions=restrictions,
+                                   k=dense_k, partition_cap=cap, deadline_ms=remaining())
+    else:
+        # The private route's checked context: the parsed snapshot
+        # identity, the admitted row map, the one checked scope per
+        # ordinal and the analyzer fingerprint, after the exact
+        # catalog preflight, admission and materialized identity
+        # rebind performed before entering the body.
+        snapshot_id, mapping, scopes, analyzer_id = admitted
+        # One candidate set through the existing retained metadata
+        # narrowing: the verified original Source metadata of each
+        # row and the actual current grants and restrictions over the
+        # exact admitted catalog.  The typed owner's validated
+        # product is the only product authority, and nothing is
+        # inferred from the corpus, title or source path.
+        narrowing = retained_scope.narrow_retained_enriched_scope(
+            source, grants, restrictions,
+            retained_scope.RetainedScopeSelection(tuple(range(len(source.rows))),
+                                                  product=product),
+            expected_catalog_id=source.catalog_id, end=end)
+        # The narrowed result verifies against the same bound
+        # context: the parsed snapshot identity, the exact canonical
+        # materialized catalog identity and the exact requested
+        # product.
+        _check(
+            (narrowing.snapshot_id, narrowing.catalog_id, narrowing.product)
+            == (snapshot_id, materialized_id, product)
+        )
+        selected_ordinals = tuple(row.ordinal for row in narrowing.rows)
+        _check(len(selected_ordinals) <= 4096
+               and tuple(sorted(set(selected_ordinals))) == selected_ordinals)
+        # This route's eligible ordinals are exactly its narrowed
+        # selection: the current grants and restrictions were already
+        # applied by the retained metadata narrowing, so the same
+        # shared result verification consumes this set.
+        eligible_ordinals = set(selected_ordinals)
+        # The resulting row identities are validated through the
+        # current hybrid catalog admission: the admitted mapping row,
+        # the one checked scope per ordinal and the admitted chunk
+        # bound to the declared revision.
+        by_ordinal = {}
+        for declaration in mapping.rows:
+            _check(declaration.ordinal not in by_ordinal)
+            by_ordinal[declaration.ordinal] = declaration
+        _check(set(by_ordinal) == set(range(len(source.rows))))
+        eligible = {}
+        for entry in narrowing.rows:
+            remaining()
+            _check(0 <= entry.ordinal < len(source.rows))
+            declaration = by_ordinal[entry.ordinal]
+            row = source.rows[entry.ordinal]
+            _check(
+                (entry.ordinal, entry.partition_id, entry.chunk_id, entry.revision_id,
+                 entry.representation_id)
+                == (declaration.ordinal, declaration.partition_id, declaration.chunk_id,
+                    declaration.revision_id, declaration.representation_id)
+                and scopes[entry.ordinal].revision_id == entry.revision_id
+                and row.representation_id == entry.representation_id
+            )
+            chunk = provenance_records.admit_record('Chunk', row.chunk_bytes)
+            _check((chunk.chunk_id, chunk.revision_id) == (entry.chunk_id, entry.revision_id))
+            eligible[entry.partition_id] = eligible.get(entry.partition_id, 0) + 1
+        # The new query identity binds the exact validated product
+        # and the canonical selected set; the original authority and
+        # source fingerprints stay intact.
+        query_id = _sha(_wire(dict(kind='enriched-hybrid-product-query/v1',
+                                   snapshot_id=snapshot_id,
+                                   catalog_id=source.catalog_id,
+                                   query_text_sha256=text_sha,
+                                   query_payload_sha256=payload_sha,
+                                   query_space_id=space,
+                                   query_definition_fingerprint=definition,
+                                   query_policy_id=policy,
+                                   query_execution_fingerprint=execution,
+                                   authority_sha256=authority_sha,
+                                   dense_k=dense_k, lexical_k=lexical_k,
+                                   partition_cap=cap, k=k,
+                                   product=product,
+                                   selected_ordinals=list(selected_ordinals))))
+        dr = dense._search_enriched_selected(
+            source, source.catalog_id, selected_ordinals, payload,
+            query_space_id=space, query_definition_fingerprint=definition,
+            query_policy_id=policy, query_execution_fingerprint=execution,
+            grants=grants, restrictions=restrictions,
+            k=dense_k, partition_cap=cap, deadline_ms=remaining())
     remaining()
     _check(type(dr) is dense.DenseResult and
            (dr.snapshot_id, dr.catalog_id, dr.query_payload_sha256, dr.query_origin,
@@ -688,9 +803,15 @@ def _search_enriched(source, text, payload, space, definition, policy, execution
     _check(dr.eligible == len(eligible_ordinals))
     _check(all(h.ordinal in eligible_ordinals for h in dr.hits))
     remaining()
-    lr = lexical.search_enriched(source, text, grants=grants,
-                                 restrictions=restrictions, k=lexical_k, partition_cap=cap,
-                                 deadline_ms=remaining())
+    if admitted is None:
+        lr = lexical.search_enriched(source, text, grants=grants,
+                                     restrictions=restrictions, k=lexical_k,
+                                     partition_cap=cap, deadline_ms=remaining())
+    else:
+        lr = lexical._search_enriched_selected(
+            source, text, source.catalog_id, selected_ordinals,
+            grants=grants, restrictions=restrictions,
+            k=lexical_k, partition_cap=cap, deadline_ms=remaining())
     remaining()
     _check(type(lr) is lexical.LexicalResult and
            (lr.snapshot_id, lr.catalog_id, lr.query_text_sha256,
@@ -705,6 +826,19 @@ def _search_enriched(source, text, payload, space, definition, policy, execution
     _check(lr.eligible == len(eligible_ordinals))
     _check(all(h.ordinal in eligible_ordinals for h in lr.hits))
     _check(dr.trace is None and lr.trace is None)
+    return _fuse_enriched(source, snapshot_id, query_id, text_sha, payload_sha,
+                          authority_sha, scopes, grants, restrictions, dr, lr,
+                          k, remaining)
+
+
+def _fuse_enriched(source, snapshot_id, query_id, text_sha, payload_sha,
+                   authority_sha, scopes, grants, restrictions, dr, lr, k,
+                   remaining):
+    """The one fixed fusion composition over the two admitted enriched
+    modality results, shared by every enriched hybrid entry: the full
+    row identity recheck against the one checked scope per ordinal, the
+    contribution and deterministic tie-break, the top-k fusion evidence
+    and the final result, all under the same cooperative deadline."""
     candidates = {}
     representations = {}
     for ranking, modality in ((dr, 'dense'), (lr, 'lexical')):
@@ -764,3 +898,121 @@ def _search_enriched(source, text, payload, space, definition, policy, execution
                           authority_sha, 'SUPPLIED_UNVERIFIED', 'NOT_QUALIFIED', dr, lr, fr)
     remaining()
     return result
+
+
+def _search_enriched_product(source, expected_catalog_id, product, text, query_payload,
+                             *, query_space_id, query_definition_fingerprint,
+                             query_policy_id, query_execution_fingerprint, grants,
+                             restrictions=None, dense_k=60, lexical_k=60,
+                             partition_cap=60, k=60, deadline_ms=120000):
+    """Private enriched hybrid entry over the typed owner's validated product.
+
+    The typed owner has already established the requested product and the
+    current policy: the entry is bound to the exact existing admitted
+    catalog by the caller's expected canonical sha256 catalog ID,
+    re-verified under the one operation end before either scorer against
+    the exact canonical identity of the actually materialized catalog
+    data through the existing catalog identity computation, so identical
+    same-shaped declared and expected IDs cannot label different
+    materialized data, and composes one candidate set through the
+    verified original Source metadata and the actual current grants and
+    restrictions using the existing retained metadata narrowing, the
+    validated product being the only product authority and nothing
+    inferred from the corpus, title or source path.  The exact catalog is
+    bound, the narrowed result's snapshot, catalog and exact product
+    verify against that same bound context, and the resulting row
+    identities are validated through the current hybrid catalog
+    admission.  The same canonical sorted ordinal tuple is carried into
+    both private enriched scorer entries before either engine forms a
+    matrix or BM25 index or applies per-partition and global caps; each
+    modality's eligible partition counts are derived from the selected
+    set, verified against the actual modality result, and every returned
+    ordinal is restricted to that same selected set.  The new query
+    identity binds the exact validated product and the canonical
+    selected set, keeping the original authority and source fingerprints
+    intact; the public :func:`search_enriched` signature, the legacy
+    enriched query identity and every existing caller path stay exact.
+    The legacy public entry and this private entry share the one
+    enriched hybrid body for the request and query vector admission,
+    the authority normalization, the modality eligibility and result
+    verification and the fusion; this private route's only
+    differences are the pre-body exact catalog preflight, admission
+    and materialized identity rebind, and the retained product/ordinal
+    selection, the new query identity and the selected scorer
+    dispatch, passed to the shared body as explicit private inputs,
+    while the legacy route keeps its cheap preflight before the full
+    core and membership admission.  The one operation deadline is
+    established before the candidate set is composed and charged to
+    every admission and scoring stage; an explicit empty selection
+    performs no scoring and yields the honest empty result.  No
+    current policy provider, reranker transport, attached query owner
+    or normal route work is accepted here.
+    """
+    try:
+        return _enriched_product(source, expected_catalog_id, product, text,
+                                 query_payload, query_space_id,
+                                 query_definition_fingerprint, query_policy_id,
+                                 query_execution_fingerprint, grants, restrictions,
+                                 dense_k, lexical_k, partition_cap, k, deadline_ms)
+    except Exception:
+        raise HybridSearchError('hybrid enriched product search refused') from None
+
+
+def _enriched_product(source, expected_catalog_id, product, text, payload,
+                      space, definition, policy, execution, grants, restrictions,
+                      dense_k, lexical_k, cap, k, deadline_ms):
+    # The one operation deadline is established before the candidate
+    # set is composed; the composition and both private scorer entries
+    # are charged to it through the true remaining time.
+    started = time.monotonic()
+    _check(type(deadline_ms) is int and 1 <= deadline_ms <= 120000)
+    end = started + deadline_ms / 1000
+
+    def remaining():
+        ms = math.floor((end - time.monotonic()) * 1000)
+        _check(ms > 0)
+        return min(ms, 120000)
+
+    # The exact admitted catalog: the fixed enriched family and the
+    # expected canonical sha256 catalog ID admitted on both sides
+    # before equality bind the entry to the same admitted catalog
+    # before any candidate custody.
+    _check(type(source) is catalog.EnrichedCatalog)
+    _check(
+        type(expected_catalog_id) is str
+        and re.fullmatch(r'sha256:[0-9a-f]{64}', expected_catalog_id) is not None
+        and type(source.catalog_id) is str
+        and re.fullmatch(r'sha256:[0-9a-f]{64}', source.catalog_id) is not None
+        and expected_catalog_id == source.catalog_id
+    )
+    # The first deadline observation is after the catalog identity
+    # preflight and before the candidate set is composed.
+    remaining()
+    # The current hybrid catalog admission: the shared fixed enriched
+    # gate binds each materialized row to its verified canonical entry
+    # scope bytes and returns the one checked scope per ordinal.
+    snapshot_id, core, mapping, scopes = dense._admitted_enriched_core(source)
+    analyzer_id = core['analyzer']['fingerprint']
+    # The exact canonical materialized catalog identity: the existing
+    # catalog identity computation over the actually materialized
+    # catalog data re-binds the expected ID to the real admitted
+    # material under the one operation end before either scorer, so
+    # identical same-shaped declared and expected IDs cannot label
+    # different materialized data.
+    materialized_id = catalog._enriched_catalog_identity(
+        source.snapshot_id, source.core_bytes, source.row_map_bytes,
+        source.membership_bytes, source.revisions, source.dependencies,
+        source.blocks, source.rows
+    )
+    _check(expected_catalog_id == source.catalog_id == materialized_id)
+    # The private route's checked context is passed to the one
+    # shared body as explicit private selected inputs; the body
+    # performs the cheap preflight, the retained product/ordinal
+    # candidate work and the selected scorer dispatch under the same
+    # cooperative deadline.
+    remaining()
+    return _enriched_hybrid(source, text, payload, space, definition, policy, execution,
+                            grants, restrictions, dense_k, lexical_k, cap, k,
+                            remaining=remaining, product=product, end=end,
+                            admitted=(snapshot_id, mapping, scopes, analyzer_id),
+                            materialized_id=materialized_id)
