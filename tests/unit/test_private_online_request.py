@@ -337,6 +337,111 @@ def test_configured_inputs_closed(configured):
     assert (exc.value.reason, exc.value.field) == ("config", None)
 
 
+def test_configured_result_count_at_exact_retained_ceiling_admits():
+    # The trusted configured maximum result count admits exactly at
+    # the retained query ceiling of 60.
+    request = _admit({"question": "q", "limit": 60}, route=SEARCH,
+                     max_result_count=60)
+    assert type(request.limit) is int
+    assert request.limit == 60
+
+
+def test_configured_result_count_one_over_retained_ceiling_refused():
+    exc = _refuse({"question": "q"}, route=SEARCH, max_result_count=61)
+    assert (exc.reason, exc.field) == ("config", None)
+
+
+def test_configured_result_limit_remains_effective_at_ceiling():
+    # The per-request limit stays bounded by the configured bound even
+    # when that bound sits at the retained ceiling.
+    admitted = _admit({"question": "q", "limit": 59}, route=SEARCH,
+                      max_result_count=60)
+    assert admitted.limit == 59
+    exc = _refuse({"question": "q", "limit": 61}, route=SEARCH,
+                  max_result_count=60)
+    assert (exc.reason, exc.field) == ("limit", "limit")
+
+
+def test_configured_response_language_at_exact_guarded_bound_admits():
+    # The guarded answer's bound is 128 code points of strict UTF-8:
+    # the exact multibyte label admits and preserves the typed shape.
+    label = "\u00e9" * 128
+    request = _admit({"question": "q", "response_language": label},
+                     route=ANSWER,
+                     supported_response_languages=frozenset({label}))
+    assert type(request.response_language) is str
+    assert request.response_language == label
+
+
+def test_configured_response_language_one_over_guarded_bound_refused():
+    exc = _refuse({"question": "q"}, route=ANSWER,
+                  supported_response_languages=frozenset({"\u00e9" * 129}))
+    assert (exc.reason, exc.field) == ("config", None)
+
+
+def test_configured_response_language_non_utf8_refused():
+    # A label within the character bound but not strictly UTF-8
+    # encodable is refused by the configured bound.
+    exc = _refuse({"question": "q"}, route=ANSWER,
+                  supported_response_languages=frozenset(
+                      {"l" * 127 + "\ud800"}))
+    assert (exc.reason, exc.field) == ("config", None)
+
+
+def test_product_at_exact_retained_narrowing_bound_admits():
+    product = "p" * 256
+    request = _admit({"question": "q", "product": product}, route=SEARCH)
+    assert request.product == product
+
+
+def test_product_one_over_retained_narrowing_bound_refused():
+    exc = _refuse({"question": "q", "product": "p" * 257}, route=SEARCH)
+    assert (exc.reason, exc.field) == ("product", "product")
+
+
+def test_product_version_at_exact_retained_restriction_bound_admits():
+    # The version filter singleton uses the retained policy
+    # restriction consumer's exact total character bound as one value.
+    request = _admit({"question": "q", "product_version": "v" * 65_536},
+                     route=SEARCH)
+    assert request.product_version == "v" * 65_536
+
+
+def test_product_version_one_over_retained_restriction_bound_refused():
+    exc = _refuse({"question": "q", "product_version": "v" * 65_537},
+                  route=SEARCH)
+    assert (exc.reason, exc.field) == ("product_version", "product_version")
+
+
+def test_corpus_ids_total_at_exact_retained_restriction_bound_admits():
+    # The corpus list uses the sum of its validated original strings
+    # across multiple items.
+    corpus = ["a" * 32_768, "b" * 32_768]
+    request = _admit({"question": "q", "corpus_ids": corpus}, route=SEARCH)
+    assert request.corpus_ids == ("a" * 32_768, "b" * 32_768)
+
+
+def test_corpus_ids_total_one_over_retained_restriction_bound_refused():
+    exc = _refuse({"question": "q",
+                   "corpus_ids": ["a" * 32_768, "b" * 32_769]},
+                  route=SEARCH)
+    assert (exc.reason, exc.field) == ("corpus_ids", "corpus_ids")
+
+
+def test_filter_total_bound_counts_characters_not_utf8_bytes():
+    # The retained total is in code points, independent of UTF-8 byte
+    # length: exactly 65536 two-byte characters admit and one over
+    # refuses at the existing typed field boundary.
+    label = "\u00e9" * 65_536
+    request = _admit({"question": "q", "product_version": label},
+                     route=SEARCH)
+    assert request.product_version == label
+    exc = _refuse({"question": "q",
+                   "product_version": "\u00e9" * 65_537},
+                  route=SEARCH)
+    assert (exc.reason, exc.field) == ("product_version", "product_version")
+
+
 def test_refusal_carries_no_raw_value_or_parser_detail():
     marker = "MARKER-NEVER-LEAKS-42"
     # Each document is refused at the shown field while its raw values

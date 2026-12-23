@@ -450,7 +450,7 @@ def search_enriched(source, text, *, grants, restrictions=None, k=60, partition_
 
 
 def _search_enriched(source, text, grants, restrictions, k, partition_cap, deadline_ms,
-                     start):
+                     start, selection=None, remaining=None):
     import importlib.metadata
 
     from . import raw_dense_search, technical_analyzer
@@ -459,17 +459,26 @@ def _search_enriched(source, text, grants, restrictions, k, partition_cap, deadl
         if not condition:
             raise ValueError
 
+    # The one rank deadline bounds every admission and scoring stage.
+    # The private selected entry passes the deadline it established
+    # before validating the selection; otherwise the deadline is
+    # established here over the original start.
+    if remaining is None:
+        check(type(deadline_ms) is int and 1 <= deadline_ms <= 120000)
+        end = start + deadline_ms / 1000
+
+        def remaining():
+            ms = int((end - time.monotonic()) * 1000)
+            check(ms > 0)
+            return ms
+
     # The enriched family is admitted through the shared fixed gate,
     # which binds each materialized row to its verified canonical
-    # entry scope bytes and returns the one checked scope per ordinal.
+    # entry scope bytes and returns the one checked scope per ordinal;
+    # the admission is charged to the deadline.
+    remaining()
     snapshot_id, core, mapping, scopes = raw_dense_search._admitted_enriched_core(source)
-    check(type(deadline_ms) is int and 1 <= deadline_ms <= 120000)
-    end = start + deadline_ms / 1000
-
-    def remaining():
-        ms = int((end - time.monotonic()) * 1000)
-        check(ms > 0)
-        return ms
+    remaining()
 
     check(type(k) is int and 1 <= k <= 60 and
           type(partition_cap) is int and 1 <= partition_cap <= 60)
@@ -492,10 +501,17 @@ def _search_enriched(source, text, grants, restrictions, k, partition_cap, deadl
            analyzer['scipy_version']) == ('bm25s-lucene', '0.2.14', '2.5.4', '1.18.1'))
     query = [term.text for term in analysis.terms]
     check(len(query) <= 2048)
+    # The private selected entry passes its validated non-expanding
+    # ordinal selection; None is the unfiltered legacy path and an
+    # explicit empty selection admits no row.
+    selected_ordinals = None if selection is None else set(selection)
     allowed = []
     token_count = 0
+    remaining()
     for row, decl in zip(source.rows, mapping.rows, strict=True):
         remaining()
+        if selected_ordinals is not None and decl.ordinal not in selected_ordinals:
+            continue
         declaration = json.loads(row.declaration_bytes)
         check(declaration == {name: getattr(decl, name)
                               for name in decl.__dataclass_fields__}
@@ -583,3 +599,83 @@ def _search_enriched(source, text, grants, restrictions, k, partition_cap, deadl
                            partitions, *totals, totals[1] > totals[2], totals[2] > totals[3])
     remaining()
     return result
+
+
+def _search_enriched_selected(source, text, expected_catalog_id, selection, *,
+                              grants, restrictions=None, k=60, partition_cap=60,
+                              deadline_ms=120000):
+    """Private enriched lexical entry over a trusted restricted ordinal selection.
+
+    The caller has already established the requested product and the
+    current policy.  The entry is bound to the exact existing admitted
+    catalog by the caller's expected canonical sha256 catalog ID and
+    ranks a bounded sorted unique tuple of exact integer ordinals over
+    that catalog; None is not a selection and an explicit empty
+    selection is preserved.  The rank operation's one deadline is
+    established before the selection is validated, observed again
+    after the catalog identity preflight and before the selection
+    work, and charged to every admission and scoring stage of the
+    shared enriched rank path, which owns the real analyzer, the
+    eligibility allowance, the BM25 index and scorer, the caps and
+    the ordered results.  The trusted selection intersects the
+    existing reader allowance before any token row enters the BM25
+    index or scorer and before either cap, so the counts, scores and
+    corpus statistics refer to the real selected allowed rows.  The
+    public raw and enriched entries, their call shapes and the
+    unfiltered rank results stay exact.  No product name, policy
+    outage, corpus lookup, hybrid, reranking, model, route or cache
+    wiring is accepted here.
+    """
+    start = time.monotonic()
+    try:
+        return _selected_enriched_preflight(source, text, expected_catalog_id,
+                                            selection, grants, restrictions, k,
+                                            partition_cap, deadline_ms, start)
+    except Exception:
+        raise LexicalSearchError('lexical enriched selected search refused') from None
+
+
+def _selected_enriched_preflight(source, text, expected_catalog_id, selection,
+                                 grants, restrictions, k, partition_cap,
+                                 deadline_ms, start):
+    import re
+
+    from . import raw_snapshot_catalog
+
+    def check(condition):
+        if not condition:
+            raise ValueError
+
+    # The rank operation's one deadline is established before the
+    # selection is validated; every later admission and scoring stage
+    # is charged to it through the shared rank path.
+    check(type(deadline_ms) is int and 1 <= deadline_ms <= 120000)
+    end = start + deadline_ms / 1000
+
+    def remaining():
+        ms = int((end - time.monotonic()) * 1000)
+        check(ms > 0)
+        return ms
+
+    # The exact base catalog: both ID shapes canonical and equal.
+    check(type(expected_catalog_id) is str
+          and re.fullmatch(r'sha256:[0-9a-f]{64}', expected_catalog_id))
+    check(type(source) is raw_snapshot_catalog.EnrichedCatalog
+          and type(source.catalog_id) is str
+          and re.fullmatch(r'sha256:[0-9a-f]{64}', source.catalog_id))
+    check(source.catalog_id == expected_catalog_id)
+    # Observed after the catalog identity preflight and before the
+    # selection work.
+    remaining()
+    # The non-expanding ordinal selection over that catalog.
+    row_count = len(source.rows)
+    check(type(selection) is tuple and len(selection) <= 4096
+          and all(type(i) is int and 0 <= i < row_count for i in selection)
+          and all(a < b for a, b in zip(selection, selection[1:])))
+    remaining()
+    # The shared enriched rank path owns the analyzer, the
+    # eligibility allowance, the BM25 index and scorer, the caps and
+    # the ordered results; the original start and deadline carry
+    # across the preflight and the rank.
+    return _search_enriched(source, text, grants, restrictions, k, partition_cap,
+                            deadline_ms, start, selection=selection, remaining=remaining)

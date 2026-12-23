@@ -10,11 +10,19 @@ the retained 013 conversational input ceilings (at most 32 labeled
 items, per-item and labeled form within the 200000 input-character
 ceiling, and the 64-item total bound), preserving question text and
 history order unchanged. The result count is finite, positive and within
-the configured bound; corpus, product and version narrowing filters and
-the retrieval mode are exact optional selections over closed bounded
-shapes; a requested response language is an explicit bounded supported
-code and an omitted one is kept as the question-language default for
-the future invocation. Every failure is one fixed stable content-free
+the retained query ceiling of 60, and the result count is finite,
+positive and within that configured bound; corpus narrowing with the
+sum of its validated original strings within the retained policy
+restriction consumer's 65536 total character bound per field, product
+narrowing within the retained metadata narrowing's 256 character
+bound, the version filter as one value within that same 65536 total
+character bound and the retrieval mode are exact optional selections
+over closed bounded shapes; the configured
+response-language labels are exact strictly UTF-8 data within the
+guarded answer's 128 character bound, a requested response language
+is an explicit supported label and an omitted one is kept as the
+question-language default for the future
+invocation. Every failure is one fixed stable content-free
 reason with only allowed schema field names: no raw request value, no
 caller label beyond the fixed schema and no original parser detail
 leaves the refusal, and the refusal retains no original exception.
@@ -39,6 +47,7 @@ from .private_online_request_body import (
     OnlineRoute,
     ROUTE_FIELDS,
 )
+from .private_evidence_generation import MAX_RESPONSE_LANGUAGE_CHARS
 from .schema import MAX_INPUT_CHARS, MAX_INPUT_ITEMS
 
 __all__ = [
@@ -57,6 +66,20 @@ MAX_QUESTION_UTF8_BYTES = 32768
 # The retained 013 direct conversational history limit.
 MAX_HISTORY_ITEMS = 32
 HISTORY_ROLES = ("user", "assistant")
+# The retained query ceiling: the actual retained query consumer
+# admits ranking counts only through this bound, so the trusted
+# configured maximum result count is bounded by it.
+MAX_RESULT_COUNT = 60
+# The retained metadata narrowing's exact product bound: the exact
+# retained scope narrowing admits product values only through this
+# character bound.
+MAX_PRODUCT_CHARS = 256
+# The retained policy restriction consumer's exact total character
+# bound per filter field: the retained query restrictions consumer
+# admits each canonical filter field only through this total, so the
+# corpus sum of validated original strings and the product-version
+# singleton value are bounded by it.
+MAX_FILTER_TOTAL_CHARS = 65536
 
 # The allowed outward field labels: the fixed route schema only.
 FIELD_NAMES = (
@@ -141,13 +164,22 @@ def _utf8_encodable(text):
 
 def _admit_configured(max_result_count, supported_retrieval_modes,
                       supported_response_languages):
-    if type(max_result_count) is not int or max_result_count < 1:
+    if (type(max_result_count) is not int
+            or not 1 <= max_result_count <= MAX_RESULT_COUNT):
         raise OnlineRequestShapeRefused("config")
-    for supported in (supported_retrieval_modes, supported_response_languages):
-        if type(supported) is not frozenset or not supported or not all(
-                type(code) is str and 1 <= len(code) <= MAX_INPUT_CHARS
-                and _utf8_encodable(code) for code in supported):
-            raise OnlineRequestShapeRefused("config")
+    _admit_supported_set(supported_retrieval_modes, MAX_INPUT_CHARS)
+    # The guarded answer consumes explicit response-language labels
+    # only through its exact strict UTF-8 and 128 character bound.
+    _admit_supported_set(supported_response_languages,
+                         MAX_RESPONSE_LANGUAGE_CHARS)
+
+
+def _admit_supported_set(supported, max_chars):
+    if (type(supported) is not frozenset or not supported
+            or not all(type(code) is str
+                       and 1 <= len(code) <= max_chars
+                       and _utf8_encodable(code) for code in supported)):
+        raise OnlineRequestShapeRefused("config")
 
 
 def _admit_question(question):
@@ -165,8 +197,8 @@ def _admit_question(question):
     return question
 
 
-def _admit_narrowing(value, field):
-    if (type(value) is not str or not 1 <= len(value) <= MAX_INPUT_CHARS
+def _admit_narrowing(value, field, max_chars):
+    if (type(value) is not str or not 1 <= len(value) <= max_chars
             or not _utf8_encodable(value)):
         raise OnlineRequestShapeRefused(field, field)
     return value
@@ -175,10 +207,16 @@ def _admit_narrowing(value, field):
 def _admit_corpus_ids(value):
     if type(value) is not list or not 1 <= len(value) <= MAX_INPUT_ITEMS:
         raise OnlineRequestShapeRefused("corpus_ids", "corpus_ids")
+    # The retained policy restriction consumer's exact total character
+    # bound per field: the sum of the validated original strings.
+    total = 0
     for entry in value:
         if (type(entry) is not str or not 1 <= len(entry) <= MAX_INPUT_CHARS
                 or not _utf8_encodable(entry)):
             raise OnlineRequestShapeRefused("corpus_ids", "corpus_ids")
+        total += len(entry)
+    if total > MAX_FILTER_TOTAL_CHARS:
+        raise OnlineRequestShapeRefused("corpus_ids", "corpus_ids")
     return tuple(value)
 
 
@@ -245,10 +283,12 @@ def admit_online_request(body, *, max_result_count,
     corpus_ids = (
         _admit_corpus_ids(payload["corpus_ids"]) if "corpus_ids" in payload
         else None)
-    product = (_admit_narrowing(payload["product"], "product")
+    product = (_admit_narrowing(payload["product"], "product",
+                                MAX_PRODUCT_CHARS)
                if "product" in payload else None)
     product_version = (_admit_narrowing(payload["product_version"],
-                                        "product_version")
+                                        "product_version",
+                                        MAX_FILTER_TOTAL_CHARS)
                        if "product_version" in payload else None)
     limit = (_admit_limit(payload["limit"], max_result_count)
              if "limit" in payload else None)
