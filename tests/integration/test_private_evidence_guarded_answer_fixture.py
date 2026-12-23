@@ -180,7 +180,11 @@ def _rendered_request(ex_x, ex_y):
     independent of the product render."""
     tx = ex_x.excerpt_bytes.decode("utf-8", errors="strict")
     ty = ex_y.excerpt_bytes.decode("utf-8", errors="strict")
-    evidence = f"Evidence:\n[E1] {tx}\n[E2] {ty}"
+    evidence = (
+        "Evidence:\n"
+        f"[E1] version {json.dumps(ex_x.scope.version, ensure_ascii=True)} {tx}\n"
+        f"[E2] version {json.dumps(ex_y.scope.version, ensure_ascii=True)} {ty}"
+    )
     items = [TextItem(text=QUESTION)]
     items.extend(
         TextItem(text=f"[history:{role}] {text}")

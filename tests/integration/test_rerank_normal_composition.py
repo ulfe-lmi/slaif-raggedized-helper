@@ -39,7 +39,17 @@ computed by the retained-query clock from before encoding.
   operation unavailable over the real socket) produces the labeled
   degradation; the same correlated refusal without the explicit policy
   stays a refusal, as do identity, policy, cancellation and generic
-  transport errors.
+  transport errors;
+- the bounded internal caller-owned absolute monotonic end (the
+  fixed-end entry) carries the unchanged exact end from the caller
+  through the real current policy observations, the retained
+  catalog, the CPU query encoding, the native pair admission, the
+  rerank transport and the final release under the same nominal pin,
+  observed policy, staged candidate and returned query contract as
+  the relative entry: an expired or malformed end starts no work, a
+  late usable result releases no detached success, and the
+  established empty-result and pre-dispatch fail-closed behaviors
+  are retained under the same end;
 
 The shared retained fixture, the pinned native fixture and the
 controlled synthetic worker are reused unchanged from the reviewed
@@ -92,6 +102,7 @@ from slaif_raggedized_helper import (  # noqa: E402
 )
 from slaif_raggedized_helper.rerank_request_ownership import (  # noqa: E402
     Outcome,
+    Refused,
 )
 
 DOC = pair_test.DOC
@@ -731,6 +742,347 @@ def test_correlated_typed_refusal_without_the_policy_stays_a_refusal(dual, tmp_p
                 "before_pair_exposure",
                 "before_dispatch",
             ]
+            assert owner.state == "ACTIVE"
+            assert owner.check() == held
+        finally:
+            client.close()
+            transport.close()
+        owner.close()
+        assert owner.state == "CLOSED"
+        assert not reached
+    finally:
+        if owner.state != "CLOSED":
+            owner.close()
+        encoder.close()
+
+
+def test_fixed_end_reaches_the_trusted_rerank_dispatch_unchanged(
+        dual, tmp_path, monkeypatch):  # noqa: F811
+    (d, root, owner, encoder, held, reached, outcome) = _fixture(
+        dual, tmp_path, monkeypatch)
+    try:
+        runtime, definition = pair_test.native_fixture(tmp_path)
+        (troot, collaborator, transport, client,
+         composition) = _transport_setup(tmp_path, definition, runtime)
+        try:
+            # The caller pre-establishes the exact absolute monotonic
+            # end before any pin/read/model work.
+            end = time.monotonic() + 10.0
+            dispatch_ends = []
+            real_rerank = rlt.RerankLocalClient.rerank
+
+            def recording_rerank(self, request, operation_end=None):
+                dispatch_ends.append(operation_end)
+                return real_rerank(self, request, operation_end)
+
+            monkeypatch.setattr(rlt.RerankLocalClient, "rerank",
+                                recording_rerank)
+            provider = projection_test._provider(
+                [projection_test._authority()])
+            result = q._search_retained_rerank_data_fixed_end(
+                d["store"], d["derived"], str(root), owner, encoder, DOC,
+                provider, end=end, dense_k=1, lexical_k=1, pair_cap=2,
+                composition=composition)
+            # The unchanged exact end reaches the trusted rerank
+            # dispatch, with no relative reset.
+            assert dispatch_ends == [end]
+            # The normal caller surface and the fixed kernel boundary
+            # sequence are retained under the bounded end.
+            assert type(result) is q.RetainedRerankCompositionResult
+            assert provider.boundaries == [
+                "before_encode",
+                "before_encode",
+                "before_retrieval",
+                "before_pair_exposure",
+                "before_dispatch",
+                "before_return",
+            ]
+            assert type(result.stage) is ordering.OrderedRerankResult
+            assert result.stage.kind == ordering.KIND_RERANKED
+            assert [(row.hit.ordinal, row.rerank_score)
+                    for row in result.stage.hits] == [(1, 0.5), (0, 0.25)]
+            # The actual exchange completed on the real private
+            # socket under the same exact entered identity.
+            proj = outcome.projection
+            pids = [pair_test.expected_pair_id(REQUEST_ID, proj, c)
+                    for c in proj.candidates]
+            assert len(collaborator.starts) == 1
+            assert [pair.pair_id for pair in
+                    collaborator.starts[0].wire.pairs] == pids
+            assert transport.results(OWNER) == {
+                REQUEST_ID: {
+                    "scores": {pids[0]: 0.25, pids[1]: 0.5},
+                    "queue_seconds": 0.001,
+                    "compute_seconds": 0.002,
+                }}
+            # The relative entry remains usable and returns the same
+            # query contract over the same fixtures: the distinct
+            # request identity admits the second exchange on the same
+            # bound client.
+            provider2 = projection_test._provider(
+                [projection_test._authority()])
+            relative = q.search_retained_rerank_data(
+                d["store"], d["derived"], str(root), owner, encoder, DOC,
+                provider2, dense_k=1, lexical_k=1, deadline_ms=DEADLINE_MS,
+                pair_cap=2,
+                composition=dataclasses.replace(
+                    composition, request_id=REQUEST_ID + "-rel"))
+            assert relative.query == result.query
+            assert relative.stage.kind == result.stage.kind
+            assert [(row.hit.ordinal, row.rerank_score)
+                    for row in relative.stage.hits] == [
+                (row.hit.ordinal, row.rerank_score)
+                for row in result.stage.hits]
+            assert relative.stage.model_fingerprint == \
+                result.stage.model_fingerprint
+            # The preserved ordinary result over the same fixtures.
+            provider3 = projection_test._provider(
+                [projection_test._authority()])
+            ordinary = q.search_retained_enriched_data(
+                d["store"], d["derived"], str(root), owner, encoder, DOC,
+                provider3, dense_k=1, lexical_k=1)
+            assert ordinary == result.query
+            # The held pin stays intact through the private effects.
+            assert owner.check() == held
+        finally:
+            client.close()
+            transport.close()
+        owner.close()
+        assert owner.state == "CLOSED"
+        assert not reached
+    finally:
+        if owner.state != "CLOSED":
+            owner.close()
+        encoder.close()
+
+
+def test_expired_or_malformed_fixed_end_starts_no_work(tmp_path, monkeypatch):
+    runtime, definition = pair_test.native_fixture(tmp_path)
+    (troot, collaborator, transport, client,
+     composition) = _transport_setup(tmp_path, definition, runtime)
+    try:
+        # Any per-query private socket activity is refused if reached:
+        # the bounded end is admitted before any kernel observation.
+        def refused(*args, **kwargs):
+            raise AssertionError("per-query private socket activity")
+
+        monkeypatch.setattr(rlt.RerankLocalClient, "rerank", refused)
+        monkeypatch.setattr(rlt.RerankLocalClient, "readiness", refused)
+        cases = {
+            "past": time.monotonic() - 1.0,
+            "now": time.monotonic(),
+            "over_ceiling": time.monotonic() + 120000 / 1000.0 + 1.0,
+            "string": "10.0",
+            "bool": True,
+            "int": 10,
+            "infinite": float("inf"),
+            "nan": float("nan"),
+            "none": None,
+        }
+        for _label, value in cases.items():
+            calls = []
+
+            def provider(boundary, admission):
+                calls.append(boundary)
+                raise AssertionError("kernel entered before end admission")
+
+            with pytest.raises(q.PinnedQueryError) as error:
+                q._search_retained_rerank_data_fixed_end(
+                    None, None, "/nonexistent/retained", None, None, DOC,
+                    provider, end=value, dense_k=1, lexical_k=1,
+                    composition=composition)
+            assert str(error.value) == "pinned query refused"
+            assert calls == []
+        # No kernel observation and no per-query socket activity in
+        # any case.
+        assert collaborator.starts == []
+        assert transport.live_operations() == ()
+        assert transport.results(OWNER) == {}
+    finally:
+        client.close()
+        transport.close()
+
+
+def test_late_usable_result_releases_no_detached_success(dual, tmp_path, monkeypatch):  # noqa: F811
+    (d, root, owner, encoder, held, reached, outcome) = _fixture(
+        dual, tmp_path, monkeypatch)
+    try:
+        runtime, definition = pair_test.native_fixture(tmp_path)
+        (troot, collaborator, transport, client,
+         composition) = _transport_setup(tmp_path, definition, runtime)
+        try:
+            # The usable reply is delivered only after the caller's
+            # exact absolute end: the bounded control stops the
+            # exchange at that end and releases nothing.
+            collaborator.worker_delay = 6.0
+            end = time.monotonic() + 4.0
+            provider = projection_test._provider(
+                [projection_test._authority()])
+            with pytest.raises(q.PinnedQueryError) as error:
+                q._search_retained_rerank_data_fixed_end(
+                    d["store"], d["derived"], str(root), owner, encoder,
+                    DOC, provider, end=end, dense_k=1, lexical_k=1,
+                    pair_cap=2, composition=composition)
+            assert str(error.value) == "pinned query refused"
+            # The fixed deadline end: the dispatch effect was started
+            # and the usable late reply is refused at the one
+            # absolute end, before the release boundary.
+            assert provider.boundaries == [
+                "before_encode",
+                "before_encode",
+                "before_retrieval",
+                "before_pair_exposure",
+                "before_dispatch",
+            ]
+            assert len(collaborator.starts) == 1
+            # No detached success is released; the held pin is
+            # intact.
+            assert transport.results(OWNER) == {}
+            assert owner.state == "ACTIVE"
+            assert owner.check() == held
+            # The late delivery settles the admitted operation as a
+            # terminal refusal and the slot releases once.
+            assert transport_test._wait(
+                lambda: (
+                    len(collaborator.finish_outcomes) > 0
+                    and isinstance(collaborator.finish_outcomes[-1],
+                                   Refused)
+                    and collaborator.finish_outcomes[-1].reason
+                    == "terminal"
+                ),
+                timeout=10.0,
+            )
+            assert transport_test._wait(
+                lambda: transport.inflight_count == 0, timeout=6.0)
+        finally:
+            collaborator.worker_delay = 0.0
+            client.close()
+            transport.close()
+        owner.close()
+        assert owner.state == "CLOSED"
+        assert not reached
+    finally:
+        if owner.state != "CLOSED":
+            owner.close()
+        encoder.close()
+
+
+def test_fixed_end_retains_the_empty_and_pre_dispatch_fail_closed(
+        dual, tmp_path, monkeypatch):  # noqa: F811
+    (d, root, owner, encoder, held, reached, outcome) = _fixture(
+        dual, tmp_path, monkeypatch)
+    try:
+        runtime, definition = pair_test.native_fixture(tmp_path)
+        (troot, collaborator, transport, client,
+         composition) = _transport_setup(tmp_path, definition, runtime)
+        try:
+            socket_calls = []
+
+            def refused(*args, **kwargs):
+                socket_calls.append(1)
+                raise AssertionError("per-query private socket activity")
+
+            monkeypatch.setattr(rlt.RerankLocalClient, "rerank", refused)
+            monkeypatch.setattr(rlt.RerankLocalClient, "readiness", refused)
+            # The established empty outcome under the bounded end:
+            # the current authorization restricts every row of the
+            # held snapshot.
+            restrictions = p.Restrictions(schema_version=1, corpora=(),
+                                           versions=())
+            provider = projection_test._provider(
+                [projection_test._authority(restrictions=restrictions)])
+            result = q._search_retained_rerank_data_fixed_end(
+                d["store"], d["derived"], str(root), owner, encoder, DOC,
+                provider, end=time.monotonic() + 10.0, dense_k=1,
+                lexical_k=1, pair_cap=2, composition=composition)
+            assert type(result) is q.RetainedRerankCompositionResult
+            # The distinct empty interaction: the established empty
+            # outcome is preserved and the stage result is absent.
+            assert result.stage is None
+            assert result.query.hybrid.fusion.hits == ()
+            assert socket_calls == []
+            assert collaborator.starts == []
+            assert transport.live_operations() == ()
+            assert transport.results(OWNER) == {}
+            # The preserved ordinary empty result over the same
+            # authorization.
+            provider2 = projection_test._provider(
+                [projection_test._authority(restrictions=restrictions)])
+            ordinary = q.search_retained_enriched_data(
+                d["store"], d["derived"], str(root), owner, encoder, DOC,
+                provider2, dense_k=1, lexical_k=1)
+            assert ordinary == result.query
+            # The established fail-closed pre-dispatch behavior under
+            # the bounded end: the same current policy holds through
+            # the native pair exposure and changes immediately before
+            # the dispatch effect.
+            provider3 = projection_test._provider(_authority_state(
+                projection_test.EPOCH, projection_test.EPOCH,
+                projection_test.EPOCH, projection_test.EPOCH,
+                projection_test.EPOCH_OTHER))
+            with pytest.raises(q.PinnedQueryError) as error:
+                q._search_retained_rerank_data_fixed_end(
+                    d["store"], d["derived"], str(root), owner, encoder,
+                    DOC, provider3, end=time.monotonic() + 10.0,
+                    dense_k=1, lexical_k=1, pair_cap=2,
+                    composition=composition)
+            assert str(error.value) == "pinned query refused"
+            assert provider3.boundaries == [
+                "before_encode",
+                "before_encode",
+                "before_retrieval",
+                "before_pair_exposure",
+                "before_dispatch",
+            ]
+            # No exposure at the dispatch effect: the worker request
+            # was never started and no operation was admitted on the
+            # private socket.
+            assert socket_calls == []
+            assert collaborator.starts == []
+            assert transport.live_operations() == ()
+            assert transport.results(OWNER) == {}
+            assert owner.state == "ACTIVE"
+            assert owner.check() == held
+        finally:
+            client.close()
+            transport.close()
+        owner.close()
+        assert owner.state == "CLOSED"
+        assert not reached
+    finally:
+        if owner.state != "CLOSED":
+            owner.close()
+        encoder.close()
+
+
+def test_fixed_end_retains_the_typed_scope_unavailable_outcome(
+        dual, tmp_path, monkeypatch):  # noqa: F811
+    (d, root, owner, encoder, held, reached, outcome) = _fixture(
+        dual, tmp_path, monkeypatch)
+    try:
+        runtime, definition = pair_test.native_fixture(tmp_path)
+        (troot, collaborator, transport, client,
+         composition) = _transport_setup(tmp_path, definition, runtime)
+        try:
+            # The established typed scope-unavailable outcome under
+            # the bounded end: the current authorization marks the
+            # held partition unavailable for the reader.
+            provider = projection_test._provider(
+                [projection_test._authority(unavailable=(d["partition"],))])
+            with pytest.raises(q.ScopeUnavailableError) as error:
+                q._search_retained_rerank_data_fixed_end(
+                    d["store"], d["derived"], str(root), owner, encoder,
+                    DOC, provider, end=time.monotonic() + 10.0,
+                    dense_k=1, lexical_k=1, pair_cap=2,
+                    composition=composition)
+            assert str(error.value) == "query scope unavailable"
+            # The typed outcome is observed at the first policy
+            # boundary: no encoding, no model work, no dispatch
+            # effect and no per-query socket activity.
+            assert provider.boundaries == ["before_encode"]
+            assert collaborator.starts == []
+            assert transport.live_operations() == ()
+            assert transport.results(OWNER) == {}
             assert owner.state == "ACTIVE"
             assert owner.check() == held
         finally:

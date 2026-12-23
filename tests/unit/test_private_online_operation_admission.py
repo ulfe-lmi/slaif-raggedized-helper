@@ -17,6 +17,7 @@ import dataclasses
 import hashlib
 import inspect
 import json
+import math
 import os
 from pathlib import Path
 import time
@@ -851,8 +852,8 @@ def test_no_content_in_any_refusal(tmp_path, monkeypatch):
 
 
 def _entry_cases():
-    now = time.monotonic()
-    valid_end = now + 20.0
+    # Finite values are remaining budgets until the test starts.
+    valid_end = 20.0
     return [
         # The exact nominal reader is refused before any reader call.
         (None, valid_end, SEARCH_OPERATIONS),
@@ -862,7 +863,7 @@ def _entry_cases():
         ("reader", float("inf"), SEARCH_OPERATIONS),
         ("reader", float("nan"), SEARCH_OPERATIONS),
         # A remaining budget above the whole-request ceiling refuses.
-        ("reader", now + 60.0, SEARCH_OPERATIONS),
+        ("reader", 60.0, SEARCH_OPERATIONS),
         # The trusted route's exact required operations are refused.
         ("reader", valid_end, []),  # empty
         ("reader", valid_end, "search"),  # not a tuple
@@ -878,6 +879,8 @@ def _entry_cases():
 
 @pytest.mark.parametrize("reader, end, operations", _entry_cases())
 def test_entry_argument_admission_refused(tmp_path, monkeypatch, reader, end, operations):
+    if type(end) is float and math.isfinite(end):
+        end += time.monotonic()
     root = _make_root(tmp_path / "root", 1, _payload())
     real_reader = _reader(root)
     counts = _counts()

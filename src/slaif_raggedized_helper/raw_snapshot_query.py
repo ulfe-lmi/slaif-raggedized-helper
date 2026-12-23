@@ -471,6 +471,7 @@ def _search_retained_rerank_data(
     deadline_ms=120000,
     pair_cap=projection.DEFAULT_PAIR_CAP,
     controls,
+    end=None,
 ):
     """Fixed private retained query with the bounded rerank kernel; the
     same held pin, selected original candidate prefix and current
@@ -508,11 +509,77 @@ def _search_retained_rerank_data(
             project=True,
             pair_cap=pair_cap,
             rerank=controls,
+            end=end,
         )
     except _Unavailable:
         raise ScopeUnavailableError("query scope unavailable") from None
     except Exception:
         raise PinnedQueryError("pinned query refused") from None
+
+
+def _search_retained_rerank_data_fixed_end(
+    originals,
+    derived,
+    store_root,
+    pin_owner,
+    encoder,
+    text,
+    authorization_provider,
+    *,
+    end,
+    dense_k=60,
+    lexical_k=60,
+    partition_cap=60,
+    k=60,
+    pair_cap=projection.DEFAULT_PAIR_CAP,
+    composition,
+):
+    """Bounded internal caller-owned absolute end for the existing
+    normal retained rerank query: the caller pre-establishes the exact
+    absolute monotonic end before any pin/read/model work, and the
+    exact finite float end and the remaining budget within the
+    existing whole-request ceiling are admitted before the bound-state
+    validation and any kernel observation, so an expired or malformed
+    end starts no work.  The same exact end is carried unchanged
+    through the real current policy observations, the retained
+    catalog, the CPU query encoding, the native pair admission, the
+    rerank transport and the final release, with no relative reset:
+    the model stages may narrow their own sub-budget, and a late
+    usable result cannot extend the enclosing request or release a
+    detached success.  The same nominal pin, observed policy, staged
+    candidate and returned query contract are retained, and the
+    current relative entry keeps its supported bounds and behavior.
+    The fixed-end and bound-state input admission completes before
+    the delegation; the shared entry's existing typed result or
+    refusal - the typed scope-unavailable outcome or the content-free
+    refusal - is preserved unchanged.  The caller retains exclusive
+    lifetime ownership; this grants no
+    query authority."""
+    try:
+        if type(end) is not float or not math.isfinite(end):
+            raise ValueError
+        if not 0.0 < end - time.monotonic() <= 120000 / 1000.0:
+            raise ValueError
+        controls = _normal_rerank_controls(composition)
+    except Exception:
+        raise PinnedQueryError("pinned query refused") from None
+    result = _search_retained_rerank_data(
+        originals,
+        derived,
+        store_root,
+        pin_owner,
+        encoder,
+        text,
+        authorization_provider,
+        dense_k=dense_k,
+        lexical_k=lexical_k,
+        partition_cap=partition_cap,
+        k=k,
+        pair_cap=pair_cap,
+        controls=controls,
+        end=end,
+    )
+    return RetainedRerankCompositionResult(result.query, result.ordered)
 
 
 def prepare_retained_rerank_composition(
@@ -715,10 +782,16 @@ def _normal_rerank_controls(composition):
 
 def _search_retained_enriched(
     originals, derived, root, owner, encoder, text, provider, dk, lk, cap, k, deadline_ms,
-    *, project=False, pair_cap=None, rerank=None,
+    *, project=False, pair_cap=None, rerank=None, end=None,
 ):
-    _check(type(deadline_ms) is int and 1 <= deadline_ms <= 120000)
-    end = time.monotonic() + deadline_ms / 1000
+    if end is None:
+        _check(type(deadline_ms) is int and 1 <= deadline_ms <= 120000)
+        end = time.monotonic() + deadline_ms / 1000
+    else:
+        # The exact caller-owned absolute monotonic end admitted by
+        # the bounded fixed-end entry before any pin/read/model work:
+        # used unchanged from here on, with no relative reset.
+        _check(type(end) is float and math.isfinite(end))
 
     def remaining():
         ms = math.floor((end - time.monotonic()) * 1000)

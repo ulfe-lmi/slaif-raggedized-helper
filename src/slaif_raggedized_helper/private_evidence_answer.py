@@ -121,6 +121,7 @@ def compose_normal_evidence_answer(
     generator,
     output_reserve,
     deadline_seconds,
+    response_language=None,
     support_plan=None,
     annotation_owner=None,
     template_id=None,
@@ -142,17 +143,24 @@ def compose_normal_evidence_answer(
     unavailable paths; a guarded-consumer guard, release, end, pack,
     question, history, request or result refusal and a returned-citation
     failure refuse with the fixed typed errors, releasing nothing.
+
+    The optional admitted response language is forwarded to the
+    guarded consumer as bounded data; existing callers without it
+    use the question-language default.
     """
     if clock is None:
         clock = time.monotonic
     if not callable(clock):
         raise pegen.EvidenceGenerationRefused("request")
     # The guarded consumer's content-free admissions, before any
-    # retained read or observation: the bounded question, history,
-    # request identity, deadline, output reserve and the one absolute
-    # end, plus the configured server generator identity.
+    # retained read or observation: the bounded question, the
+    # optional response language, history, request identity,
+    # deadline, output reserve and the one absolute end, plus the
+    # configured server generator identity.
     pegen._admit_question(question)
-    pegen._admit_history(history)
+    pegen._admit_response_language(response_language)
+    pegen._admit_history(
+        history, extra_items=1 if response_language is not None else 0)
     pegen._admit_request_id(request_id)
     pegen._admit_deadline(deadline_seconds)
     pegen._admit_reserve(output_reserve)
@@ -211,7 +219,8 @@ def compose_normal_evidence_answer(
         question=question, history=history, pack=pack_result.pack,
         request_id=request_id, generator=generator, release_guard=guard,
         operation_end=end, output_reserve=output_reserve,
-        deadline_seconds=deadline_seconds, clock=clock)
+        deadline_seconds=deadline_seconds,
+        response_language=response_language, clock=clock)
     if type(outcome) is pegen.EvidenceAnswer:
         return NormalEvidenceAnswer(
             KIND_ANSWERED, outcome, request_id, pack_result.pack,
