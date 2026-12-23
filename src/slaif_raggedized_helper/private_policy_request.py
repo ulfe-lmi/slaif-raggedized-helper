@@ -151,62 +151,7 @@ class PolicyRequestAdmission:
         A new request captures and admits a fresh view instead; the
         shared reader itself is never latched by this admission.
         """
-        if not _deadline_accepted(deadline_ms):
-            raise PolicyRequestError() from None
-        # Refuse a foreign creator PID before attempting the lock.
-        if os.getpid() != self._owner_pid:
-            return False
-        # One request ownership span: latch check, budget check, bounded
-        # read, exact comparison, latch and success decision are
-        # serialized.  A concurrent span is refused nonblocking with zero
-        # observations (contention, not an observed mismatch).
-        if not self._latch_guard.acquire(blocking=False):
-            return False
-        try:
-            if self._invalid:
-                return False
-            remaining_ms = (self._end - time.monotonic()) * 1000.0
-            if remaining_ms < 1:
-                # The absolute request deadline established on entry is
-                # exhausted; no per-check argument can reset it.  Refuse
-                # without a reader call.
-                return False
-            call_ms = min(int(remaining_ms), deadline_ms, _MAX_DEADLINE_MS)
-            # The fixed local observation end for this recheck: the
-            # monotonic time before the real call plus the capped call
-            # duration, clipped to the fixed original request end.  The
-            # integer reader limit and the 1 ms lower floor are kept, and
-            # the original end is never reset or extended.
-            observation_end = min(time.monotonic() + call_ms / 1000.0, self._end)
-            try:
-                fresh = self._reader.read_selection(deadline_ms=call_ms)
-            except Exception:
-                # An ordinary observation failure after entering the real
-                # read: the admitted reader reports one content-free
-                # ordinary error for different unavailable conditions, so
-                # no filesystem or lock cause is inferred from it and no
-                # extra read is made.  The admission is conservatively
-                # latched invalid permanently under the held span.
-                object.__setattr__(self, "_invalid", True)
-                return False
-            if fresh.selection_bytes != self._expected_selection_bytes:
-                # An observed mismatch is permanent.
-                object.__setattr__(self, "_invalid", True)
-                return False
-            if time.monotonic() >= observation_end:
-                # The tightened operation cutoff at the caller, after the
-                # observation and the exact comparison: the operation
-                # completed late against its fixed local observation end
-                # (itself clipped to the fixed original request end), so
-                # a late usable success never qualifies.  The late
-                # completion latches this admission permanently, while
-                # the original request end is preserved for any
-                # subsequent check.
-                object.__setattr__(self, "_invalid", True)
-                return False
-            return True
-        finally:
-            self._latch_guard.release()
+        return _recheck_current_selection(self, deadline_ms)
 
 
 def _deadline_accepted(deadline_ms) -> bool:
@@ -234,6 +179,79 @@ def _still_within(end) -> None:
         raise _Refused()
 
 
+def _recheck_current_selection(admission, deadline_ms) -> bool:
+    """One shared recheck body for the request admission and the fresh
+    source-read authorization, under the same one absolute end: the
+    serial nonblocking ownership span, the foreign-creator-PID refusal,
+    the exhausted-original-deadline refusal, the bounded reread, the
+    exact captured bytes comparison, the post-comparison operation
+    cutoff, the permanent invalid latch and the success decision.
+    A contended span, a foreign creator PID or an exhausted original
+    deadline refuses before the read, without latching and without any
+    reader call; an entered observation failure, an observed changed
+    selection or a late completion latches the record invalid
+    permanently under the held span.  A new request captures and admits
+    a fresh view instead; the shared reader itself is never latched by
+    an admission.
+    """
+    if not _deadline_accepted(deadline_ms):
+        raise PolicyRequestError() from None
+    # Refuse a foreign creator PID before attempting the lock.
+    if os.getpid() != admission._owner_pid:
+        return False
+    # One request ownership span: latch check, budget check, bounded
+    # read, exact comparison, latch and success decision are
+    # serialized.  A concurrent span is refused nonblocking with zero
+    # observations (contention, not an observed mismatch).
+    if not admission._latch_guard.acquire(blocking=False):
+        return False
+    try:
+        if admission._invalid:
+            return False
+        remaining_ms = (admission._end - time.monotonic()) * 1000.0
+        if remaining_ms < 1:
+            # The absolute request deadline established on entry is
+            # exhausted; no per-check argument can reset it.  Refuse
+            # without a reader call.
+            return False
+        call_ms = min(int(remaining_ms), deadline_ms, _MAX_DEADLINE_MS)
+        # The fixed local observation end for this recheck: the
+        # monotonic time before the real call plus the capped call
+        # duration, clipped to the fixed original request end.  The
+        # integer reader limit and the 1 ms lower floor are kept, and
+        # the original end is never reset or extended.
+        observation_end = min(time.monotonic() + call_ms / 1000.0, admission._end)
+        try:
+            fresh = admission._reader.read_selection(deadline_ms=call_ms)
+        except Exception:
+            # An ordinary observation failure after entering the real
+            # read: the admitted reader reports one content-free
+            # ordinary error for different unavailable conditions, so
+            # no filesystem or lock cause is inferred from it and no
+            # extra read is made.  The record is conservatively latched
+            # invalid permanently under the held span.
+            object.__setattr__(admission, "_invalid", True)
+            return False
+        if fresh.selection_bytes != admission._expected_selection_bytes:
+            # An observed mismatch is permanent.
+            object.__setattr__(admission, "_invalid", True)
+            return False
+        if time.monotonic() >= observation_end:
+            # The tightened operation cutoff at the caller, after the
+            # observation and the exact comparison: the operation
+            # completed late against its fixed local observation end
+            # (itself clipped to the fixed original request end), so
+            # a late usable success never qualifies.  The late
+            # completion latches this record permanently, while the
+            # original request end is preserved for any subsequent
+            # check.
+            object.__setattr__(admission, "_invalid", True)
+            return False
+        return True
+    finally:
+        admission._latch_guard.release()
+
+
 def _build_admission(reader, captured, policy, match, end):
     # The raw credential is a local of request_current_view only; it is not
     # retained here or in any error.
@@ -254,15 +272,18 @@ def _build_admission(reader, captured, policy, match, end):
     return admission
 
 
-def _admit_current_view(reader, credential, end):
-    """One actual phase body shared by both entries under one exact
-    absolute end: the real capture, the pure decode, the genuine match
-    for the exact required operations, the actual fresh selected reread,
-    the exact captured bytes equality, the record assembly and the final
-    time check.  Every observed phase reuses the same original cutoff,
-    the relative reader calls keep their capped floors, and the reader
-    still computes its own cooperative relative inner cutoff, so this
-    body makes no new hard I/O interruption claim.
+def _admit_current_view(
+    reader, credential, end, required_operations=_REQUIRED_OPERATIONS, build=_build_admission
+):
+    """One actual phase body shared by every private end entry under one
+    exact absolute end: the real capture, the pure decode, the genuine
+    match for the exact required operations supplied by the calling
+    entry, the actual fresh selected reread, the exact captured bytes
+    equality, the entry's record assembly and the final time check.
+    Every observed phase reuses the same original cutoff, the relative
+    reader calls keep their capped floors, and the reader still computes
+    its own cooperative relative inner cutoff, so this body makes no new
+    hard I/O interruption claim.
     """
     try:
         error = None
@@ -272,13 +293,13 @@ def _admit_current_view(reader, credential, end):
             _still_within(end)
             policy = admit_policy_bytes(captured.wire_bytes)
             _still_within(end)
-            match = match_supplied(policy, credential, _REQUIRED_OPERATIONS)
+            match = match_supplied(policy, credential, required_operations)
             _still_within(end)
             fresh = reader.read_selection(deadline_ms=_call_deadline_ms(end))
             _still_within(end)
             if fresh.selection_bytes != captured.selection.selection_bytes:
                 raise _Refused()
-            result = _build_admission(reader, captured, policy, match, end)
+            result = build(reader, captured, policy, match, end)
             _still_within(end)
         except Exception:
             error = PolicyRequestError()

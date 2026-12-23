@@ -33,9 +33,12 @@ reasoning: ``completed``). No internal reasoning becomes answer text.
 
 from __future__ import annotations
 
+import secrets
 import json
+import math
 import re
 import time
+from dataclasses import dataclass
 from collections.abc import Callable
 from typing import Protocol, runtime_checkable
 
@@ -310,6 +313,134 @@ def gateway_backend_fingerprint(route: object) -> str:
             "runtime_identity": "unverified",
         }
     )
+
+
+def _validate_gateway_observation_fields(observation: object) -> str | None:
+    """Bounded field-shape validation for an observer-supplied value.
+
+    Fail-closed at the admission boundary with EXACT nominal types,
+    required BEFORE any binding or count comparison: the value must be
+    the nominal ``GatewayRenderedBudgetObservation`` record itself (never
+    a subclass), and every comparison field must be its exact built-in
+    type — the str identities, the non-negative int count (bool is not
+    int), the positive int capacity and the IMMUTABLE bytes prompt (the
+    constructor normalizes bytearray to bytes, so an admitted record
+    carries exact bytes; a nominal record that still carries a bytearray
+    or any other shape is refused). A missing or malformed field (even on
+    a nominal instance constructed around the dataclass validation)
+    refuses with one stable content-free safe diagnostic; no field
+    content is echoed and no field access may escape this boundary.
+    """
+    if type(observation) is not GatewayRenderedBudgetObservation:
+        return "rendered budget refused: malformed observation"
+    try:
+        prompt_bytes = getattr(observation, "prompt_bytes", None)
+        prompt_tokens = getattr(observation, "prompt_tokens", None)
+        context_capacity = getattr(observation, "context_capacity", None)
+        if type(prompt_bytes) is not bytes or not prompt_bytes:
+            return "rendered budget refused: malformed observation"
+        if type(prompt_tokens) is not int or prompt_tokens < 0:
+            return "rendered budget refused: malformed observation"
+        for name in ("request_id", "backend_fingerprint", "template_build_id",
+                     "tokenizer_policy", "render_attempt"):
+            value = getattr(observation, name, None)
+            if type(value) is not str or not value:
+                return "rendered budget refused: malformed observation"
+        if type(context_capacity) is not int or context_capacity <= 0:
+            return "rendered budget refused: malformed observation"
+    except Exception:
+        # A nominal record whose field access itself fails is malformed,
+        # never an escaping AttributeError.
+        return "rendered budget refused: malformed observation"
+    return None
+
+
+@dataclass(frozen=True)
+class GatewayRenderedBudgetObservation:
+    """One admitted rendered-payload budget observation (013 software gate).
+
+    Binds the exact sent gateway payload bytes (the client-visible render
+    of the input: text, history and the serialized admitted image
+    descriptors), the nominal request, the complete gateway route identity
+    (the actual gateway backend fingerprint, which includes the pinned API
+    contract, route/model, configured endpoint and capability snapshot),
+    the declared render identity (the explicitly trusted configured
+    template/build of the client-visible envelope render that the guarded
+    route names), the applicable tokenizer policy, the stated context
+    capacity and the call-local render-attempt correlation value.
+    ``prompt_tokens`` is the rendered input count under the declared
+    tokenizer policy, including any admitted visual contribution — a
+    synthetic fixture count in the witness, never an installed-tokenizer
+    claim. The adapter re-derives nothing from this record: every binding
+    is cross-checked against the actual payload, the nominal request, the
+    route identity and the stated route policy/capacity at call time; a
+    mismatch is a stale or incompatible observation and refuses before any
+    /v1/responses dispatch.
+    """
+
+    prompt_bytes: bytes
+    prompt_tokens: int
+    request_id: str
+    backend_fingerprint: str
+    template_build_id: str
+    tokenizer_policy: str
+    context_capacity: int
+    render_attempt: str
+
+    def __post_init__(self) -> None:
+        # The bytes field type is validated BEFORE coercion: an integer
+        # (or any non-bytes value) is not byte input and is refused,
+        # never coerced into bytes.
+        if not isinstance(self.prompt_bytes, (bytes, bytearray)):
+            raise ValueError("prompt_bytes must be the non-empty UTF-8 payload")
+        object.__setattr__(self, "prompt_bytes", bytes(self.prompt_bytes))
+        error = _validate_gateway_observation_fields(self)
+        if error is not None:
+            raise ValueError(error[len("rendered budget refused: "):])
+
+
+@dataclass(frozen=True)
+class GatewayRenderedBudgetRoute:
+    """Explicit bounded rendered-budget route declaration for the guarded
+    evidence-owner entry on the configured gateway adapter.
+
+    ``context_capacity`` is the STATED context capacity in
+    tokenizer-policy units — a declared fixture/operator parameter, never
+    an installed profile measurement, and it must stay at or below the
+    configured context expectation of the adapter config;
+    ``tokenizer_policy`` names the applicable counting policy;
+    ``template_build_id`` names the DECLARED render identity — the
+    explicitly trusted configured template/build of the client-visible
+    envelope render for this guarded route (a distinct identity from the
+    pinned API contract, which remains part of the gateway backend
+    fingerprint); ``observe`` is called after EVERY permitted render with
+    the exact sent payload bytes and must return the fresh observation
+    for that render — together with the adapter-generated call-local
+    render-attempt correlation value that the observation must bind (or
+    None for a missing observation). The installed model tokenizer, the
+    real gateway template/build and the installed visual accounting
+    remain separate, unproven evidence.
+    """
+
+    context_capacity: int
+    tokenizer_policy: str
+    template_build_id: str
+    observe: Callable[[GeneratorRequest, bytes, str],
+                     GatewayRenderedBudgetObservation | None]
+
+    def __post_init__(self) -> None:
+        if (isinstance(self.context_capacity, bool)
+                or not isinstance(self.context_capacity, int)
+                or self.context_capacity <= 0):
+            raise ValueError("context_capacity must be a positive integer")
+        if not isinstance(self.tokenizer_policy, str) or not self.tokenizer_policy:
+            raise ValueError("tokenizer_policy must be a non-empty policy identity")
+        if (not isinstance(self.template_build_id, str)
+                or not self.template_build_id):
+            raise ValueError(
+                "template_build_id must name the declared render identity")
+        if not callable(self.observe):
+            raise ValueError("observe must be callable")
 
 
 def _terminal_result(
@@ -976,11 +1107,24 @@ class GatewayGenerator:
         transport: GatewayTransport | None = None,
         image_resolver: ImageResolver | None = None,
         clock: Callable[[], float] | None = None,
+        rendered_budget: GatewayRenderedBudgetRoute | None = None,
     ) -> None:
         self._config = config
         self._api_key = api_key
         self._transport = transport
         self._image_resolver = image_resolver
+        # Optional explicit guarded evidence-owner route: the rendered-
+        # budget admission used by generate_guarded (the private owner's
+        # entry, which takes its established absolute operation end).
+        # None (the ordinary generate path) leaves the existing behavior
+        # byte-for-byte unchanged.
+        self._rendered_budget = rendered_budget
+        if (rendered_budget is not None
+                and rendered_budget.context_capacity
+                > config.context_expected_tokens):
+            raise ValueError(
+                "rendered budget context capacity exceeds the configured "
+                "context expectation")
         # Generator-local monotonic clock: the real monotonic clock by
         # default; an injected deterministic clock makes deadline boundary
         # tests exact without patching the global time module.
@@ -1010,7 +1154,8 @@ class GatewayGenerator:
             api_key=self._api_key,
         )
 
-    def _preflight(self, request: GeneratorRequest) -> tuple[dict, list[str]] | str:
+    def _preflight(self, request: GeneratorRequest,
+                   guarded_end: float | None = None) -> tuple[dict, list[str]] | str:
         route = self._config.route
         if route is None:
             return "gateway route not configured"
@@ -1054,6 +1199,12 @@ class GatewayGenerator:
             if self._image_resolver is None:
                 return "vision transport not materialized (no trusted image resolver configured)"
             for ref in request.images:
+                # Guarded entry: the same owner end is checked at EACH
+                # resolver entry, so a resolver that completes after
+                # expiry cannot start a second resolver or any observer
+                # or transport effect.
+                if guarded_end is not None and self._clock() >= guarded_end:
+                    return "deadline exhausted before dispatch"
                 try:
                     material = self._image_resolver.resolve(ref)
                 except Exception:
@@ -1075,6 +1226,89 @@ class GatewayGenerator:
             return "image material count mismatch"
         return envelope, materials
 
+    def _admit_rendered_budget(self, request: GeneratorRequest,
+                               payload: bytes) -> str | None:
+        """Rendered-budget admission between the payload render and dispatch.
+
+        Runs only on the explicit guarded evidence-owner entry (a
+        configured ``GatewayRenderedBudgetRoute``). One fresh observation
+        follows every permitted dispatch attempt; every binding is
+        cross-checked against the exact sent payload bytes, the nominal
+        request, the complete gateway route identity (the actual gateway
+        backend fingerprint, which keeps the pinned API contract), the
+        declared render identity (the explicitly trusted configured
+        template/build the guarded route names), the stated tokenizer
+        policy and the stated context capacity, and the
+        observation is bound to the exact render attempt by a call-local
+        correlation value (a stale observation from a prior attempt
+        refuses, even for an identical re-render). ONE explicit total
+        check covers the observed rendered input (text, history and any
+        admitted visual contribution) plus the separately requested
+        output reserve — the exact dispatched max_output_tokens value —
+        with no silent trimming or clamping. A missing or malformed
+        observer value refuses with a bounded safe diagnostic. Every
+        refusal happens before any /v1/responses dispatch call (zero
+        dispatches). Current usage reporting remains post-execution:
+        nothing here reads or alters provider usage.
+        """
+        route = self._rendered_budget
+        # One fresh call-local correlation value per dispatch attempt: it
+        # binds the observation to THIS exact render, including across
+        # identical retries.
+        render_attempt = secrets.token_hex(16)
+        # A fresh observation follows the permitted render. An ordinary
+        # observer failure (for example a synthetic counting source
+        # raising OSError) is a bounded content-free refusal before any
+        # dispatch or further transport attempt; non-ordinary
+        # interruptions (KeyboardInterrupt/SystemExit) are preserved.
+        try:
+            observation = route.observe(request, payload, render_attempt)
+        except Exception:
+            return "rendered budget refused: observer failure"
+        if observation is None:
+            return ("rendered budget refused: rendered-payload "
+                    "observation missing")
+        field_error = _validate_gateway_observation_fields(observation)
+        if field_error is not None:
+            return field_error
+        if observation.render_attempt != render_attempt:
+            return ("rendered budget refused: stale observation "
+                    "render-attempt binding")
+        if observation.prompt_bytes != payload:
+            return ("rendered budget refused: observation payload bytes "
+                    "do not match the sent payload (stale payload binding)")
+        if observation.request_id != request.request_id:
+            return "rendered budget refused: stale observation request binding"
+        # Complete route identity: the EXISTING actual gateway backend
+        # fingerprint (adapter dialect, pinned contract, route/model,
+        # configured endpoint and capability snapshot). A same-model
+        # observation from another gateway deployment refuses here.
+        if observation.backend_fingerprint != gateway_backend_fingerprint(
+                self._config.route):
+            return ("rendered budget refused: stale observation route "
+                    "identity binding")
+        # The declared render identity: the explicitly trusted configured
+        # template/build of the client-visible envelope render that the
+        # guarded route names (the online analog of the direct qualified
+        # template/build binding). The pinned API contract itself stays
+        # in the backend fingerprint checked above.
+        if observation.template_build_id != route.template_build_id:
+            return "rendered budget refused: stale observation template/build binding"
+        if observation.tokenizer_policy != route.tokenizer_policy:
+            return ("rendered budget refused: observation tokenizer policy is "
+                    "incompatible with the stated route policy")
+        if observation.context_capacity != route.context_capacity:
+            return ("rendered budget refused: observation context capacity "
+                    "differs from the stated route capacity")
+        # One explicit total check: observed rendered input + output
+        # reserve, where the reserve is exactly the dispatched request
+        # value. Refusal, never trim or clamp.
+        total = observation.prompt_tokens + request.max_output_tokens
+        if total > route.context_capacity:
+            return ("rendered budget refused: rendered input plus output "
+                    "reserve exceeds the stated context capacity")
+        return None
+
     def generate(self, request: GeneratorRequest) -> GeneratorResult:
         """Run one bounded gateway generation; expected failures are safe results."""
         route = self._config.route
@@ -1089,9 +1323,79 @@ class GatewayGenerator:
         except TransportConfigError as exc:
             return _terminal_result(request, CompletionOutcome.FAILED,
                                     backend_fingerprint=backend_fingerprint, error=str(exc))
-        stream = Capability.STREAMING in request.required_capabilities
         deadline = self._clock() + min(request.deadline_seconds,
                                        self._config.deadline_seconds)
+        return self._dispatch_bounded(request, envelope, transport, deadline,
+                                      backend_fingerprint, guarded=False)
+
+    def generate_guarded(self, request: GeneratorRequest, *,
+                         operation_end: float) -> GeneratorResult:
+        """Guarded evidence-owner entry (013): the private owner's one
+        FIXED absolute monotonic operation end, established before the
+        call, spans the permitted materialization (the image resolution
+        inside the preflight), every observation and every dispatch
+        attempt.
+
+        The guarded route is REQUIRED (a generator without a configured
+        route refuses). A malformed end (not an exact finite positive
+        float) or an already spent end refuses BEFORE image resolution
+        or any observation or dispatch. The owner's end is clipped to
+        the retained adapter/request allowance (the min of the request
+        and configured deadlines) and that ONE end is preserved across
+        materialization, observation, dispatch and retry: each attempt
+        re-checks the same absolute end, the end is never reset per
+        attempt, and every dispatch call carries it. The ordinary
+        :meth:`generate` signature and behavior are intact and untouched
+        by this entry.
+        """
+        route = self._config.route
+        backend_fingerprint = gateway_backend_fingerprint(route) if route is not None else None
+        if self._rendered_budget is None:
+            return _terminal_result(request, CompletionOutcome.FAILED,
+                                    backend_fingerprint=backend_fingerprint,
+                                    error="rendered budget route not configured")
+        if (type(operation_end) is not float
+                or not math.isfinite(operation_end)
+                or operation_end <= 0):
+            return _terminal_result(request, CompletionOutcome.FAILED,
+                                    backend_fingerprint=backend_fingerprint,
+                                    error="rendered budget refused: malformed operation end")
+        # ONE initial monotonic sample admits (the spent check) and
+        # clips the owner end, both before materialization.
+        now = self._clock()
+        if now >= operation_end:
+            return _terminal_result(request, CompletionOutcome.FAILED,
+                                    backend_fingerprint=backend_fingerprint,
+                                    error=("rendered budget refused: operation end "
+                                           "spent before start"))
+        # The owner's end limits the call only when it is shorter than
+        # the retained adapter/request allowance.
+        allowance = min(request.deadline_seconds, self._config.deadline_seconds)
+        deadline = min(operation_end, now + allowance)
+        preflight = self._preflight(request, guarded_end=deadline)
+        if isinstance(preflight, str):
+            return _terminal_result(request, CompletionOutcome.FAILED,
+                                    backend_fingerprint=backend_fingerprint, error=preflight)
+        envelope, _ = preflight
+        try:
+            transport = self._transport_instance()
+        except TransportConfigError as exc:
+            return _terminal_result(request, CompletionOutcome.FAILED,
+                                    backend_fingerprint=backend_fingerprint, error=str(exc))
+        return self._dispatch_bounded(request, envelope, transport, deadline,
+                                      backend_fingerprint, guarded=True)
+
+    def _dispatch_bounded(self, request: GeneratorRequest, envelope: dict,
+                          transport: GatewayTransport, deadline: float,
+                          backend_fingerprint: str | None,
+                          *, guarded: bool) -> GeneratorResult:
+        """The ONE bounded dispatch loop shared by the ordinary
+        :meth:`generate` and the guarded evidence-owner entry: identical
+        wire bytes, retry rules, error taxonomy and completion handling,
+        with the rendered-budget admission and the post-observation end
+        check applied only on the guarded entry (the ordinary entry
+        keeps its existing behavior byte-for-byte)."""
+        stream = Capability.STREAMING in request.required_capabilities
         payload = json.dumps(envelope, sort_keys=True, separators=(",", ":"),
                              ensure_ascii=True).encode("utf-8")
         max_attempts = 1 + self._config.max_retries
@@ -1106,6 +1410,28 @@ class GatewayGenerator:
                                         attempts=attempts)
             attempts += 1
             try:
+                if guarded:
+                    # Rendered-budget admission: one fresh observation per
+                    # dispatch attempt binds the exact payload bytes and
+                    # the full route identity; the single total check
+                    # covers observed input plus the separately requested
+                    # output reserve. A missing, stale, incompatible or
+                    # over-budget observation refuses here, before any
+                    # dispatch call.
+                    refused = self._admit_rendered_budget(request, payload)
+                    if refused is not None:
+                        return _terminal_result(request, CompletionOutcome.FAILED,
+                                                backend_fingerprint=backend_fingerprint,
+                                                error=refused, attempts=attempts)
+                    # The observation step is inside the one total owner
+                    # end: an expiry while admitting the observation
+                    # refuses the dispatch (the end is never reset per
+                    # attempt).
+                    if self._clock() >= deadline:
+                        return _terminal_result(request, CompletionOutcome.FAILED,
+                                                backend_fingerprint=backend_fingerprint,
+                                                error="deadline exhausted before dispatch",
+                                                attempts=attempts)
                 if stream:
                     result = self._run_stream(transport, request, payload, deadline,
                                               backend_fingerprint)
