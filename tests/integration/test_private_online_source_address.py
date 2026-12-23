@@ -150,6 +150,80 @@ def _miss(result):
     return result
 
 
+def _const_clock(value):
+    # One fixed monotonic reading, well within any positive end.
+    def now():
+        return value
+    return now
+
+
+def _seq_clock(values):
+    # A bounded sequence of monotonic readings: each call returns the
+    # next value and clamps to the last once exhausted, so a fixed
+    # number of readings is deterministic.
+    state = {"i": 0}
+
+    def now():
+        i = state["i"]
+        state["i"] = min(i + 1, len(values) - 1)
+        return values[i]
+    return now
+
+
+def _seq_clock_stop(values):
+    # A bounded sequence of monotonic readings that raises the
+    # fixed interruption object at the exact reading whose value is
+    # that interruption, so the final clock observation itself is
+    # interruptible deterministically.
+    state = {"i": 0}
+
+    def now():
+        i = state["i"]
+        state["i"] = min(i + 1, len(values) - 1)
+        value = values[i]
+        if isinstance(value, BaseException):
+            raise value
+        return value
+    return now
+
+
+class _faulty_entries(dict):
+    # A bounded write fault over a copy of the owner's entry mapping:
+    # the prior entries are preserved byte for byte while the exact
+    # candidate key faults on its store and every other key stores, so
+    # the bounded second-write fault after the first candidate insert
+    # is observable and the rollback is measurable.
+
+    def __init__(self, fault_key, initial=()):
+        super().__init__(initial)
+        self.fault_key = fault_key
+        self.faulted = False
+
+    def __setitem__(self, key, value):
+        if key == self.fault_key:
+            self.faulted = True
+            raise RuntimeError("bounded write fault")
+        super().__setitem__(key, value)
+
+
+class _interrupted_entries(dict):
+    # A synthetic non-Exception interruption over a copy of the
+    # owner's entry mapping: the exact candidate key stores first
+    # and then raises the fixed interruption, so the assignment
+    # completes just before the interruption and the rollback must
+    # remove the key by presence.
+
+    def __init__(self, fault_key, stop, initial=()):
+        super().__init__(initial)
+        self.fault_key = fault_key
+        self.stop = stop
+
+    def __setitem__(self, key, value):
+        super().__setitem__(key, value)
+        if key == self.fault_key:
+            raise self.stop
+
+
 def test_trusted_released_citation_registers_and_reads_back(
     cited_world, tmp_path, monkeypatch):  # noqa: F811
     w = cited_world
@@ -754,3 +828,513 @@ def test_malformed_row_and_detached_context_refuse_before_storage(
         owner_b.close()
         assert owner_a.state == "CLOSED"
         assert owner_b.state == "CLOSED"
+
+def test_fixed_end_genuine_complete_and_exact_retry(
+    cited_world, tmp_path, monkeypatch):  # noqa: F811
+    # Witnesses 1 and 2: a genuine complete registration under one
+    # end, and the exact repeated result (idempotent, no further slot).
+    w = cited_world
+    da, db = w["worlds"]
+    (reached, root_a, final_a, root, payload, reader, counts, owner_a) = (
+        _stage_a(w, tmp_path, monkeypatch)
+    )
+    try:
+        excerpt = _excerpt(w, root_a, da, final_a, owner_a, reader,
+                           SUPPLIED, time.monotonic() + 20.0)
+        assert counts == _cycles(1)
+        pack = ecp.build_evidence_citation_pack(
+            (excerpt,), excerpt.snapshot_id, excerpt.catalog_id,
+            REQUEST_ID)
+        answer = _released_answer(pack, ("E1",), REQUEST_ID)
+        sel = pack._registry.pack.selectors[0]
+        span = citation_registry.span_id(sel)
+        rev = da["revision"].revision_id
+        owner = osa.SourceAddressOwner(2)
+        # The original already established absolute monotonic request
+        # end under the trusted monotonic clock, with the
+        # implementation's monotonic observation controlled in this
+        # owned fixture scope within it.
+        end = 20.0
+        monkeypatch.setattr(osa, "_monotonic", _const_clock(0.0))
+        # Witness 1: the genuine complete registration under one end,
+        # keyed only by the selected original revision and the
+        # existing derived span ID.
+        first = osa.register_answer_citations_at_end(
+            owner, answer, pack, REQUEST_ID, ("E1",), end)
+        binding = _registered(first, 1).bindings[0]
+        assert binding.selector is sel
+        assert binding.revision_id == rev
+        assert binding.span_id == span
+        assert binding.chunk_id == excerpt.chunk_id
+        assert binding.representation_id == excerpt.representation_id
+        assert binding.snapshot_id == excerpt.snapshot_id
+        assert binding.catalog_id == excerpt.catalog_id
+        assert owner.remaining == 1
+        # The registration did no source or current-policy work.
+        assert counts == _cycles(1)
+        # The exact complete registration reads back by the pair.
+        assert osa.read_source_address(owner, rev, span) is binding
+        # Witness 2: the exact same binding retry is idempotent and
+        # consumes no further slot.
+        again = osa.register_answer_citations_at_end(
+            owner, answer, pack, REQUEST_ID, ("E1",), end)
+        again_binding = _registered(again, 1).bindings[0]
+        assert again_binding == binding
+        assert again_binding.selector is sel
+        assert owner.remaining == 1
+        assert counts == _cycles(1)
+        assert owner_a.state == "ACTIVE"
+    finally:
+        assert not reached
+        owner_a.close()
+        assert owner_a.state == "CLOSED"
+
+
+
+def test_fixed_end_unchanged_concurrent_entry(
+    cited_world, tmp_path, monkeypatch):  # noqa: F811
+    # Witness 3: an unrelated concurrent registration of an already
+    # established entry is unchanged by the fixed-end registration.
+    w = cited_world
+    da, db = w["worlds"]
+    (reached, root_a, final_a, root, payload, reader, counts, owner_a) = (
+        _stage_a(w, tmp_path, monkeypatch)
+    )
+    root_b, final_b, owner_b = _stage_b(w, tmp_path, monkeypatch)
+    try:
+        excerpt = _excerpt(w, root_a, da, final_a, owner_a, reader,
+                           SUPPLIED, time.monotonic() + 20.0)
+        excerpt3 = _excerpt(w, root_b, db, final_b, owner_b, reader,
+                            SUPPLIED, time.monotonic() + 20.0)
+        assert counts == _cycles(2)
+        pack_a = ecp.build_evidence_citation_pack(
+            (excerpt,), excerpt.snapshot_id, excerpt.catalog_id,
+            REQUEST_ID)
+        pack_b = ecp.build_evidence_citation_pack(
+            (excerpt3,), excerpt3.snapshot_id, excerpt3.catalog_id,
+            REQUEST_ID)
+        answer_a = _released_answer(pack_a, ("E1",), REQUEST_ID)
+        answer_b = _released_answer(pack_b, ("E1",), REQUEST_ID)
+        sel_a = pack_a._registry.pack.selectors[0]
+        sel_b = pack_b._registry.pack.selectors[0]
+        span_a = citation_registry.span_id(sel_a)
+        span_b = citation_registry.span_id(sel_b)
+        rev_a = da["revision"].revision_id
+        rev_b = db["revision"].revision_id
+        owner = osa.SourceAddressOwner(4)
+        end = 20.0
+        monkeypatch.setattr(osa, "_monotonic", _const_clock(0.0))
+        # Establish an unrelated retained entry first.
+        seeded = osa.register_answer_citations(
+            owner, answer_b, pack_b, REQUEST_ID, ("E1",))
+        seeded_binding = _registered(seeded, 1).bindings[0]
+        assert seeded_binding.selector is sel_b
+        assert owner.remaining == 3
+        # The fixed-end registration of a distinct address runs
+        # concurrently with a plain re-registration of the unrelated
+        # established entry.
+        outcomes = []
+
+        def fixed_end_task():
+            outcomes.append(osa.register_answer_citations_at_end(
+                owner, answer_a, pack_a, REQUEST_ID, ("E1",), end))
+
+        def plain_task():
+            outcomes.append(osa.register_answer_citations(
+                owner, answer_b, pack_b, REQUEST_ID, ("E1",)))
+
+        threads = [
+            threading.Thread(target=fixed_end_task),
+            threading.Thread(target=plain_task),
+        ]
+        for t in threads:
+            t.start()
+        time.sleep(0.005)
+        for t in threads:
+            t.join()
+        assert len(outcomes) == 2
+        registrations = [o for o in outcomes
+                         if type(o) is osa.SourceAddressRegistration]
+        assert len(registrations) == 2
+        # The distinct address registered; the unrelated established
+        # entry is unchanged.
+        assert owner.remaining == 2
+        fixed_read = osa.read_source_address(owner, rev_a, span_a)
+        assert fixed_read.selector is sel_a
+        seeded_read = osa.read_source_address(owner, rev_b, span_b)
+        assert seeded_read is seeded_binding
+        assert seeded_read.selector is sel_b
+        assert counts == _cycles(2)
+        assert owner_a.state == "ACTIVE"
+        assert owner_b.state == "ACTIVE"
+    finally:
+        assert not reached
+        owner_a.close()
+        owner_b.close()
+        assert owner_a.state == "CLOSED"
+        assert owner_b.state == "CLOSED"
+
+
+
+def test_fixed_end_deadline_before_locked_batch(
+    cited_world, tmp_path, monkeypatch):  # noqa: F811
+    # Witness 4: the fixed-end path stops waiting for the registry
+    # lock at the remaining original end (a lock held beyond the end
+    # refuses without waiting past it, and the recheck runs in the
+    # locked state before the batch work), and tolerates a valid
+    # short wait that finishes before the end.
+    w = cited_world
+    da, db = w["worlds"]
+    (reached, root_a, final_a, root, payload, reader, counts, owner_a) = (
+        _stage_a(w, tmp_path, monkeypatch)
+    )
+    try:
+        excerpt = _excerpt(w, root_a, da, final_a, owner_a, reader,
+                           SUPPLIED, time.monotonic() + 20.0)
+        assert counts == _cycles(1)
+        pack = ecp.build_evidence_citation_pack(
+            (excerpt,), excerpt.snapshot_id, excerpt.catalog_id,
+            REQUEST_ID)
+        answer = _released_answer(pack, ("E1",), REQUEST_ID)
+        sel = pack._registry.pack.selectors[0]
+        span = citation_registry.span_id(sel)
+        rev = da["revision"].revision_id
+        owner = osa.SourceAddressOwner(2)
+        end = 20.0
+        # The implementation's monotonic observation, controlled in
+        # this owned fixture scope: the original end leaves a small
+        # real-time remainder, so the bounded lock wait is short and
+        # deterministic.
+        monkeypatch.setattr(osa, "_monotonic", _const_clock(end - 0.15))
+
+        def fixed_end_call():
+            return osa.register_answer_citations_at_end(
+                owner, answer, pack, REQUEST_ID, ("E1",), end)
+
+        # The registry lock is held beyond the remaining original
+        # end: the fixed-end path stops waiting at the end and
+        # refuses, returning before the lock is released.
+        held = threading.Event()
+        released = []
+
+        def hold_and_release():
+            owner._lock.acquire()
+            held.set()
+            time.sleep(0.4)
+            released.append(time.monotonic())
+            owner._lock.release()
+
+        holder = threading.Thread(target=hold_and_release)
+        holder.start()
+        assert held.wait(timeout=5.0)
+        outcome = fixed_end_call()
+        returned = time.monotonic()
+        holder.join()
+        _refused(outcome, osa.REASON_END)
+        assert released and returned < released[0]
+        # No new entry, no slot consumed, no source or policy work.
+        assert owner.remaining == 2
+        _miss(osa.read_source_address(owner, rev, span))
+        # A valid short wait that finishes before the end: the lock
+        # is released within the remainder, so the registration
+        # completes.
+        held2 = threading.Event()
+
+        def hold_short():
+            owner._lock.acquire()
+            held2.set()
+            time.sleep(0.05)
+            owner._lock.release()
+
+        holder2 = threading.Thread(target=hold_short)
+        holder2.start()
+        assert held2.wait(timeout=5.0)
+        outcome = fixed_end_call()
+        holder2.join()
+        _registered(outcome, 1)
+        assert owner.remaining == 1
+        assert osa.read_source_address(owner, rev, span) is not None
+        assert counts == _cycles(1)
+        assert owner_a.state == "ACTIVE"
+    finally:
+        assert not reached
+        owner_a.close()
+        assert owner_a.state == "CLOSED"
+
+
+
+def test_fixed_end_deadline_crossed_at_commit_boundary(
+    cited_world, tmp_path, monkeypatch):  # noqa: F811
+    # Witness 5: the deadline crossed at the bounded final commit
+    # boundary - during the result assembly and during the staging
+    # of the new entries - refuses with the bounded batch wholly
+    # absent, an ordinary bounded write fault refuses with the one
+    # fixed generic registry refusal, and a non-Exception
+    # interruption - at the second insert or at the final clock
+    # observation - propagates by identity after the same cleanup,
+    # each with the entire new batch absent and the prior or
+    # unrelated bindings identical.
+    w = cited_world
+    da, db = w["worlds"]
+    (reached, root_a, final_a, root, payload, reader, counts, owner_a) = (
+        _stage_a(w, tmp_path, monkeypatch)
+    )
+    root_b, final_b, owner_b = _stage_b(w, tmp_path, monkeypatch)
+    try:
+        fragment = da["fragment"]
+        excerpt = _excerpt(w, root_a, da, final_a, owner_a, reader,
+                           SUPPLIED, time.monotonic() + 20.0)
+        # The whole native fragment span: a second, distinct address
+        # on the same revision.
+        excerpt2 = _excerpt(
+            w, root_a, da, final_a, owner_a, reader,
+            SUPPLIED, time.monotonic() + 20.0,
+            start=fragment.start, end_char=fragment.end,
+        )
+        # The different retained revision: an unrelated address.
+        excerpt3 = _excerpt(w, root_b, db, final_b, owner_b, reader,
+                            SUPPLIED, time.monotonic() + 20.0)
+        assert counts == _cycles(3)
+        pack = ecp.build_evidence_citation_pack(
+            (excerpt,), excerpt.snapshot_id, excerpt.catalog_id,
+            REQUEST_ID)
+        pack2 = ecp.build_evidence_citation_pack(
+            (excerpt, excerpt2), excerpt.snapshot_id,
+            excerpt.catalog_id, REQUEST_ID)
+        pack3 = ecp.build_evidence_citation_pack(
+            (excerpt3,), excerpt3.snapshot_id, excerpt3.catalog_id,
+            REQUEST_ID)
+        answer = _released_answer(pack, ("E1",), REQUEST_ID)
+        answer2 = _released_answer(pack2, ("E1", "E2"), REQUEST_ID)
+        answer3 = _released_answer(pack3, ("E1",), REQUEST_ID)
+        sel = pack._registry.pack.selectors[0]
+        sel2 = pack2._registry.pack.selectors[1]
+        sel3 = pack3._registry.pack.selectors[0]
+        span = citation_registry.span_id(sel)
+        span2 = citation_registry.span_id(sel2)
+        span3 = citation_registry.span_id(sel3)
+        rev = da["revision"].revision_id
+        rev_b = db["revision"].revision_id
+        end = 20.0
+        # (a) The deadline crosses during the result assembly: the
+        # complete result is assembled before any publish, and the
+        # cutoff after the assembly refuses with nothing published.
+        owner = osa.SourceAddressOwner(2)
+        clock = _seq_clock([0.0, 1.0, 2.0, end + 1.0])
+        monkeypatch.setattr(osa, "_monotonic", clock)
+        _refused(osa.register_answer_citations_at_end(
+            owner, answer, pack, REQUEST_ID, ("E1",), end),
+            osa.REASON_END)
+        assert owner.remaining == 2
+        _miss(osa.read_source_address(owner, rev, span))
+        # (b) The deadline crosses during the staging of the new
+        # entries: the bounded two-address batch is wholly absent.
+        owner_staged = osa.SourceAddressOwner(2)
+        clock = _seq_clock([0.0, 1.0, 2.0, 3.0, end + 1.0])
+        monkeypatch.setattr(osa, "_monotonic", clock)
+        _refused(osa.register_answer_citations_at_end(
+            owner_staged, answer2, pack2, REQUEST_ID, ("E1", "E2"),
+            end), osa.REASON_END)
+        assert owner_staged.remaining == 2
+        _miss(osa.read_source_address(owner_staged, rev, span))
+        _miss(osa.read_source_address(owner_staged, rev, span2))
+        # (c) A bounded ordinary write fault after the first
+        # candidate insert: the one fixed generic registry
+        # refusal, without the underlying exception, the entire new
+        # batch absent, and the prior unrelated binding identical.
+        owner_fault = osa.SourceAddressOwner(3)
+        monkeypatch.setattr(osa, "_monotonic", _const_clock(0.0))
+        seeded = osa.register_answer_citations_at_end(
+            owner_fault, answer3, pack3, REQUEST_ID, ("E1",), end)
+        seeded_binding = _registered(seeded, 1).bindings[0]
+        assert seeded_binding.selector is sel3
+        assert owner_fault.remaining == 2
+        faulty = _faulty_entries((rev, span2), dict(owner_fault._entries))
+        owner_fault._entries = faulty
+        refused = osa.register_answer_citations_at_end(
+            owner_fault, answer2, pack2, REQUEST_ID,
+            ("E1", "E2"), end)
+        _refused(refused, osa.REASON_WRITE)
+        assert faulty.faulted
+        # The entire new batch is absent after the rolled-back first
+        # candidate insert, with no slot consumed.
+        assert owner_fault.remaining == 2
+        _miss(osa.read_source_address(owner_fault, rev, span))
+        _miss(osa.read_source_address(owner_fault, rev, span2))
+        # The prior unrelated binding is byte for byte identical.
+        assert osa.read_source_address(
+            owner_fault, rev_b, span3) is seeded_binding
+        # (d) A non-Exception interruption after the second
+        # candidate insert completed: it propagates by identity
+        # after the same cleanup, with both new keys absent and the
+        # prior unrelated binding identical.
+        stop = KeyboardInterrupt("synthetic interruption")
+        interrupted = _interrupted_entries(
+            (rev, span2), stop, dict(owner_fault._entries))
+        owner_fault._entries = interrupted
+        received = None
+        try:
+            osa.register_answer_citations_at_end(
+                owner_fault, answer2, pack2, REQUEST_ID,
+                ("E1", "E2"), end)
+        except KeyboardInterrupt as error:
+            received = error
+        assert received is stop
+        assert owner_fault.remaining == 2
+        _miss(osa.read_source_address(owner_fault, rev, span))
+        _miss(osa.read_source_address(owner_fault, rev, span2))
+        assert osa.read_source_address(
+            owner_fault, rev_b, span3) is seeded_binding
+        # (e) A non-Exception interruption at the final clock
+        # observation, after every staged insert: it propagates by
+        # identity after the same cleanup, with the entire new
+        # batch absent and the prior unrelated binding identical.
+        stop_final = KeyboardInterrupt("synthetic final observation")
+        owner_final = osa.SourceAddressOwner(3)
+        seeded_final = osa.register_answer_citations_at_end(
+            owner_final, answer3, pack3, REQUEST_ID, ("E1",), end)
+        seeded_final_binding = _registered(seeded_final, 1).bindings[0]
+        assert seeded_final_binding.selector is sel3
+        assert owner_final.remaining == 2
+        clock_final = _seq_clock_stop([0.0, 1.0, 2.0, 3.0, stop_final])
+        monkeypatch.setattr(osa, "_monotonic", clock_final)
+        received_final = None
+        try:
+            osa.register_answer_citations_at_end(
+                owner_final, answer2, pack2, REQUEST_ID,
+                ("E1", "E2"), end)
+        except KeyboardInterrupt as error:
+            received_final = error
+        assert received_final is stop_final
+        assert owner_final.remaining == 2
+        _miss(osa.read_source_address(owner_final, rev, span))
+        _miss(osa.read_source_address(owner_final, rev, span2))
+        assert osa.read_source_address(
+            owner_final, rev_b, span3) is seeded_final_binding
+        # The locks are released and the registries are usable: the
+        # same bounded batch still registers over a sound mapping.
+        monkeypatch.setattr(osa, "_monotonic", _const_clock(0.0))
+        owner_fault._entries = {}
+        again = osa.register_answer_citations_at_end(
+            owner_fault, answer2, pack2, REQUEST_ID, ("E1", "E2"),
+            end)
+        _registered(again, 2)
+        assert owner_fault.remaining == 1
+        owner_final._entries = {}
+        again_final = osa.register_answer_citations_at_end(
+            owner_final, answer2, pack2, REQUEST_ID, ("E1", "E2"),
+            end)
+        _registered(again_final, 2)
+        assert owner_final.remaining == 1
+        assert counts == _cycles(3)
+        assert owner_a.state == "ACTIVE"
+        assert owner_b.state == "ACTIVE"
+    finally:
+        assert not reached
+        owner_a.close()
+        owner_b.close()
+        assert owner_a.state == "CLOSED"
+        assert owner_b.state == "CLOSED"
+
+
+
+def test_fixed_end_partial_conflicting_or_unmatched_releases_no_address(
+    cited_world, tmp_path, monkeypatch):  # noqa: F811
+    # Witness 6: a partial/conflicting or unmatched proposal releases
+    # no new address, while the established exact binding remains and
+    # the legacy caller retains its supported subsets.
+    w = cited_world
+    da, db = w["worlds"]
+    (reached, root_a, final_a, root, payload, reader, counts, owner_a) = (
+        _stage_a(w, tmp_path, monkeypatch)
+    )
+    try:
+        fragment = da["fragment"]
+        excerpt = _excerpt(w, root_a, da, final_a, owner_a, reader,
+                           SUPPLIED, time.monotonic() + 20.0)
+        # The whole native fragment span: a different address.
+        excerpt2 = _excerpt(
+            w, root_a, da, final_a, owner_a, reader,
+            SUPPLIED, time.monotonic() + 20.0,
+            start=fragment.start, end_char=fragment.end,
+        )
+        assert counts == _cycles(2)
+        pack = ecp.build_evidence_citation_pack(
+            (excerpt,), excerpt.snapshot_id, excerpt.catalog_id,
+            REQUEST_ID)
+        pack2 = ecp.build_evidence_citation_pack(
+            (excerpt, excerpt2), excerpt.snapshot_id,
+            excerpt.catalog_id, REQUEST_ID)
+        answer = _released_answer(pack, ("E1",), REQUEST_ID)
+        # The genuinely released two-citation answer over the
+        # two-span pack.
+        answer2 = _released_answer(pack2, ("E1", "E2"), REQUEST_ID)
+        sel = pack._registry.pack.selectors[0]
+        span = citation_registry.span_id(sel)
+        rev = da["revision"].revision_id
+        end = 20.0
+        monkeypatch.setattr(osa, "_monotonic", _const_clock(0.0))
+        # A partial proposal: the genuinely released two-citation
+        # answer with a strict incomplete proposed tuple releases no
+        # new address at the new serving entry.
+        owner_partial = osa.SourceAddressOwner(3)
+        _refused(osa.register_answer_citations_at_end(
+            owner_partial, answer2, pack2, REQUEST_ID, ("E1",),
+            end), osa.REASON_JOIN)
+        assert owner_partial.remaining == 3
+        _miss(osa.read_source_address(owner_partial, rev, span))
+        _miss(osa.read_source_address(
+            owner_partial, rev,
+            citation_registry.span_id(pack2._registry.pack.selectors[1])))
+        # The legacy caller retains its supported subsets: the same
+        # incomplete tuple registers the one proposed citation.
+        legacy = osa.register_answer_citations(
+            owner_partial, answer2, pack2, REQUEST_ID, ("E1",))
+        _registered(legacy, 1)
+        assert owner_partial.remaining == 2
+        assert osa.read_source_address(
+            owner_partial, rev, span) is not None
+        # An unmatched proposal: an ID the released answer does not
+        # carry; the join refuses and releases no address.
+        owner = osa.SourceAddressOwner(3)
+        _refused(osa.register_answer_citations_at_end(
+            owner, answer2, pack2, REQUEST_ID, ("E1", "E9"), end),
+            osa.REASON_JOIN)
+        assert owner.remaining == 3
+        # Establish the first address so the overlap control has an
+        # existing exact binding to conflict against.
+        seeded = osa.register_answer_citations_at_end(
+            owner, answer, pack, REQUEST_ID, ("E1",), end)
+        binding = _registered(seeded, 1).bindings[0]
+        assert binding.selector is sel
+        assert owner.remaining == 2
+        # A conflicting proposal: a synthetic owned record over the
+        # exact same validated span with a different approved row
+        # proposes the same address and cannot overwrite the
+        # established exact binding.
+        synthetic = dataclasses.replace(
+            excerpt, representation_id="f" * 64)
+        pack_o = ecp.build_evidence_citation_pack(
+            (synthetic,), synthetic.snapshot_id, synthetic.catalog_id,
+            REQUEST_ID)
+        answer_o = _released_answer(pack_o, ("E1",), REQUEST_ID)
+        assert pack_o._registry.pack.selectors[0] == sel
+        assert pack_o._registry.pack.selectors[0] is not sel
+        _refused(osa.register_answer_citations_at_end(
+            owner, answer_o, pack_o, REQUEST_ID, ("E1",), end),
+            osa.REASON_CONFLICT)
+        # No new address from the partial, unmatched or conflicting
+        # proposal; the established binding remains and the second
+        # citation address was never registered.
+        assert owner.remaining == 2
+        read = osa.read_source_address(owner, rev, span)
+        assert read is binding
+        _miss(osa.read_source_address(
+            owner, rev,
+            citation_registry.span_id(pack2._registry.pack.selectors[1])))
+        assert counts == _cycles(2)
+        assert owner_a.state == "ACTIVE"
+    finally:
+        assert not reached
+        owner_a.close()
+        assert owner_a.state == "CLOSED"

@@ -1,0 +1,243 @@
+"""Private content-free route refusal wire projection (objective 014).
+
+One private bounded projection of the existing owned typed online
+route, source span and provider failure outcomes into the wire
+refusal value of the fixed external error contract (ARCH 13.3 and
+16.1-16.4 boundary, provenance A/I).  The trusted request owner
+supplies the exact validated request ID, and the mapper emits one
+finite HTTP status, one stable code and one fixed safe message,
+optionally carrying the exact typed validation field from the
+established field vocabulary.  The established cause observations
+map to their fixed wire values: the parser's definite request-body
+ceiling to 413 before any model work, the parser's malformed body
+causes to 400, the typed validator's caller-field shape causes to
+422 with the exact allowlisted field the cause establishes, the
+policy owner's concrete operation denial to 403 without disclosing
+private resource existence, the definite deadline expiry against
+the one original end to 504, the exact source span refusal to the
+one private-resource unavailable 404, and the established typed
+provider failure to 502, only from its existing bounded outcome.
+The other ordinary route failures emit the bounded generic 500
+result: the policy owner's one generic policy refusal stays a
+fixed generic server-side response, and the trusted
+configured-input failure, which the request cannot correct, is a
+fixed server-side response.  Every outcome that is not an
+attributable owned failure emits the one fixed content-free
+refusal to project: the explicit insufficient-evidence outcome
+stays a distinct success for its existing owner and is never
+projected as a failure, the route success envelope releases no
+wire value, and a foreign, ambiguous or unbounded value releases
+nothing.  A nominal owned outcome is re-admitted field for field
+before any comparison or lookup, so a changed, inconsistent or
+malformed typed value releases no private value and no ordinary
+exception: the 422 wire carries a field only when the exact
+allowlisted field matches its established reason.  No raw
+exception text, no private source identity, no caller field name
+and no backend detail enter the wire value, and the request ID is
+bounded exactly as the trusted owners bound it.
+This slice introduces no 401 attribution, no queue management, no
+response bodies for successful routes, no service startup and no
+external exposure.  Baseline NOT_RUN. DHA NONE.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from . import citation_registry as cr
+from . import private_evidence_generation as pegen
+from . import private_online_operation_admission as pooa
+from . import private_online_request as por
+from . import private_online_route_admission as pra
+from . import private_online_source_read as psr
+
+# The finite wire statuses this projection can emit: the fixed rows
+# of the external error contract for the attributable causes.
+WIRE_STATUSES = frozenset({400, 403, 404, 413, 422, 500, 502, 504})
+
+# The fixed content-free refusal-to-project kind and reasons: the
+# bound request identity failed admission, the outcome is a distinct
+# success for its existing owner, or the outcome is not an
+# attributable owned failure.
+KIND_REFUSED = "REFUSED"
+REASON_REQUEST_ID = "request identity refused"
+REASON_SUCCESS = "success outcome refused"
+REASON_UNKNOWN = "unknown outcome refused"
+
+# The fixed content-free wire per established route cause: one
+# finite HTTP status, one stable code and one fixed safe message.
+# The parser's definite body ceiling stays distinct from its
+# malformed body causes, the typed caller-field shape causes keep
+# the exact allowlisted field their cause establishes, the concrete
+# operation denial stays without private resource disclosure, and
+# the other ordinary route failures share the bounded generic
+# server-side result.
+_ROUTE_WIRES = {
+    "body-too-large": (413, "body-too-large", "request body too large"),
+    "raw": (400, "body-raw", "request body invalid"),
+    "utf-8": (400, "body-utf8", "request body invalid"),
+    "malformed": (400, "body-malformed", "request body invalid"),
+    "not-object": (400, "body-not-object", "request body invalid"),
+    "duplicate-key": (400, "body-duplicate-key", "request body invalid"),
+    "authority-field": (400, "body-authority-field",
+                        "request body invalid"),
+    "unknown-field": (400, "body-unknown-field",
+                      "request body invalid"),
+    "body": (422, "request-body", "request field invalid"),
+    "question": (422, "request-question", "request field invalid"),
+    "corpus_ids": (422, "request-corpus-ids", "request field invalid"),
+    "product": (422, "request-product", "request field invalid"),
+    "product_version": (422, "request-product-version",
+                        "request field invalid"),
+    "limit": (422, "request-limit", "request field invalid"),
+    "retrieval_mode": (422, "request-retrieval-mode",
+                       "request field invalid"),
+    "history": (422, "request-history", "request field invalid"),
+    "response_language": (422, "request-response-language",
+                          "request field invalid"),
+    pooa._OPERATION_DENIED: (403, "operation-denied", "request refused"),
+    pooa._DEADLINE_EXPIRED: (504, "deadline-exceeded",
+                             "deadline exceeded"),
+    "route": (500, "route-internal", "internal route failure"),
+    "ceiling": (500, "route-internal", "internal route failure"),
+    "request-id": (500, "request-identity", "internal route failure"),
+    # The one generic policy refusal: a fixed generic server-side
+    # response; 403 stays reserved for the established operation
+    # denial.
+    "refused": (500, "route-internal", "internal route failure"),
+    # The trusted configured-input failure: a fixed server-side
+    # response, which the request cannot correct.
+    "config": (500, "config-invalid", "internal route failure"),
+}
+
+# The exact allowlisted field each typed shape cause establishes:
+# the field-bearing caller causes, and the closed body-shape cause
+# with no field.  The trusted configured-input cause is a
+# server-side failure and no longer a 422 cause.
+_SHAPE_FIELDS = {
+    "body": None,
+    "question": "question",
+    "corpus_ids": "corpus_ids",
+    "product": "product",
+    "product_version": "product_version",
+    "limit": "limit",
+    "retrieval_mode": "retrieval_mode",
+    "history": "history",
+    "response_language": "response_language",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class RouteRefusalWire:
+    """The finite content-free wire refusal value: one finite HTTP
+    status, one stable code and one fixed safe message, the exact
+    trusted request ID, and at most one allowlisted validation field
+    (the typed shape causes only).  No raw exception text, private
+    source identity, caller field name or backend detail enters the
+    value."""
+
+    status: int
+    code: str
+    message: str
+    request_id: str
+    field: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class RefusalToProject:
+    """The one fixed content-free refusal to project: the bound
+    request identity failed admission, or the supplied outcome is
+    not an attributable owned failure.  No payload crosses the
+    projection boundary."""
+
+    kind: str
+    reason: str
+
+
+def _admit_request_id(request_id):
+    """The bounded UTF-8 trusted request identity."""
+    if (type(request_id) is not str
+            or not 1 <= len(request_id) <= cr.MAX_REQUEST_ID):
+        return False
+    try:
+        request_id.encode("utf-8", errors="strict")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _project_route(outcome, request_id):
+    """One fixed content-free wire value per established route
+    cause.  The nominal outcome's exact bounded primitive fields
+    are re-admitted before any comparison or lookup, so a changed,
+    inconsistent or malformed typed value releases no private value
+    and no ordinary exception; the 422 wire carries the exact
+    allowlisted field its established reason admits, and no other
+    wire value carries a field."""
+    reason = outcome.reason
+    if type(reason) is not str:
+        return RefusalToProject(KIND_REFUSED, REASON_UNKNOWN)
+    wire = _ROUTE_WIRES.get(reason)
+    if wire is None:
+        return RefusalToProject(KIND_REFUSED, REASON_UNKNOWN)
+    status, code, message = wire
+    field = outcome.field
+    if field is not None and not (
+            type(field) is str and field in por.FIELD_NAMES):
+        return RefusalToProject(KIND_REFUSED, REASON_UNKNOWN)
+    if status == 422:
+        if reason not in _SHAPE_FIELDS or field != _SHAPE_FIELDS[reason]:
+            return RefusalToProject(KIND_REFUSED, REASON_UNKNOWN)
+    elif field is not None:
+        return RefusalToProject(KIND_REFUSED, REASON_UNKNOWN)
+    return RouteRefusalWire(status, code, message, request_id, field)
+
+
+def project_route_refusal(outcome, request_id):
+    """Project one owned typed failure outcome into the private
+    content-free route refusal wire value for the exact trusted
+    request identity.
+
+    Returns the bounded wire value, or the fixed content-free
+    refusal to project: the explicit insufficient-evidence outcome
+    stays a distinct success for its existing owner and is never
+    projected as a failure, the route success envelope releases no
+    wire value, and a foreign, ambiguous or unbounded value
+    releases nothing.
+    """
+    if not _admit_request_id(request_id):
+        return RefusalToProject(KIND_REFUSED, REASON_REQUEST_ID)
+    if type(outcome) is pra.OnlineRouteRefused:
+        return _project_route(outcome, request_id)
+    if type(outcome) is psr.SourceSpanRefused:
+        # The exact source span refusal: the one private-resource
+        # unavailable 404 outcome, never a source identity; the
+        # nominal fields are re-admitted before the comparison.
+        if (type(outcome.kind) is str and type(outcome.reason) is str
+                and (outcome.kind, outcome.reason) == (
+                    psr.KIND_REFUSED, psr.REASON_REFUSED)):
+            return RouteRefusalWire(
+                404, "source-unavailable", "resource unavailable",
+                request_id, None)
+        return RefusalToProject(KIND_REFUSED, REASON_UNKNOWN)
+    if type(outcome) is pegen.EvidenceProviderFailure:
+        # The established typed provider failure maps only from its
+        # existing bounded outcome.
+        if (type(outcome.reason) is str
+                and outcome.reason in pegen.PROVIDER_REASONS):
+            return RouteRefusalWire(
+                502, "provider-failure", "downstream service unavailable",
+                request_id, None)
+        return RefusalToProject(KIND_REFUSED, REASON_UNKNOWN)
+    if type(outcome) is pegen.EvidenceInsufficient:
+        # The explicit insufficient-evidence outcome stays a
+        # distinct success for its existing owner; a reason outside
+        # the owner's fixed default is not its fixed value.
+        if (type(outcome.reason) is str
+                and outcome.reason == pegen.EvidenceInsufficient().reason):
+            return RefusalToProject(KIND_REFUSED, REASON_SUCCESS)
+        return RefusalToProject(KIND_REFUSED, REASON_UNKNOWN)
+    if type(outcome) is pra.OnlineRouteAdmission:
+        # The route success envelope releases no wire value.
+        return RefusalToProject(KIND_REFUSED, REASON_SUCCESS)
+    return RefusalToProject(KIND_REFUSED, REASON_UNKNOWN)

@@ -30,6 +30,20 @@ released original outcome of the reviewed ranked-original projection:
   refusal or insufficiency carry explicit safe typed outcomes before
   any public value is emitted; the absence of a modality row stays
   an explicit absence, distinguishable from a measured zero.
+- the staged outward 16.2 JSON over the validated projection keeps
+  the explicit finite outward field set: the retrieval mode and the
+  degradation contract at the top level, the observed worker values
+  in milliseconds under the separate names in the bounded timings_ms
+  object, the strict UTF-8 excerpt text with the exact code points
+  and the real multibyte sequences on the wire, the ordered hits and
+  anchored spans, every present score including a genuine zero and
+  the absent scores as null, the distinct empty and the authorized
+  RRF-only stage meanings, and the precise byte-ceiling behavior; a
+  bounded malformed DTO, an unsupported stage, invalid UTF-8, a
+  detached source field, a non-finite score, a non-finite derived
+  timing or an oversized nominal input or nested collection receives
+  one fixed content-free refusal before any response bytes are
+  released, bounded before any exhaustive check or conversion.
 
 The fixture reuses the existing locked synthetic setup directly: the
 real retained rerank query over the real private socket FAKE worker
@@ -43,6 +57,7 @@ installed-service qualification is established.  Bounded pytest in
 owned scratch: wall 120s, CPU 60s, address space 1 GiB, one thread.
 Baseline NOT_RUN. DHA NONE.
 """
+import json
 import sys
 import time
 from dataclasses import fields, replace
@@ -70,6 +85,9 @@ from slaif_raggedized_helper import (  # noqa: E402
 )
 from slaif_raggedized_helper import (  # noqa: E402
     private_online_search_result as sor,
+)
+from slaif_raggedized_helper import (  # noqa: E402
+    private_online_search_wire as swire,
 )
 from slaif_raggedized_helper import (  # noqa: E402
     private_ranked_originals as projo,
@@ -568,3 +586,519 @@ def test_no_hit_shape_and_explicit_safe_outcomes(retained, tmp_path):  # noqa: B
             == sor.REASON_RELEASED)
         assert owner.check() == held
         assert not reached
+
+
+def _wire_response(mode=sor.MODE_RERANKED, degraded=False, reason=None,
+                   queue=0.5, compute=0.125, hits=()):
+    """One validated-projection-shaped DTO for the wire witness,
+    over the fixed successful status and the exact fixed stage
+    contract of its label."""
+    return sor.SearchResponse(
+        sor.KIND_RESPONSE, "req-1", "snapshot-1", sor.STATUS_SUCCESS,
+        mode, degraded, reason, queue, compute, hits)
+
+
+def _wire_hit(excerpt=None, dense=0.25, lexical=None,
+              fused=1.0 / 61, rerank=0.5):
+    """One anchored public hit DTO with the strict UTF-8 excerpt
+    bytes and one ordered source span."""
+    if excerpt is None:
+        excerpt = "podaljšanje".encode("utf-8")
+    return sor.SearchHit(
+        "sha256:" + "a" * 64, "doc-1", "rev-1", "Title", excerpt,
+        (sor.SearchSourceSpan("block-1", 0, len(excerpt), "urn:a#1"),),
+        dense, lexical, fused, rerank)
+
+
+def test_executed_stage_wire_stages_the_16_2_public_json(
+        short_retained, tmp_path):  # noqa: B950, F811
+    with _transport(short_retained, tmp_path) as (
+            d, root, encoder, identity, final1, first, owner, held,
+            reached, collaborator, transport, client, composition):
+        provider = projection_test._provider(
+            [projection_test._authority()])
+        result = q.search_retained_rerank_data(
+            d["store"], d["derived"], str(root), owner, encoder, DOC,
+            provider, dense_k=1, lexical_k=1, deadline_ms=DEADLINE_MS,
+            pair_cap=2, composition=composition)
+        stage = result.stage
+        assert type(stage) is ordering.OrderedRerankResult
+        held_rows = projection_test._held_by_ordinal(held)
+        auth_c = _excerpt_authority(held_rows[1])
+        auth_a = _excerpt_authority(held_rows[0])
+        key_c = (auth_c.document_id, auth_c.revision_id,
+                 auth_c.scope_sha256)
+        key_a = (auth_a.document_id, auth_a.revision_id,
+                 auth_a.scope_sha256)
+        ep = _excerpt_provider({key_c: auth_c, key_a: auth_a})
+        projected = projo.project_ranked_originals(
+            result, d["store"], d["derived"], str(root), owner, ep,
+            count=2, end=time.monotonic() + END_LEASE)
+        assert type(projected) is projo.RankedOriginalGroup
+        response = sor.project_search_response("req-1", result, projected)
+        assert type(response) is sor.SearchResponse
+        staged = swire.stage_search_response_wire(response, 1048576)
+        assert type(staged) is swire.SearchWireStaged
+        assert staged.kind == swire.KIND_STAGED
+        assert type(staged.payload) is bytes and len(staged.payload) > 0
+        document = json.loads(staged.payload.decode("utf-8"))
+        # The explicit finite outward field set in its fixed order.
+        assert list(document) == [
+            "request_id", "snapshot_id", "status", "retrieval_mode",
+            "degraded", "degradation_reason", "timings_ms", "hits"]
+        assert list(document["timings_ms"]) == [
+            "rerank_queue_ms", "rerank_compute_ms"]
+        for wire_hit in document["hits"]:
+            assert set(wire_hit) == {
+                "chunk_id", "document_id", "document_revision", "title",
+                "excerpt", "source_spans", "dense_score",
+                "lexical_score", "fused_score", "rerank_score"}
+            for span in wire_hit["source_spans"]:
+                assert set(span) == {"block_id", "start", "end", "anchor"}
+        assert (document["request_id"], document["snapshot_id"],
+                document["status"]) == ("req-1", final1,
+                                        sor.STATUS_SUCCESS)
+        # The fixed stage contract over the executed stage: the mode
+        # and the degradation contract at the top level, and the
+        # actual observed worker values in milliseconds under the
+        # separate names.
+        assert (document["retrieval_mode"], document["degraded"],
+                document["degradation_reason"]) == (
+            sor.MODE_RERANKED, False, None)
+        assert document["timings_ms"]["rerank_queue_ms"] == (
+            stage.queue_seconds * 1000.0)
+        assert document["timings_ms"]["rerank_compute_ms"] == (
+            stage.compute_seconds * 1000.0)
+        # The ordered hits with the strict UTF-8 excerpt text, the
+        # ordered anchored spans and the exact measured scores.
+        assert len(document["hits"]) == 2
+        dense_rows = _rows_by_identity(result, "dense")
+        lexical_rows = _rows_by_identity(result, "lexical")
+        for index, (hit, group, pub, wire_hit) in enumerate(
+                zip(projected.hits, projected.groups, response.hits,
+                    document["hits"])):
+            assert (wire_hit["chunk_id"], wire_hit["document_id"],
+                    wire_hit["document_revision"], wire_hit["title"]) == (
+                pub.chunk_id, pub.document_id, pub.document_revision,
+                pub.title)
+            assert wire_hit["excerpt"] == pub.excerpt.decode("utf-8")
+            assert wire_hit["source_spans"] == [
+                {"block_id": span.block_id, "start": span.start,
+                 "end": span.end, "anchor": span.anchor}
+                for span in pub.source_spans]
+            assert wire_hit["fused_score"] == hit.score == 1.0 / 61
+            dense_row = dense_rows.get(_identity(hit))
+            lexical_row = lexical_rows.get(_identity(hit))
+            assert wire_hit["dense_score"] == (
+                dense_row.score if dense_row is not None else None)
+            assert wire_hit["lexical_score"] == (
+                lexical_row.score if lexical_row is not None else None)
+            # The explicit absence is null, never zero, and a
+            # measured value is never absent.
+            if dense_row is None:
+                assert wire_hit["dense_score"] is None
+            else:
+                assert wire_hit["dense_score"] > 0.0
+            assert (dense_row is None) != (lexical_row is None)
+            assert wire_hit["rerank_score"] == (
+                0.5 if index == 0 else 0.25)
+        assert owner.check() == held
+        assert not reached
+
+
+def test_wire_stages_strict_utf8_codepoints_spans_and_scores():
+    excerpt = ("podaljšam rezervacijo za različico 2 - "
+               "世界語で回答 - 𐍈").encode("utf-8")
+    staged = swire.stage_search_response_wire(
+            _wire_response(hits=(_wire_hit(excerpt=excerpt, dense=0.0),)),
+            65536)
+    assert type(staged) is swire.SearchWireStaged
+    document = json.loads(staged.payload.decode("utf-8"))
+    wire_hit = document["hits"][0]
+    # The strict UTF-8 text with the exact code points: real
+    # multibyte sequences on the wire, never ASCII escapes.
+    assert wire_hit["excerpt"] == excerpt.decode("utf-8")
+    assert "podaljšam".encode("utf-8") in staged.payload
+    assert "世界語".encode("utf-8") in staged.payload
+    assert "𐍈".encode("utf-8") in staged.payload
+    assert b"\\u" not in staged.payload
+    # The ordered anchored span values.
+    assert wire_hit["source_spans"] == [
+        {"block_id": "block-1", "start": 0,
+         "end": len(excerpt), "anchor": "urn:a#1"}]
+    # A genuine zero is preserved as the measured value; the absent
+    # score is the explicit null.
+    assert wire_hit["dense_score"] == 0.0
+    assert wire_hit["dense_score"] is not None
+    assert wire_hit["lexical_score"] is None
+    assert wire_hit["fused_score"] == 1.0 / 61
+    assert wire_hit["rerank_score"] == 0.5
+    # The executed stage mode at the top level, and the observed
+    # worker values in milliseconds under the separate names.
+    assert document["retrieval_mode"] == sor.MODE_RERANKED
+    assert (document["timings_ms"]["rerank_queue_ms"],
+            document["timings_ms"]["rerank_compute_ms"]) == (500.0, 125.0)
+
+
+def test_wire_authorized_rrf_only_json(retained, tmp_path):  # noqa: B950, F811
+    policy = config.DegradationPolicy(
+        enabled=True, allow=[config.DegradationStep(name="rrf-only")])
+    with _transport(retained, tmp_path, policy=policy,
+                    collaborator_flags={"worker_crash": True}) as (
+        d, root, encoder, identity, final1, first, owner, held,
+        reached, collaborator, transport, client, composition):
+        provider = projection_test._provider(
+            [projection_test._authority()])
+        result = q.search_retained_rerank_data(
+            d["store"], d["derived"], str(root), owner, encoder, DOC,
+            provider, dense_k=1, lexical_k=1, deadline_ms=DEADLINE_MS,
+            pair_cap=2, composition=composition)
+        stage = result.stage
+        assert (stage.kind, stage.reason) == (
+            ordering.KIND_RRF_ONLY, "reranker unavailable")
+        kernel_hits = result.query.hybrid.fusion.hits
+        held_rows = projection_test._held_by_ordinal(held)
+        auth_a = _excerpt_authority(held_rows[0])
+        key_a = (auth_a.document_id, auth_a.revision_id,
+                 auth_a.scope_sha256)
+        ep = _excerpt_provider({key_a: auth_a})
+        projected = projo.project_ranked_originals(
+            result, d["store"], d["derived"], str(root), owner, ep,
+            count=1, end=time.monotonic() + END_LEASE)
+        assert type(projected) is projo.RankedOriginalGroup
+        response = sor.project_search_response("req-1", result, projected)
+        assert type(response) is sor.SearchResponse
+        staged = swire.stage_search_response_wire(response, 1048576)
+        assert type(staged) is swire.SearchWireStaged
+        document = json.loads(staged.payload.decode("utf-8"))
+        # The fixed labeled degraded mode with the authorized fixed
+        # reason and no rerank score or worker observations, at the
+        # top level.
+        assert (document["retrieval_mode"], document["degraded"],
+                document["degradation_reason"]) == (
+            sor.MODE_RRF_ONLY, True, "reranker unavailable")
+        assert document["timings_ms"]["rerank_queue_ms"] is None
+        assert document["timings_ms"]["rerank_compute_ms"] is None
+        assert (document["request_id"], document["snapshot_id"],
+                document["status"]) == ("req-1", final1,
+                                        sor.STATUS_SUCCESS)
+        assert len(document["hits"]) == 1
+        wire_hit = document["hits"][0]
+        group = projected.groups[0]
+        assert wire_hit["excerpt"] == b"".join(
+            e.excerpt_bytes for e in group).decode("utf-8")
+        assert wire_hit["source_spans"] == [
+            {"block_id": e.block_id, "start": e.start, "end": e.end,
+             "anchor": e.anchor}
+            for e in group]
+        assert wire_hit["rerank_score"] is None
+        assert wire_hit["fused_score"] == 1.0 / 61
+        hit = kernel_hits[0]
+        dense_row = _rows_by_identity(result, "dense").get(_identity(hit))
+        lexical_row = _rows_by_identity(result, "lexical").get(
+            _identity(hit))
+        assert wire_hit["dense_score"] == (
+            dense_row.score if dense_row is not None else None)
+        assert wire_hit["lexical_score"] == (
+            lexical_row.score if lexical_row is not None else None)
+        assert owner.check() == held
+        assert not reached
+
+
+def test_wire_empty_response_json(retained, tmp_path):  # noqa: B950, F811
+    with _transport(retained, tmp_path) as (
+            d, root, encoder, identity, final1, first, owner, held,
+            reached, collaborator, transport, client, composition):
+        # The current authorization restricts every row of the held
+        # snapshot: the distinct empty successful interaction.
+        restrictions = p.Restrictions(schema_version=1, corpora=(),
+                                      versions=())
+        empty_provider = projection_test._provider(
+            [projection_test._authority(restrictions=restrictions)])
+        empty_result = q.search_retained_rerank_data(
+            d["store"], d["derived"], str(root), owner, encoder, DOC,
+            empty_provider, dense_k=1, lexical_k=1,
+            deadline_ms=DEADLINE_MS, pair_cap=2, composition=composition)
+        assert empty_result.stage is None
+        eep = _excerpt_provider({})
+        eprojected = projo.project_ranked_originals(
+            empty_result, d["store"], d["derived"], str(root), owner, eep,
+            count=1, end=time.monotonic() + END_LEASE)
+        assert type(eprojected) is projo.RankedOriginalEmpty
+        empty_response = sor.project_search_response(
+            "req-1", empty_result, eprojected)
+        assert type(empty_response) is sor.SearchResponse
+        staged = swire.stage_search_response_wire(empty_response, 1048576)
+        assert type(staged) is swire.SearchWireStaged
+        document = json.loads(staged.payload.decode("utf-8"))
+        # The distinct empty response keeps the successful no-hit
+        # shape with its exact stage meaning.
+        assert document["hits"] == []
+        assert (document["request_id"], document["snapshot_id"],
+                document["status"]) == ("req-1", final1,
+                                        sor.STATUS_SUCCESS)
+        assert (document["retrieval_mode"], document["degraded"],
+                document["degradation_reason"]) == (
+            sor.MODE_EMPTY, False, None)
+        assert document["timings_ms"]["rerank_queue_ms"] is None
+        assert document["timings_ms"]["rerank_compute_ms"] is None
+        assert eep.calls == []
+        assert owner.check() == held
+        assert not reached
+
+
+def test_wire_byte_ceiling_is_exact_and_precise(
+        short_retained, tmp_path):  # noqa: B950, F811
+    with _transport(short_retained, tmp_path) as (
+            d, root, encoder, identity, final1, first, owner, held,
+            reached, collaborator, transport, client, composition):
+        provider = projection_test._provider(
+            [projection_test._authority()])
+        result = q.search_retained_rerank_data(
+            d["store"], d["derived"], str(root), owner, encoder, DOC,
+            provider, dense_k=1, lexical_k=1, deadline_ms=DEADLINE_MS,
+            pair_cap=2, composition=composition)
+        held_rows = projection_test._held_by_ordinal(held)
+        auth_c = _excerpt_authority(held_rows[1])
+        auth_a = _excerpt_authority(held_rows[0])
+        key_c = (auth_c.document_id, auth_c.revision_id,
+                 auth_c.scope_sha256)
+        key_a = (auth_a.document_id, auth_a.revision_id,
+                 auth_a.scope_sha256)
+        ep = _excerpt_provider({key_c: auth_c, key_a: auth_a})
+        projected = projo.project_ranked_originals(
+            result, d["store"], d["derived"], str(root), owner, ep,
+            count=2, end=time.monotonic() + END_LEASE)
+        response = sor.project_search_response("req-1", result, projected)
+        assert type(response) is sor.SearchResponse
+        staged = swire.stage_search_response_wire(response, 1048576)
+        assert type(staged) is swire.SearchWireStaged
+        ceiling = len(staged.payload)
+        # The precise byte-ceiling behavior: the ceiling-sized
+        # document stages and one less byte refuses.
+        exact = swire.stage_search_response_wire(response, ceiling)
+        assert type(exact) is swire.SearchWireStaged
+        assert exact.payload == staged.payload
+        for too_small in (ceiling - 1, 128, 1):
+            out = swire.stage_search_response_wire(response, too_small)
+            assert type(out) is swire.SearchWireRefused
+            assert out.kind == swire.KIND_REFUSED
+            assert out.reason == swire.REASON_CEILING
+        # The trusted positive transport byte ceiling is an int of
+        # at least one; anything else refuses at the ceiling.
+        for bad in (0, -1, True, 1.0, "1024", None):
+            out = swire.stage_search_response_wire(response, bad)
+            assert type(out) is swire.SearchWireRefused
+            assert out.reason == swire.REASON_CEILING
+        assert owner.check() == held
+        assert not reached
+
+
+def test_wire_malformed_dto_refusals_are_fixed_and_safe(monkeypatch):
+    ceiling = 65536
+    base = _wire_response(hits=(_wire_hit(),))
+    assert type(swire.stage_search_response_wire(base, ceiling)) \
+        is swire.SearchWireStaged
+    fixed = {
+        swire.REASON_RESPONSE, swire.REASON_STAGE, swire.REASON_TEXT,
+        swire.REASON_SOURCE, swire.REASON_SCORE, swire.REASON_CEILING}
+
+    def refused(value, limit=ceiling):
+        out = swire.stage_search_response_wire(value, limit)
+        assert type(out) is swire.SearchWireRefused
+        assert out.kind == swire.KIND_REFUSED
+        assert out.reason in fixed
+        return out.reason
+
+    def hit_of(**changes):
+        return replace(base, hits=(replace(base.hits[0], **changes),))
+
+    # The malformed DTO.
+    assert refused(object()) == swire.REASON_RESPONSE
+    assert refused({"hits": ()}) == swire.REASON_RESPONSE
+    assert refused(sor.SearchRefused(sor.KIND_REFUSED, "x")) \
+        == swire.REASON_RESPONSE
+    assert refused(replace(base, kind="X")) == swire.REASON_RESPONSE
+    assert refused(replace(base, request_id="")) == swire.REASON_RESPONSE
+    assert refused(replace(base, request_id="x" * 129)) \
+        == swire.REASON_RESPONSE
+    assert refused(replace(base, request_id=7)) == swire.REASON_RESPONSE
+    assert refused(replace(base, snapshot_id="")) == swire.REASON_RESPONSE
+    assert refused(replace(base, snapshot_id=3)) == swire.REASON_RESPONSE
+    assert refused(replace(base, status="answered")) == swire.REASON_RESPONSE
+    assert refused(replace(base, hits=list(base.hits))) \
+        == swire.REASON_RESPONSE
+    assert refused(replace(base, hits=(object(),))) == swire.REASON_RESPONSE
+    for field in ("chunk_id", "document_id", "document_revision", "title"):
+        assert refused(hit_of(**{field: ""})) == swire.REASON_RESPONSE
+        assert refused(hit_of(**{field: 9})) == swire.REASON_RESPONSE
+    assert refused(hit_of(excerpt="text")) == swire.REASON_RESPONSE
+    assert refused(hit_of(excerpt=b"")) == swire.REASON_RESPONSE
+    # The invalid UTF-8.
+    assert refused(hit_of(excerpt=b"\xff\xfe")) == swire.REASON_TEXT
+    assert refused(replace(base, request_id="a\ud800b")) \
+        == swire.REASON_TEXT
+    assert refused(hit_of(title="t\ud800i")) == swire.REASON_TEXT
+    # The unsupported stage.
+    assert refused(replace(base, retrieval_mode="hybrid")) \
+        == swire.REASON_STAGE
+    assert refused(replace(base, degraded=True)) == swire.REASON_STAGE
+    assert refused(
+        replace(base, degradation_reason="reranker unavailable")
+    ) == swire.REASON_STAGE
+    assert refused(replace(base, rerank_queue_seconds=None)) \
+        == swire.REASON_STAGE
+    assert refused(replace(base, rerank_compute_seconds=-1.0)) \
+        == swire.REASON_STAGE
+    assert refused(replace(base, rerank_queue_seconds=float("nan"))) \
+        == swire.REASON_STAGE
+    assert refused(replace(base, hits=())) == swire.REASON_STAGE
+    rrf = replace(
+        base, retrieval_mode=sor.MODE_RRF_ONLY, degraded=True,
+        degradation_reason="reranker unavailable",
+        rerank_queue_seconds=None, rerank_compute_seconds=None,
+        hits=(replace(base.hits[0], rerank_score=None),))
+    assert type(swire.stage_search_response_wire(rrf, ceiling)) \
+        is swire.SearchWireStaged
+    assert refused(replace(rrf, degraded=False)) == swire.REASON_STAGE
+    assert refused(replace(rrf, degradation_reason=None)) \
+        == swire.REASON_STAGE
+    assert refused(replace(rrf, degradation_reason="other")) \
+        == swire.REASON_STAGE
+    assert refused(replace(rrf, rerank_queue_seconds=0.0)) \
+        == swire.REASON_STAGE
+    assert refused(replace(rrf, hits=())) == swire.REASON_STAGE
+    empty = replace(base, retrieval_mode=sor.MODE_EMPTY, hits=(),
+                    rerank_queue_seconds=None, rerank_compute_seconds=None)
+    assert type(swire.stage_search_response_wire(empty, ceiling)) \
+        is swire.SearchWireStaged
+    assert refused(replace(empty, hits=base.hits)) == swire.REASON_STAGE
+    assert refused(replace(empty, degraded=True)) == swire.REASON_STAGE
+    assert refused(replace(empty, degradation_reason="deadline exceeded")) \
+        == swire.REASON_STAGE
+    # The detached source fields.
+    for bad_span in (
+            sor.SearchSourceSpan("", 0, 5, "urn:a#1"),
+            sor.SearchSourceSpan("block-1", 0, 5, ""),
+            sor.SearchSourceSpan("block-1", 5, 5, "urn:a#1"),
+            sor.SearchSourceSpan("block-1", -1, 5, "urn:a#1"),
+            sor.SearchSourceSpan("block-1", 0, 5.0, "urn:a#1"),
+            sor.SearchSourceSpan("block-1", True, 5, "urn:a#1"),
+            ("block-1", 0, 5, "urn:a#1"),
+    ):
+        assert refused(hit_of(source_spans=(bad_span,))) \
+            == swire.REASON_SOURCE
+    assert refused(hit_of(source_spans=())) == swire.REASON_SOURCE
+    assert refused(hit_of(source_spans=[base.hits[0].source_spans[0]])) \
+        == swire.REASON_SOURCE
+    # The non-finite score.
+    for field, bad in (
+            ("dense_score", float("nan")),
+            ("dense_score", float("inf")),
+            ("lexical_score", "0.5"),
+            ("fused_score", 0.0),
+            ("fused_score", -1.0),
+            ("fused_score", float("nan")),
+            ("rerank_score", None),
+    ):
+        assert refused(hit_of(**{field: bad})) == swire.REASON_SCORE
+    # A bounded oversized nominal input refuses at the ceiling before
+    # any decode or serialization.
+    span = base.hits[0].source_spans[0]
+    huge = sor.SearchHit("chunk-0", "doc-1", "rev-1", "t",
+                         b"x" * 8192, (span,), 0.5, None, 1.0 / 61, 0.25)
+    assert refused(_wire_response(hits=(huge,)), limit=1024) \
+        == swire.REASON_CEILING
+    mid = sor.SearchHit("chunk-0", "doc-1", "rev-1", "t",
+                        b"x" * 1000, (span,), 0.5, None, 1.0 / 61, 0.25)
+    assert refused(_wire_response(hits=(mid,)), limit=1024) \
+        == swire.REASON_CEILING
+    many = tuple(
+        sor.SearchHit("chunk-" + str(i), "doc-1", "rev-1", "t", b"x",
+                      (span,), 0.5, None, 1.0 / 61, 0.25)
+        for i in range(4096))
+    assert refused(_wire_response(hits=many), limit=1024) \
+        == swire.REASON_CEILING
+    # The derived non-finite timing: the seconds observation
+    # converts to a non-finite millisecond product and refuses on
+    # the fixed stage refusal, with no Infinity bytes and no
+    # exception.
+    for field in ("rerank_queue_seconds", "rerank_compute_seconds"):
+        assert refused(replace(base, **{field: 1e308})) \
+            == swire.REASON_STAGE
+    # The oversized nominal offset: the decimal form cannot stay
+    # within the ceiling, refused bounded before any integer-to-
+    # string conversion.
+    for bad_end, limit in ((10 ** 5000, 4096), (10 ** (10 ** 6), 65536)):
+        assert refused(replace(base, hits=(replace(
+            base.hits[0],
+            source_spans=(replace(base.hits[0].source_spans[0],
+                                  end=bad_end),),),)),
+            limit=limit) == swire.REASON_CEILING
+    # The early aggregate guard: the oversized nested span
+    # collection refuses before the exhaustive span check runs.
+    wide = replace(base, hits=(replace(
+        base.hits[0], source_spans=base.hits[0].source_spans * 200),))
+    visited = []
+    original = swire._span_detached
+
+    def spy(*args, **kwargs):
+        visited.append(1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(swire, "_span_detached", spy)
+    assert refused(wide, limit=256) == swire.REASON_CEILING
+    assert len(visited) <= 16
+    # The oversized aggregate excerpts refuse before materializing
+    # or decoding: each excerpt alone stays within the ceiling.
+    aggregate = tuple(
+        replace(base.hits[0], excerpt=b"x" * 300) for _ in range(4))
+    assert refused(_wire_response(hits=aggregate), limit=1024) \
+        == swire.REASON_CEILING
+    # The aggregate lower bound is the first check after the cheap
+    # nominal shape admission: no text field longer than the
+    # ceiling is encoded before the refusal.
+    empty = replace(base, retrieval_mode=sor.MODE_EMPTY, hits=(),
+                    snapshot_id="s" * 2048,
+                    rerank_queue_seconds=None,
+                    rerank_compute_seconds=None)
+    inspected = []
+    original_field = swire._text_field
+
+    def field_spy(value):
+        inspected.append(len(value))
+        return original_field(value)
+
+    monkeypatch.setattr(swire, "_text_field", field_spy)
+    assert refused(empty, limit=512) == swire.REASON_CEILING
+    assert all(checked <= 512 for checked in inspected)
+    # The oversized final span anchor refuses before the document
+    # is materialized.
+    wide_anchor = replace(base, hits=(replace(
+        base.hits[0],
+        source_spans=(replace(base.hits[0].source_spans[0],
+                              anchor="a" * 2048),),),))
+    builds = []
+    original_payload = swire._payload
+
+    def payload_spy(value):
+        builds.append(1)
+        return original_payload(value)
+
+    monkeypatch.setattr(swire, "_payload", payload_spy)
+    assert refused(wide_anchor, limit=512) == swire.REASON_CEILING
+    assert not builds
+    # The fixed count floor rejects the overlarge hit tuple before
+    # the exhaustive type scan.
+    wide_hits = replace(base, hits=base.hits * 250)
+    visited = []
+
+    def checked_type(value):
+        observed = type(value)
+        if observed is sor.SearchHit:
+            visited.append(1)
+        return observed
+
+    monkeypatch.setattr(swire, "type", checked_type, raising=False)
+    assert refused(wide_hits, limit=512) == swire.REASON_CEILING
+    assert len(visited) <= 16
