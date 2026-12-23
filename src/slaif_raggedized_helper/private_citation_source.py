@@ -75,7 +75,13 @@ from . import raw_snapshot_catalog as catalog
 from . import raw_snapshot_pin as pin
 from . import raw_snapshot_selection as selection
 from . import source_evidence as source_excerpt
-from .citation_registry import CitationSpanSelector
+from .citation_registry import (
+    CitationAssociation,
+    CitationSpanSelector,
+    MAX_PROPOSAL,
+)
+from .evidence_citation_pack import EvidenceCitationPack, VerifiedCitation
+from .private_evidence_generation import EvidenceAnswer
 from .private_policy_capture import PolicyCaptureReader
 from .private_policy_request import _MAX_DEADLINE_MS
 from .private_source_read import _authorize_source_read_fixed_end
@@ -178,6 +184,139 @@ def open_cited_original_source(originals, derived, store_root, owner, reader,
         # changing the fixed content-free error or the identity
         # propagation of a non-Exception BaseException.
         supplied = None
+
+
+def open_answer_citation_source(answer, pack, request_id, citation_id,
+                                originals, derived, store_root, owner, reader,
+                                supplied, *, end):
+    """Reopen the one exact cited original span actually released in
+    the server-owned answer, through the exact trusted approved pack.
+
+    ``answer`` is the released ``EvidenceAnswer`` (the bounded answer
+    text with its registry-owned verified citations), ``pack`` the
+    exact trusted approved ``EvidenceCitationPack``, ``request_id``
+    the established trusted request identity the answer was released
+    under, and ``citation_id`` the one requested short ID; the
+    remaining positional arguments and the one owner-established
+    absolute ``time.monotonic()`` float ``end`` are the exact private
+    opener's.  The entry resolves the requested short ID first,
+    before any source or current-policy entry, without the stores,
+    the supplied bytes or the end: the released answer's exact
+    bounded citation tuple is admitted under the existing registry
+    proposal bound, the pack is validated against the established
+    request identity through its existing request and pack identity
+    validation, and the resolved association and its original
+    evidence record must belong to the server-owned answer result -
+    the answer's own released verified citation must carry the
+    actual typed registry association equal to the resolved one, the
+    same stored selector object, and the same original evidence
+    object - so a pack bound to a different request, a citation built
+    from a different pack, an association detached from its evidence
+    record, an ID the released answer does not carry, or a released
+    citation list that is not the exact bounded tuple refuses here.
+    The answer and the pack supply no read authority: the existing
+    private opener then owns the source input checks, the distinct
+    fresh ``("sources:read",)`` authorization, the retained row
+    binding, the held pin revalidation and the same caller-supplied
+    absolute end, for the validated selector and that exact approved
+    excerpt's retained chunk and representation identifiers.  There
+    is no source path parsing, public route or client-supplied
+    selector, policy or row identity, and no new transport or
+    archive reader.  Every ordinary failure is one fixed
+    content-free :class:`CitationSourceError`; a non-Exception
+    interruption object propagates by identity.
+    """
+    try:
+        error = None
+        result = None
+        try:
+            selector, chunk_id, representation_id = (
+                _resolve_answer_citation_source(
+                    answer, pack, request_id, citation_id
+                )
+            )
+            result = open_cited_original_source(
+                originals, derived, store_root, owner, reader, supplied,
+                selector, end=end,
+                chunk_id=chunk_id,
+                representation_id=representation_id,
+            )
+        except Exception:
+            error = CitationSourceError("answer citation source refused")
+        # Raised after the handler exits: no caught cause or context is
+        # retained; a non-Exception BaseException already propagated by
+        # identity through the outer span.
+        if error is not None:
+            raise error
+        return result
+    finally:
+        # The raw supplied wire bytes are cleared from this entry's own
+        # retained frame on success and on every failure, without
+        # changing the fixed content-free error or the identity
+        # propagation of a non-Exception BaseException.
+        supplied = None
+
+
+def _resolve_answer_citation_source(answer, pack, request_id, citation_id):
+    # The answer citation source entry resolves the one requested
+    # short citation ID and nothing else: the admitted typed result
+    # objects, the established trusted request identity, the existing
+    # request and pack identity validation and the server-owned
+    # answer membership.  It carries no stores, no supplied bytes and
+    # no end: the existing opener owns the source input checks, the
+    # fresh source-read authorization and the one absolute end, and
+    # this frame can never retain raw supplied bytes on
+    # interruption.
+    if type(answer) is not EvidenceAnswer:
+        raise ValueError
+    if type(pack) is not EvidenceCitationPack:
+        raise ValueError
+    if type(request_id) is not str:
+        raise ValueError
+    if type(citation_id) is not str:
+        raise ValueError
+    # The exact bounded citation tuple of the released answer, under
+    # the existing registry proposal bound, admitted before any
+    # inspection of its entries.
+    if type(answer.citations) is not tuple:
+        raise ValueError
+    if len(answer.citations) > MAX_PROPOSAL:
+        raise ValueError
+    # The established trusted request identity validates the exact
+    # trusted approved pack's binding and resolves the one requested
+    # short citation ID through the existing request and pack
+    # identity validation: a pack bound to a different request, or an
+    # unknown or unallocated ID, refuses before any source or
+    # current-policy entry.
+    verified = pack.validate_returned(
+        request_id, pack.pack_id, (citation_id,)
+    )[0]
+    # The exact association and its original evidence record must
+    # belong to the server-owned answer result: the answer's own
+    # released verified citation must carry the actual typed
+    # registry association equal to the resolved one - the same
+    # stored selector object, which the registry preserves through
+    # each fresh association - and bind the same original evidence
+    # object; a citation from a different pack, or a detached
+    # association, carries a different selector object, evidence
+    # object or association and refuses here.
+    if not any(
+        type(entry) is VerifiedCitation
+        and type(entry.association) is CitationAssociation
+        and entry.association == verified.association
+        and entry.association.selector is verified.association.selector
+        and entry.evidence is verified.evidence
+        for entry in answer.citations
+    ):
+        raise ValueError
+    # The validated selector and that exact approved excerpt's
+    # retained chunk and representation identifiers, for the existing
+    # opener's own source input checks and fresh authorization.
+    return (
+        verified.association.selector,
+        verified.evidence.chunk_id,
+        verified.evidence.representation_id,
+    )
 
 
 def _open_cited_original_source(originals, derived, store_root, owner, reader,

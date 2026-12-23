@@ -113,7 +113,19 @@ admission conditions. The reviewed seams deliberately leave token
 accounting and short-ID allocation to the later composed owner (donor
 report `oap/parallel/reports/PAR-013-SUPPORT-SOURCE-SPANS-A.json`); the
 request-local `EvidencePack` of architecture 15.1 is where token counts
-and the finite citation registry live. The seams
+and the finite citation registry live. That composed owner is now the
+private normal retained answer entry, where the normal pack owner
+(`project_normal_evidence_pack` in
+`src/slaif_raggedized_helper/private_evidence_pack.py`) applies the
+coherent source-evidence budget and allocates the request-local citation
+IDs and the guarded gateway consumer (`generate_evidence_answer` in
+`src/slaif_raggedized_helper/private_evidence_generation.py`) applies the
+separate full rendered admission, assembled by
+`compose_normal_evidence_answer` in
+`src/slaif_raggedized_helper/private_evidence_answer.py`. The donor
+seams retain their limited per-seam coverage, and the assembled
+end-to-end software witness is
+`tests/integration/test_private_evidence_answer.py`. The seams
 grant no query authority: gateway admission is full-rendered admission
 under the configured server limits, not a property of the released
 evidence bytes.
@@ -128,7 +140,12 @@ ensures the cited evidence was actually in the pack, and the final
 response contains the server-owned source references (architecture 15.2
 and the citation shape of architecture 16.3). The IDs are
 request-local: they grant no cross-request or cross-principal authority,
-and their allocation is downstream of the reviewed seams.
+and their allocation is downstream of the reviewed seams: the composed
+normal retained answer owner allocates them at the pack step
+(`project_normal_evidence_pack`) and the guarded gateway consumer
+validates the returned IDs against the server-owned registry
+(`generate_evidence_answer`), as proved by
+`tests/integration/test_private_evidence_answer.py`.
 
 ## Reopening: current source authorization and retained immutable revision identity
 
@@ -149,14 +166,23 @@ checks at the seams as related evidence: the indexed excerpt and support
 fixtures refuse a current revision mismatch for an existing selection
 (`test_excerpt_release_refusals`, `test_support_refusals`; the donor
 reports cited in Provenance), which shows the identity checks on an
-already selected retained row; they do not prove the normal citation
-reopen entry or a withdrawn retained revision with identical
-replacement content. That scenario remains the required architecture
-behavior: missing or withdrawn evidence produces an explicit
-unavailable/denied result, not a link to a newer document with
-different content (architecture 15.2, and the non-disclosing 404 policy
-of architecture 16.4), and the direct proof of the citation reopen entry
-and the withdrawn-revision scenario is pending in this donor base.
+already selected retained row; the donor seams alone do not prove the
+composed normal citation reopen entry or a withdrawn retained revision
+with identical replacement content. That composed proof is now provided:
+the private reopen entry `open_answer_citation_source` in
+`src/slaif_raggedized_helper/private_citation_source.py` resolves the
+same server-owned registry association for the exact authorized
+request/pack and short ID and passes the associated approved excerpt's
+exact retained chunk and representation IDs to the existing
+cited-original opener under its own fresh source-read authorization and
+fixed end, and the joined witness
+`tests/integration/test_private_evidence_answer.py` proves the exact-row
+reopen and the same-content replacement refusal, where a different
+revision that shares the verified blob is refused. The withdrawn-revision
+scenario remains the required architecture behavior: missing or withdrawn
+evidence produces an explicit unavailable/denied result, not a link to a
+newer document with different content (architecture 15.2, and the
+non-disclosing 404 policy of architecture 16.4).
 
 ## Insufficient evidence and unsupported or contradictory versions
 
