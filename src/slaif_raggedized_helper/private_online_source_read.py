@@ -113,12 +113,48 @@ generation and the approved stores and loader declarations, and no
 resource ownership is transferred outward: the actual held pin is
 closed exactly once on every exit through the owner's context-
 managed close before the staged result is released, the final
-usable publication cut then observing the one original end one last
-time after the actual close and the same source-only authorization
+usable publication cut then observing the one original end
+after the actual close, the same source-only authorization
 again at the owner's release boundary using only the remaining
-original end, and a selected source that cannot be opened releases
-one existing private fixed result, with a non-Exception
-interruption object propagating by identity.
+original end, and the same one original end one last time
+immediately before the staged span is released, and a selected
+source that cannot be opened releases one existing private fixed
+result, with a non-Exception interruption object propagating by
+identity.
+
+The private borrowed historical original opener
+(``read_historical_source_span_held``) composes the same exact
+registered span over the nominal active source-only owner and its
+own captured original source-span admission: the admission's
+registered selector and row identifiers and its actual fresh
+source-only authorization under its own one original absolute end
+are the only row and authority inputs, and the owner's exact
+original admission is re-bound by identity before any protected
+operation, with the nominal source-only held value - the nominal
+None pointer, so no selected pointer attestation runs for the
+historical target - and the exact verified stores and configured
+root checked before any work.  The verified historical catalog
+comes from the same borrowed capture: the fixed historical
+catalog entry owns its existing guarded borrow and reopens the
+exact registered catalog under the original end, and the
+original opener reborrows the same owner after catalog
+materialization, confirming the same active held value, the
+original admission and the bound authorization under that guard
+before any original work and refusing a close or replacement
+between borrows; the guard is kept across the original read and
+the final source checks, the same bound context - including the
+authorization's own stored original end - is reconfirmed after
+each genuine observation, the complete span is staged before the
+final current authorization observation and the same bound
+context is verified before and after it, and the existing original
+evidence and catalogue validation bind the requested span to the
+same immutable snapshot, the exact registered catalog, the
+approved row, the extraction, the anchor and the literal original
+bytes, with the borrowed owner staying active and released by its
+caller.  Every ordinary failure is one fixed content-free
+:class:`SourceSpanRefused` with no source bytes released on any
+failure, and a non-Exception interruption object propagates by
+identity.
 All synthetic and offline: no
 representative measurement, deployed service, GPU, precision or
 installed-service qualification is established.
@@ -629,9 +665,13 @@ def read_source_span_owner(address_owner, revision_id, span_id, originals,
     the staged result is released, a non-Exception interruption
     propagating by identity even when that close also faults
     ordinarily; the final usable publication cut then runs after
-    the actual close, the one original end observed one last time
-    and the same source-only authorization observed again at the
-    owner's release boundary using only the remaining original end.
+    the actual close, the one original end observed, the same
+    source-only authorization observed again at the owner's release
+    boundary using only the remaining original end, the same bound
+    authorization's own stored original end rechecked under the
+    original strict clock immediately before and immediately after
+    that observation, and the same one original end observed one
+    last time immediately before the staged span is released.
     Every ordinary failure - including a selected source that cannot
     be opened - is one fixed content-free
     :class:`SourceSpanRefused` with no source bytes released on any
@@ -714,11 +754,32 @@ def _read_source_span_owner(address_owner, revision_id, span_id, originals,
         # publication cut then runs after the actual close: the one
         # original end observed one last time, and the same
         # source-only authorization observed again at the owner's
-        # release boundary, using only the remaining original end.
-        if not time.monotonic() < end:
+        # release boundary, using only the remaining original end,
+        # with the same bound authorization's own stored original
+        # end rechecked under the original strict clock immediately
+        # before and immediately after that observation.
+        authorization = admission.authorization
+        if (
+            authorization._end != end
+            or not time.monotonic() < end
+        ):
             raise ValueError
-        if not admission.authorization.recheck(
+        if not authorization.recheck(
                 deadline_ms=pcs._remaining_ms(end)):
+            raise ValueError
+        # The bound authorization still carries its own stored
+        # original end immediately after the genuine terminal
+        # observation, and the same one original absolute end is
+        # observed one last time after the actual pin close,
+        # immediately before the staged span is released: a changed
+        # stored end at terminal completion refuses the staged span,
+        # and a late completion in that gap releases no usable
+        # bytes.
+        if (
+            authorization is not admission.authorization
+            or authorization._end != end
+            or not time.monotonic() < end
+        ):
             raise ValueError
         return span
     finally:
@@ -727,3 +788,173 @@ def _read_source_span_owner(address_owner, revision_id, span_id, originals,
         # including the preserved non-Exception interruption path,
         # where this frame can survive in the traceback.
         supplied = None
+
+
+def read_historical_source_span_held(admission, originals, derived,
+                                     store_root, owner):
+    """Read one exact registered source span from the already
+    established pre-acquisition admission, over the nominal active
+    source-only owner.
+
+    ``admission`` is the exact factory-owned ``SourceSpanAdmission``
+    of ``admit_source_span``, ``originals`` and ``derived`` the
+    exact verified stores, ``store_root`` the configured root and
+    ``owner`` the caller's nominal active source-only owner over
+    them, which captured that same admission at its own
+    acquisition.  The admission's registered selector and row
+    identifiers and its actual fresh source-only authorization under
+    its own one original absolute end are the only row and authority
+    inputs: the owner's exact original admission is re-bound by
+    identity, the nominal source-only held value carries the nominal
+    None pointer so no selected pointer attestation runs for the
+    historical target, and the admission's exact authorization
+    identity - the factory-owned type, the exact sources:read-only
+    operations, the creator process, the not-latched owner state and
+    the original finite end with at most 30 seconds remaining - is
+    revalidated against the exact verified stores, configured root
+    and active source-only owner before any protected operation.
+    The verified historical catalog comes from the same borrowed
+    capture: the fixed historical catalog entry owns its existing
+    guarded borrow and reopens the exact registered catalog under
+    the original end, the original opener reborrows the same owner
+    after catalog materialization, confirms the same active held
+    value, the original admission and the bound authorization under
+    that guard before any original work and refuses a close or
+    replacement between borrows, and keeps the guard across the
+    original read and the final source checks; the same bound
+    context - including the authorization's own stored original
+    end - is reconfirmed after each genuine observation, the
+    complete span is staged before the final current authorization
+    observation and the same bound context is verified before and
+    after it, and the existing original evidence and catalogue
+    validation bind the requested span to the same immutable
+    snapshot, the exact registered catalog, the approved row, the
+    extraction, the anchor and the literal original bytes.  The
+    released span keeps the
+    verified literal excerpt bytes and the full canonical span
+    metadata over the actual historical snapshot, and the borrowed
+    owner stays active, released by its caller.  Every ordinary
+    failure is one fixed content-free
+    :class:`SourceSpanRefused` with no source bytes released on any
+    failure; a non-Exception interruption object propagates by
+    identity.
+    """
+    try:
+        return _read_historical_source_span_held(
+            admission, originals, derived, store_root, owner
+        )
+    except Exception:
+        # One fixed content-free refusal of the whole historical
+        # held read: no caught cause or context is retained, and no
+        # source bytes, partial result or diagnostic content are
+        # released; a non-Exception BaseException already propagated
+        # by identity through the outer span.
+        return _refused()
+
+
+def _read_historical_source_span_held(admission, originals, derived,
+                                      store_root, owner):
+    # The already established factory-owned source span admission:
+    # its exact registered selector and row identifiers are its own,
+    # and the one actual fresh source-only policy admission is the
+    # only authority input - no caller supplies a replacement
+    # selector, catalog, chunk, policy record or raw supplied bytes.
+    if type(admission) is not SourceSpanAdmission:
+        raise ValueError
+    authorization = admission.authorization
+    if type(authorization) is not prs.SourceReadAuthorization:
+        raise ValueError
+    # The one actual fresh source-only policy admission: the exact
+    # sources:read-only operations, owned by this process, not
+    # latched invalid, with its one original absolute finite end
+    # within the existing whole-request ceiling.
+    if authorization.operations != prs._SOURCE_READ_OPERATIONS:
+        raise ValueError
+    if os.getpid() != authorization._owner_pid:
+        raise ValueError
+    if authorization._invalid is not False:
+        raise ValueError
+    end = authorization._end
+    if type(end) is not float or not math.isfinite(end):
+        raise ValueError
+    if not 0.0 < end - time.monotonic() <= 30.0:
+        raise ValueError
+    # The admission's exact registered selector, bound to its own
+    # registered snapshot and to the authorization's own precise
+    # document, revision and canonical policy scope by the fixed
+    # source scope serialization.
+    selector = admission.selector
+    if type(selector) is not cr.CitationSpanSelector:
+        raise ValueError
+    # The exact selector scope, serialized once by the fixed source
+    # scope serialization and bound to the authorization's own bound
+    # scope bytes.
+    scope_bytes = pcs._scope_bytes(selector.scope)
+    if scope_bytes != authorization.scope_bytes:
+        raise ValueError
+    if selector.snapshot_id != admission.snapshot_id:
+        raise ValueError
+    if (
+        authorization.document_id != selector.document_id
+        or authorization.revision_id != selector.revision_id
+    ):
+        raise ValueError
+    # The admission's complete registered retained context: the
+    # canonical retained catalog identity and the registration's
+    # verified chunk and representation identifiers.
+    if (
+        type(admission.catalog_id) is not str
+        or re.fullmatch(r"sha256:[0-9a-f]{64}", admission.catalog_id) is None
+    ):
+        raise ValueError
+    if (
+        type(admission.chunk_id) is not str
+        or re.fullmatch(r"sha256:[0-9a-f]{64}", admission.chunk_id) is None
+        or type(admission.representation_id) is not str
+        or re.fullmatch(r"[0-9a-f]{64}", admission.representation_id) is None
+    ):
+        raise ValueError
+    # The exact verified stores, configured root and the nominal
+    # active source-only owner over them.
+    if type(originals) is not OriginalStore:
+        raise ValueError
+    if type(derived) is not derived_store.Store:
+        raise ValueError
+    if type(store_root) is not str:
+        raise ValueError
+    if (
+        type(owner) is not pin.SourceOnlyPinOwner
+        or owner.state != "ACTIVE"
+        or owner.op is None
+        or owner.op.kind != selection._ENRICHED_KIND
+        or owner.op.path != store_root
+        or owner.originals is not originals
+        or owner.derived is not derived
+    ):
+        raise ValueError
+    # The exact original source-span admission is the one the
+    # owner captured at its own acquisition: no detached substitute
+    # for the stored admission association.
+    if owner.source_admission is not admission:
+        raise ValueError
+    # The nominal source-only held value: the nominal None pointer,
+    # the verified retained data, the registered snapshot and the
+    # one original absolute end, so no selected pointer attestation
+    # runs for the historical target.
+    envelope = owner.value
+    if (
+        type(envelope) is not pin.SourceOnlyPinData
+        or envelope.pointer is not None
+        or envelope.snapshot_id != admission.snapshot_id
+        or envelope.end != end
+        or owner.op.end != end
+    ):
+        raise ValueError
+    span = pcs._open_historical_cited_original_source(
+        originals, derived, store_root, owner, envelope, admission
+    )
+    # The same one original absolute end, immediately before the
+    # fully assembled result is released.
+    if not time.monotonic() < end:
+        raise ValueError
+    return span

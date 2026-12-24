@@ -70,6 +70,29 @@ the original excerpt under the same one exact end through the
 unchanged fixed boundary sequence; the fresh direct entry passes no
 held admission and keeps its legacy fixed profile.
 
+The private borrowed historical original opener
+(``_open_historical_cited_original_source``, used by
+``private_online_source_read.read_historical_source_span_held``)
+serves the nominal active source-only owner and its own captured
+original source-span admission: the verified historical catalog
+comes from the same borrowed capture through the fixed historical
+catalog entry, which owns its existing guarded borrow and reopens
+the exact registered catalog under the one original absolute end;
+the original opener reborrows the same owner after catalog
+materialization, confirms the same active held value, the original
+admission and the bound authorization under that guard before any
+original work and refuses a close or replacement between borrows,
+keeps the guard across the original read and the final source
+checks, reconfirms the same bound context - including the
+authorization's own stored original end - after each genuine
+observation, stages the complete span before the final current
+authorization observation and verifies the same bound context
+before and after it, and binds the requested span to the same
+immutable snapshot, the exact registered catalog, the approved row,
+the extraction, the anchor and the literal original bytes through
+the existing original evidence and catalogue validation, with the
+borrowed owner staying active and released by its caller.
+
 The raw supplied wire bytes are used only for the bounded initial
 match and are cleared from this entry's own retained frame on
 success and on every failure; they are not retained in the record,
@@ -102,9 +125,12 @@ from .private_policy_request import _MAX_DEADLINE_MS
 from .private_source_read import _authorize_source_read_fixed_end
 from .provenance_records import (
     MAX_ADMISSION_BYTES,
+    Registry,
+    SourceFragment,
     admit_record,
+    reader_allows,
 )
-from .source_admission import OriginalStore
+from .source_admission import OriginalStore, Revision
 
 
 class CitationSourceError(ValueError):
@@ -562,6 +588,232 @@ def _open_held_cited_original_source(originals, derived, store_root, owner,
         excerpt.source_sha256,
         authorization.authorization_status,
     )
+
+
+def _open_historical_cited_original_source(originals, derived, store_root,
+                                           owner, envelope, admission):
+    # The private borrowed historical original opener over the
+    # nominal active source-only owner and its own captured original
+    # source-span admission: the one original absolute end of the
+    # captured fresh source authority bounds every observation, and
+    # the admitted row and the literal original bytes are the only
+    # released evidence; the borrowed owner stays active, released
+    # by its caller.
+    authorization = admission.authorization
+    selector = admission.selector
+    end = authorization._end
+    if not time.monotonic() < end:
+        raise ValueError
+    scope_bytes = _scope_bytes(selector.scope)
+    scope_sha256 = hashlib.sha256(scope_bytes).hexdigest()
+    if scope_bytes != authorization.scope_bytes:
+        raise ValueError
+    # The verified historical catalog from the same borrowed
+    # capture: the catalog entry owns its existing guarded borrow,
+    # the relative cap only tightens the one original end, and the
+    # reopened exact registered catalog identity is re-bound against
+    # the admission before any original work.
+    source = catalog.load_historical_source_catalog(
+        owner, originals, derived, store_root,
+        deadline_ms=_remaining_ms(end)
+    )
+    if (
+        source.snapshot_id != admission.snapshot_id
+        or source.catalog_id != admission.catalog_id
+    ):
+        raise ValueError
+    # The one bound context under the guard: the same active held
+    # envelope, the captured source-span admission, the same
+    # authorization object and its own stored original end, and the
+    # original strict clock.  A drift of the stored end between
+    # genuine observations refuses at the next cut, which no
+    # elapsed-time check against the saved float could prove.
+    def bound_context():
+        if (
+            owner.state != "ACTIVE"
+            or owner.value is not envelope
+            or owner.source_admission is not admission
+            or authorization is not admission.authorization
+            or authorization._end != end
+            or owner.op is None
+            or owner.op.end != end
+            or envelope.end != end
+            or authorization._invalid is not False
+            or not time.monotonic() < end
+        ):
+            raise ValueError
+
+    # The original opener reborrows the same owner after catalog
+    # materialization: the bound context is confirmed under that
+    # guard before any original work; a close or replacement
+    # between borrows refuses.  The guard is kept across the
+    # original read and the final source checks.
+    owner._enter()
+    try:
+        bound_context()
+        # The bound authorization is reobserved under the guard
+        # before any original work.
+        if not authorization.recheck(deadline_ms=_remaining_ms(end)):
+            raise ValueError
+        # The same bound context after the first real observation:
+        # the authorization still carries its own stored original
+        # end before any verified original read.
+        bound_context()
+        # The approved row of the exact registered catalog, bound
+        # by the registered chunk and representation identifiers,
+        # the selector's revision and the retained scope checksum.
+        ordinal, row, chunk = _bind_retained_row(
+            source, selector, scope_sha256, admission.chunk_id,
+            admission.representation_id
+        )
+        # The exact retained row declaration, extraction and native
+        # span evidence, reusing the existing catalogue validation.
+        declaration = json.loads(row.declaration_bytes)
+        if (
+            type(declaration) is not dict
+            or declaration.get("ordinal") != ordinal
+            or declaration.get("chunk_id") != chunk.chunk_id
+            or declaration.get("revision_id") != selector.revision_id
+            or type(declaration.get("extraction_id")) is not str
+            or re.fullmatch(
+                r"sha256:[0-9a-f]{64}",
+                declaration["extraction_id"]) is None
+            or row.representation_id != admission.representation_id
+            or hashlib.sha256(row.scope_bytes).hexdigest() != scope_sha256
+        ):
+            raise ValueError
+        revisions = tuple(
+            Revision.model_validate_json(x) for x in source.revisions
+        )
+        dependencies = tuple(
+            admit_record("Dependency", x) for x in source.dependencies
+        )
+        blocks = tuple(admit_record("Block", x) for x in source.blocks)
+        registry = Registry(revisions, dependencies, blocks)
+        if (
+            chunk.chunk_id != declaration["chunk_id"]
+            or chunk.revision_id != declaration["revision_id"]
+            or chunk.extraction_id != declaration["extraction_id"]
+            or chunk.extraction_id != selector.extraction_id
+        ):
+            raise ValueError
+        scope = registry.bind_chunk(chunk)
+        if (
+            source_excerpt._json(scope.model_dump(mode="json"))
+            != row.scope_bytes
+            or scope.revision_id != chunk.revision_id
+        ):
+            raise ValueError
+        # The reader allowance and the exact per-document admission
+        # under the bound authorization, before the explicit
+        # verified original read; the existing pair check raises
+        # on any mismatch of the exact admitted pair.
+        if not reader_allows(
+                scope, authorization.grants, authorization.restrictions):
+            raise ValueError
+        source_excerpt._per_document(
+            scope, authorization.document_id, authorization.revision_id,
+            scope_sha256)
+        declared = next(
+            (r for r in revisions if r.revision_id == chunk.revision_id),
+            None)
+        if (
+            declared is None
+            or declared.source.title is None
+            or source_excerpt._json(
+                declared.source.model_dump(mode="json")) != row.source_bytes
+            or scope.document_id != declared.source.logical_id
+            or scope.corpus != declared.source.corpus
+            or scope.version != declared.source.version
+            or scope.labels != declared.source.access_labels
+        ):
+            raise ValueError
+        # The native block of the bound revision carrying the exact
+        # span, and one native source fragment of the bound chunk
+        # containing it.
+        block = next(
+            (b for b in blocks if b.block_id == selector.block_id), None
+        )
+        if (
+            block is None
+            or block.revision_id != chunk.revision_id
+            or block.extraction_id != chunk.extraction_id
+            or block.kind == "visual"
+            or block.origin != "native"
+        ):
+            raise ValueError
+        fragment = next(
+            (
+                f
+                for f in chunk.fragments
+                if type(f) is SourceFragment
+                and f.block_id == block.block_id
+                and f.start <= selector.start < selector.end <= f.end
+            ),
+            None,
+        )
+        if (
+            fragment is None
+            or block.text[fragment.start:fragment.end]
+            != fragment.copied_text
+            or hashlib.sha256(block.text.encode("utf-8")).hexdigest()
+            != block.text_sha256
+        ):
+            raise ValueError
+        # The literal original bytes: the exact native block text
+        # slice, bound to the selector's own retained span evidence
+        # and the approved extraction and anchor.
+        excerpt_bytes = block.text[selector.start:selector.end].encode(
+            "utf-8")
+        if (
+            not excerpt_bytes
+            or hashlib.sha256(excerpt_bytes).hexdigest()
+            != selector.text_sha256
+            or len(block.text) != selector.block_length
+            or block.anchor != selector.anchor
+            or block.block_id != selector.block_id
+        ):
+            raise ValueError
+        if not time.monotonic() < end:
+            raise ValueError
+        # The explicit verified original read of the exact concrete
+        # revision and its blob under the trusted original store.
+        source_excerpt.verify_original_read(originals, declared, end=end)
+        if not time.monotonic() < end:
+            raise ValueError
+        # The complete span is staged before the final current
+        # authorization observation, and the same original end is
+        # verified before and after it.
+        span = CitedOriginalSpan(
+            excerpt_bytes,
+            selector.end - selector.start,
+            selector.document_id,
+            source.snapshot_id,
+            chunk.revision_id,
+            block.block_id,
+            selector.start,
+            selector.end,
+            len(block.text),
+            block.anchor,
+            chunk.extraction_id,
+            selector.text_sha256,
+            scope_sha256,
+            authorization.scope_digest,
+            declared.source.sha256,
+            authorization.authorization_status,
+        )
+        # The same bound context immediately before the actual
+        # terminal observation.
+        bound_context()
+        if not authorization.recheck(deadline_ms=_remaining_ms(end)):
+            raise ValueError
+        # The same bound context immediately after the actual
+        # terminal observation: a changed stored end at terminal
+        # completion refuses the staged span.
+        bound_context()
+        return span
+    finally:
+        owner.guard.release()
 
 
 def _remaining_ms(end):
