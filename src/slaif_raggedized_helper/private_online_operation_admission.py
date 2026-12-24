@@ -32,16 +32,24 @@ insufficient required operations -- yields the specific bounded
 ``OnlineOperationOutcome`` only after the current selected-policy equality
 (the fresh exact reread of the selected publication) also holds; a verified
 match whose selection changed in the meantime stays a generic refusal.  The
-definite expiry at any fixed-end checkpoint (the caller-owned end already
-passed, the remaining budget below the reader's 1 ms floor before a reader
-call, or a late completion against the fixed end) yields the bounded typed
-deadline outcome; a late usable success or denial is never delivered.
-Every other ordinary phase failure -- missing or invalid supplied bytes,
-absent or malformed selection, decode failure, ambiguous capture or
-observation failure, an observed changed selection, or no or multiple
-verified match -- is one fixed input-free ``PolicyRequestError``: no
-principal, grants, raw supplied bytes, policy or matched material enters
-any error, and no ambiguous observation becomes a permission or
+definite invalid supplied shape (missing bytes, wrong type, outside the
+admitted length bound or alphabet) and the unambiguous absence of a
+verified match over the complete scan are the matcher's one private
+authentication observation: they yield the one fixed private
+authentication outcome, attributed like the specific denial only after
+the current selected-policy equality (the fresh exact reread of the
+selected publication) also holds, and an observed changed selection keeps
+them a generic refusal.  The definite expiry at any fixed-end checkpoint
+(the caller-owned end already passed, the remaining budget below the
+reader's 1 ms floor before a reader call, or a late completion against
+the fixed end) yields the bounded typed deadline outcome; a late usable
+success, denial or authentication outcome is never delivered.  Every
+other ordinary phase failure -- absent or malformed selection, decode
+failure, ambiguous capture or observation failure, an observed changed
+selection, the invalid policy or a multiple verified match -- is one
+fixed input-free ``PolicyRequestError``: no principal, grants, raw
+supplied bytes, policy or matched material enters any error, and no
+ambiguous observation becomes a permission, authentication or
 source-existence signal.
 
 Boundaries: no public callable or constructor attaches an arbitrary view to
@@ -77,6 +85,7 @@ from .private_policy_request import (
 from .supplied_policy import (
     _MAX_OPERATIONS,
     _OPERATION_VOCABULARY,
+    _NoSuppliedMatch,
     _OperationDenied,
     _match_supplied_observed,
 )
@@ -85,6 +94,7 @@ from .supplied_policy_wire import admit_policy_bytes
 __all__ = ["OnlineOperationAdmission", "OnlineOperationOutcome"]
 
 _OPERATION_DENIED = "online-operation-denied"
+_UNAUTHENTICATED = "online-operation-unauthenticated"
 _DEADLINE_EXPIRED = "online-operation-deadline-expired"
 
 
@@ -93,15 +103,19 @@ class OnlineOperationOutcome:
     """Fixed content-free bounded outcome the trusted observation can
     distinguish without any matched material: the one specific denial
     (exactly one verified match, current selected-policy equality, the
-    required operations insufficient) and the definite expiry against the
-    one absolute caller-owned end.  Carries no principal, grants, raw
-    supplied bytes, policy or matched material.
+    required operations insufficient), the one fixed private
+    authentication result (a definite invalid supplied shape or an
+    unambiguous absence of a verified match, current selected-policy
+    equality) and the definite expiry against the one absolute
+    caller-owned end.  Carries no principal, grants, raw supplied
+    bytes, policy or matched material.
     """
 
     kind: str
 
 
 _OPERATION_DENIED_OUTCOME = OnlineOperationOutcome(_OPERATION_DENIED)
+_UNAUTHENTICATED_OUTCOME = OnlineOperationOutcome(_UNAUTHENTICATED)
 _DEADLINE_EXPIRED_OUTCOME = OnlineOperationOutcome(_DEADLINE_EXPIRED)
 
 
@@ -171,15 +185,16 @@ def _admit_online_operation(reader, credential, end, operations):
     observation's
     distinguishable phases return bounded typed outcomes: the one owned
     positive verified-match observation with insufficient required
-    operations, attributed only after the current selected-policy
-    equality, and the definite expiry at one of the fixed-end
-    checkpoints.  Every other ordinary phase failure (missing or invalid
-    supplied bytes, absent or malformed selection, decode failure,
-    ambiguous capture or observation failure, an observed changed
-    selection, no or multiple verified match) is one fixed input-free
-    ``PolicyRequestError`` carrying no caught cause or context; a
-    non-Exception BaseException propagates by identity through the outer
-    span.
+    operations, the definite invalid supplied shape and the unambiguous
+    absence of a verified match over the complete scan -- each
+    attributed only after the current selected-policy equality -- and
+    the definite expiry at one of the fixed-end checkpoints.  Every
+    other ordinary phase failure (absent or malformed selection, decode
+    failure, ambiguous capture or observation failure, an observed
+    changed selection, the invalid policy or a multiple verified match)
+    is one fixed input-free ``PolicyRequestError`` carrying no caught
+    cause or context; a non-Exception BaseException propagates by
+    identity through the outer span.
     """
     outcome = None
     result = None
@@ -191,6 +206,7 @@ def _admit_online_operation(reader, credential, end, operations):
             policy = admit_policy_bytes(captured.wire_bytes)
             _still_within(end)
             verified_operation_denied = False
+            verified_unauthenticated = False
             try:
                 match = _match_supplied_observed(policy, credential, operations)
             except _OperationDenied:
@@ -200,19 +216,33 @@ def _admit_online_operation(reader, credential, end, operations):
                 # after the exact reread equality below; until then it
                 # stays a generic refusal.
                 verified_operation_denied = True
+            except _NoSuppliedMatch:
+                # The one private authentication observation: a
+                # definite invalid supplied shape, or an unambiguous
+                # absence of a verified match over the complete scan.
+                # It is attributed to the current selected policy only
+                # after the exact reread equality below; until then it
+                # stays a generic refusal.
+                verified_unauthenticated = True
             _still_within(end)
             fresh = reader.read_selection(deadline_ms=_call_deadline_ms(end))
             _still_within(end)
             if fresh.selection_bytes != captured.selection.selection_bytes:
-                # An observed changed selection leaves the denial
-                # attribution ambiguous: generic refusal, no outcome and
-                # no record.
+                # An observed changed selection leaves the denial and
+                # authentication attribution ambiguous: generic
+                # refusal, no outcome and no record.
                 raise _SelectionMismatch()
             if verified_operation_denied:
                 # Current selected-policy equality held for the verified
                 # match: the specific bounded outcome, no matched
                 # material, no record.
                 outcome = _OPERATION_DENIED_OUTCOME
+            elif verified_unauthenticated:
+                # Current selected-policy equality held for the
+                # authentication observation: the one fixed private
+                # authentication outcome, no matched material, no
+                # record.
+                outcome = _UNAUTHENTICATED_OUTCOME
             else:
                 # The exact legacy record, unchanged, alongside the
                 # immutable owner-binding to the trusted route's exact

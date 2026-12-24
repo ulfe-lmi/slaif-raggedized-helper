@@ -43,8 +43,9 @@ rendered by its representation.  Every ordinary failure is one small
 transport-neutral bounded ``OnlineRouteRefused`` with a fixed cause
 and, only when the typed validation established one, one allowlisted
 validation field: the parser's definite body ceiling stays distinct
-from typed validation, the policy owner's definite operation denial and
-deadline expiry keep their specific bounded causes, and every other
+from typed validation, the policy owner's definite operation denial,
+its one fixed private authentication result and the deadline expiry
+keep their specific bounded causes, and every other
 policy refusal stays one fixed generic refused cause.  No HTTP status
 is assigned, no more specific policy cause is asserted, and no supplied
 bytes, request content, exception, policy internal or collaborator is
@@ -79,6 +80,7 @@ from .citation_registry import MAX_REQUEST_ID
 from .private_online_operation_admission import (
     _DEADLINE_EXPIRED,
     _OPERATION_DENIED,
+    _UNAUTHENTICATED,
     OnlineOperationAdmission,
     OnlineOperationOutcome,
     _admit_online_operation_fixed_end,
@@ -123,11 +125,13 @@ _REFUSED = "refused"
 # The fixed content-free cause vocabulary: the parser's causes (its
 # definite body ceiling included, distinct from validation), the typed
 # validator's causes, this entry's own request-ID cause and the policy
-# owner's specific denial, definite expiry and generic refused causes.
+# owner's specific denial, one fixed private authentication result,
+# definite expiry and generic refused causes.
 ROUTE_REFUSAL_REASONS = (
     REQUEST_BODY_REASONS
     + REQUEST_SHAPE_REASONS
-    + ("request-id", _OPERATION_DENIED, _DEADLINE_EXPIRED, _REFUSED)
+    + ("request-id", _UNAUTHENTICATED, _OPERATION_DENIED,
+       _DEADLINE_EXPIRED, _REFUSED)
 )
 
 
@@ -281,9 +285,10 @@ def _admit_online_route_request_fixed_end(
             # success nor a late authorization denial.
             _still_within(end)
             if type(operation) is OnlineOperationOutcome:
-                # The policy owner's one specific bounded denial or
-                # the definite expiry against the one original end:
-                # one fixed cause each, never a usable success.
+                # The policy owner's one specific bounded denial, its
+                # one fixed private authentication result or the
+                # definite expiry against the one original end: one
+                # fixed cause each, never a usable success.
                 refusal = OnlineRouteRefused(operation.kind)
             else:
                 # The exact bounded success envelope: the admitted

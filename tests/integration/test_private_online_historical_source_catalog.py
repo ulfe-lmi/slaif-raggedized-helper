@@ -1068,7 +1068,7 @@ def test_historical_source_closed_before_borrow_refuses(
         associations = []
 
         def observed_enter(self):
-            monkeypatch.setattr(pin.SourceOnlyPinOwner, "_enter", real_enter)
+            point.setattr(pin.SourceOnlyPinOwner, "_enter", real_enter)
             self.close()
             return real_enter(self)
 

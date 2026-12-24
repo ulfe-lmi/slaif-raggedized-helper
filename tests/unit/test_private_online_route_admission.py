@@ -418,11 +418,13 @@ def test_public_api_surface():
     # The fixed content-free cause vocabulary: the parser's causes (its
     # definite body ceiling included), the typed validator's causes, the
     # entry's own request-ID cause and the policy owner's specific
-    # denial, definite expiry and generic refused causes.
+    # denial, one fixed private authentication result, definite expiry
+    # and generic refused causes.
     assert pra.ROUTE_REFUSAL_REASONS == (
         rob.REQUEST_BODY_REASONS
         + por.REQUEST_SHAPE_REASONS
-        + ("request-id", pooa._OPERATION_DENIED, pooa._DEADLINE_EXPIRED, "refused")
+        + ("request-id", pooa._UNAUTHENTICATED, pooa._OPERATION_DENIED,
+           pooa._DEADLINE_EXPIRED, "refused")
     )
     with pytest.raises(ValueError):
         pra.OnlineRouteRefused("bogus")
@@ -766,17 +768,20 @@ def test_fixed_typed_denial_answer_route(tmp_path, monkeypatch):
     assert reader._latched is False
 
 
-def test_generic_refused_unmatched_credential(tmp_path, monkeypatch):
+def test_unmatched_credential_authentication_refusal(tmp_path, monkeypatch):
+    # The unambiguous absence of a verified match: the one fixed
+    # private authentication cause at the route, attributed only after
+    # the exact reread equality.
     payload = _payload()
     root = _make_root(tmp_path / "root", 1, payload)
     reader = _reader(root)
     counts = _counts()
     _install_counting(monkeypatch, reader, counts)
     value = _refuse(_raw(_search_doc()), reader=reader, credential=CREDENTIAL_OTHER)
-    assert value.reason == "refused"
+    assert value.reason == pooa._UNAUTHENTICATED
     assert value.field is None
     assert counts["capture"] == 1 and counts["admit"] == 1 and counts["match"] == 1
-    assert counts["read_selection"] == 0  # no final reread after a match refusal
+    assert counts["read_selection"] == 1  # the reread equality precedes attribution
     assert reader._latched is False
     # A separate new request on the clean owner admits the same view.
     fresh = _entry(
@@ -785,16 +790,19 @@ def test_generic_refused_unmatched_credential(tmp_path, monkeypatch):
     assert type(fresh) is pra.OnlineRouteAdmission
 
 
-def test_generic_refused_absent_credential(tmp_path, monkeypatch):
+def test_absent_credential_authentication_refusal(tmp_path, monkeypatch):
+    # Missing supplied bytes: the same one fixed private
+    # authentication cause at the route.
     payload = _payload()
     root = _make_root(tmp_path / "root", 1, payload)
     reader = _reader(root)
     counts = _counts()
     _install_counting(monkeypatch, reader, counts)
     value = _refuse(_raw(_search_doc()), reader=reader, credential=None)
-    assert value.reason == "refused"
+    assert value.reason == pooa._UNAUTHENTICATED
+    assert value.field is None
     assert counts["capture"] == 1 and counts["admit"] == 1 and counts["match"] == 1
-    assert counts["read_selection"] == 0
+    assert counts["read_selection"] == 1
     assert reader._latched is False
 
 
@@ -1144,10 +1152,13 @@ def test_no_content_in_any_refusal(tmp_path, monkeypatch):
     check(_refuse(raw, reader=reader2))
     # The definite expiry before work.
     check(_refuse(raw, reader=reader, end=time.monotonic() - 0.01))
-    # The generic refused outcomes.
+    # The one fixed private authentication cause.
     reader3 = _reader(root)
     _install_counting(monkeypatch, reader3, _counts())
-    check(_refuse(raw, reader=reader3, credential=CREDENTIAL_OTHER))
+    value = _refuse(raw, reader=reader3, credential=CREDENTIAL_OTHER)
+    check(value)
+    assert value.reason == pooa._UNAUTHENTICATED
+    # The generic refused outcome.
     full_payload = _payload()
     root4 = _make_root(
         tmp_path / "root-4", 1, _payload(operations=SOURCE_ONLY_OPERATIONS)

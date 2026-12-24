@@ -282,7 +282,7 @@ def test_public_api_surface():
         field.name for field in dataclasses.fields(wire.RefusalToProject)
     ] == ["kind", "reason"]
     assert wire.WIRE_STATUSES == frozenset(
-        {400, 403, 404, 413, 422, 500, 502, 504})
+        {400, 401, 403, 404, 413, 422, 500, 502, 504})
     assert wire.KIND_REFUSED == "REFUSED"
     assert wire.REASON_REQUEST_ID == "request identity refused"
     assert wire.REASON_SUCCESS == "success outcome refused"
@@ -322,8 +322,13 @@ def test_public_api_surface():
     for cause in por.REQUEST_SHAPE_REASONS:
         expected = 500 if cause == "config" else 422
         assert wire._ROUTE_WIRES[cause][0] == expected
-    # 403 is reserved for the established operation denial: no
-    # other cause emits it.
+    # 401 is reserved for the private authentication outcome and 403
+    # for the established operation denial: no other cause emits
+    # either.
+    assert wire._ROUTE_WIRES[pooa._UNAUTHENTICATED][0] == 401
+    for cause, entry in wire._ROUTE_WIRES.items():
+        if cause != pooa._UNAUTHENTICATED:
+            assert entry[0] != 401
     assert wire._ROUTE_WIRES[pooa._OPERATION_DENIED][0] == 403
     for cause, entry in wire._ROUTE_WIRES.items():
         if cause != pooa._OPERATION_DENIED:
@@ -457,9 +462,9 @@ def test_wire_concrete_operation_denial_via_genuine_route(tmp_path):
         403, "operation-denied", "request refused")
 
 
-def test_wire_generic_policy_refusal_via_genuine_route(tmp_path):
-    # An ambiguous or ordinary policy refusal: the fixed generic
-    # server-side response, with 403 reserved for the established
+def test_wire_policy_refusals_via_genuine_route(tmp_path):
+    # The definite authentication observation: the one fixed
+    # content-free 401, with 403 still reserved for the established
     # operation denial.
     payload = _payload()
     root = _make_root(tmp_path / "root", 1, payload)
@@ -467,10 +472,10 @@ def test_wire_generic_policy_refusal_via_genuine_route(tmp_path):
     outcome = _route_call(
         _raw(_search_doc()), reader=reader, credential=CREDENTIAL_OTHER)
     assert type(outcome) is pra.OnlineRouteRefused
-    assert outcome.reason == "refused" and outcome.field is None
+    assert outcome.reason == pooa._UNAUTHENTICATED and outcome.field is None
     value = _wire(outcome)
     assert dataclasses.asdict(value) == _full_wire(
-        500, "route-internal", "internal route failure")
+        401, "unauthenticated", "request unauthenticated")
     assert value.status != 403
     # A malformed selection is likewise ambiguous and generic.
     malformed = _make_root(
@@ -481,7 +486,7 @@ def test_wire_generic_policy_refusal_via_genuine_route(tmp_path):
     value = _wire(outcome)
     assert dataclasses.asdict(value) == _full_wire(
         500, "route-internal", "internal route failure")
-    assert value.status != 403
+    assert value.status not in (401, 403)
 
 
 def test_wire_trusted_config_failure_via_genuine_route(tmp_path):
