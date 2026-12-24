@@ -11,8 +11,9 @@ typed component grammar, so the route is never its own oracle), and
 the existing explicit source span refusal, the trusted provider
 failure outcome, the bounded server request identity, the normal
 allowlisted field, the ambiguous or foreign typed values and the
-reviewed HTTP envelope refusal and serving slot outcome owners are
-witnessed directly, with the nominal incomplete, changed,
+reviewed HTTP envelope refusal, serving slot outcome and fixed
+body read refusal owners are witnessed directly, with the nominal
+incomplete, changed,
 inconsistent and malformed field controls, the foreign objects
 with observable methods and the ordinary exceptions carrying a
 marker refusing without payload and without an ordinary
@@ -27,6 +28,7 @@ import hashlib
 import inspect
 import json
 import os
+import socket
 from pathlib import Path
 import time
 
@@ -34,6 +36,7 @@ import pytest
 
 from slaif_raggedized_helper import citation_registry as cr
 from slaif_raggedized_helper import private_evidence_generation as pegen
+from slaif_raggedized_helper import private_online_http_body_read as pbod
 from slaif_raggedized_helper import private_online_http_envelope as phe
 from slaif_raggedized_helper import private_online_operation_admission as pooa
 from slaif_raggedized_helper import private_online_request as por
@@ -274,8 +277,8 @@ def test_module_origin_is_assigned_worktree():
     # (tests/unit/... -> worktree root / src), so a canonical transfer or
     # CI keeps the same fail-closed origin check.
     src = Path(__file__).resolve().parents[2] / "src"
-    for module in (cr, pegen, phe, pooa, por, rob, wire, pra, psl,
-                   psr, capture):
+    for module in (cr, pegen, pbod, phe, pooa, por, rob, wire, pra,
+                   psl, psr, capture):
         path = Path(module.__file__).resolve()
         assert path.is_relative_to(src), "module origin outside assigned worktree"
 
@@ -404,12 +407,54 @@ def test_public_api_surface():
         500, "route-internal", "internal route failure")
     assert wire._SLOT_WIRES[psl._SLOT_REFUSED] == (
         wire._ROUTE_WIRES["route"])
+    # The fixed body read table covers exactly the reviewed
+    # owner's cause vocabulary, with one finite status, one stable
+    # code and one fixed safe message per cause.
+    assert set(wire._BODY_READ_WIRES) == set(
+        pbod.FIXED_BODY_READ_REASONS)
+    for reason, entry in wire._BODY_READ_WIRES.items():
+        status, code, message = entry
+        assert reason in pbod.FIXED_BODY_READ_REASONS
+        assert type(status) is int and status in wire.WIRE_STATUSES
+        assert type(code) is str and code and " " not in code
+        assert type(message) is str and message
+    # The body read rows reuse the established wire values: the
+    # declared body excess over the configured ceiling keeps the
+    # route 413 value, the definite short read of the admitted
+    # declaration keeps the distinct finite 400 body-incomplete
+    # value with the fixed body-invalid message, the definite
+    # original deadline keeps the route 504 value, the trusted
+    # configured-input failure keeps the fixed server-side result,
+    # and the stream, envelope and generic refused causes keep the
+    # bounded generic result.
+    assert wire._BODY_READ_WIRES["body-length-exceeds-cap"] == (
+        wire._ROUTE_WIRES["body-too-large"])
+    assert wire._BODY_READ_WIRES["body-length-exceeds-cap"] == (
+        413, "body-too-large", "request body too large")
+    assert wire._BODY_READ_WIRES["short-read"] == (
+        400, "body-incomplete", "request body invalid")
+    # The admitted-declaration short read stays distinct from the
+    # missing-declaration framing cause.
+    assert wire._BODY_READ_WIRES["short-read"] != (
+        wire._ENVELOPE_WIRES["body-framing-missing"])
+    assert wire._BODY_READ_WIRES["ceiling"] == (
+        wire._ROUTE_WIRES["config"])
+    assert wire._BODY_READ_WIRES[pooa._DEADLINE_EXPIRED] == (
+        wire._ROUTE_WIRES[pooa._DEADLINE_EXPIRED])
+    for reason in ("read-refused", "envelope", "stream", "refused"):
+        assert wire._BODY_READ_WIRES[reason] == (
+            wire._ROUTE_WIRES["route"])
+    # No authentication, denial or not-found status is introduced
+    # by the body read table.
+    for entry in wire._BODY_READ_WIRES.values():
+        assert entry[0] not in (401, 403, 404)
     # 429 is reserved for the full pool limit: no other wire value
     # emits it.
     for kind, entry in wire._SLOT_WIRES.items():
         if entry[0] == 429:
             assert kind == psl._SLOT_LIMIT
-    for table in (wire._ROUTE_WIRES, wire._ENVELOPE_WIRES):
+    for table in (wire._ROUTE_WIRES, wire._ENVELOPE_WIRES,
+                  wire._BODY_READ_WIRES):
         for entry in table.values():
             assert entry[0] != 429
     # The new stable codes stay distinct from the established
@@ -423,6 +468,7 @@ def test_public_api_surface():
                       "method-not-allowed", "malformed-target")
     ]
     new_codes.append(wire._SLOT_WIRES[psl._SLOT_LIMIT][1])
+    new_codes.append(wire._BODY_READ_WIRES["short-read"][1])
     for code in new_codes:
         assert code not in route_codes
     assert len(set(new_codes)) == len(new_codes)
@@ -904,6 +950,20 @@ _EXPECTED_SLOT_WIRES = {
     psl._SLOT_REFUSED: (500, "route-internal", "internal route failure"),
 }
 
+_EXPECTED_BODY_READ_WIRES = {
+    "body-length-exceeds-cap": (413, "body-too-large",
+                                "request body too large"),
+    "short-read": (400, "body-incomplete",
+                   "request body invalid"),
+    "read-refused": (500, "route-internal", "internal route failure"),
+    "envelope": (500, "route-internal", "internal route failure"),
+    "stream": (500, "route-internal", "internal route failure"),
+    "ceiling": (500, "config-invalid", "internal route failure"),
+    pooa._DEADLINE_EXPIRED: (504, "deadline-exceeded",
+                             "deadline exceeded"),
+    "refused": (500, "route-internal", "internal route failure"),
+}
+
 
 def test_wire_envelope_body_limit_via_reviewed_owner():
     # The definite configured body limit from the reviewed envelope
@@ -1200,3 +1260,229 @@ def test_wire_transport_content_free():
         429, "capacity-exhausted", "capacity unavailable")
     assert "req-slot-3" not in repr(value)
     assert type(value.field) is type(None)
+# ------------------------ reviewed fixed body read refusal owner
+# The reviewed fixed body read owner is witnessed through the
+# genuine bounded read over a disposable connected socket pair
+# (the module table is never its own oracle), with the finite
+# table, the foreign and nominal field controls and the
+# content-free witness.
+
+
+def _body_envelope(declared):
+    # The exact route-consistent search envelope the reviewed
+    # fixed body read owner re-admits: one bounded declaration and
+    # no identity fields.
+    return phe.AdmittedHTTPEnvelope(
+        phe.HTTPRouteKind.SEARCH, "POST", None, None, None, declared)
+
+
+def test_wire_body_read_short_read_via_reviewed_owner():
+    # The definite end of stream before the declared length from
+    # the reviewed fixed body read owner: the genuine bounded read
+    # over a disposable connected socket pair, one bounded
+    # declaration past the bytes actually carried.
+    client, server = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+    body = b"canary-short-read-" + b"z" * 16
+    envelope = _body_envelope(len(body) + 4)
+    server.sendall(body)
+    server.close()
+    with pytest.raises(pbod.FixedBodyReadRefused) as caught:
+        pbod.read_fixed_online_body(
+            client, envelope,
+            end=time.monotonic() + 5.0, body_ceiling_bytes=65536)
+    outcome = caught.value
+    assert type(outcome) is pbod.FixedBodyReadRefused
+    assert outcome.reason == "short-read"
+    assert outcome.args == ("fixed body read refused",)
+    value = _wire(outcome)
+    assert dataclasses.asdict(value) == _full_wire(
+        400, "body-incomplete", "request body invalid")
+    # The collected byte and the declaration stay outside the
+    # wire value.
+    assert "canary-short-read-" not in repr(value)
+    client.close()
+
+
+def test_wire_body_read_body_length_exceeds_cap_via_reviewed_owner():
+    # The declared body excess over the configured ceiling from
+    # the reviewed fixed body read owner: the genuine bounded
+    # refusal before any read, with the declaration and the
+    # ceiling kept outside the wire value.
+    client, server = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+    envelope = _body_envelope(1024)
+    with pytest.raises(pbod.FixedBodyReadRefused) as caught:
+        pbod.read_fixed_online_body(
+            client, envelope,
+            end=time.monotonic() + 5.0, body_ceiling_bytes=512)
+    outcome = caught.value
+    assert type(outcome) is pbod.FixedBodyReadRefused
+    assert outcome.reason == "body-length-exceeds-cap"
+    value = _wire(outcome)
+    assert dataclasses.asdict(value) == _full_wire(
+        413, "body-too-large", "request body too large")
+    assert "1024" not in repr(value)
+    assert "512" not in repr(value)
+    client.close()
+    server.close()
+
+
+def test_wire_body_read_deadline_via_reviewed_owner():
+    # The definite expiry against the one original end from the
+    # reviewed fixed body read owner: a spent end refuses before
+    # any I/O, and a budget exhausted in the poll-backed read
+    # releases the same fixed definite refusal.
+    client, server = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+    envelope = _body_envelope(16)
+    with pytest.raises(pbod.FixedBodyReadRefused) as caught:
+        pbod.read_fixed_online_body(
+            client, envelope,
+            end=time.monotonic() - 0.05, body_ceiling_bytes=65536)
+    outcome = caught.value
+    assert outcome.reason == pooa._DEADLINE_EXPIRED
+    value = _wire(outcome)
+    assert dataclasses.asdict(value) == _full_wire(
+        504, "deadline-exceeded", "deadline exceeded")
+    # The budget exhausted in the read: the connected server
+    # carries no byte and the bounded transfer waits until the
+    # one original end.
+    with pytest.raises(pbod.FixedBodyReadRefused) as caught:
+        pbod.read_fixed_online_body(
+            client, envelope,
+            end=time.monotonic() + 0.2, body_ceiling_bytes=65536)
+    outcome = caught.value
+    assert outcome.reason == pooa._DEADLINE_EXPIRED
+    value = _wire(outcome)
+    assert dataclasses.asdict(value) == _full_wire(
+        504, "deadline-exceeded", "deadline exceeded")
+    client.close()
+    server.close()
+
+
+def test_wire_body_read_completion_returns_exact_bytes():
+    # The bounded read completion: the exact declared bytes
+    # escape, the owned original socket state is restored once,
+    # the trailing byte the input owner already retains stays
+    # with the stream, and the success bytes are foreign to the
+    # projection boundary.
+    client, server = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+    body = b"canary-completion-" + b"q" * 8
+    envelope = _body_envelope(len(body))
+    server.sendall(body + b"+")
+    server.close()
+    complete = pbod.read_fixed_online_body(
+        client, envelope,
+        end=time.monotonic() + 5.0, body_ceiling_bytes=65536)
+    assert complete == body
+    assert client.gettimeout() is None
+    # The trailing byte stays with the stream for its owner.
+    client.setblocking(False)
+    try:
+        assert client.recv(1) == b"+"
+    finally:
+        client.setblocking(True)
+    # The success bytes are foreign to the projection boundary.
+    _refused(complete, reason=wire.REASON_UNKNOWN)
+    client.close()
+
+
+@pytest.mark.parametrize("reason", sorted(pbod.FIXED_BODY_READ_REASONS))
+def test_wire_body_read_finite_table(reason):
+    # Every reviewed fixed body read cause keeps its fixed
+    # content-free wire value, with no field on any body read wire
+    # value.
+    outcome = pbod.FixedBodyReadRefused(reason)
+    assert type(outcome) is pbod.FixedBodyReadRefused
+    value = _wire(outcome)
+    status, code, message = _EXPECTED_BODY_READ_WIRES[reason]
+    assert dataclasses.asdict(value) == _full_wire(
+        status, code, message)
+    assert value.field is None
+
+
+class _BodyReadSubclass(pbod.FixedBodyReadRefused):
+    # A subclass of the reviewed owner: the exact-type dispatch
+    # refuses it.
+    def __init__(self):
+        super().__init__("short-read")
+
+
+class _BodyReadLookalike(ValueError):
+    # A foreign exception with the owner's admitted cause: the
+    # exact-type dispatch refuses it.
+    def __init__(self):
+        super().__init__("fixed body read refused")
+        self.reason = "short-read"
+
+
+def test_wire_body_read_foreign_objects_refuse_to_project():
+    # A foreign, ambiguous or unbounded typed value releases
+    # nothing, even when it carries the reviewed owner's admitted
+    # causes, and the nominal cause re-admits the exact str cause
+    # before any comparison or lookup.
+    for foreign in (
+        _BodyReadSubclass(),
+        _BodyReadLookalike(),
+        ValueError("fixed body read refused"),
+        ValueError("short-read"),
+    ):
+        value = _refused(foreign, reason=wire.REASON_UNKNOWN)
+        assert not isinstance(value, wire.RouteRefusalWire)
+    # The nominal cause re-admits the exact str cause: a changed,
+    # inconsistent or malformed typed value refuses without payload
+    # and without an ordinary exception.
+    mutated = pbod.FixedBodyReadRefused("short-read")
+    for foreign in (5, ["synthetic"], None, _ObservableForeign(),
+                    "synthetic arbitrary reason"):
+        mutated.reason = foreign
+        value = _refused(mutated, reason=wire.REASON_UNKNOWN)
+        assert not isinstance(value, wire.RouteRefusalWire)
+    _ObservableStr.observed.clear()
+    mutated.reason = _ObservableStr("short-read")
+    _refused(mutated, reason=wire.REASON_UNKNOWN)
+    assert _ObservableStr.observed == []
+    # The consistent nominal outcome keeps its fixed wire, and an
+    # exception-carried marker in the args never replaces the
+    # admitted cause.
+    mutated.reason = "short-read"
+    mutated.args = ("synthetic marker: body-length-exceeds-cap",)
+    value = _wire(mutated)
+    assert dataclasses.asdict(value) == _full_wire(
+        400, "body-incomplete", "request body invalid")
+    assert "synthetic marker" not in repr(value)
+
+
+def test_wire_body_read_missing_nominal_fields_refuse_to_project():
+    # An incomplete nominal owner value -- the exact type with
+    # its nominal field never initialized -- releases the
+    # established fixed refusal to project with no public payload,
+    # and no ordinary exception escapes the mapper.
+    outcome = pbod.FixedBodyReadRefused.__new__(pbod.FixedBodyReadRefused)
+    assert not hasattr(outcome, "reason")
+    value = _refused(outcome, reason=wire.REASON_UNKNOWN)
+    assert not isinstance(value, wire.RouteRefusalWire)
+
+
+def test_wire_body_read_content_free():
+    # The collected byte, the declared and configured values and
+    # the owner's exception text stay outside the wire value.
+    client, server = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+    body = b"canary-content-free-" + b"m" * 8
+    envelope = _body_envelope(len(body) + 4)
+    server.sendall(body)
+    server.close()
+    with pytest.raises(pbod.FixedBodyReadRefused) as caught:
+        pbod.read_fixed_online_body(
+            client, envelope,
+            end=time.monotonic() + 5.0, body_ceiling_bytes=65536)
+    value = _wire(caught.value)
+    assert dataclasses.asdict(value) == _full_wire(
+        400, "body-incomplete", "request body invalid")
+    for private in (
+        "canary-content-free-",
+        (b"canary-content-free-" + b"m" * 8).decode(),
+        str(len(body) + 4),
+        "65536",
+        "fixed body read refused",
+    ):
+        assert private not in repr(value)
+    client.close()

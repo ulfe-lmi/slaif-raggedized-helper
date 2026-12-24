@@ -33,6 +33,15 @@ The reviewed serving slot outcome maps the full pool limit to the one
 fixed 429 admission/queue limit, the definite expiry against the one
 original end to the same 504 value, and its one generic refused cause
 to the bounded generic server-side result.
+The reviewed fixed body read refusal maps its declared body
+excess over the configured ceiling to the same 413 value before
+any read, its definite short read of the admitted declaration
+to the distinct finite 400 body-incomplete value, its definite
+expiry against the one original end to the same 504 value, its
+trusted configured-input failure to the fixed server-side
+result, and its stream, envelope and generic refused causes to
+the bounded generic server-side result, without disclosing any
+declared or configured value, collected byte or stream detail.
 The other ordinary route failures emit the bounded generic 500
 result: the policy owner's one generic policy refusal stays a
 fixed generic server-side response, and the trusted
@@ -53,9 +62,10 @@ exception text, no private source identity, no caller field name
 and no backend detail enter the wire value, and the request ID is
 bounded exactly as the trusted owners bound it.
 This slice extends the projection through the reviewed HTTP envelope
-refusal and serving slot outcome owners; it introduces no dispatcher
-consumption, no queue management, no response bodies for successful
-routes, no service startup and no external exposure.  Baseline NOT_RUN.
+refusal, serving slot outcome and fixed body read refusal owners; it
+introduces no dispatcher consumption, no queue management, no
+response bodies for successful routes, no service startup and no
+external exposure.  Baseline NOT_RUN.
 DHA NONE.
 """
 
@@ -65,6 +75,7 @@ from dataclasses import dataclass
 
 from . import citation_registry as cr
 from . import private_evidence_generation as pegen
+from . import private_online_http_body_read as pbod
 from . import private_online_http_envelope as phe
 from . import private_online_operation_admission as pooa
 from . import private_online_request as por
@@ -193,6 +204,32 @@ _SLOT_WIRES = {
 }
 
 
+# The fixed content-free wire per reviewed fixed body read
+# refusal cause: one finite HTTP status, one stable code and one
+# fixed safe message, reusing the established wire values where
+# the cause is the same architecture condition.  The declared body
+# excess over the configured ceiling keeps the route 413 value,
+# the definite short read of the admitted declaration keeps the
+# distinct finite 400 body-incomplete value with the fixed
+# body-invalid message, the definite expiry against the one
+# original end keeps the route 504 value, the trusted
+# configured-input failure keeps the fixed server-side result, and
+# the stream, envelope and generic refused causes keep the bounded
+# generic server-side result.
+_BODY_READ_WIRES = {
+    "body-length-exceeds-cap": _ROUTE_WIRES["body-too-large"],
+    # The declared-body short read: the declaration was admitted,
+    # so the missing-declaration framing value stays distinct.
+    "short-read": (400, "body-incomplete", "request body invalid"),
+    "read-refused": _ROUTE_WIRES["route"],
+    "envelope": _ROUTE_WIRES["route"],
+    "stream": _ROUTE_WIRES["route"],
+    "ceiling": _ROUTE_WIRES["config"],
+    pooa._DEADLINE_EXPIRED: _ROUTE_WIRES[pooa._DEADLINE_EXPIRED],
+    "refused": _ROUTE_WIRES["route"],
+}
+
+
 # The sentinel for an absent nominal owner field: an incomplete
 # nominal outcome (the exact type with its nominal field never
 # initialized) releases the fixed refusal to project without an
@@ -298,6 +335,22 @@ def _project_slot(outcome, request_id):
     return RouteRefusalWire(status, code, message, request_id, None)
 
 
+def _project_body_read(outcome, request_id):
+    """One fixed content-free wire value per reviewed fixed body
+    read refusal cause.  The nominal outcome's bounded cause is
+    checked for presence, then re-admitted by exact type and
+    owner-vocabulary membership before any comparison or lookup, so
+    an incomplete, changed, inconsistent or malformed typed value
+    releases no private value and no ordinary exception; no body
+    read wire value carries a field."""
+    reason = getattr(outcome, "reason", _MISSING_FIELD)
+    if (reason is _MISSING_FIELD or type(reason) is not str
+            or reason not in pbod.FIXED_BODY_READ_REASONS):
+        return RefusalToProject(KIND_REFUSED, REASON_UNKNOWN)
+    status, code, message = _BODY_READ_WIRES[reason]
+    return RouteRefusalWire(status, code, message, request_id, None)
+
+
 def project_route_refusal(outcome, request_id):
     """Project one owned typed failure outcome into the private
     content-free route refusal wire value for the exact trusted
@@ -308,10 +361,11 @@ def project_route_refusal(outcome, request_id):
     stays a distinct success for its existing owner and is never
     projected as a failure, the route success envelope releases no
     wire value, and a foreign, ambiguous or unbounded value
-    releases nothing.  The reviewed envelope refusal and serving
-    slot outcome owners are re-admitted field for field before any
-    comparison or lookup, exactly as the existing route, source span
-    and provider outcomes are.
+    releases nothing.  The reviewed envelope refusal,
+    serving slot outcome and fixed body read refusal owners are
+    re-admitted field for field before any comparison or lookup,
+    exactly as the existing route, source span and provider
+    outcomes are.
     """
     if not _admit_request_id(request_id):
         return RefusalToProject(KIND_REFUSED, REASON_REQUEST_ID)
@@ -359,4 +413,10 @@ def project_route_refusal(outcome, request_id):
         # refused cause, the nominal kind re-admitted before any
         # comparison or lookup.
         return _project_slot(outcome, request_id)
+    if type(outcome) is pbod.FixedBodyReadRefused:
+        # The reviewed fixed body read refusal: one fixed
+        # content-free wire value per established cause, the
+        # nominal cause re-admitted before any comparison or
+        # lookup.
+        return _project_body_read(outcome, request_id)
     return RefusalToProject(KIND_REFUSED, REASON_UNKNOWN)
