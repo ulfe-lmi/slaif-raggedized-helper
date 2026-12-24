@@ -185,7 +185,7 @@ def _route_admission(doc, reader, end):
         route=rob.OnlineRoute.ANSWER,
         end=end,
         reader=reader,
-        credential=SUPPLIED,
+        supplied_bytes=SUPPLIED,
         body_ceiling_bytes=len(raw),
         max_result_count=MAX_RESULT_COUNT,
         supported_retrieval_modes=MODES,

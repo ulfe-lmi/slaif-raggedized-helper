@@ -207,7 +207,7 @@ def _route(fx, doc, reader, end, composition, *, request_id=REQUEST_ID,
            default_result_count=4, byte_ceiling=BYTE_CEILING):
     # One trusted search request route over the fixture serving
     # world; the fixture values supply the stores, root, encoder
-    # and pointer identity, and the trusted credential the
+    # and pointer identity, and the trusted supplied_bytes the
     # admission's exact admitted reader expects.
     d = fx["d"]
     if raw is None:
@@ -216,7 +216,7 @@ def _route(fx, doc, reader, end, composition, *, request_id=REQUEST_ID,
         body_ceiling_bytes = len(raw)
     return psrt._execute_admitted_online_search_route(
         raw, request_id, route=route, end=end, reader=reader,
-        credential=SUPPLIED,
+        supplied_bytes=SUPPLIED,
         body_ceiling_bytes=body_ceiling_bytes,
         max_result_count=max_result_count,
         supported_retrieval_modes=supported_retrieval_modes,

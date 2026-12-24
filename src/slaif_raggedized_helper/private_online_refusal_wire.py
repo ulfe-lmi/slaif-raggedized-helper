@@ -17,7 +17,7 @@ private resource existence, the policy owner's one fixed private
 authentication result (a definite invalid supplied shape or an
 unambiguous absence of a verified match under the current
 selected-policy equality) to the one fixed content-free 401 without
-disclosing credential, policy or identity detail, the definite deadline
+disclosing supplied_bytes, policy or identity detail, the definite deadline
 expiry against the one original end to 504, the exact source span
 refusal to the one private-resource unavailable 404, and the
 established typed provider failure to 502, only from its existing
@@ -132,7 +132,7 @@ _ROUTE_WIRES = {
                           "request field invalid"),
     # The one fixed content-free authentication refusal: the private
     # authentication outcome under the current selected-policy
-    # equality, without disclosing credential, policy or identity
+    # equality, without disclosing supplied_bytes, policy or identity
     # detail.
     pooa._UNAUTHENTICATED: (401, "unauthenticated",
                              "request unauthenticated"),

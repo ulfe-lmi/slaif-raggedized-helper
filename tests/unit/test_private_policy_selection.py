@@ -4,7 +4,7 @@ Operator-side current-policy view update (009, selected writer seam):
 fully synthetic and offline.  Every root is a private temporary
 directory owned by the test, every byte is generated here, and the
 separately attributed selection fixture emulates the trusted immutable
-writer role only; no real protected path, credential, network route,
+writer role only; no real protected path, supplied_bytes, network route,
 model or service is touched, and the fixture supplies no
 writer-authority evidence.  The test-side wire emitter is an
 independent re-derivation of the typed supplied-policy framing, so
@@ -43,9 +43,9 @@ _MAX_WIRE_BYTES = 67_108_864
 # ------------------------------------------------- independent wire emitter
 
 _MAGIC = b"slaif-supplied-policy-view-v1\n"
-_CREDENTIAL_A = b"synthetic-credential-" + b"a" * 22
-_CREDENTIAL_B = b"synthetic-credential-" + b"b" * 22
-_CREDENTIAL_C = b"synthetic-credential-" + b"c" * 22
+_CREDENTIAL_A = b"synthetic-supp-bytes-" + b"a" * 22
+_CREDENTIAL_B = b"synthetic-supp-bytes-" + b"b" * 22
+_CREDENTIAL_C = b"synthetic-supp-bytes-" + b"c" * 22
 _VERIFIER_A = hashlib.sha256(_CREDENTIAL_A).digest()
 _VERIFIER_B = hashlib.sha256(_CREDENTIAL_B).digest()
 _VERIFIER_C = hashlib.sha256(_CREDENTIAL_C).digest()
@@ -396,19 +396,19 @@ _FROZEN_OBJECTS = {
         "eda878a12af9f141b6f9cd48ccec5601932201f9b36baa31fa17fe28659bde87"
     ),
     "src/slaif_raggedized_helper/supplied_policy.py": (
-        "2ec23e1391358bbc772e4caed508259caed4b133536cd129fb13a1f484b1c010"
+        "3e95bfc4a9206e09e8fc5fb0c568dcd738c0be0742255a4142d8e7051f824e60"
     ),
     "src/slaif_raggedized_helper/supplied_policy_wire.py": (
-        "d18a93996baa36ea88b538f439994e9d658eb1fe4de32fb6daac15068ec4805a"
+        "1a36af9f4af89c70911c9dc832186bb961a23de6ca13d48b49218d15a26a801f"
     ),
     "tests/unit/test_private_report_publication.py": (
         "1b8cb255ba2b31fe1cb2c197fd6c72d5123dee9c400108d1d2a2b7812e9ad55d"
     ),
     "tests/unit/test_private_policy_payload.py": (
-        "ac56eed16c5505b7f8c3afd2a7728fc6312367fd2713be1a7a4f77eeb831d814"
+        "d9bf72b6f879e4e794bd77232e50ac88f92643610ad89178f9b6e9ac15a36d2d"
     ),
     "tests/unit/test_private_policy_capture.py": (
-        "bb1fccfeddf28c8ecba464fa4f392e6b830f2fc07291a44a65978b19b670f7b9"
+        "bc162aef366f464cbe49bdf54738b10572bb465b48bc96d784696c37fbabba24"
     ),
 }
 

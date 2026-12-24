@@ -555,7 +555,7 @@ def _route_admission(doc, reader, route, end):
         route=route,
         end=end,
         reader=reader,
-        credential=SUPPLIED,
+        supplied_bytes=SUPPLIED,
         body_ceiling_bytes=len(raw),
         max_result_count=MAX_RESULT_COUNT,
         supported_retrieval_modes=MODES,

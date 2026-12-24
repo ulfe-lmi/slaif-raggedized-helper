@@ -3,7 +3,7 @@
 
 Offline and fully synthetic: every root is a private temporary
 directory owned by the test and every byte is generated here; no
-real protected path, credential, network route, model or service is
+real protected path, supplied_bytes, network route, model or service is
 touched.  Every attributable wire branch is exercised through the
 genuine fixed-end admitted route over a disposable synthetic policy
 (the test-side wire emitter is an independent re-derivation of the
@@ -50,10 +50,10 @@ from slaif_raggedized_helper import private_policy_capture as capture
 _KIND = "slaif-current-policy-selection-v1"
 _SELECTION = "current-policy.json"
 _MAGIC = b"slaif-supplied-policy-view-v1\n"
-CREDENTIAL = b"synthetic-credential-" + b"a" * 22  # exactly 43
-CREDENTIAL_OTHER = b"synthetic-credential-" + b"b" * 22  # exactly 43
+SUPPLIED = b"synthetic-supp-bytes-" + b"a" * 22  # exactly 43
+SUPPLIED_OTHER = b"synthetic-supp-bytes-" + b"b" * 22  # exactly 43
 PRINCIPAL_ID = "alpha-1"
-VERIFIER = hashlib.sha256(CREDENTIAL).digest()
+VERIFIER = hashlib.sha256(SUPPLIED).digest()
 SEARCH_OPERATIONS = ("search", "sources:read")
 SOURCE_ONLY_OPERATIONS = ("sources:read",)
 CORPORA = ("corpus-a",)
@@ -215,7 +215,7 @@ def _entry(
     route=SEARCH,
     end=None,
     reader,
-    credential=CREDENTIAL,
+    supplied_bytes=SUPPLIED,
     ceiling=CEILING,
     max_result_count=MAX_RESULT_COUNT,
     supported_retrieval_modes=MODES,
@@ -227,7 +227,7 @@ def _entry(
         route=route,
         end=time.monotonic() + 20.0 if end is None else end,
         reader=reader,
-        credential=credential,
+        supplied_bytes=supplied_bytes,
         body_ceiling_bytes=ceiling,
         max_result_count=max_result_count,
         supported_retrieval_modes=supported_retrieval_modes,
@@ -594,7 +594,7 @@ def test_wire_policy_refusals_via_genuine_route(tmp_path):
     root = _make_root(tmp_path / "root", 1, payload)
     reader = _reader(root)
     outcome = _route_call(
-        _raw(_search_doc()), reader=reader, credential=CREDENTIAL_OTHER)
+        _raw(_search_doc()), reader=reader, supplied_bytes=SUPPLIED_OTHER)
     assert type(outcome) is pra.OnlineRouteRefused
     assert outcome.reason == pooa._UNAUTHENTICATED and outcome.field is None
     value = _wire(outcome)

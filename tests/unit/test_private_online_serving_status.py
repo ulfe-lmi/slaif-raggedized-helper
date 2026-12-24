@@ -3,7 +3,7 @@ PAR-014-SERVING-STATUS-PROJECTION-A).
 
 Offline and fully synthetic: every selection, observation, profile
 report, qualification record and reason is generated here in memory;
-no protected path, credential, network route, model or service is
+no protected path, supplied_bytes, network route, model or service is
 touched, and the module under test performs no probe, model call,
 source read, selection change or listener operation. The one positive
 selected profile pair is derived in memory from the existing selector

@@ -4,7 +4,7 @@ PAR-014-SERVING-FIXED-BODY-READ-A).
 Offline and fully synthetic: every stream, body, declaration, ceiling
 and end is generated here on an actual test-owned connected stream
 (a UNIX socketpair) under one exact caller-owned monotonic end; no
-listener, header parse, dispatch, connection, credential, policy,
+listener, header parse, dispatch, connection, supplied_bytes, policy,
 model or service is touched.  Witnesses the split writes, the
 existing buffered prefix, the real user-space retained prefix the
 input owner already holds (prefix-only and prefix-plus-stream, with

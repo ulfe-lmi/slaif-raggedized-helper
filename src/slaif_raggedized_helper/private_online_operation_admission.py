@@ -2,10 +2,10 @@
 
 Composes the accepted private components for the one trusted operator-owned
 reader (ARCH 13.3-13.4/16.1-16.4 boundary, provenance A/I) under one
-absolute caller-owned monotonic end pre-established before any credential
+absolute caller-owned monotonic end pre-established before any supplied_bytes
 or metadata work: the exact admitted ``PolicyCaptureReader`` observation
 (``capture``), the pure supplied-policy wire decoder (``admit_policy_bytes``)
-and the genuine fullscan supplied-credential matcher's observed owner-phase
+and the genuine fullscan supplied-supplied_bytes matcher's observed owner-phase
 variant (``_match_supplied_observed``) for the exact required operations the
 trusted route supplied.  The legacy ordinary private policy entries and the
 independent source-read operation are unchanged: a standalone
@@ -54,16 +54,16 @@ source-existence signal.
 
 Boundaries: no public callable or constructor attaches an arbitrary view to
 this path.  The entry accepts only the exactly admitted
-``PolicyCaptureReader``, exact credential bytes, the pre-established end and
+``PolicyCaptureReader``, exact supplied_bytes bytes, the pre-established end and
 the trusted route's exact required operations; no root path, arbitrary
 selector, caller callback, view bytes, match DTO, pin, corpus filter, HTTP
-status or dispatch is accepted.  The raw credential is used only for the
+status or dispatch is accepted.  The raw supplied_bytes is used only for the
 bounded initial match and is cleared from this entry's and body's own
 retained frames on success and failure; it is not retained in the admission
 record, outcomes or diagnostics (not a zeroization claim).  A non-Exception
 BaseException propagates by identity, preserving the owned reader's system
 interruption and cleanup semantics.  Synthetic tests only: no write, no
-credential provisioning, no current authority invocation, no dispatch.
+supplied_bytes provisioning, no current authority invocation, no dispatch.
 """
 
 from __future__ import annotations
@@ -163,7 +163,7 @@ def _operations_admitted(operations) -> bool:
     return "search" in operations or "answer" in operations
 
 
-def _admit_online_operation(reader, credential, end, operations):
+def _admit_online_operation(reader, supplied_bytes, end, operations):
     """One actual phase body for the online operation owner under one
     exact absolute caller-owned end: the real capture, the pure decode,
     the observed genuine match for the exact required operations the
@@ -208,7 +208,7 @@ def _admit_online_operation(reader, credential, end, operations):
             verified_operation_denied = False
             verified_unauthenticated = False
             try:
-                match = _match_supplied_observed(policy, credential, operations)
+                match = _match_supplied_observed(policy, supplied_bytes, operations)
             except _OperationDenied:
                 # The one owned positive observation: exactly one
                 # verified match, the required operations insufficient.
@@ -271,17 +271,17 @@ def _admit_online_operation(reader, credential, end, operations):
             return outcome
         return result
     finally:
-        # The raw credential is cleared from this owner phase body's own
+        # The raw supplied_bytes is cleared from this owner phase body's own
         # retained frame on success and on every failure, without
         # changing the fixed content-free error or the identity
         # propagation of a non-Exception BaseException.
-        credential = None
+        supplied_bytes = None
 
 
-def _admit_online_operation_fixed_end(reader, credential, *, end, operations):
+def _admit_online_operation_fixed_end(reader, supplied_bytes, *, end, operations):
     """Fixed private end entry for the one trusted operator-owned
     reader: the caller pre-establishes the exact absolute monotonic end
-    before any credential or metadata work, and the exact nominal
+    before any supplied_bytes or metadata work, and the exact nominal
     reader, the exact finite float end, the remaining budget within the
     existing whole-request ceiling and the trusted route's exact required
     operations are all admitted before any reader call; a standalone
@@ -297,12 +297,12 @@ def _admit_online_operation_fixed_end(reader, credential, *, end, operations):
     alongside the immutable owner-binding to the trusted route's exact
     required operations at the same end; the record's recheck reuses the
     established policy boundary's exact latch/budget/observation-end
-    semantics.  The raw credential is used
+    semantics.  The raw supplied_bytes is used
     only for the bounded initial match and is cleared from the entry's own
     retained frame on success and on every failure, without changing the
     fixed content-free error or the identity propagation of a non-Exception
     BaseException.  This entry adds no public callable, no pin selection or
-    attachment, no credential reference reader, no environment, mode,
+    attachment, no supplied_bytes reference reader, no environment, mode,
     callback or provider; the legacy private entries keep their exact
     types, deadlines and content-free errors.
     """
@@ -319,10 +319,10 @@ def _admit_online_operation_fixed_end(reader, credential, *, end, operations):
             # A definite expiry at the entry against the caller-owned
             # fixed end: bounded typed outcome, no reader call.
             return _DEADLINE_EXPIRED_OUTCOME
-        return _admit_online_operation(reader, credential, end, operations)
+        return _admit_online_operation(reader, supplied_bytes, end, operations)
     finally:
-        # The raw credential is cleared from this entry's own retained
+        # The raw supplied_bytes is cleared from this entry's own retained
         # frame on success and on every failure, without changing the
         # fixed content-free error or the identity propagation of a
         # non-Exception BaseException.
-        credential = None
+        supplied_bytes = None

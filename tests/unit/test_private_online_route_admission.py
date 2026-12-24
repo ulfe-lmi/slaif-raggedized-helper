@@ -2,7 +2,7 @@
 
 Offline and fully synthetic: every root is a private temporary directory
 owned by the test and every byte is generated here; no real protected
-path, credential, network route, model or service is touched.  The
+path, supplied_bytes, network route, model or service is touched.  The
 joined entry is exercised with the real body parser, the real typed
 owner and the existing trusted current policy reader: the test-side
 wire emitter is an independent re-derivation of the typed component
@@ -40,10 +40,10 @@ from slaif_raggedized_helper.provenance_records import admit_record
 _KIND = "slaif-current-policy-selection-v1"
 _SELECTION = "current-policy.json"
 _MAGIC = b"slaif-supplied-policy-view-v1\n"
-CREDENTIAL = b"synthetic-credential-" + b"a" * 22  # exactly 43
-CREDENTIAL_OTHER = b"synthetic-credential-" + b"b" * 22  # exactly 43
+SUPPLIED = b"synthetic-supp-bytes-" + b"a" * 22  # exactly 43
+SUPPLIED_OTHER = b"synthetic-supp-bytes-" + b"b" * 22  # exactly 43
 PRINCIPAL_ID = "alpha-1"
-VERIFIER = hashlib.sha256(CREDENTIAL).digest()
+VERIFIER = hashlib.sha256(SUPPLIED).digest()
 SEARCH_OPERATIONS = ("search", "sources:read")
 ANSWER_OPERATIONS = ("answer", "sources:read")
 SOURCE_ONLY_OPERATIONS = ("sources:read",)
@@ -298,12 +298,12 @@ def _install_counting(
             after_admit(result)
         return result
 
-    def counting_match(policy, credential, operations):
+    def counting_match(policy, supplied_bytes, operations):
         counts["match"] += 1
         counts["order"].append("match")
         counts["match_operations"].append(tuple(operations))
         try:
-            result = real_match(policy, credential, operations)
+            result = real_match(policy, supplied_bytes, operations)
         except sp._OperationDenied:
             if after_match is not None:
                 after_match(None)
@@ -327,7 +327,7 @@ def _entry(
     route=SEARCH,
     end=None,
     reader,
-    credential=CREDENTIAL,
+    supplied_bytes=SUPPLIED,
     ceiling=CEILING,
     max_result_count=MAX_RESULT_COUNT,
     supported_retrieval_modes=MODES,
@@ -339,7 +339,7 @@ def _entry(
         route=route,
         end=time.monotonic() + 20.0 if end is None else end,
         reader=reader,
-        credential=credential,
+        supplied_bytes=supplied_bytes,
         body_ceiling_bytes=ceiling,
         max_result_count=max_result_count,
         supported_retrieval_modes=supported_retrieval_modes,
@@ -396,7 +396,7 @@ def test_public_api_surface():
         "route",
         "end",
         "reader",
-        "credential",
+        "supplied_bytes",
         "body_ceiling_bytes",
         "max_result_count",
         "supported_retrieval_modes",
@@ -777,7 +777,7 @@ def test_unmatched_credential_authentication_refusal(tmp_path, monkeypatch):
     reader = _reader(root)
     counts = _counts()
     _install_counting(monkeypatch, reader, counts)
-    value = _refuse(_raw(_search_doc()), reader=reader, credential=CREDENTIAL_OTHER)
+    value = _refuse(_raw(_search_doc()), reader=reader, supplied_bytes=SUPPLIED_OTHER)
     assert value.reason == pooa._UNAUTHENTICATED
     assert value.field is None
     assert counts["capture"] == 1 and counts["admit"] == 1 and counts["match"] == 1
@@ -785,7 +785,7 @@ def test_unmatched_credential_authentication_refusal(tmp_path, monkeypatch):
     assert reader._latched is False
     # A separate new request on the clean owner admits the same view.
     fresh = _entry(
-        _raw(_search_doc()), reader=_reader(root), credential=CREDENTIAL
+        _raw(_search_doc()), reader=_reader(root), supplied_bytes=SUPPLIED
     )
     assert type(fresh) is pra.OnlineRouteAdmission
 
@@ -798,7 +798,7 @@ def test_absent_credential_authentication_refusal(tmp_path, monkeypatch):
     reader = _reader(root)
     counts = _counts()
     _install_counting(monkeypatch, reader, counts)
-    value = _refuse(_raw(_search_doc()), reader=reader, credential=None)
+    value = _refuse(_raw(_search_doc()), reader=reader, supplied_bytes=None)
     assert value.reason == pooa._UNAUTHENTICATED
     assert value.field is None
     assert counts["capture"] == 1 and counts["admit"] == 1 and counts["match"] == 1
@@ -1155,7 +1155,7 @@ def test_no_content_in_any_refusal(tmp_path, monkeypatch):
     # The one fixed private authentication cause.
     reader3 = _reader(root)
     _install_counting(monkeypatch, reader3, _counts())
-    value = _refuse(raw, reader=reader3, credential=CREDENTIAL_OTHER)
+    value = _refuse(raw, reader=reader3, supplied_bytes=SUPPLIED_OTHER)
     check(value)
     assert value.reason == pooa._UNAUTHENTICATED
     # The generic refused outcome.

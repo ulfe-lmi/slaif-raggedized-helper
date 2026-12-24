@@ -317,7 +317,7 @@ def _bind_admitted_result(result, route, request_id, end):
 
 def handoff_accepted_request(
     envelope, stream, retained_prefix=b"", *, end, body_ceiling_bytes,
-    request_id, reader, credential, max_result_count,
+    request_id, reader, supplied_bytes, max_result_count,
     supported_retrieval_modes, supported_response_languages,
 ):
     """Compose one private serving request handoff under one exact
@@ -414,7 +414,7 @@ def handoff_accepted_request(
                 route=route,
                 end=end,
                 reader=reader,
-                credential=credential,
+                supplied_bytes=supplied_bytes,
                 body_ceiling_bytes=body_ceiling_bytes,
                 max_result_count=max_result_count,
                 supported_retrieval_modes=supported_retrieval_modes,
@@ -449,7 +449,7 @@ def handoff_accepted_request(
         end_crossed = True
     finally:
         # The application supplied bytes, the private result, the
-        # supplied retained prefix reference and the credential
+        # supplied retained prefix reference and the supplied_bytes
         # reference are cleared from this entry's own retained frame
         # on success and on every failure, without changing the
         # established finite attributable failures or the identity
@@ -458,7 +458,7 @@ def handoff_accepted_request(
         result = None
         route_admission = None
         del retained_prefix
-        del credential
+        del supplied_bytes
     if read_refusal is not None:
         # The composed read phase's established finite
         # attributable failure, re-issued after the handler exits

@@ -24,9 +24,9 @@ from slaif_raggedized_helper.provenance_records import (
     reader_allows,
 )
 
-SYNTHETIC_CREDENTIAL_43 = b"synthetic-credential-" + b"a" * 22  # exactly 43
-SYNTHETIC_CREDENTIAL_256 = b"synthetic-credential-" + b"b" * 235  # exactly 256
-CREDS = [b"synthetic-credential-" + bytes([0x61 + i]) * 22 for i in range(3)]
+SYNTHETIC_SUPPLIED_43 = b"synthetic-supp-bytes-" + b"a" * 22  # exactly 43
+SYNTHETIC_SUPPLIED_256 = b"synthetic-supp-bytes-" + b"b" * 235  # exactly 256
+SUPPLIED_SET = [b"synthetic-supp-bytes-" + bytes([0x61 + i]) * 22 for i in range(3)]
 EMPTY_CRED = b"e" * 43
 
 MAX_MATERIAL = 67_108_864
@@ -51,15 +51,15 @@ _assert_module_origins()
 # ---------------------------------------------------------------- fixtures
 
 
-def verifier_for(credential: bytes) -> bytes:
-    return hashlib.sha256(credential).digest()
+def verifier_for(supplied_bytes: bytes) -> bytes:
+    return hashlib.sha256(supplied_bytes).digest()
 
 
 def credential_for(index: int) -> bytes:
     # 66 distinct valid 43-byte synthetic credentials from the public
     # alphabet: two rotating letters repeated 11 times.
     return (
-        b"synthetic-credential-"
+        b"synthetic-supp-bytes-"
         + (chr(ord("a") + index // 26) + chr(ord("a") + index % 26)).encode() * 11
     )
 
@@ -75,7 +75,7 @@ def grants_of(corpora=(), versions=(), labels=()):
 
 def spec(
     principal_id="p-1",
-    credential=SYNTHETIC_CREDENTIAL_43,
+    supplied_bytes=SYNTHETIC_SUPPLIED_43,
     operations=("search",),
     corpora=(),
     versions=(),
@@ -85,7 +85,7 @@ def spec(
 ):
     return sp.PrincipalSpec(
         principal_id,
-        verifier if verifier is not None else verifier_for(credential),
+        verifier if verifier is not None else verifier_for(supplied_bytes),
         operations,
         grants if grants is not None else grants_of(corpora, versions, labels),
     )
@@ -266,7 +266,7 @@ def test_policy_and_match_records_frozen():
             setattr(policy, name, object())
         with pytest.raises(FrozenInstanceError):
             delattr(policy, name)
-    match = sp.match_supplied(policy, SYNTHETIC_CREDENTIAL_43, ("search",))
+    match = sp.match_supplied(policy, SYNTHETIC_SUPPLIED_43, ("search",))
     for name in (
         "principal_id",
         "grants",
@@ -287,7 +287,7 @@ def test_policy_and_match_records_frozen():
 def test_uninitialized_objects_refused_by_match():
     uninitialized = object.__new__(sp.SuppliedPolicy)
     with pytest.raises(sp.PolicyError):
-        sp.match_supplied(uninitialized, SYNTHETIC_CREDENTIAL_43, ("search",))
+        sp.match_supplied(uninitialized, SYNTHETIC_SUPPLIED_43, ("search",))
 
 
 def test_declaration_dto_frozen_slots():
@@ -331,7 +331,7 @@ def test_reprs_do_not_reveal_payload():
     marker_grant = "repr-marker-grant"
     marker_doc = "repr-marker-doc"
     policy = admit([spec(principal_id=marker_id, corpora=(marker_grant,))], [rule(marker_doc)])
-    match = sp.match_supplied(policy, SYNTHETIC_CREDENTIAL_43, ("search",))
+    match = sp.match_supplied(policy, SYNTHETIC_SUPPLIED_43, ("search",))
     objects = (
         policy.principals[0],
         policy.documents[0],
@@ -347,7 +347,7 @@ def test_reprs_do_not_reveal_payload():
         assert marker_doc not in text
     for text in (repr(policy), repr(match)):
         encoded = text.encode("ascii")
-        assert SYNTHETIC_CREDENTIAL_43 not in encoded
+        assert SYNTHETIC_SUPPLIED_43 not in encoded
         assert policy.principals[0].verifier not in encoded
 
 
@@ -753,9 +753,9 @@ def test_identity_distinguishes_framing_layout():
 def _three_principal_policy():
     return admit(
         [
-            spec(principal_id="p0", credential=CREDS[0]),
-            spec(principal_id="p1", credential=CREDS[1]),
-            spec(principal_id="p2", credential=CREDS[2]),
+            spec(principal_id="p0", supplied_bytes=SUPPLIED_SET[0]),
+            spec(principal_id="p1", supplied_bytes=SUPPLIED_SET[1]),
+            spec(principal_id="p2", supplied_bytes=SUPPLIED_SET[2]),
         ]
     )
 
@@ -770,13 +770,13 @@ def test_match_fullscan_first_middle_last_unknown(monkeypatch):
 
     monkeypatch.setattr(sp.hmac, "compare_digest", recorder)
     policy = _three_principal_policy()
-    assert sp.match_supplied(policy, CREDS[0], ("search",)).principal_id == "p0"
+    assert sp.match_supplied(policy, SUPPLIED_SET[0], ("search",)).principal_id == "p0"
     assert len(calls) == 3
     calls.clear()
-    assert sp.match_supplied(policy, CREDS[1], ("search",)).principal_id == "p1"
+    assert sp.match_supplied(policy, SUPPLIED_SET[1], ("search",)).principal_id == "p1"
     assert len(calls) == 3
     calls.clear()
-    assert sp.match_supplied(policy, CREDS[2], ("search",)).principal_id == "p2"
+    assert sp.match_supplied(policy, SUPPLIED_SET[2], ("search",)).principal_id == "p2"
     assert len(calls) == 3
     calls.clear()
     with pytest.raises(sp.PolicyError):
@@ -796,7 +796,7 @@ def test_match_result_exposes_exactly_contract_fields():
             )
         ]
     )
-    match = sp.match_supplied(policy, SYNTHETIC_CREDENTIAL_43, ("search",))
+    match = sp.match_supplied(policy, SYNTHETIC_SUPPLIED_43, ("search",))
     assert set(type(match).__slots__) == {
         "principal_id",
         "grants",
@@ -826,16 +826,16 @@ def test_match_required_operation_subsets_allowed():
         ("search", "sources:read"),
         ("answer", "search", "sources:read"),
     ):
-        match = sp.match_supplied(policy, SYNTHETIC_CREDENTIAL_43, required)
+        match = sp.match_supplied(policy, SYNTHETIC_SUPPLIED_43, required)
         assert match.operations == ("answer", "search", "sources:read")
 
 
 def test_match_answer_closure_enforced_on_declaration():
     closed = admit([spec(operations=("answer", "sources:read"))])
-    assert sp.match_supplied(closed, SYNTHETIC_CREDENTIAL_43, ("answer",)).principal_id == "p-1"
+    assert sp.match_supplied(closed, SYNTHETIC_SUPPLIED_43, ("answer",)).principal_id == "p-1"
     search_only = admit([spec(operations=("search",))])
     with pytest.raises(sp.PolicyError):
-        sp.match_supplied(search_only, SYNTHETIC_CREDENTIAL_43, ("answer",))
+        sp.match_supplied(search_only, SYNTHETIC_SUPPLIED_43, ("answer",))
 
 
 @pytest.mark.parametrize(
@@ -855,11 +855,11 @@ def test_match_answer_closure_enforced_on_declaration():
 def test_match_required_operations_malformed_refused(required):
     policy = admit([spec()])
     with pytest.raises(sp.PolicyError):
-        sp.match_supplied(policy, SYNTHETIC_CREDENTIAL_43, required)
+        sp.match_supplied(policy, SYNTHETIC_SUPPLIED_43, required)
 
 
 @pytest.mark.parametrize(
-    "credential",
+    "supplied_bytes",
     [
         b"a" * 42,
         b"a" * 257,
@@ -872,15 +872,15 @@ def test_match_required_operations_malformed_refused(required):
     ],
     ids=["len-42", "len-257", "slash", "plus", "star", "del", "non-ascii", "str"],
 )
-def test_match_credential_malformed_refused(credential):
+def test_match_credential_malformed_refused(supplied_bytes):
     policy = admit([spec()])
     with pytest.raises(sp.PolicyError):
-        sp.match_supplied(policy, credential, ("search",))
+        sp.match_supplied(policy, supplied_bytes, ("search",))
 
 
 def test_match_credential_boundary_lengths_allowed():
-    long_credential = b"m" * 235 + b"synthetic-credential-"
-    policy = admit([spec(credential=long_credential)])
+    long_credential = b"m" * 235 + b"synthetic-supp-bytes-"
+    policy = admit([spec(supplied_bytes=long_credential)])
     assert sp.match_supplied(policy, long_credential, ("search",)).principal_id == "p-1"
     assert len(long_credential) == 256
 
@@ -888,14 +888,14 @@ def test_match_credential_boundary_lengths_allowed():
 def test_match_refuses_non_policy():
     for policy in (None, object(), {}, {"principals": ()}, sp.SuppliedPolicy, 42):
         with pytest.raises(sp.PolicyError):
-            sp.match_supplied(policy, SYNTHETIC_CREDENTIAL_43, ("search",))
+            sp.match_supplied(policy, SYNTHETIC_SUPPLIED_43, ("search",))
 
 
 def test_empty_policy_refuses_matching():
     policy = admit((), ())
     assert policy.principals == ()
     with pytest.raises(sp.PolicyError):
-        sp.match_supplied(policy, SYNTHETIC_CREDENTIAL_43, ("search",))
+        sp.match_supplied(policy, SYNTHETIC_SUPPLIED_43, ("search",))
 
 
 # ------------------------------------------------- sentinel and hygiene
@@ -924,7 +924,7 @@ def test_base_exception_sentinel_identity(monkeypatch, boundary):
             sp.admit_policy((spec(),), ())
     else:
         with pytest.raises(_Sentinel) as excinfo:
-            sp.match_supplied(policy, SYNTHETIC_CREDENTIAL_43, ("search",))
+            sp.match_supplied(policy, SYNTHETIC_SUPPLIED_43, ("search",))
     assert excinfo.value is sentinel
 
 
@@ -959,7 +959,7 @@ def test_error_message_and_context_hygiene():
     assert "SECRETGRANTMARKER" not in repr(match_error)
 
     with pytest.raises(sp.PolicyError) as non_policy_info:
-        sp.match_supplied(object(), SYNTHETIC_CREDENTIAL_43, ("search",))
+        sp.match_supplied(object(), SYNTHETIC_SUPPLIED_43, ("search",))
     assert non_policy_info.value.__cause__ is None
     assert non_policy_info.value.__context__ is None
 
@@ -1029,7 +1029,7 @@ def test_grants_values_after_refusal_not_counted(monkeypatch):
     principals = [
         spec(
             principal_id="p-%02d" % index,
-            credential=credential_for(index),
+            supplied_bytes=credential_for(index),
             corpora=(filler[index],),
         )
         for index in range(65)
@@ -1037,7 +1037,7 @@ def test_grants_values_after_refusal_not_counted(monkeypatch):
     principals.append(
         spec(
             principal_id="refu",
-            credential=credential_for(65),
+            supplied_bytes=credential_for(65),
             corpora=refuse_values,
         )
     )
@@ -1129,7 +1129,7 @@ def test_match_snapshot_grants_drive_real_reader_allows():
             )
         ]
     )
-    match = sp.match_supplied(policy, SYNTHETIC_CREDENTIAL_43, ("search",))
+    match = sp.match_supplied(policy, SYNTHETIC_SUPPLIED_43, ("search",))
     assert reader_allows(_scope(labels=("l1",)), match.grants) is True
     assert reader_allows(_scope(corpus="corpus-b"), match.grants) is False
     assert reader_allows(_scope(version=None), match.grants) is False

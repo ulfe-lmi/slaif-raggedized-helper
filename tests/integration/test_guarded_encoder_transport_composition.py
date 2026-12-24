@@ -50,9 +50,9 @@ from slaif_raggedized_helper.schema import fingerprint  # noqa: E402
 # tests/integration/test_private_pinned_hybrid_composition.py).
 _MAGIC = b"slaif-supplied-policy-view-v1\n"
 _SELECTION = "current-policy.json"
-CREDENTIAL = b"synthetic-credential-" + b"a" * 22  # exactly 43 synthetic bytes
+SUPPLIED = b"synthetic-supp-bytes-" + b"a" * 22  # exactly 43 synthetic bytes
 PRINCIPAL_ID = "alpha-1"
-VERIFIER = hashlib.sha256(CREDENTIAL).digest()
+VERIFIER = hashlib.sha256(SUPPLIED).digest()
 OPERATIONS = ("search", "sources:read")
 CORPORA = ("one", "two")
 VERSIONS = ("v1",)
@@ -370,7 +370,7 @@ def test_matched_new_positive_planned_actual_and_legacy(tmp_path, monkeypatch):
         # One real exact admission with a bounded cooperative deadline that
         # spans the protected operation only; its own entry reads happen
         # before the cut counters are installed below.
-        admission = ppr.request_current_view(sc["reader"], CREDENTIAL,
+        admission = ppr.request_current_view(sc["reader"], SUPPLIED,
                                              deadline_ms=30000)
         # Genuine selected-observation cut reads (installed after the
         # admission so its own entry reads are excluded) and narrow real
@@ -527,7 +527,7 @@ def test_t1_selected_change_after_renewal_before_text_bytes(tmp_path, monkeypatc
         # One real exact admission with a bounded cooperative deadline that
         # spans the protected operation only; its own entry reads happen
         # before the cut counter is installed below.
-        admission = ppr.request_current_view(sc["reader"], CREDENTIAL,
+        admission = ppr.request_current_view(sc["reader"], SUPPLIED,
                                              deadline_ms=30000)
         reads = []
         monkeypatch.setattr(sc["reader"], "read_selection",
@@ -596,7 +596,7 @@ def test_t1_selected_change_after_renewal_before_text_bytes(tmp_path, monkeypatc
         assert admission.recheck(deadline_ms=30000) is False
         # The shared reader is never latched: a fresh admission succeeds
         # only through the actual reader/matcher on the new generation.
-        fresh = ppr.request_current_view(sc["reader"], CREDENTIAL,
+        fresh = ppr.request_current_view(sc["reader"], SUPPLIED,
                                          deadline_ms=30000)
         assert fresh.selection.generation == 3
         assert fresh.policy_id == admission.policy_id
@@ -648,7 +648,7 @@ def test_t2_selected_change_after_receipt_before_forward_payload(tmp_path, monke
         # One real exact admission with a bounded cooperative deadline that
         # spans the protected operation only; its own entry reads happen
         # before the cut counters are installed below.
-        admission = ppr.request_current_view(sc["reader"], CREDENTIAL,
+        admission = ppr.request_current_view(sc["reader"], SUPPLIED,
                                              deadline_ms=30000)
         reads = []
         monkeypatch.setattr(sc["reader"], "read_selection",
@@ -736,7 +736,7 @@ def test_old_expected_binding_refuses_before_protected_payloads(tmp_path, monkey
         monkeypatch.setattr(session, "_receipt", receipt_check)
         # One real exact admission; the refusal must be the identity gate,
         # so the pristine current view stays un-latched.
-        admission = ppr.request_current_view(sc["reader"], CREDENTIAL,
+        admission = ppr.request_current_view(sc["reader"], SUPPLIED,
                                              deadline_ms=30000)
         # A new runtime with the verified old execution binding must refuse
         # before either protected payload, with a pristine current view and
@@ -781,7 +781,7 @@ def test_late_observation_and_interruption_custody(tmp_path, monkeypatch):
         monkeypatch.setattr(session, "_receipt", receipt_check)
         # One real exact admission; its own entry reads happen before the
         # interrupting read below is installed.
-        admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         reads = []
         real_read = capture.PolicyCaptureReader.read_selection.__get__(
             reader, type(reader))
@@ -817,7 +817,7 @@ def test_late_observation_and_interruption_custody(tmp_path, monkeypatch):
         session2 = encoder2.cleanup_owner
         expected2 = _expected_tuple(session2)
         # A legitimately admitted request with a short real lifetime.
-        admission2 = ppr.request_current_view(reader2, CREDENTIAL,
+        admission2 = ppr.request_current_view(reader2, SUPPLIED,
                                               deadline_ms=1000)
         events2 = []
         encode_guarded2, forward_guarded2, receipt_check2 = _observe(

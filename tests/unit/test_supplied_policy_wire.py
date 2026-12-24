@@ -24,9 +24,9 @@ MAGIC = b"slaif-supplied-policy-view-v1\n"
 MAX_WIRE_BYTES = 67_108_864
 SUFFICIENT_MATERIAL = 66_021_078
 
-CREDENTIAL_43 = b"synthetic-credential-" + b"a" * 22  # exactly 43
-CREDENTIAL_2 = b"synthetic-credential-" + b"b" * 22  # exactly 43
-CREDENTIAL_3 = b"synthetic-credential-" + b"c" * 22  # exactly 43
+CREDENTIAL_43 = b"synthetic-supp-bytes-" + b"a" * 22  # exactly 43
+CREDENTIAL_2 = b"synthetic-supp-bytes-" + b"b" * 22  # exactly 43
+CREDENTIAL_3 = b"synthetic-supp-bytes-" + b"c" * 22  # exactly 43
 
 
 def _assert_module_origins() -> None:
@@ -54,8 +54,8 @@ def _s(text: str) -> bytes:
     return _u32(len(raw)) + raw
 
 
-def _verifier(credential: bytes) -> bytes:
-    return hashlib.sha256(credential).digest()
+def _verifier(supplied_bytes: bytes) -> bytes:
+    return hashlib.sha256(supplied_bytes).digest()
 
 
 def encode_principal(principal_id, verifier, operations, corpora=(), versions=(), labels=()):
@@ -935,7 +935,7 @@ def test_real_supplied_matching_through_wire():
     assert sp.match_supplied(policy, CREDENTIAL_43, ("search",)).principal_id == "alpha-1"
     assert sp.match_supplied(policy, CREDENTIAL_3, ("search",)).principal_id == "gamma-3"
     with pytest.raises(sp.PolicyError):
-        sp.match_supplied(policy, b"synthetic-credential-" + b"z" * 22, ("search",))
+        sp.match_supplied(policy, b"synthetic-supp-bytes-" + b"z" * 22, ("search",))
     with pytest.raises(sp.PolicyError):
         sp.match_supplied(policy, CREDENTIAL_43, ("answer",))
 

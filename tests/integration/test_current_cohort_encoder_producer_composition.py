@@ -344,7 +344,7 @@ def test_encoder_producer_positive_binds_resident_and_matches_unguarded(
             owner.op.end = prior_end
             # The fresh admission after the expensive fixture setup; its
             # own entry reads precede the cut counters.
-            admission = ppr.request_current_view(reader, gold_fixture.CREDENTIAL,
+            admission = ppr.request_current_view(reader, gold_fixture.SUPPLIED,
                                                  deadline_ms=30000)
             real_read_bound = capture.PolicyCaptureReader.read_selection.__get__(
                 reader, type(reader))
@@ -515,7 +515,7 @@ def test_encoder_producer_all_case_and_incompatible_declaration_denials(
             owner.op.end = prior_end
             # The separately successful earlier pin, counted on its own
             # witnesses, before the later denials.
-            admission = ppr.request_current_view(reader, gold_fixture.CREDENTIAL,
+            admission = ppr.request_current_view(reader, gold_fixture.SUPPLIED,
                                                  deadline_ms=30000)
             counts0 = _counts()
             restore0 = _install_counting(monkeypatch, ctx, owner, reader, counts0)
@@ -535,7 +535,7 @@ def test_encoder_producer_all_case_and_incompatible_declaration_denials(
             # the pure all-case scope admission of the exact ordered
             # cohort refuses before any new pin, directory, ingestion,
             # original or selected work.
-            fresh = ppr.request_current_view(reader, gold_fixture.CREDENTIAL,
+            fresh = ppr.request_current_view(reader, gold_fixture.SUPPLIED,
                                              deadline_ms=30000)
             counts = _counts()
             restore = _install_counting(monkeypatch, ctx, owner, reader, counts)
@@ -572,7 +572,7 @@ def test_encoder_producer_all_case_and_incompatible_declaration_denials(
             # the shared body completes, then the pre-T1 verification of
             # the declared tuples against the held core refuses before
             # any encoder transport write or producer dispatch.
-            fresh2 = ppr.request_current_view(reader, gold_fixture.CREDENTIAL,
+            fresh2 = ppr.request_current_view(reader, gold_fixture.SUPPLIED,
                                               deadline_ms=30000)
             counts2 = _counts()
             restore2 = _install_counting(monkeypatch, ctx, owner, reader, counts2)
@@ -620,7 +620,7 @@ def test_encoder_producer_all_case_and_incompatible_declaration_denials(
             # declaration before the actual initial reload, so an
             # unknown case ID refuses at zero pin, directory,
             # ingestion, original, selected or protected work.
-            fresh3 = ppr.request_current_view(reader, gold_fixture.CREDENTIAL,
+            fresh3 = ppr.request_current_view(reader, gold_fixture.SUPPLIED,
                                               deadline_ms=30000)
             counts3 = _counts()
             restore3 = _install_counting(monkeypatch, ctx, owner, reader, counts3)
@@ -679,7 +679,7 @@ def test_encoder_producer_generation_change_denials(tmp_path, monkeypatch):
             # raw pointer are retained across the change.
             held = owner.value
             raw_pointer = owner.value.pointer
-            admission = ppr.request_current_view(reader, gold_fixture.CREDENTIAL,
+            admission = ppr.request_current_view(reader, gold_fixture.SUPPLIED,
                                                  deadline_ms=30000)
             counts = _counts()
             state = {"changed": False}
@@ -760,7 +760,7 @@ def test_encoder_producer_generation_change_denials(tmp_path, monkeypatch):
                                     "_forward_guarded", forward_guarded2)
                 monkeypatch.setattr(fresh_session, "_receipt",
                                     receipt_check2)
-                fresh2 = ppr.request_current_view(reader, gold_fixture.CREDENTIAL,
+                fresh2 = ppr.request_current_view(reader, gold_fixture.SUPPLIED,
                                                   deadline_ms=30000)
                 counts2 = _counts()
                 state2 = {"changed": False}

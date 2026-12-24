@@ -3,7 +3,7 @@ PAR-014-SERVING-HTTP-ENVELOPE-A).
 
 Offline and fully synthetic: every method, target, declaration and
 identifier is generated here; no listener, body read, network route,
-credential, policy, model or service is touched.  Witnesses the
+supplied_bytes, policy, model or service is touched.  Witnesses the
 exact canonical route kinds and their one allowed method, the
 unknown route and method, the malformed target, the missing and
 ambiguous body framing, the exact body cap, the above-cap body and

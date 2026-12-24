@@ -5,7 +5,7 @@ operator-owned reader (ARCH 13.3/15.2/16.3-16.4 boundary, provenance
 E/I): the shared request body of :mod:`private_policy_request` (the
 exact admitted ``PolicyCaptureReader`` observation, the pure
 supplied-policy wire decoder and the genuine fullscan
-supplied-credential matcher) under one absolute creator-process
+supplied-supplied_bytes matcher) under one absolute creator-process
 monotonic end established on entry, beginning before capture, for the
 exact required operations ``("sources:read",)`` only.
 
@@ -43,7 +43,7 @@ publication to the trusted reader that produced them, under the same
 one absolute end stored without any relative reset; the later source
 owner consumes the bounded ``recheck`` before release, which reuses the
 exact shared latch/budget/observation-end semantics of the request
-admission.  The raw credential is used only for the bounded initial
+admission.  The raw supplied_bytes is used only for the bounded initial
 match and is cleared from the entry's own retained frame on success
 and failure; it is not retained in the authorization record, errors or
 diagnostics (not a zeroization claim).  Every externally visible
@@ -54,12 +54,12 @@ interruption and cleanup semantics.
 
 Boundaries: no public callable or constructor attaches an arbitrary
 view to this path; the entry accepts only the exactly admitted
-``PolicyCaptureReader``, exact credential bytes, the pre-established
+``PolicyCaptureReader``, exact supplied_bytes bytes, the pre-established
 end, the expected document/revision identities, the actual scope bytes
 and the trusted optional nominal restrictions.  Immutable original
 reopening, citation registry changes, source HTTP transport, any new
 public API and any public service are out of scope for this donor.
-Synthetic tests only: no write, no credential provisioning, no current
+Synthetic tests only: no write, no supplied_bytes provisioning, no current
 authority invocation, no dispatch.
 """
 
@@ -109,7 +109,7 @@ class SourceReadAuthorization:
     scope bytes and the admitted caller-owned restrictions identity (or
     None) are retained for the dependent release owner to bind both to
     the same Scope.  Frozen record; its constructor cannot confer
-    authority.  Carries no raw credential.
+    authority.  Carries no raw supplied_bytes.
     """
 
     principal_id: str
@@ -247,11 +247,11 @@ def _source_read_builder(document, revision, scope_bytes, restrictions):
 
 
 def _authorize_source_read_fixed_end(
-    reader, credential, *, end, document, revision, scope_bytes, restrictions=None
+    reader, supplied_bytes, *, end, document, revision, scope_bytes, restrictions=None
 ):
     """Fixed private end entry for the one trusted operator-owned
     reader: the caller pre-establishes the exact absolute monotonic end
-    before any credential or metadata work, and the exact nominal
+    before any supplied_bytes or metadata work, and the exact nominal
     reader, the exact finite float end, the remaining budget within the
     existing whole-request ceiling, the expected document identity, the
     canonical sha256 revision shape, the actual scope bytes and the
@@ -259,11 +259,11 @@ def _authorize_source_read_fixed_end(
     reader call.  The genuine fullscan match requires the fresh
     ``("sources:read",)`` operation set only; the same exact end is
     stored on the returned authorization, with no relative reset.  The
-    raw credential is used only for the bounded initial match and is
+    raw supplied_bytes is used only for the bounded initial match and is
     cleared from this entry's own retained frame on success and on
     every failure, without changing the fixed content-free error or the
     identity propagation of a non-Exception BaseException.  This entry
-    adds no public callable, no credential reference reader, no
+    adds no public callable, no supplied_bytes reference reader, no
     environment, mode, callback or provider.
     """
     try:
@@ -283,14 +283,14 @@ def _authorize_source_read_fixed_end(
             raise PolicyRequestError() from None
         return _admit_current_view(
             reader,
-            credential,
+            supplied_bytes,
             end,
             _SOURCE_READ_OPERATIONS,
             build=_source_read_builder(document, revision, scope_bytes, restrictions),
         )
     finally:
-        # The raw credential is cleared from this entry's own retained
+        # The raw supplied_bytes is cleared from this entry's own retained
         # frame on success and on every failure, without changing the
         # fixed content-free error or the identity propagation of a
         # non-Exception BaseException.
-        credential = None
+        supplied_bytes = None

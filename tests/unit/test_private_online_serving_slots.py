@@ -38,9 +38,9 @@ from slaif_raggedized_helper import private_policy_request as ppr
 _KIND = "slaif-current-policy-selection-v1"
 _SELECTION = "current-policy.json"
 _MAGIC = b"slaif-supplied-policy-view-v1\n"
-CREDENTIAL = b"synthetic-credential-" + b"a" * 22  # exactly 43
+SUPPLIED = b"synthetic-supp-bytes-" + b"a" * 22  # exactly 43
 PRINCIPAL_ID = "alpha-1"
-VERIFIER = hashlib.sha256(CREDENTIAL).digest()
+VERIFIER = hashlib.sha256(SUPPLIED).digest()
 SEARCH_OPERATIONS = ("search", "sources:read")
 ANSWER_OPERATIONS = ("answer", "sources:read")
 FULL_OPERATIONS = ("answer", "search", "sources:read")
@@ -186,14 +186,14 @@ def _raw(doc):
 
 
 def _envelope(raw, request_id=REQUEST_ID, *, route=SEARCH, end, reader,
-              credential=CREDENTIAL, ceiling=CEILING):
+              supplied_bytes=SUPPLIED, ceiling=CEILING):
     return pra._admit_online_route_request_fixed_end(
         raw,
         request_id,
         route=route,
         end=end,
         reader=reader,
-        credential=credential,
+        supplied_bytes=supplied_bytes,
         body_ceiling_bytes=ceiling,
         max_result_count=MAX_RESULT_COUNT,
         supported_retrieval_modes=MODES,

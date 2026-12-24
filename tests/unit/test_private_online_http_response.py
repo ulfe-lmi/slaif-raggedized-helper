@@ -3,7 +3,7 @@ PAR-014-SERVING-HTTP-RESPONSE-STAGE-A).
 
 Offline and fully synthetic: every status, content kind, body, end
 and cap is generated here in memory; no socket, model, source,
-policy, credential, network route or listener is touched, and the
+policy, supplied_bytes, network route or listener is touched, and the
 module under test performs no socket write, model work, header
 parsing, source read, policy read or listener operation.  The owned
 finite response stages are exercised directly: the exact head bytes

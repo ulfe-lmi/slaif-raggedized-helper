@@ -26,7 +26,7 @@ following bytes, the incomplete or inconsistent nominal envelope
 and the nominal route result whose owned fields are not observable
 keeping the fixed safe failure, the original end observed at the
 usable handoff's creation keeping the definite deadline refusal,
-and no supplied prefix or credential reference retained in the
+and no supplied prefix or supplied_bytes reference retained in the
 entry frames.  Baseline NOT_RUN. DHA NONE.
 """
 
@@ -67,9 +67,9 @@ _LANGUAGES = frozenset({"en"})
 _KIND = "slaif-current-policy-selection-v1"
 _SELECTION = "current-policy.json"
 _MAGIC = b"slaif-supplied-policy-view-v1\n"
-CREDENTIAL = b"synthetic-credential-" + b"a" * 22  # exactly 43
+SUPPLIED = b"synthetic-supp-bytes-" + b"a" * 22  # exactly 43
 PRINCIPAL_ID = "alpha-1"
-VERIFIER = hashlib.sha256(CREDENTIAL).digest()
+VERIFIER = hashlib.sha256(SUPPLIED).digest()
 SEARCH_OPERATIONS = ("search", "sources:read")
 ANSWER_OPERATIONS = ("answer", "sources:read")
 CORPORA = ("corpus-a",)
@@ -227,7 +227,7 @@ def _call(
     end=None,
     ceiling=CEILING,
     request_id=REQUEST_ID,
-    credential=CREDENTIAL,
+    supplied_bytes=SUPPLIED,
 ):
     return hsrf.handoff_accepted_request(
         envelope,
@@ -237,7 +237,7 @@ def _call(
         body_ceiling_bytes=ceiling,
         request_id=request_id,
         reader=reader,
-        credential=credential,
+        supplied_bytes=supplied_bytes,
         max_result_count=_MAX_RESULT_COUNT,
         supported_retrieval_modes=_MODES,
         supported_response_languages=_LANGUAGES,
@@ -288,10 +288,10 @@ def _install_counting(monkeypatch, reader, counts, *, after_match=None):
         counts["admit"] += 1
         return real_admit(data)
 
-    def counting_match(policy, credential, operations):
+    def counting_match(policy, supplied_bytes, operations):
         counts["match"] += 1
         try:
-            result = real_match(policy, credential, operations)
+            result = real_match(policy, supplied_bytes, operations)
         except sp._OperationDenied:
             if after_match is not None:
                 after_match(None)
@@ -347,7 +347,7 @@ def test_public_api_surface():
         "body_ceiling_bytes",
         "request_id",
         "reader",
-        "credential",
+        "supplied_bytes",
         "max_result_count",
         "supported_retrieval_modes",
         "supported_response_languages",
@@ -736,7 +736,7 @@ def test_malformed_private_result_keeps_fixed_safe_failure(
             body_ceiling_bytes=CEILING,
             request_id=REQUEST_ID,
             reader=object(),
-            credential=CREDENTIAL,
+            supplied_bytes=SUPPLIED,
             max_result_count=_MAX_RESULT_COUNT,
             supported_retrieval_modes=_MODES,
             supported_response_languages=_LANGUAGES,

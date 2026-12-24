@@ -2,7 +2,7 @@
 
 Offline and fully synthetic: every root is a private temporary directory
 owned by the test and every byte is generated here; no real protected
-path, credential, network route, model or service is touched.  The
+path, supplied_bytes, network route, model or service is touched.  The
 test-side wire emitter is an independent re-derivation of the typed
 component grammar, so the composed route is never its own oracle.  One
 absolute caller-owned end is witnessed with a controlled monotone clock
@@ -52,22 +52,22 @@ from slaif_raggedized_helper import supplied_policy_wire as spw
 _KIND = "slaif-current-policy-selection-v1"
 _SELECTION = "current-policy.json"
 _MAGIC = b"slaif-supplied-policy-view-v1\n"
-CREDENTIAL = b"synthetic-credential-" + b"a" * 22  # exactly 43
-CREDENTIAL_OTHER = b"synthetic-credential-" + b"b" * 22  # 43, well-formed, no match
-CREDENTIAL_SHORT = b"synthetic-credential-" + b"a" * 21  # 42 bytes, below the minimum
-CREDENTIAL_LONG = CREDENTIAL + b"a" * 3  # 257 bytes, above the maximum
-CREDENTIAL_BAD_ALPHABET = b"!" + CREDENTIAL[1:]  # a byte outside the admitted alphabet
+SUPPLIED = b"synthetic-supp-bytes-" + b"a" * 22  # exactly 43
+SUPPLIED_OTHER = b"synthetic-supp-bytes-" + b"b" * 22  # 43, well-formed, no match
+CREDENTIAL_SHORT = b"synthetic-supp-bytes-" + b"a" * 21  # 42 bytes, below the minimum
+CREDENTIAL_LONG = SUPPLIED + b"a" * 3  # 257 bytes, above the maximum
+CREDENTIAL_BAD_ALPHABET = b"!" + SUPPLIED[1:]  # a byte outside the admitted alphabet
 AUTHENTICATION_INPUTS = (
     None,
     CREDENTIAL_SHORT,
     CREDENTIAL_LONG,
     CREDENTIAL_BAD_ALPHABET,
-    CREDENTIAL_OTHER,
+    SUPPLIED_OTHER,
 )
 PRINCIPAL_ID = "alpha-1"
 PRINCIPAL_ID_OTHER = "alpha-2"
-VERIFIER = hashlib.sha256(CREDENTIAL).digest()
-VERIFIER_OTHER = hashlib.sha256(CREDENTIAL_OTHER).digest()
+VERIFIER = hashlib.sha256(SUPPLIED).digest()
+VERIFIER_OTHER = hashlib.sha256(SUPPLIED_OTHER).digest()
 OPERATIONS = ("search", "sources:read")
 SEARCH_OPERATIONS = ("search", "sources:read")
 SOURCE_ONLY_OPERATIONS = ("sources:read",)
@@ -260,11 +260,11 @@ def _install_counting(
             after_admit(result)
         return result
 
-    def counting_match(policy, credential, operations):
+    def counting_match(policy, supplied_bytes, operations):
         counts["match"] += 1
         counts["match_operations"].append(tuple(operations))
         try:
-            result = real_match(policy, credential, operations)
+            result = real_match(policy, supplied_bytes, operations)
         except (sp._OperationDenied, sp._NoSuppliedMatch):
             if after_match is not None:
                 after_match(None)
@@ -302,9 +302,9 @@ def _install_legacy_counting(monkeypatch, reader, counts, *, after_capture=None)
         counts["admit"] += 1
         return real_admit(data)
 
-    def counting_match(policy, credential, operations):
+    def counting_match(policy, supplied_bytes, operations):
         counts["match"] += 1
-        return real_match(policy, credential, operations)
+        return real_match(policy, supplied_bytes, operations)
 
     monkeypatch.setattr(reader, "capture", counting_capture)
     monkeypatch.setattr(reader, "read_selection", counting_read_selection)
@@ -312,9 +312,9 @@ def _install_legacy_counting(monkeypatch, reader, counts, *, after_capture=None)
     monkeypatch.setattr(ppr, "match_supplied", counting_match)
 
 
-def _entry(reader, credential, end, operations=SEARCH_OPERATIONS):
+def _entry(reader, supplied_bytes, end, operations=SEARCH_OPERATIONS):
     return pooa._admit_online_operation_fixed_end(
-        reader, credential, end=end, operations=operations
+        reader, supplied_bytes, end=end, operations=operations
     )
 
 
@@ -333,7 +333,7 @@ def _raw(doc):
     return json.dumps(doc).encode("utf-8")
 
 
-def _route_entry(raw, request_id=REQUEST_ID, *, reader, credential,
+def _route_entry(raw, request_id=REQUEST_ID, *, reader, supplied_bytes,
                  end=None):
     # The genuine fixed-end admitted route: the ordinary entry
     # point over the trusted configured inputs.
@@ -343,7 +343,7 @@ def _route_entry(raw, request_id=REQUEST_ID, *, reader, credential,
         route=SEARCH,
         end=time.monotonic() + 20.0 if end is None else end,
         reader=reader,
-        credential=credential,
+        supplied_bytes=supplied_bytes,
         body_ceiling_bytes=CEILING,
         max_result_count=MAX_RESULT_COUNT,
         supported_retrieval_modes=MODES,
@@ -351,9 +351,9 @@ def _route_entry(raw, request_id=REQUEST_ID, *, reader, credential,
     )
 
 
-def _route_refuse(raw, *, reader, credential, end=None):
+def _route_refuse(raw, *, reader, supplied_bytes, end=None):
     try:
-        _route_entry(raw, reader=reader, credential=credential, end=end)
+        _route_entry(raw, reader=reader, supplied_bytes=supplied_bytes, end=end)
     except pra.OnlineRouteRefused as refused:
         return refused
     raise AssertionError("the genuine route did not refuse")
@@ -465,19 +465,19 @@ def test_authentication_outcome_content_free_and_immutable():
 
 
 @pytest.mark.parametrize(
-    "credential",
+    "supplied_bytes",
     [None, CREDENTIAL_SHORT, CREDENTIAL_LONG, CREDENTIAL_BAD_ALPHABET],
 )
-def test_definite_invalid_shape_authentication_observation(credential):
+def test_definite_invalid_shape_authentication_observation(supplied_bytes):
     # The definite invalid supplied shape is the private authentication
     # observation, not the internal rejection, at the observed matcher.
     policy = _expected_policy()
     with pytest.raises(sp._NoSuppliedMatch):
-        sp._match_supplied_observed(policy, credential, SEARCH_OPERATIONS)
+        sp._match_supplied_observed(policy, supplied_bytes, SEARCH_OPERATIONS)
     # The legacy public fixed error contract stays exact on the same
     # inputs.
     with pytest.raises(sp.PolicyError) as excinfo:
-        sp.match_supplied(policy, credential, SEARCH_OPERATIONS)
+        sp.match_supplied(policy, supplied_bytes, SEARCH_OPERATIONS)
     _policy_error(excinfo.value)
 
 
@@ -487,9 +487,9 @@ def test_unambiguous_absence_authentication_observation():
     # observation.
     policy = _expected_policy()
     with pytest.raises(sp._NoSuppliedMatch):
-        sp._match_supplied_observed(policy, CREDENTIAL_OTHER, SEARCH_OPERATIONS)
+        sp._match_supplied_observed(policy, SUPPLIED_OTHER, SEARCH_OPERATIONS)
     with pytest.raises(sp.PolicyError) as excinfo:
-        sp.match_supplied(policy, CREDENTIAL_OTHER, SEARCH_OPERATIONS)
+        sp.match_supplied(policy, SUPPLIED_OTHER, SEARCH_OPERATIONS)
     _policy_error(excinfo.value)
 
 
@@ -498,25 +498,25 @@ def test_ambiguous_and_faulty_stay_the_invalid_rejection():
     # rejection, never an authentication or permission signal.
     forged = _forged_two_match_policy(VERIFIER)
     with pytest.raises(sp._Invalid):
-        sp._match_supplied_observed(forged, CREDENTIAL, SEARCH_OPERATIONS)
+        sp._match_supplied_observed(forged, SUPPLIED, SEARCH_OPERATIONS)
     with pytest.raises(sp.PolicyError) as excinfo:
-        sp.match_supplied(forged, CREDENTIAL, SEARCH_OPERATIONS)
+        sp.match_supplied(forged, SUPPLIED, SEARCH_OPERATIONS)
     _policy_error(excinfo.value)
     # The invalid policy keeps the internal rejection.
     for bad_policy in (object(), object.__new__(sp.SuppliedPolicy)):
         with pytest.raises(sp._Invalid):
-            sp._match_supplied_observed(bad_policy, CREDENTIAL, SEARCH_OPERATIONS)
+            sp._match_supplied_observed(bad_policy, SUPPLIED, SEARCH_OPERATIONS)
     # The ordinary matcher fault keeps the internal rejection.
     policy = _expected_policy()
     for bad_operations in ((), ("bogus",)):
         with pytest.raises(sp._Invalid):
-            sp._match_supplied_observed(policy, CREDENTIAL, bad_operations)
+            sp._match_supplied_observed(policy, SUPPLIED, bad_operations)
     # The established specific-denial observation is unchanged.
     source_policy = _expected_policy(operations=SOURCE_ONLY_OPERATIONS)
     with pytest.raises(sp._OperationDenied):
-        sp._match_supplied_observed(source_policy, CREDENTIAL, SEARCH_OPERATIONS)
+        sp._match_supplied_observed(source_policy, SUPPLIED, SEARCH_OPERATIONS)
     # A verified match with sufficient operations still admits.
-    match = sp._match_supplied_observed(policy, CREDENTIAL, SEARCH_OPERATIONS)
+    match = sp._match_supplied_observed(policy, SUPPLIED, SEARCH_OPERATIONS)
     assert type(match) is sp.SuppliedMatch
     assert match.principal_id == PRINCIPAL_ID
     assert match.operations == OPERATIONS
@@ -525,7 +525,7 @@ def test_ambiguous_and_faulty_stay_the_invalid_rejection():
 
 def test_fullscan_over_admitted_supplied_bytes_no_short_circuit(monkeypatch):
     # Eight distinct admitted principals: the genuine scan compares the
-    # supplied credential digest against every principal's verifier
+    # supplied supplied_bytes digest against every principal's verifier
     # through the single verification primitive, whatever the match
     # position and whatever the match count.
     def verifier_for(index):
@@ -560,9 +560,9 @@ def test_fullscan_over_admitted_supplied_bytes_no_short_circuit(monkeypatch):
         compare_counts["calls"] = 0
         if position == "none":
             with pytest.raises(sp._NoSuppliedMatch):
-                sp._match_supplied_observed(policy, CREDENTIAL, SEARCH_OPERATIONS)
+                sp._match_supplied_observed(policy, SUPPLIED, SEARCH_OPERATIONS)
         else:
-            match = sp._match_supplied_observed(policy, CREDENTIAL, SEARCH_OPERATIONS)
+            match = sp._match_supplied_observed(policy, SUPPLIED, SEARCH_OPERATIONS)
             assert type(match) is sp.SuppliedMatch
         # One comparison per admitted principal: the scan ran to
         # completion with no short-circuit.
@@ -573,18 +573,18 @@ def test_fullscan_over_admitted_supplied_bytes_no_short_circuit(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "credential",
+    "supplied_bytes",
     [None, CREDENTIAL_SHORT, CREDENTIAL_LONG, CREDENTIAL_BAD_ALPHABET],
 )
 def test_missing_or_invalid_shape_unauthenticated_after_reread_equality(
-    tmp_path, monkeypatch, credential
+    tmp_path, monkeypatch, supplied_bytes
 ):
     payload = _payload()
     root = _make_root(tmp_path / "root", 1, payload)
     reader = _reader(root)
     counts = _counts()
     _install_counting(monkeypatch, reader, counts)
-    outcome = _entry(reader, credential, time.monotonic() + 20.0)
+    outcome = _entry(reader, supplied_bytes, time.monotonic() + 20.0)
     assert type(outcome) is pooa.OnlineOperationOutcome
     assert outcome.kind == pooa._UNAUTHENTICATED
     assert dataclasses.asdict(outcome) == {"kind": pooa._UNAUTHENTICATED}
@@ -605,7 +605,7 @@ def test_valid_shaped_unmatched_unauthenticated_after_reread_equality(tmp_path, 
     reader = _reader(root)
     counts = _counts()
     _install_counting(monkeypatch, reader, counts)
-    outcome = _entry(reader, CREDENTIAL_OTHER, time.monotonic() + 20.0)
+    outcome = _entry(reader, SUPPLIED_OTHER, time.monotonic() + 20.0)
     assert type(outcome) is pooa.OnlineOperationOutcome
     assert outcome.kind == pooa._UNAUTHENTICATED
     assert counts["capture"] == 1 and counts["admit"] == 1
@@ -620,17 +620,17 @@ def test_all_authentication_inputs_same_fixed_outcome(tmp_path, monkeypatch):
     # inputs.
     payload = _payload()
     root = _make_root(tmp_path / "root", 1, payload)
-    for credential in AUTHENTICATION_INPUTS:
+    for supplied_bytes in AUTHENTICATION_INPUTS:
         reader = _reader(root)
         _install_counting(monkeypatch, reader, _counts())
-        outcome = _entry(reader, credential, time.monotonic() + 20.0)
+        outcome = _entry(reader, supplied_bytes, time.monotonic() + 20.0)
         assert type(outcome) is pooa.OnlineOperationOutcome
         assert outcome == pooa._UNAUTHENTICATED_OUTCOME
 
 
-@pytest.mark.parametrize("credential", [CREDENTIAL_OTHER, None])
+@pytest.mark.parametrize("supplied_bytes", [SUPPLIED_OTHER, None])
 def test_changed_selection_authentication_stays_generic(
-    tmp_path, monkeypatch, credential
+    tmp_path, monkeypatch, supplied_bytes
 ):
     # An observed changed selection leaves the authentication
     # attribution ambiguous: generic refusal, no outcome and no record.
@@ -645,7 +645,7 @@ def test_changed_selection_authentication_stays_generic(
 
     _install_counting(monkeypatch, reader, counts, after_match=swap_after_match)
     with pytest.raises(ppr.PolicyRequestError) as excinfo:
-        _entry(reader, credential, time.monotonic() + 20.0)
+        _entry(reader, supplied_bytes, time.monotonic() + 20.0)
     _fixed_error(excinfo.value)
     assert counts["capture"] == 1 and counts["match"] == 1
     assert counts["read_selection"] == 1
@@ -668,7 +668,7 @@ def test_genuine_failed_policy_read_generic(tmp_path, monkeypatch, kwargs):
     counts = _counts()
     _install_counting(monkeypatch, reader, counts)
     with pytest.raises(ppr.PolicyRequestError) as excinfo:
-        _entry(reader, CREDENTIAL, time.monotonic() + 20.0)
+        _entry(reader, SUPPLIED, time.monotonic() + 20.0)
     _fixed_error(excinfo.value)
     assert counts["capture"] == 1 and counts["admit"] == 0
     assert counts["match"] == 0 and counts["read_selection"] == 0
@@ -684,7 +684,7 @@ def test_expired_end_at_entry_deadline_outcome(tmp_path, monkeypatch):
     reader = _reader(root)
     counts = _counts()
     _install_counting(monkeypatch, reader, counts)
-    outcome = _entry(reader, CREDENTIAL_OTHER, time.monotonic() - 0.01)
+    outcome = _entry(reader, SUPPLIED_OTHER, time.monotonic() - 0.01)
     assert type(outcome) is pooa.OnlineOperationOutcome
     assert outcome.kind == pooa._DEADLINE_EXPIRED
     assert counts == _counts()  # a definite expiry at the entry makes no reader call
@@ -704,7 +704,7 @@ def test_expired_end_after_capture_deadline_outcome(tmp_path, monkeypatch):
         clock["now"] = end + 1.0
 
     _install_counting(monkeypatch, reader, counts, after_capture=cut_after_capture)
-    outcome = _entry(reader, CREDENTIAL_OTHER, end)
+    outcome = _entry(reader, SUPPLIED_OTHER, end)
     assert type(outcome) is pooa.OnlineOperationOutcome
     assert outcome.kind == pooa._DEADLINE_EXPIRED
     assert counts["capture"] == 1 and counts["read_selection"] == 0
@@ -728,7 +728,7 @@ def test_expired_end_at_terminal_read_deadline_outcome(tmp_path, monkeypatch):
         clock["now"] = end + 1.0
 
     _install_counting(monkeypatch, reader, counts, after_match=cut_after_match)
-    outcome = _entry(reader, CREDENTIAL_OTHER, end)
+    outcome = _entry(reader, SUPPLIED_OTHER, end)
     assert type(outcome) is pooa.OnlineOperationOutcome
     assert outcome.kind == pooa._DEADLINE_EXPIRED
     assert counts["capture"] == 1 and counts["admit"] == 1 and counts["match"] == 1
@@ -752,7 +752,7 @@ def test_expired_end_at_final_decision_deadline_outcome(tmp_path, monkeypatch):
         clock["now"] = end + 1.0
 
     _install_counting(monkeypatch, reader, counts, after_read=cut_after_read)
-    outcome = _entry(reader, CREDENTIAL_OTHER, end)
+    outcome = _entry(reader, SUPPLIED_OTHER, end)
     assert type(outcome) is pooa.OnlineOperationOutcome
     assert outcome.kind == pooa._DEADLINE_EXPIRED
     assert counts["capture"] == 1 and counts["match"] == 1
@@ -771,7 +771,7 @@ def test_verified_insufficient_grant_stays_specific_denied(tmp_path, monkeypatch
     reader = _reader(root)
     counts = _counts()
     _install_counting(monkeypatch, reader, counts)
-    outcome = _entry(reader, CREDENTIAL, time.monotonic() + 20.0)
+    outcome = _entry(reader, SUPPLIED, time.monotonic() + 20.0)
     assert type(outcome) is pooa.OnlineOperationOutcome
     assert outcome.kind == pooa._OPERATION_DENIED
     assert counts["capture"] == 1 and counts["admit"] == 1 and counts["match"] == 1
@@ -787,7 +787,7 @@ def test_successful_admission_record_handoff_preserved(tmp_path, monkeypatch):
     counts = _counts()
     _install_counting(monkeypatch, reader, counts)
     end = time.monotonic() + 20.0
-    admission = _entry(reader, CREDENTIAL, end)
+    admission = _entry(reader, SUPPLIED, end)
     assert type(admission) is pooa.OnlineOperationAdmission
     assert admission.required_operations == SEARCH_OPERATIONS
     # The nominal consumer handoff at the original end: the exact
@@ -814,7 +814,7 @@ def test_standalone_source_only_tuple_refused_before_reader_call(tmp_path, monke
     counts = _counts()
     _install_counting(monkeypatch, real_reader, counts)
     with pytest.raises(ppr.PolicyRequestError) as excinfo:
-        _entry(real_reader, CREDENTIAL, time.monotonic() + 20.0, SOURCE_ONLY_OPERATIONS)
+        _entry(real_reader, SUPPLIED, time.monotonic() + 20.0, SOURCE_ONLY_OPERATIONS)
     _fixed_error(excinfo.value)
     assert counts == _counts()  # no reader call of any kind
     assert real_reader._latched is False
@@ -856,7 +856,7 @@ def test_entry_argument_admission_refused(tmp_path, monkeypatch, reader, end, op
     _install_counting(monkeypatch, real_reader, counts)
     with pytest.raises(ppr.PolicyRequestError) as excinfo:
         target = real_reader if reader == "reader" else reader
-        pooa._admit_online_operation_fixed_end(target, CREDENTIAL, end=end, operations=operations)
+        pooa._admit_online_operation_fixed_end(target, SUPPLIED, end=end, operations=operations)
     _fixed_error(excinfo.value)
     assert counts == _counts()  # every argument refusal precedes any reader call
     assert real_reader._latched is False
@@ -864,22 +864,22 @@ def test_entry_argument_admission_refused(tmp_path, monkeypatch, reader, end, op
 
 def test_legacy_entries_keep_fixed_generic_refusal(tmp_path, monkeypatch):
     # The legacy private entries consume the public matcher: the
-    # unmatched credential stays the same fixed generic refusal, with
+    # unmatched supplied_bytes stays the same fixed generic refusal, with
     # the legacy phase order refusing before the final reread.
     root = _make_root(tmp_path / "root", 1, _payload())
     reader = _reader(root)
     counts = _counts()
     _install_legacy_counting(monkeypatch, reader, counts)
     with pytest.raises(ppr.PolicyRequestError) as excinfo:
-        ppr._request_current_view_fixed_end(reader, CREDENTIAL_OTHER, end=time.monotonic() + 20.0)
+        ppr._request_current_view_fixed_end(reader, SUPPLIED_OTHER, end=time.monotonic() + 20.0)
     _fixed_error(excinfo.value)
     assert counts["capture"] == 1 and counts["match"] == 1
     assert counts["read_selection"] == 0
     with pytest.raises(sp.PolicyError) as excinfo:
-        sp.match_supplied(_expected_policy(), CREDENTIAL_OTHER, SEARCH_OPERATIONS)
+        sp.match_supplied(_expected_policy(), SUPPLIED_OTHER, SEARCH_OPERATIONS)
     _policy_error(excinfo.value)
     with pytest.raises(ppr.PolicyRequestError) as excinfo:
-        ppr.request_current_view(_reader(root), CREDENTIAL_OTHER, deadline_ms=30000)
+        ppr.request_current_view(_reader(root), SUPPLIED_OTHER, deadline_ms=30000)
     _fixed_error(excinfo.value)
 
 
@@ -895,12 +895,12 @@ def test_projection_authentication_fixed_401_content(tmp_path, monkeypatch):
     root = _make_root(tmp_path / "root", 1, payload)
     expected = (401, "unauthenticated", "request unauthenticated", REQUEST_ID, None)
     values = []
-    for credential in AUTHENTICATION_INPUTS:
+    for supplied_bytes in AUTHENTICATION_INPUTS:
         reader = _reader(root)
         counts = _counts()
         _install_counting(monkeypatch, reader, counts)
         refused = _route_refuse(_raw(_search_doc()), reader=reader,
-                                credential=credential)
+                                supplied_bytes=supplied_bytes)
         assert type(refused) is pra.OnlineRouteRefused
         assert refused.reason == pooa._UNAUTHENTICATED
         assert refused.field is None
@@ -925,7 +925,7 @@ def test_projection_denied_403_preserved(tmp_path, monkeypatch):
     root = _make_root(tmp_path / "root", 1, payload)
     reader = _reader(root)
     _install_counting(monkeypatch, reader, _counts())
-    outcome = _entry(reader, CREDENTIAL, time.monotonic() + 20.0)
+    outcome = _entry(reader, SUPPLIED, time.monotonic() + 20.0)
     assert outcome.kind == pooa._OPERATION_DENIED
     value = _wire(pra.OnlineRouteRefused(outcome.kind))
     assert (
@@ -942,7 +942,7 @@ def test_projection_generic_500_preserved(tmp_path, monkeypatch):
     reader = _reader(root)
     _install_counting(monkeypatch, reader, _counts())
     with pytest.raises(ppr.PolicyRequestError):
-        _entry(reader, CREDENTIAL, time.monotonic() + 20.0)
+        _entry(reader, SUPPLIED, time.monotonic() + 20.0)
     value = _wire(pra.OnlineRouteRefused("refused"))
     assert (
         value.status, value.code, value.message, value.request_id, value.field
@@ -954,7 +954,7 @@ def test_projection_deadline_504_preserved(tmp_path, monkeypatch):
     root = _make_root(tmp_path / "root", 1, payload)
     reader = _reader(root)
     _install_counting(monkeypatch, reader, _counts())
-    outcome = _entry(reader, CREDENTIAL_OTHER, time.monotonic() - 0.01)
+    outcome = _entry(reader, SUPPLIED_OTHER, time.monotonic() - 0.01)
     assert outcome.kind == pooa._DEADLINE_EXPIRED
     value = _wire(pra.OnlineRouteRefused(outcome.kind))
     assert (
@@ -994,8 +994,8 @@ def test_no_usable_record_or_sensitive_content_on_failure(tmp_path, monkeypatch)
     def check_content_free(text):
         for marker in markers:
             assert marker not in text
-        assert CREDENTIAL not in text.encode("utf-8", "ignore")
-        assert CREDENTIAL_OTHER not in text.encode("utf-8", "ignore")
+        assert SUPPLIED not in text.encode("utf-8", "ignore")
+        assert SUPPLIED_OTHER not in text.encode("utf-8", "ignore")
 
     def check_wire(value):
         for field in (str(value.status), value.code, value.message, value.request_id):
@@ -1005,7 +1005,7 @@ def test_no_usable_record_or_sensitive_content_on_failure(tmp_path, monkeypatch)
     root = _make_root(tmp_path / "root", 1, _payload())
     reader = _reader(root)
     _install_counting(monkeypatch, reader, _counts())
-    outcome = _entry(reader, CREDENTIAL_OTHER, time.monotonic() + 20.0)
+    outcome = _entry(reader, SUPPLIED_OTHER, time.monotonic() + 20.0)
     assert dataclasses.asdict(outcome) == {"kind": pooa._UNAUTHENTICATED}
     check_content_free(str(outcome))
     assert not isinstance(outcome, ppr.PolicyRequestAdmission)
@@ -1016,7 +1016,7 @@ def test_no_usable_record_or_sensitive_content_on_failure(tmp_path, monkeypatch)
     root2 = _make_root(tmp_path / "root-2", 1, _payload(operations=SOURCE_ONLY_OPERATIONS))
     reader2 = _reader(root2)
     _install_counting(monkeypatch, reader2, _counts())
-    outcome2 = _entry(reader2, CREDENTIAL, time.monotonic() + 20.0)
+    outcome2 = _entry(reader2, SUPPLIED, time.monotonic() + 20.0)
     assert dataclasses.asdict(outcome2) == {"kind": pooa._OPERATION_DENIED}
     check_content_free(str(outcome2))
     check_wire(_wire(pra.OnlineRouteRefused(outcome2.kind)))
@@ -1026,7 +1026,7 @@ def test_no_usable_record_or_sensitive_content_on_failure(tmp_path, monkeypatch)
     reader3 = _reader(root3)
     _install_counting(monkeypatch, reader3, _counts())
     with pytest.raises(ppr.PolicyRequestError) as excinfo:
-        _entry(reader3, CREDENTIAL, time.monotonic() + 20.0)
+        _entry(reader3, SUPPLIED, time.monotonic() + 20.0)
     _fixed_error(excinfo.value)
     check_content_free(str(excinfo.value))
     check_content_free(repr(excinfo.value))
@@ -1035,7 +1035,7 @@ def test_no_usable_record_or_sensitive_content_on_failure(tmp_path, monkeypatch)
     root4 = _make_root(tmp_path / "root-4", 1, _payload())
     reader4 = _reader(root4)
     _install_counting(monkeypatch, reader4, _counts())
-    outcome4 = _entry(reader4, CREDENTIAL_OTHER, time.monotonic() - 0.01)
+    outcome4 = _entry(reader4, SUPPLIED_OTHER, time.monotonic() - 0.01)
     assert dataclasses.asdict(outcome4) == {"kind": pooa._DEADLINE_EXPIRED}
     check_content_free(str(outcome4))
     check_wire(_wire(pra.OnlineRouteRefused(outcome4.kind)))
@@ -1056,7 +1056,7 @@ def test_non_exception_interruption_preserved_identity(tmp_path, monkeypatch):
 
     _install_counting(monkeypatch, reader, counts, after_capture=interrupt)
     with pytest.raises(KeyboardInterrupt) as excinfo:
-        _entry(reader, CREDENTIAL_OTHER, time.monotonic() + 20.0)
+        _entry(reader, SUPPLIED_OTHER, time.monotonic() + 20.0)
     assert excinfo.value is sentinel
     assert counts["capture"] == 1
     assert counts["read_selection"] == 0

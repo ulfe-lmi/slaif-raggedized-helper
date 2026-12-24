@@ -47,9 +47,9 @@ from test_raw_snapshot_directory_composition import restore_owned_directories  #
 _MAGIC = b"slaif-supplied-policy-view-v1\n"
 _KIND = "slaif-current-policy-selection-v1"
 _SELECTION = "current-policy.json"
-CREDENTIAL = b"synthetic-credential-" + b"a" * 22  # exactly 43
+SUPPLIED = b"synthetic-supp-bytes-" + b"a" * 22  # exactly 43
 PRINCIPAL_ID = "alpha-1"
-VERIFIER = hashlib.sha256(CREDENTIAL).digest()
+VERIFIER = hashlib.sha256(SUPPLIED).digest()
 OPERATIONS = ("search", "sources:read")
 CORPORA = ("one", "two")
 VERSIONS = ("v1",)
@@ -186,7 +186,7 @@ def _scenario(tmp_path, *, withhold_two=False):
         documents = _documents_from_membership(owner, withhold_two=withhold_two)
         policy_root, payload = _install_policy(tmp_path, "policy", documents)
         reader = capture.PolicyCaptureReader(str(policy_root))
-        admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         return (
             originals, derived, root, ident, embedding, owner, policy_root,
             reader, admission,
@@ -372,7 +372,7 @@ def test_post_dense_change_latches_before_lexical(tmp_path, monkeypatch):
         assert counts["read"] == 3
         # The shared reader is never latched: a fresh admission succeeds
         # only through the actual reader/matcher on the new generation.
-        fresh = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        fresh = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         assert fresh.policy_id == admission.policy_id
         assert fresh.selection.generation == 2
         assert owner.op.end == original_end
@@ -447,11 +447,11 @@ def test_revocation_before_dispatch_refuses_at_o1(tmp_path, monkeypatch):
         assert _engine_counts(counts) == (0, 0, 0, 0, 0)
         assert counts["read"] == 1
         assert admission._invalid is True
-        # Fresh admission of the revoked synthetic credential also refuses:
+        # Fresh admission of the revoked synthetic supplied_bytes also refuses:
         # the bounded match of the required operations runs before any
         # further selected-record read, so no new reader call is made.
         with pytest.raises(ppr.PolicyRequestError):
-            ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+            ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         assert counts["read"] == 1
         assert owner.op.end == original_end
         assert not owner.guard.locked()
@@ -611,7 +611,7 @@ def test_interruption_identity_and_late_deadline(tmp_path, monkeypatch):
         # crossed during the operation, after the one genuinely delegated
         # policy read, by a bounded real wait; no caller-selectable clock
         # is used.
-        fresh = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=1000)
+        fresh = ppr.request_current_view(reader, SUPPLIED, deadline_ms=1000)
         real_read = capture.PolicyCaptureReader.read_selection.__get__(
             reader, type(reader)
         )

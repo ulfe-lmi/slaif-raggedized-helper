@@ -4,7 +4,7 @@
 The pure composition step is witnessed over the existing locked
 synthetic setup, whose fixture grammar (the trusted-writer selection
 publication, the test-side wire emitter and the typed synthetic
-credential) is re-derived independently here: one genuine
+supplied_bytes) is re-derived independently here: one genuine
 ``PolicyRequestAdmission`` is established through the real
 ``PolicyCaptureReader``, the real pure decoder and the real matcher,
 and the admitted principal grants and the existing trusted
@@ -73,9 +73,9 @@ from slaif_raggedized_helper.provenance_records import admit_record
 _KIND = "slaif-current-policy-selection-v1"
 _SELECTION = "current-policy.json"
 _MAGIC = b"slaif-supplied-policy-view-v1\n"
-CREDENTIAL = b"synthetic-credential-" + b"a" * 22  # exactly 43
+SUPPLIED = b"synthetic-supp-bytes-" + b"a" * 22  # exactly 43
 PRINCIPAL_ID = "alpha-1"
-VERIFIER = hashlib.sha256(CREDENTIAL).digest()
+VERIFIER = hashlib.sha256(SUPPLIED).digest()
 OPERATIONS = ("search", "sources:read")
 CORPORA = ("corpus-a", "corpus-b")
 VERSIONS = ("v1", "v2")
@@ -191,7 +191,7 @@ def _reader(root):
 
 
 def _admission(root):
-    return ppr.request_current_view(_reader(root), CREDENTIAL, deadline_ms=30000)
+    return ppr.request_current_view(_reader(root), SUPPLIED, deadline_ms=30000)
 
 
 def _restrictions(corpora=None, versions=None):
@@ -475,7 +475,7 @@ def test_genuinely_latched_invalid_admission_refuses(tmp_path, monkeypatch):
     payload = _payload()
     root = _make_root(tmp_path / "root", 1, payload)
     reader = _reader(root)
-    admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+    admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
     assert admission._invalid is False
     end_before = admission._end
     # Trusted-writer fixture role: publish a changed selected record.
