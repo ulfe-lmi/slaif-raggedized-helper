@@ -56,7 +56,7 @@ from slaif_raggedized_helper import text_evaluation_dataset  # noqa: E402
 import test_current_ranking_dispatch_composition as ranking_fixture  # noqa: E402
 import test_source_cohort_runner_composition as cohort_fixture  # noqa: E402
 
-CREDENTIAL = ranking_fixture.CREDENTIAL
+SUPPLIED = ranking_fixture.SUPPLIED
 PRINCIPAL_ID = ranking_fixture.PRINCIPAL_ID
 VERIFIER = ranking_fixture.VERIFIER
 OPERATIONS = ranking_fixture.OPERATIONS
@@ -300,7 +300,7 @@ def test_grade_catalog_stable_plan_empty_judgment_completes(tmp_path, monkeypatc
         # The fresh current admission is established only after the
         # independent prior pin measurement; the measured counts start
         # after its initial selection observation.
-        admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         _zero(counts)
         original_end = owner.op.end
         # Direct delegated witness of the one shared exact clock: the
@@ -408,7 +408,7 @@ def test_early_pure_refusals_zero_new_reads(tmp_path, monkeypatch):
         admitted = text_evaluation_dataset.admit(dataset)
         ctx.pointer_generation = owner.value.pointer.generation
         ident = _identifiers(ctx)
-        admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         original_end = owner.op.end
         a, c, b = ctx.chunk_ids
         assert (chunks["a"], chunks["c"], chunks["b"]) == (a, c, b)
@@ -484,7 +484,7 @@ def test_early_pure_refusals_zero_new_reads(tmp_path, monkeypatch):
         ctx2.pointer_generation = owner2.value.pointer.generation
         ident2 = _identifiers(ctx2)
         admission2 = ppr.request_current_view(
-            reader2, CREDENTIAL, deadline_ms=30000)
+            reader2, SUPPLIED, deadline_ms=30000)
         original_end2 = owner2.op.end
         unavailable = set(policy_eligibility.unavailable_partitions(
             pin_eligibility._isolated_policy_snapshot(admission2),
@@ -609,7 +609,7 @@ def test_early_pure_refusals_zero_new_reads(tmp_path, monkeypatch):
                 owner2, withhold_two=True))
         narrow_reader = capture.PolicyCaptureReader(str(narrow_root))
         admission3 = ppr.request_current_view(
-            narrow_reader, CREDENTIAL, deadline_ms=30000)
+            narrow_reader, SUPPLIED, deadline_ms=30000)
         # The exact unavailable set under this admission's own private
         # snapshot and the actual held membership, recomputed for the
         # narrow policy rather than the earlier withheld scenario.
@@ -726,7 +726,7 @@ def test_selection_change_denies_catalog_and_post_catalog_observation(
         # The fresh current admission is established only after the
         # independent prior pin measurement; the measured counts start
         # after its initial selection observation.
-        admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         _zero(counts)
         monkeypatch.undo()
         # Advance the actual installed selection after the grade
@@ -805,7 +805,7 @@ def test_selection_change_denies_catalog_and_post_catalog_observation(
         # A fresh equivalent admission under the advanced selection: one
         # genuine completed catalog, then the post-catalog genuine
         # denial under the same ownership and counts.
-        fresh = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        fresh = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         assert fresh.selection.generation == 2
         _zero(counts)
         _install_witness(

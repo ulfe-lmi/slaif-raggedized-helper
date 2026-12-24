@@ -1,0 +1,51 @@
+{
+  "at": "2026-12-23T08:04:39.488269+00:00",
+  "decision": "MERGED",
+  "objective": "013",
+  "pr": 15,
+  "premerge_main": "12a41a2734cfd0f99a3a5e5d1bb7a1b9c941bfdb",
+  "accepted_head": "b0a4e06cebc5cc4ec0bae7413ba6392e02152eb8",
+  "merge_commit": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "merge_tree": "7e78d6488229df22f9f5c0807dcf4439c22d5f98",
+  "merge_tree_matches_head": true,
+  "exact_merge_evidence": {
+    "path": "audit/contextualization-order-preparation/Root-013-exact-software-merge-resolution.json",
+    "bytes": 1241,
+    "sha256": "ffe30dc4f62afd35b1a65d4e722f8ad69e7d7d123facbc9a6afc74a5688ba35e"
+  },
+  "verified_main_checks": {
+    "path": "audit/contextualization-order-preparation/013-main-51275609981-attempt-1/exact-main-proof.json",
+    "bytes": 2347,
+    "sha256": "11b4920b7d842bd0cf72a7a7b82d547f3b2317bb5122a79ecd2c68c555be21d7"
+  },
+  "merged_source_ICA": {
+    "path": "audit/contextualization-order-preparation/Root-013-merged-ICA-coverage-resolution.json",
+    "bytes": 6319,
+    "sha256": "6abc83dad548556ea146919742b0c2f0b04d8eee3f2e434659d0066fd311e1bc"
+  },
+  "software_scope_replan": {
+    "path": "audit/009-named-cli-fixture-release/Root-software-scope-replan.md",
+    "bytes": 5233,
+    "sha256": "07333e057374347f4dc0d35076d9c21dffe5e2b05079d0907e370fe34e372a7b"
+  },
+  "dependent_online_answer_contract": {
+    "path": "audit/contextualization-order-preparation/Root-013-014-answer-prompt-boundary.json",
+    "bytes": 2976,
+    "sha256": "4b325057fba9d2668610c032724b9316adcf86f7650347f7d38e61325022b446"
+  },
+  "closed_software_scope": "Bounded private normal retained evidence, guarded answer and exact authorized original citation reopening.",
+  "remaining_evidence_limits": [
+    "Representative held-out baseline and original factual support grading require approved data and qualified runtime.",
+    "Actual configured gateway and model accounting, installed profile and online behavior require separate qualification.",
+    "The delivered answer needs explicit language, permitted version metadata and contradictory-evidence disclosure under the actual rendered budget in 014.",
+    "Authenticated public transport follows the software scope in objective 014. Release and deployment retain human authority."
+  ],
+  "baseline": "NOT_RUN",
+  "installed_runtime": "UNPROVEN",
+  "DHA": "NONE",
+  "strategic_software_closure": {
+    "path": "audit/contextualization-order-preparation/Root-013-software-closure.json",
+    "bytes": 2389,
+    "sha256": "0963f37d7d3d7fd19b13157047b45a1f4c49aa8f3a629373d8d7d22abbc98365"
+  }
+}

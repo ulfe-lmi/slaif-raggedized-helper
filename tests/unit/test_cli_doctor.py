@@ -128,7 +128,7 @@ def test_doctor_ok_exit_zero(tmp_path, capsys, monkeypatch):
 
 def test_doctor_valid_config_without_manifests_or_secrets_is_not_success(tmp_path, capsys):
     # Success by omission must not happen: a syntactically valid config with a
-    # route and a profile but no model locks or credential references stays
+    # route and a profile but no model locks or supplied_bytes references stays
     # config-valid yet readiness-not-ready with actionable issues.
     exit_code = run_main(["doctor", "--config", str(write_config(tmp_path))])
     out = capsys.readouterr().out

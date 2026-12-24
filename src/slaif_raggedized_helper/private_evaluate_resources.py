@@ -15,7 +15,7 @@ publication are later scope.
 
 The genuine reader is constructed from the trusted declaration.policy
 root, and the distinct declaration.supplied reference is read by the
-existing fixed policy adapter (the trusted-file evaluate-credential
+existing fixed policy adapter (the trusted-file evaluate-supplied_bytes
 lifecycle adapter over the genuine nominal fixed-end policy request);
 the policy stays the existing nominal admission and carries no raw
 supplied value.  The exact existing-only store opens read only the
@@ -92,7 +92,7 @@ import math
 import time
 
 from . import derived_store as derived_module
-from . import private_evaluate_credential as credential_adapter
+from . import private_evaluate_supplied as credential_adapter
 from . import private_evaluate_plan as plan_module
 from . import private_policy_capture as policy_capture
 from . import source_admission as source_module
@@ -350,7 +350,7 @@ def setup(owner, named_input, concordance):
             # root and the distinct supplied reference, both through
             # the existing fixed policy adapter.
             reader = policy_capture.PolicyCaptureReader(declaration.policy)
-            owner._admission = credential_adapter._evaluate_credential_file_fixed_end(
+            owner._admission = credential_adapter._evaluate_supplied_file_fixed_end(
                 reader, declaration.supplied, end=end
             )
             # The same original end is observed after the actual

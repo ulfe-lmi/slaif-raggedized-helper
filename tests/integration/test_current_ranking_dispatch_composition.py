@@ -66,9 +66,9 @@ from test_raw_snapshot_directory_composition import restore_owned_directories  #
 _MAGIC = b"slaif-supplied-policy-view-v1\n"
 _KIND = "slaif-current-policy-selection-v1"
 _SELECTION = "current-policy.json"
-CREDENTIAL = b"synthetic-credential-" + b"a" * 22  # exactly 43
+SUPPLIED = b"synthetic-supp-bytes-" + b"a" * 22  # exactly 43
 PRINCIPAL_ID = "alpha-1"
-VERIFIER = hashlib.sha256(CREDENTIAL).digest()
+VERIFIER = hashlib.sha256(SUPPLIED).digest()
 OPERATIONS = ("search", "sources:read")
 CORPORA = ("one", "two")
 VERSIONS = ("v1",)
@@ -378,7 +378,7 @@ def test_pinned_positive_h2_matches_legacy(tmp_path, monkeypatch):
         bundles, groups, members, triples = _shapes(owner)
         per_bundle, per_derived, per_original = _per_catalog(
             bundles, groups, members, triples)
-        admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         # A still-live pin whose prior acquisition end is already expired:
         # the new bounded dispatch must succeed and that old value returns.
         stale_end = time.monotonic() - 60.0
@@ -436,7 +436,7 @@ def test_unavailable_b_retained_and_ac_dispatch(tmp_path, monkeypatch):
         bundles, groups, members, triples = _shapes(owner)
         per_bundle, per_derived, per_original = _per_catalog(
             bundles, groups, members, triples)
-        admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         original_end = owner.op.end
         # Prove the genuine affected partition: the withheld corpus-two
         # document pairs make b's partition genuinely unavailable under
@@ -480,7 +480,7 @@ def test_unavailable_b_retained_and_ac_dispatch(tmp_path, monkeypatch):
 def test_precheck_refusals_zero_source_io(tmp_path, monkeypatch):
     (ctx, dataset, _bundle_ids, owner, policy_root, reader, chunks) = _scenario(tmp_path)
     try:
-        admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         original_end = owner.op.end
         # (a) An unknown but well-formed selected chunk refuses the full
         # batch before any new source I/O.
@@ -529,7 +529,7 @@ def test_precheck_refusals_zero_source_io(tmp_path, monkeypatch):
          chunks2) = _scenario(second, withhold_two=True)
         try:
             admission2 = ppr.request_current_view(
-                reader2, CREDENTIAL, deadline_ms=30000)
+                reader2, SUPPLIED, deadline_ms=30000)
             original_end2 = owner2.op.end
             counts2 = _counts()
             _install_witness(monkeypatch, ctx2, owner2, reader2, counts2)
@@ -553,7 +553,7 @@ def test_change_after_last_pass_one_load_denies_catalog_two(tmp_path, monkeypatc
         bundles, groups, members, triples = _shapes(owner)
         per_bundle, per_derived, per_original = _per_catalog(
             bundles, groups, members, triples)
-        admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
 
         def change_generation():
             # The synthetic selected generation changes while the wire
@@ -605,7 +605,7 @@ def test_change_after_first_catalog_and_observational_bounds(tmp_path, monkeypat
                                     deadline_ms=30000)
         other.close()
         assert other.state == "CLOSED"
-        admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
 
         def change_generation():
             # The synthetic selected generation changes while the wire
@@ -640,7 +640,7 @@ def test_change_after_first_catalog_and_observational_bounds(tmp_path, monkeypat
         # loads keep their own bounded local clocks and are never
         # preempted.  A fresh non-latched admission proves each boundary
         # refuses without protected work, read or policy-state change.
-        fresh = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        fresh = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         assert fresh.selection.generation == 2
         _publish_selection(policy_root, 3, _encode_policy(
             [PRINCIPAL], _documents_from_membership(owner)))
@@ -653,7 +653,7 @@ def test_change_after_first_catalog_and_observational_bounds(tmp_path, monkeypat
                 counts["original_pass"]) == (0, 0, 0)
         assert counts["read"] == before["read"] + 1
         assert fresh._invalid is True
-        custody = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        custody = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         after_a = dict(counts)
         # Busy nonreentrant custody refuses at the guard.
         assert owner.guard.acquire(blocking=False)
@@ -686,7 +686,7 @@ def test_change_after_first_catalog_and_observational_bounds(tmp_path, monkeypat
         # genuine delegated policy read completes late against the fixed
         # local observation end, latching the admission with no protected
         # work.  No caller-selectable clock is used.
-        late = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=1000)
+        late = ppr.request_current_view(reader, SUPPLIED, deadline_ms=1000)
         before_late = dict(counts)
         real_read = capture.PolicyCaptureReader.read_selection.__get__(
             reader, type(reader)
@@ -715,7 +715,7 @@ def test_change_after_first_catalog_and_observational_bounds(tmp_path, monkeypat
         # and no admission latch (only ordinary observation failures
         # latch).
         monkeypatch.undo()
-        interrupted = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        interrupted = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         interrupt = KeyboardInterrupt("owned-interruption")
         _install_witness(monkeypatch, ctx, owner, reader, counts,
                          interrupt_read=interrupt)

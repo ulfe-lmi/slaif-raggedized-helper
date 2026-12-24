@@ -1,0 +1,135 @@
+{
+  "at": "2026-12-23T13:57:59.173448+00:00",
+  "base": "0aeb61d4bcd7f619957ca8be7f0790d3d28ac025",
+  "accepted_main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "product_tree": "c8378c1c278102a24d6fada8983191708d6aca08",
+  "donors": [
+    {
+      "lane": "online-profile-consumer-bounds",
+      "report_commit": "5e1cb7f50ee10c7aa68a70ae0890412ef93b5ee3",
+      "implementation": "288c21ee9be4cac0161a5d583eb08fd91194ebb1",
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-online-profile-consumer-bounds-local-resolution.json",
+        "bytes": 1755,
+        "sha256": "eaf1036b8259c98ae4ef39c368b16c04c8cced90d2c1d39ace3eeb886fcd4761"
+      },
+      "receipt": {
+        "path": "parallel/online-profile-consumer-bounds/response-consumed.json",
+        "bytes": 707,
+        "sha256": "07cbd2ff04304d30e88346fb5a26667ffa3477f326bab9c79d04fc6632280a8b"
+      }
+    },
+    {
+      "lane": "online-query-filter-total-bound",
+      "report_commit": "227686a748903590d6935e411f9f6431b5bd7173",
+      "implementation": "35b1589cbe5727b29ff2bab8bf775ff5f4b00cec",
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-online-query-filter-total-bound-local-resolution.json",
+        "bytes": 1742,
+        "sha256": "94f2d164f3188664d05408140598a8c3eeb928ef7499843dbe28605a5aed47a6"
+      },
+      "receipt": {
+        "path": "parallel/online-query-filter-total-bound/response-consumed.json",
+        "bytes": 696,
+        "sha256": "532de0bc9d32e6895986f2b43554e05f328fdb7e67279668e1dab4a5bb9686af"
+      }
+    },
+    {
+      "lane": "online-enriched-lexical-selection",
+      "report_commit": "1941eba7636a0bf6e822598a2e102839a8678cb1",
+      "implementation": "d7b1b7c032ed2f522e615726534cfdc0b2a08fc3",
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-online-enriched-lexical-selection-local-resolution.json",
+        "bytes": 1772,
+        "sha256": "76a3c3b06c9269f140187c90c29867b5c80e25d6dac290cd99e4ab42bad90de6"
+      },
+      "receipt": {
+        "path": "parallel/online-enriched-lexical-selection/response-consumed.json",
+        "bytes": 716,
+        "sha256": "e0c7b9ae3f17c67f04c14f734897f1773c58756ae290534b6e04550419e8d930"
+      }
+    },
+    {
+      "lane": "online-source-span-admission",
+      "report_commit": "395e19d088e8dfdfbc87c31d6270854b934945b0",
+      "implementation": "87ca8aec74984082a7b70077755c5bf89ccf2469",
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-online-source-span-admission-local-resolution.json",
+        "bytes": 1743,
+        "sha256": "e932ba640ecf99e261ad030a75c0f345a8199792fbdd048ac249922e3e49a819"
+      },
+      "receipt": {
+        "path": "parallel/online-source-span-admission/response-consumed.json",
+        "bytes": 712,
+        "sha256": "3e30ab6ccf2f7b119e5801fff0ad745cdaa9246740132d74bac6c3166e7dcde1"
+      }
+    }
+  ],
+  "objects": {
+    "src/slaif_raggedized_helper/private_online_request.py": {
+      "donor_lane": "online-query-filter-total-bound",
+      "donor_report": "227686a748903590d6935e411f9f6431b5bd7173",
+      "blob": "a0aead568c582809d4a759c94749cfd60cfbfe60",
+      "preimage": "d6f991762c9e0e38e4024cc5fb8287cefa7c5355",
+      "bytes": 13033,
+      "sha256": "2afbcdf7ad46e8735074ef07a22e209b6aff179661f3a09a0c566e021c38ac0b"
+    },
+    "tests/unit/test_private_online_request.py": {
+      "donor_lane": "online-query-filter-total-bound",
+      "donor_report": "227686a748903590d6935e411f9f6431b5bd7173",
+      "blob": "d5393c7223a521c76145146026130f729edd3ec7",
+      "preimage": "f58d9fe994bac2b93297899dc697b710ae56922a",
+      "bytes": 19019,
+      "sha256": "eb3b1b397b68c8a454025664ce292e4da0a063011f1febfa57d1504f2ba28ff1"
+    },
+    "src/slaif_raggedized_helper/raw_lexical_search.py": {
+      "donor_lane": "online-enriched-lexical-selection",
+      "donor_report": "1941eba7636a0bf6e822598a2e102839a8678cb1",
+      "blob": "e3b5f5419ec3eb751cc96f95620122683f200ab7",
+      "preimage": "8340e83c63a17d5e66792350a018ed39d794253e",
+      "bytes": 29783,
+      "sha256": "d184ee7d33b1c94c6a5981ad8e057182fbe78c9593303fa463fa8455d523da53"
+    },
+    "tests/integration/test_online_enriched_lexical_selection.py": {
+      "donor_lane": "online-enriched-lexical-selection",
+      "donor_report": "1941eba7636a0bf6e822598a2e102839a8678cb1",
+      "blob": "288fa63cd5ac5c43a07de3f57c63643bef983cae",
+      "preimage": "ABSENT",
+      "bytes": 16783,
+      "sha256": "074758f382676bfe0c8bd4f1e21c31fedd51310dd6c7742adfe60c607cbd3d7a"
+    },
+    "src/slaif_raggedized_helper/private_online_source_read.py": {
+      "donor_lane": "online-source-span-admission",
+      "donor_report": "395e19d088e8dfdfbc87c31d6270854b934945b0",
+      "blob": "edad0582876a5aec3dc5120e5265174853c9a686",
+      "preimage": "a055ba262c431d2a45a3c919b7f57fd800a3b7b3",
+      "bytes": 18610,
+      "sha256": "b48d53649b661e82cd48a1383f291df5b0b8207e8bcc54b20d2602f2bbe0ae25"
+    },
+    "tests/integration/test_private_online_source_span_admission.py": {
+      "donor_lane": "online-source-span-admission",
+      "donor_report": "395e19d088e8dfdfbc87c31d6270854b934945b0",
+      "blob": "242663f90fd9eefe2fe9becf6c9fce2096639e10",
+      "preimage": "ABSENT",
+      "bytes": 26186,
+      "sha256": "2c81349be6e6f857f80c2634e9b36780ef2fe55f2623c05acf28ad3b1275b6af"
+    }
+  },
+  "identifier": "014-e",
+  "branch": "oap/014-authenticated-answer-api",
+  "pr": 16,
+  "prior_report_commit": "0aeb61d4bcd7f619957ca8be7f0790d3d28ac025",
+  "expected_active": "014-d",
+  "prior": {
+    "path": "workorders/014-d-receiving-resolution.json",
+    "bytes": 834,
+    "sha256": "14d2bae4d7ca68deb123abbb14bab52d0e99dce7631e250754c1e075b8959522"
+  },
+  "exact_receiving_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-e-reviewed-filter-lexical-and-source-preview-proof.json",
+    "bytes": 1156,
+    "sha256": "53b53227c86851ae854878ff144d1151d0f589c239be22707e787e5c611edbdc"
+  },
+  "architecture_sha256": "4b41905396a3838269fd6cf372614cd23cb2c3b6a37be09f29ed752803c0983a",
+  "governance_sha256": "27bde59cd3618a8bb82d979da1b2abedfd172c62dc3ae219dc5972e38c0b61bc"
+}

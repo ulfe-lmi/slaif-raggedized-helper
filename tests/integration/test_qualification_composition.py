@@ -725,7 +725,7 @@ def test_synthetic_trial_deterministic_mock_route(tmp_path):
                               "prefill_tokens": None,
                               "cache_hit_tokens": None}
                for s in doc_a["requests"])
-    # no real credential was read (no env provided at all)
+    # no real supplied_bytes was read (no env provided at all)
     assert doc_a["credentials"]["api_key_ref"] == {"kind": "synthetic-canary"}
 
     result_b = run_cli(qual_argv(cfg, spec, extra=["--synthetic"]))

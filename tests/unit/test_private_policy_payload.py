@@ -4,7 +4,7 @@ Operator-side storage prerequisite (009-x): fully synthetic and
 offline.  Every root is a private temporary directory owned by the
 test, every byte is generated here, and the separately attributed
 selection fixture emulates the trusted immutable writer role only;
-no real protected path, credential, network route, model or service
+no real protected path, supplied_bytes, network route, model or service
 is touched, and the fixture supplies no writer-authority evidence.
 The test-side wire emitter is an independent re-derivation of the
 typed supplied-policy framing, so the production admission is never
@@ -37,9 +37,9 @@ _MAX_WIRE_BYTES = 67_108_864
 # ------------------------------------------------- independent wire emitter
 
 _MAGIC = b"slaif-supplied-policy-view-v1\n"
-_CREDENTIAL_A = b"synthetic-credential-" + b"a" * 22
-_CREDENTIAL_B = b"synthetic-credential-" + b"b" * 22
-_CREDENTIAL_C = b"synthetic-credential-" + b"c" * 22
+_CREDENTIAL_A = b"synthetic-supp-bytes-" + b"a" * 22
+_CREDENTIAL_B = b"synthetic-supp-bytes-" + b"b" * 22
+_CREDENTIAL_C = b"synthetic-supp-bytes-" + b"c" * 22
 _VERIFIER_A = hashlib.sha256(_CREDENTIAL_A).digest()
 _VERIFIER_B = hashlib.sha256(_CREDENTIAL_B).digest()
 _VERIFIER_C = hashlib.sha256(_CREDENTIAL_C).digest()

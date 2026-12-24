@@ -1,0 +1,51 @@
+{
+  "at": "2026-12-24T09:02:43.435855+00:00",
+  "identifier": "014-m",
+  "pr": 16,
+  "base": "2d978230d5701a3ccbdbcb95e83f969d29811d28",
+  "main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "report_commit": "5eac66d4098d9d65f17f156e4af808487cdd0e45",
+  "decision": "REVIEWED_014_M_INTERIM_CONTINUE_SAME_PR",
+  "gate": "FULL_REQUIRED_HOSTED_VERIFICATION_SUCCEEDED_ON_EXACT_HEAD",
+  "exact_report_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-m-canonical-report-identity.json",
+    "bytes": 2728,
+    "sha256": "97f3ba59e6043b35c0dd8d1c3ee971086fad24d39f47352da858170c96628301"
+  },
+  "hosted_run": {
+    "path": "audit/contextualization-order-preparation/014-hosted-51542814802-attempt-1/run.json",
+    "bytes": 13904,
+    "sha256": "bbce2151e5fc275d0dc6aae2e6e82e987677fa792def4f662343fa5df03f2933"
+  },
+  "hosted_proof": {
+    "path": "audit/contextualization-order-preparation/014-hosted-51542814802-attempt-1/exact-required-proof.json",
+    "bytes": 1339,
+    "sha256": "fdf05e2178e3133d2ba94468c83c918d18d66f94a075ac65563739bfc899cf5f"
+  },
+  "exact_unit_proof": {
+    "path": "audit/contextualization-order-preparation/014-hosted-51542814802-attempt-1/exact-unit-proof.json",
+    "bytes": 3461,
+    "sha256": "298f8e993df73ff2593a64d4baa487504a61a13caa1d3830b020350702562ff0"
+  },
+  "independent_receiving_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-m-reviewed-serving-preview-proof.json",
+    "bytes": 2658,
+    "sha256": "717e7772db12a547ac87f4bc7e45a5458a440051768d1a919f9157e0bc5a16ce"
+  },
+  "exact_implementation_test_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-m-exact-implementation-test-proof.json",
+    "bytes": 2654,
+    "sha256": "afaeb657f22c4141fb9a2d5101c253e7d0e3d1494c4402f1ac69b7e2bab7b258"
+  },
+  "previous_receiving_resolution": {
+    "path": "workorders/014-l-receiving-resolution.json",
+    "bytes": 2777,
+    "sha256": "20b0dd0464feda26105ecee71a8110e74edba7187ec664396e58978c344c50d2"
+  },
+  "rationale": "The exact transferred source and tests match the three reviewed serving donors and the independently checked short-receive and finite status fixture changes. The exact implementation passed the focused and shared-process suites locally on both interpreters. Every required hosted job verified the exact report head, including both complete ordered unit inventories and both full integration inventories.",
+  "strongest_remaining_reason": "The normal guarded answer route, complete request handoff, phase-owned refusal projection and ordinary serving entry still require composed proof. This bounded disposition keeps PR 16 open.",
+  "qualification": "SOFTWARE_FIXTURES_ONLY",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE",
+  "next_round": "014-n"
+}

@@ -3,14 +3,14 @@
 Implements the FINAL private component contract v1
 (``docs/parallel/supplied-policy-primitives-v1.md``): closed typed admission
 of a caller-supplied policy view, exact domain-separated framed identity
-computed by a bounded stream, and genuine fullscan supplied-credential
+computed by a bounded stream, and genuine fullscan supplied-supplied_bytes
 matching through ``hmac.compare_digest``.
 
 A successful match is labelled ``SUPPLIED_POLICY_MATCH_ONLY``. It is supplied
-declaration plus admitted-credential evidence only: it is not current
-application authorization, current-policy verification, credential
+declaration plus admitted-supplied_bytes evidence only: it is not current
+application authorization, current-policy verification, supplied_bytes
 provisioning, deployment or release. This module performs no I/O, no
-configuration, no model/provider work and no credential acquisition; it only
+configuration, no model/provider work and no supplied_bytes acquisition; it only
 hashes explicitly supplied bytes. An admission seal is ordinary API
 discipline, not an OS security boundary.
 """
@@ -48,13 +48,13 @@ _MAX_STRING_UTF8_BYTES = 1_048_576
 _MAX_MATERIAL_BYTES = 67_108_864
 _UTF8_CHUNK_CODEPOINTS = 1024
 _MAX_UTF8_CHUNK_BYTES = 4096
-_CREDENTIAL_MIN_BYTES = 43
-_CREDENTIAL_MAX_BYTES = 256
+_SUPPLIED_BYTES_MIN_BYTES = 43
+_SUPPLIED_BYTES_MAX_BYTES = 256
 
 _PRINCIPAL_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 _REVISION_ID_RE = re.compile(r"sha256:[0-9a-f]{64}")
 _SCOPE_DIGEST_RE = re.compile(r"[0-9a-f]{64}")
-_CREDENTIAL_ALPHABET = frozenset(
+_SUPPLIED_BYTES_ALPHABET = frozenset(
     b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._~-"
 )
 _FRAMING_MAGIC = b"slaif-supplied-policy-view-v1\n"
@@ -68,6 +68,26 @@ class PolicyError(ValueError):
 
 class _Invalid(Exception):
     """Internal rejection marker; never escapes a public boundary."""
+
+    def __init__(self) -> None:
+        super().__init__()
+
+
+class _OperationDenied(Exception):
+    """Internal observation: exactly one verified match, the required
+    operations insufficient.  Carries no matched material and never
+    escapes a public boundary."""
+
+    def __init__(self) -> None:
+        super().__init__()
+
+
+class _NoSuppliedMatch(Exception):
+    """Internal observation: a definite invalid supplied shape
+    (missing bytes, wrong type, outside the admitted length bound or
+    alphabet) or an unambiguous absence of a verified match over the
+    complete scan.  Carries no supplied or matched material and never
+    escapes a public boundary."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -144,7 +164,7 @@ class SuppliedMatch:
 
     Carries exactly principal_id, grants (fresh real Grants snapshot),
     operations (the principal's FULL allowed tuple), policy_id and the fixed
-    authorization_status label. No verifier, credential or document rule.
+    authorization_status label. No verifier, supplied_bytes or document rule.
     Frozen record; its constructor cannot confer authority.
     """
 
@@ -413,19 +433,34 @@ def admit_policy(principals, documents) -> SuppliedPolicy:
     return result
 
 
-def _match_inner(policy, credential, required_operations) -> SuppliedMatch:
+def _match_admitted(policy, supplied_bytes, required_operations):
+    """Exact input admission and the existing genuine fullscan over the
+    admitted principals: return the unique verified admitted principal.
+    Private owner-phase helper shared by the public matcher and the
+    observed variant, so the matching algorithm, its private functional
+    behavior and its timing contract stay exact.
+
+    The definite invalid supplied shape (missing bytes, wrong type,
+    outside the admitted length bound or alphabet) and the unambiguous
+    absence of a verified match over the complete scan raise the
+    private :class:`_NoSuppliedMatch` owner-phase observation; the
+    invalid policy, the ambiguous multiple verified match and the
+    ordinary matcher fault keep the :class:`_Invalid` rejection.
+    """
     if (
         type(policy) is not SuppliedPolicy
         or getattr(policy, "_admitted", None) is not _ADMITTED_MARKER
     ):
         raise _Invalid()
+    # The definite invalid supplied shape: the one private
+    # authentication observation at the matcher boundary.
     if (
-        type(credential) is not bytes
-        or not _CREDENTIAL_MIN_BYTES <= len(credential) <= _CREDENTIAL_MAX_BYTES
+        type(supplied_bytes) is not bytes
+        or not _SUPPLIED_BYTES_MIN_BYTES <= len(supplied_bytes) <= _SUPPLIED_BYTES_MAX_BYTES
     ):
-        raise _Invalid()
-    if any(byte not in _CREDENTIAL_ALPHABET for byte in credential):
-        raise _Invalid()
+        raise _NoSuppliedMatch()
+    if any(byte not in _SUPPLIED_BYTES_ALPHABET for byte in supplied_bytes):
+        raise _NoSuppliedMatch()
     if (
         type(required_operations) is not tuple
         or not 1 <= len(required_operations) <= _MAX_OPERATIONS
@@ -437,19 +472,26 @@ def _match_inner(policy, credential, required_operations) -> SuppliedMatch:
         if index and required_operations[index - 1] >= operation:
             raise _Invalid()
 
-    digest = hashlib.sha256(credential).digest()
+    digest = hashlib.sha256(supplied_bytes).digest()
     match_count = 0
     matched_index = -1
     for index, admitted in enumerate(policy.principals):
         if hmac.compare_digest(digest, admitted.verifier):
             match_count += 1
             matched_index = index
+    if match_count == 0:
+        # Unambiguous absence of a verified match over the complete
+        # scan: the other half of the one private authentication
+        # observation.  The scan still ran to completion.
+        raise _NoSuppliedMatch()
     if match_count != 1:
+        # Ambiguous: two or more verified matches stay the internal
+        # rejection, never a permission or authentication signal.
         raise _Invalid()
-    admitted = policy.principals[matched_index]
-    if not set(required_operations) <= set(admitted.operations):
-        raise _Invalid()
+    return policy.principals[matched_index]
 
+
+def _build_match(admitted, policy) -> SuppliedMatch:
     match = object.__new__(SuppliedMatch)
     object.__setattr__(match, "principal_id", admitted.principal_id)
     object.__setattr__(match, "grants", _snapshot_grants(admitted.grants))
@@ -460,12 +502,39 @@ def _match_inner(policy, credential, required_operations) -> SuppliedMatch:
     return match
 
 
-def match_supplied(policy, credential, required_operations) -> SuppliedMatch:
-    """Fullscan matching of an exact supplied credential (contract v1 4)."""
+def _match_inner(policy, supplied_bytes, required_operations) -> SuppliedMatch:
+    admitted = _match_admitted(policy, supplied_bytes, required_operations)
+    if not set(required_operations) <= set(admitted.operations):
+        raise _Invalid()
+    return _build_match(admitted, policy)
+
+
+def _match_supplied_observed(policy, supplied_bytes, required_operations) -> SuppliedMatch:
+    """Same exact admission, genuine fullscan and admitted operation
+    check as the public matcher, with the owned positive internal
+    observations at the actual owner phase: exactly one verified match
+    followed by insufficient required operations raises the private
+    :class:`_OperationDenied`, and the definite invalid supplied shape
+    or the unambiguous absence of a verified match over the complete
+    scan raises the private :class:`_NoSuppliedMatch`, each carrying
+    no matched record.  The invalid policy, the ambiguous multiple
+    verified match and the ordinary matcher fault keep the same
+    internal rejection as the public path, so the public
+    :func:`match_supplied` keeps its exact fixed error contract and
+    the matching algorithm and timing are unchanged.
+    """
+    admitted = _match_admitted(policy, supplied_bytes, required_operations)
+    if not set(required_operations) <= set(admitted.operations):
+        raise _OperationDenied()
+    return _build_match(admitted, policy)
+
+
+def match_supplied(policy, supplied_bytes, required_operations) -> SuppliedMatch:
+    """Fullscan matching of an exact supplied supplied_bytes (contract v1 4)."""
     error = None
     try:
-        result = _match_inner(policy, credential, required_operations)
-    except _Invalid:
+        result = _match_inner(policy, supplied_bytes, required_operations)
+    except (_Invalid, _NoSuppliedMatch):
         error = PolicyError(_POLICY_ERROR_MESSAGE)
     except Exception:
         error = PolicyError(_POLICY_ERROR_MESSAGE)

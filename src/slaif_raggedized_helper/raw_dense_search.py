@@ -612,11 +612,31 @@ def search_enriched(source, query_payload, *, query_space_id, query_definition_f
         raise DenseSearchError("dense enriched search refused") from None
 
 
-def _search_enriched(source, payload, space, definition, policy, execution,
-                     grants, restrictions, k, cap, deadline_ms):
-    started = time.monotonic()
+def _enriched_rank(source, payload, space, definition, policy, execution,
+                   grants, restrictions, k, cap, deadline_ms, selection=None,
+                   started=None, end=None):
+    """One fixed admitted enriched catalog ranking under the raw
+    engine's own behavior.
+
+    ``selection`` is the trusted restricted ordinal set intersected
+    with the existing reader allowance before any candidate vector is
+    materialized and before either limit is applied; ``None`` ranks
+    the whole allowance exactly as the original entry does.  The
+    output counts and scores refer only to the actually ranked
+    candidates and retain the original catalog and ordinal
+    identities.  The one rank deadline is the ``end`` established by
+    the caller: the original entry establishes it at its own start,
+    and a caller preflight is charged to the same single deadline
+    through a pre-established clock.
+    """
     _check(type(deadline_ms) is int and 1 <= deadline_ms <= 120000)
-    end = started + deadline_ms / 1000
+    _check(
+        (started is None and end is None)
+        or (started is not None and end is not None)
+    )
+    if started is None:
+        started = time.monotonic()
+        end = started + deadline_ms / 1000
 
     def remaining():
         ms = math.floor((end - time.monotonic()) * 1000)
@@ -673,7 +693,12 @@ def _search_enriched(source, payload, space, definition, policy, execution,
         identity = (scope.corpus, scope.version, scope.labels)
         group = groups.setdefault(declaration.partition_id, [identity, []])
         _check(group[0] == identity)
-        if _allowed(scope, grants, restrictions):
+        # The trusted ordinal selection intersected with the existing
+        # reader allowance: exactly these candidates become the
+        # materialized vectors and no other vector reaches the scorer.
+        if _allowed(scope, grants, restrictions) and (
+            selection is None or declaration.ordinal in selection
+        ):
             group[1].append((row, declaration, scope))
     _check(len(groups) <= 128)
     selected = []
@@ -746,3 +771,95 @@ def _search_enriched(source, payload, space, definition, policy, execution,
     )
     remaining()
     return result
+
+
+def _search_enriched(source, payload, space, definition, policy, execution,
+                     grants, restrictions, k, cap, deadline_ms):
+    # The original entry ranks the whole reader allowance.
+    return _enriched_rank(source, payload, space, definition, policy,
+                          execution, grants, restrictions, k, cap,
+                          deadline_ms)
+
+
+def _search_enriched_selected(source, expected_catalog_id, ordinals,
+                              query_payload, *, query_space_id,
+                              query_definition_fingerprint, query_policy_id,
+                              query_execution_fingerprint, grants,
+                              restrictions=None, k=60, partition_cap=60,
+                              deadline_ms=120000):
+    """Rank the trusted restricted ordinal selection of the fixed
+    admitted enriched catalog; no model or policy authority.
+
+    The trusted caller already established the requested product and
+    current policy, so this private entry takes the expected canonical
+    catalog ID and a bounded strictly ascending unique tuple of exact
+    int ordinals over that exact admitted catalog; the empty tuple is
+    an explicit empty selection.  Identity and range are validated
+    before any score matrix is formed.  The ordinal selection is
+    intersected with the existing reader allowance before any
+    candidate vector is materialized and before either limit is
+    applied; the output counts and scores refer only to the actually
+    ranked selection and retain the original catalog and ordinal
+    identities.  The bounded query-vector admission, the exact dense
+    scoring, the deterministic tie-break and the fixed family
+    admission are the raw engine's own behavior, and the original
+    public raw and enriched call shapes and outcomes for every
+    existing caller stay exact.
+    """
+    try:
+        return _enriched_selected(source, expected_catalog_id, ordinals,
+                                  query_payload, query_space_id,
+                                  query_definition_fingerprint,
+                                  query_policy_id, query_execution_fingerprint,
+                                  grants, restrictions, k, partition_cap,
+                                  deadline_ms)
+    except Exception:
+        raise DenseSearchError("dense enriched search refused") from None
+
+
+def _enriched_selected(source, expected_catalog_id, ordinals, payload,
+                       space, definition, policy, execution, grants,
+                       restrictions, k, cap, deadline_ms):
+    # The one rank deadline starts before the selection preflight, so
+    # the preflight is charged to the same single deadline rather
+    # than a fresh relative budget after the selection.
+    started = time.monotonic()
+    _check(type(deadline_ms) is int and 1 <= deadline_ms <= 120000)
+    end = started + deadline_ms / 1000
+
+    def remaining():
+        ms = math.floor((end - time.monotonic()) * 1000)
+        _check(ms > 0)
+        return min(ms, 120000)
+
+    # The exact canonical sha256 catalog ID on both sides, admitted
+    # before equality; the identity binds the expected ID to the same
+    # admitted catalog, validated before any score matrix is formed,
+    # and the family's own admission gate rejects every non-enriched
+    # source type.
+    _check(type(source) is catalog.EnrichedCatalog)
+    _check(
+        type(expected_catalog_id) is str
+        and re.fullmatch(r"sha256:[0-9a-f]{64}", expected_catalog_id) is not None
+        and type(source.catalog_id) is str
+        and re.fullmatch(r"sha256:[0-9a-f]{64}", source.catalog_id) is not None
+        and expected_catalog_id == source.catalog_id
+    )
+    remaining()
+    # The bounded strictly ascending unique tuple of exact int
+    # ordinals over that catalog; the empty tuple is an explicit empty
+    # selection.  The bounded row count and the selection length are
+    # required before walking or copying ordinal entries.
+    _check(type(ordinals) is tuple)
+    row_count = len(source.rows)
+    _check(row_count <= 4096 and len(ordinals) <= row_count)
+    _check(
+        all(type(o) is int for o in ordinals)
+        and all(0 <= o < row_count for o in ordinals)
+        and all(a < b for a, b in zip(ordinals, ordinals[1:]))
+    )
+    remaining()
+    selection = set(ordinals)
+    return _enriched_rank(source, payload, space, definition, policy,
+                          execution, grants, restrictions, k, cap,
+                          deadline_ms, selection, started, end)

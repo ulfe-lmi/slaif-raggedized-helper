@@ -1,4 +1,4 @@
-"""Trusted-file evaluate-credential lifecycle witnesses (objective 009, PAR-009).
+"""Trusted-file evaluate-supplied_bytes lifecycle witnesses (objective 009, PAR-009).
 
 Hosted-only synthetic nodes: only configured hosted runners execute
 this module; the local proof is collection only.  Every byte is
@@ -23,7 +23,7 @@ the first interruption identity, the cleared helper-owned reference in
 the retained grammar-check frame after a grammar interruption and the
 valid wrong value that reaches the real matcher and stops before the
 fresh selected observation.
-No canonical, live, credential or service resource is touched; no
+No canonical, live, supplied_bytes or service resource is touched; no
 production hook is added.
 """
 
@@ -35,7 +35,7 @@ from pathlib import Path
 
 import pytest
 
-from slaif_raggedized_helper import private_evaluate_credential as pev
+from slaif_raggedized_helper import private_evaluate_supplied as pev
 from slaif_raggedized_helper import private_policy_capture as capture
 from slaif_raggedized_helper import private_policy_payload as payload_install
 from slaif_raggedized_helper import private_policy_request as ppr
@@ -48,10 +48,10 @@ from test_raw_snapshot_directory_composition import restore_owned_directories  #
 _KIND = "slaif-current-policy-selection-v1"
 _SELECTION = "current-policy.json"
 _MAGIC = b"slaif-supplied-policy-view-v1\n"
-CREDENTIAL = b"synthetic-credential-" + b"a" * 22  # exactly 43
-CREDENTIAL_OTHER = b"synthetic-credential-" + b"b" * 22  # exactly 43
+SUPPLIED = b"synthetic-supp-bytes-" + b"a" * 22  # exactly 43
+SUPPLIED_OTHER = b"synthetic-supp-bytes-" + b"b" * 22  # exactly 43
 PRINCIPAL_ID = "alpha-1"
-VERIFIER = hashlib.sha256(CREDENTIAL).digest()
+VERIFIER = hashlib.sha256(SUPPLIED).digest()
 OPERATIONS = ("search", "sources:read")
 CORPORA = ("corpus-a",)
 VERSIONS = ()
@@ -247,10 +247,10 @@ def _install_module_counting(context, counts, opens, closed, fd_calls, events,
         counts["admit"] += 1
         return fixed["admit"](data)
 
-    def counting_match(policy, credential, operations):
+    def counting_match(policy, supplied_bytes, operations):
         counts["match"] += 1
         counts["match_operations"].append(tuple(operations))
-        return fixed["match"](policy, credential, operations)
+        return fixed["match"](policy, supplied_bytes, operations)
 
     def counting_fixed_end(reader_, operand, *, end):
         if fd_calls is not None:
@@ -353,10 +353,10 @@ class _CutClock:
         return getattr(time, name)
 
 
-def test_evaluate_credential_file_stable_closed_descriptors(tmp_path, monkeypatch):
+def test_evaluate_supplied_file_stable_closed_descriptors(tmp_path, monkeypatch):
     root, payload = _install_policy(tmp_path, "policy")
     _publish_selection(root, 1, payload)
-    reference = _refit(tmp_path, CREDENTIAL)
+    reference = _refit(tmp_path, SUPPLIED)
     reader = _reader(root)
     counts = _counts()
     opens, closed, fd_calls, events = [], [], [], []
@@ -364,7 +364,7 @@ def test_evaluate_credential_file_stable_closed_descriptors(tmp_path, monkeypatc
                       events, _fixed_originals())
     baseline = _open_fds()
     end = time.monotonic() + 20.0
-    admission = pev._evaluate_credential_file_fixed_end(reader, reference, end=end)
+    admission = pev._evaluate_supplied_file_fixed_end(reader, reference, end=end)
     # Only the nominal PolicyRequestAdmission is returned.
     assert type(admission) is ppr.PolicyRequestAdmission
     expected_policy = _expected_policy()
@@ -403,10 +403,10 @@ def test_evaluate_credential_file_stable_closed_descriptors(tmp_path, monkeypatc
     assert reader._retained_slot is None
 
 
-def test_evaluate_credential_file_refusal_zero_policy_work(tmp_path, monkeypatch):
+def test_evaluate_supplied_file_refusal_zero_policy_work(tmp_path, monkeypatch):
     root, payload = _install_policy(tmp_path, "policy")
     _publish_selection(root, 1, payload)
-    reference0 = _refit(tmp_path, CREDENTIAL)
+    reference0 = _refit(tmp_path, SUPPLIED)
     end0 = time.monotonic() + 20.0
     fixed = _fixed_originals()
 
@@ -414,7 +414,7 @@ def test_evaluate_credential_file_refusal_zero_policy_work(tmp_path, monkeypatch
         return _reader(root)
 
     def _expect_refusal(reader, reference, end_value, *, operand=None,
-                        expected_type=pev.EvaluateCredentialError,
+                        expected_type=pev.EvaluateSuppliedError,
                         message=pev._ERROR_MESSAGE):
         counts = _counts()
         opens, closed, fd_calls, events = [], [], [], []
@@ -429,7 +429,7 @@ def test_evaluate_credential_file_refusal_zero_policy_work(tmp_path, monkeypatch
                 _install_module_counting(context, counts, opens, closed,
                                          fd_calls, events, fixed)
             with pytest.raises(expected_type) as excinfo:
-                pev._evaluate_credential_file_fixed_end(reader, reference,
+                pev._evaluate_supplied_file_fixed_end(reader, reference,
                                                         end=end_value)
         _assert_refusal(
             excinfo.value, reference,
@@ -483,7 +483,7 @@ def test_evaluate_credential_file_refusal_zero_policy_work(tmp_path, monkeypatch
         opens, _ = _expect_refusal(_new_reader(), _refit(tmp_path, data), end0)
         # The admitted-size probe refuses before any leaf open attempt.
         assert _LEAF not in opens
-    data = b"synthetic-credential-" + b"a" * 21 + b"!"
+    data = b"synthetic-supp-bytes-" + b"a" * 21 + b"!"
     opens, _ = _expect_refusal(
         _new_reader(), _refit(tmp_path, data), end0, operand=data
     )
@@ -493,17 +493,17 @@ def test_evaluate_credential_file_refusal_zero_policy_work(tmp_path, monkeypatch
 
     # Mode/type/link and observed path changes: every shape change
     # refuses with zero policy work.
-    opens, _ = _expect_refusal(_new_reader(), _refit(tmp_path, CREDENTIAL, mode=0o600), end0)
+    opens, _ = _expect_refusal(_new_reader(), _refit(tmp_path, SUPPLIED, mode=0o600), end0)
     assert _LEAF not in opens
-    opens, _ = _expect_refusal(_new_reader(), _refit(tmp_path, CREDENTIAL, mode=0o444), end0)
+    opens, _ = _expect_refusal(_new_reader(), _refit(tmp_path, SUPPLIED, mode=0o444), end0)
     assert _LEAF not in opens
     outside = tmp_path / "outside"
-    _write_private(outside, CREDENTIAL)
+    _write_private(outside, SUPPLIED)
     (tmp_path / "store" / _LEAF).unlink()
     os.symlink(str(outside), str(tmp_path / "store" / _LEAF))
     _expect_refusal(_new_reader(), reference0, end0)
     (tmp_path / "store" / _LEAF).unlink()
-    _refit(tmp_path, CREDENTIAL)
+    _refit(tmp_path, SUPPLIED)
     os.link(str(tmp_path / "store" / _LEAF), str(tmp_path / "alias"))
     _expect_refusal(_new_reader(), reference0, end0)
     (tmp_path / "store" / _LEAF).unlink()
@@ -511,11 +511,11 @@ def test_evaluate_credential_file_refusal_zero_policy_work(tmp_path, monkeypatch
     _expect_refusal(_new_reader(), reference0, end0)
     (tmp_path / "store" / _LEAF).rmdir()
     opens, _ = _expect_refusal(
-        _new_reader(), _refit(tmp_path, CREDENTIAL, store_mode=0o755), end0
+        _new_reader(), _refit(tmp_path, SUPPLIED, store_mode=0o755), end0
     )
     assert "store" in opens
     opens, _ = _expect_refusal(
-        _new_reader(), _refit(tmp_path, CREDENTIAL, store_mode=0o777), end0
+        _new_reader(), _refit(tmp_path, SUPPLIED, store_mode=0o777), end0
     )
     assert "store" in opens
     # Observed path change: a symlinked intermediate component refuses
@@ -523,14 +523,14 @@ def test_evaluate_credential_file_refusal_zero_policy_work(tmp_path, monkeypatch
     real = tmp_path / "real"
     real.mkdir(mode=0o700)
     os.chmod(str(real), 0o700)
-    _write_private(real / _LEAF, CREDENTIAL)
+    _write_private(real / _LEAF, SUPPLIED)
     os.symlink(str(real), str(tmp_path / "link"))
     _expect_refusal(_new_reader(), str(tmp_path / "link" / _LEAF), end0)
 
     # Real synthetic read expiry: a deterministic test-only cut set
     # after the real payload read refuses the usable result with zero
     # policy work and every descriptor closed.
-    _refit(tmp_path, CREDENTIAL)
+    _refit(tmp_path, SUPPLIED)
     clock = _CutClock()
     reader = _new_reader()
     counts = _counts()
@@ -540,7 +540,7 @@ def test_evaluate_credential_file_refusal_zero_policy_work(tmp_path, monkeypatch
     def cut_read(fd, size):
         result = os.read(fd, size)
         read_state["total"] += len(result)
-        if read_state["total"] >= len(CREDENTIAL):
+        if read_state["total"] >= len(SUPPLIED):
             clock._past = True
         return result
 
@@ -550,14 +550,14 @@ def test_evaluate_credential_file_refusal_zero_policy_work(tmp_path, monkeypatch
                           events, fixed)
         context.setattr(pev, "time", clock)
         context.setattr(pev, "os", _OSReadProxy(cut_read))
-        with pytest.raises(pev.EvaluateCredentialError) as excinfo:
-            pev._evaluate_credential_file_fixed_end(reader, reference0, end=end0)
+        with pytest.raises(pev.EvaluateSuppliedError) as excinfo:
+            pev._evaluate_supplied_file_fixed_end(reader, reference0, end=end0)
     _assert_refusal(excinfo.value, reference0,
-                    expected_type=pev.EvaluateCredentialError, message=pev._ERROR_MESSAGE)
+                    expected_type=pev.EvaluateSuppliedError, message=pev._ERROR_MESSAGE)
     assert counts == _counts()
     assert fd_calls == []
     assert _LEAF in opens
-    assert read_state["total"] == len(CREDENTIAL)
+    assert read_state["total"] == len(SUPPLIED)
     assert len(closed) == len(opens)
     assert _assert_lifetimes(events) == []
     assert _open_fds() == baseline
@@ -585,10 +585,10 @@ def test_evaluate_credential_file_refusal_zero_policy_work(tmp_path, monkeypatch
             return counting_close(fd)
 
         context.setattr(pev, "_close", flaky_close)
-        with pytest.raises(pev.EvaluateCredentialError) as excinfo:
-            pev._evaluate_credential_file_fixed_end(reader, reference0, end=end0)
+        with pytest.raises(pev.EvaluateSuppliedError) as excinfo:
+            pev._evaluate_supplied_file_fixed_end(reader, reference0, end=end0)
     _assert_refusal(excinfo.value, reference0,
-                    expected_type=pev.EvaluateCredentialError, message=pev._ERROR_MESSAGE)
+                    expected_type=pev.EvaluateSuppliedError, message=pev._ERROR_MESSAGE)
     assert counts == _counts()
     assert fd_calls == []
     assert len(faults) == 1
@@ -637,7 +637,7 @@ def test_evaluate_credential_file_refusal_zero_policy_work(tmp_path, monkeypatch
         context.setattr(pev, "_open", interrupt_open)
         context.setattr(pev, "_close", flaky_close)
         with pytest.raises(KeyboardInterrupt) as excinfo:
-            pev._evaluate_credential_file_fixed_end(reader, reference0, end=end0)
+            pev._evaluate_supplied_file_fixed_end(reader, reference0, end=end0)
     assert excinfo.value is injection
     assert counts == _counts()
     assert fd_calls == []
@@ -664,7 +664,7 @@ def test_evaluate_credential_file_refusal_zero_policy_work(tmp_path, monkeypatch
     # display, and Python retains the exact unrelated caller exception
     # as the new raise's context even with from None, its text absent
     # from the formatted refusal.
-    _refit(tmp_path, CREDENTIAL)
+    _refit(tmp_path, SUPPLIED)
     reader = _new_reader()
     counts = _counts()
     opens, closed, fd_calls, events = [], [], [], []
@@ -696,11 +696,11 @@ def test_evaluate_credential_file_refusal_zero_policy_work(tmp_path, monkeypatch
         try:
             raise caller_fault
         except RuntimeError:
-            with pytest.raises(pev.EvaluateCredentialError) as excinfo:
-                pev._evaluate_credential_file_fixed_end(reader, reference0,
+            with pytest.raises(pev.EvaluateSuppliedError) as excinfo:
+                pev._evaluate_supplied_file_fixed_end(reader, reference0,
                                                         end=end0)
     error = excinfo.value
-    assert type(error) is pev.EvaluateCredentialError
+    assert type(error) is pev.EvaluateSuppliedError
     assert error.args == (pev._ERROR_MESSAGE,)
     assert error.__cause__ is None
     assert error.__suppress_context__ is True
@@ -732,7 +732,7 @@ def test_evaluate_credential_file_refusal_zero_policy_work(tmp_path, monkeypatch
     # actual non-Exception interruption propagates by identity over the
     # inherited caller's active exception, the retained pending owner
     # stays truthful and no policy work starts.
-    _refit(tmp_path, CREDENTIAL)
+    _refit(tmp_path, SUPPLIED)
     reader = _new_reader()
     counts = _counts()
     opens, closed, fd_calls, events = [], [], [], []
@@ -766,7 +766,7 @@ def test_evaluate_credential_file_refusal_zero_policy_work(tmp_path, monkeypatch
             raise caller_interrupt
         except SystemExit:
             with pytest.raises(KeyboardInterrupt) as excinfo:
-                pev._evaluate_credential_file_fixed_end(reader, reference0,
+                pev._evaluate_supplied_file_fixed_end(reader, reference0,
                                                         end=end0)
     assert excinfo.value is close_injection
     assert counts == _counts()
@@ -787,7 +787,7 @@ def test_evaluate_credential_file_refusal_zero_policy_work(tmp_path, monkeypatch
     # Final actual association: a real parent association change at the
     # final observation refuses with zero policy starts and exact
     # cleanup, every lifetime closed once.
-    _refit(tmp_path, CREDENTIAL)
+    _refit(tmp_path, SUPPLIED)
     reader = _new_reader()
     counts = _counts()
     opens, closed, fd_calls, events = [], [], [], []
@@ -808,14 +808,14 @@ def test_evaluate_credential_file_refusal_zero_policy_work(tmp_path, monkeypatch
                 os.rename(str(store), str(held_store))
                 store.mkdir(mode=0o700)
                 os.chmod(str(store), 0o700)
-                _write_private(store / _LEAF, CREDENTIAL)
+                _write_private(store / _LEAF, SUPPLIED)
             return fixed["walk"](owner_, parent_, end_)
 
         context.setattr(pev, "_walk_parent", parent_swap_walk)
-        with pytest.raises(pev.EvaluateCredentialError) as excinfo:
-            pev._evaluate_credential_file_fixed_end(reader, reference0, end=end0)
+        with pytest.raises(pev.EvaluateSuppliedError) as excinfo:
+            pev._evaluate_supplied_file_fixed_end(reader, reference0, end=end0)
     _assert_refusal(excinfo.value, reference0,
-                    expected_type=pev.EvaluateCredentialError, message=pev._ERROR_MESSAGE)
+                    expected_type=pev.EvaluateSuppliedError, message=pev._ERROR_MESSAGE)
     assert walk_state["calls"] == 2
     assert counts == _counts()
     assert fd_calls == []
@@ -826,7 +826,7 @@ def test_evaluate_credential_file_refusal_zero_policy_work(tmp_path, monkeypatch
     # Final actual association: a real linked-leaf change at the final
     # observation refuses with zero policy starts and exact cleanup,
     # every lifetime closed once.
-    _refit(tmp_path, CREDENTIAL)
+    _refit(tmp_path, SUPPLIED)
     reader = _new_reader()
     counts = _counts()
     opens, closed, fd_calls, events = [], [], [], []
@@ -843,14 +843,14 @@ def test_evaluate_credential_file_refusal_zero_policy_work(tmp_path, monkeypatch
                 # well-formed synthetic value of the same admitted size.
                 leaf = tmp_path / "store" / _LEAF
                 os.unlink(str(leaf))
-                _write_private(leaf, CREDENTIAL_OTHER)
+                _write_private(leaf, SUPPLIED_OTHER)
             return fixed["walk"](owner_, parent_, end_)
 
         context.setattr(pev, "_walk_parent", leaf_swap_walk)
-        with pytest.raises(pev.EvaluateCredentialError) as excinfo:
-            pev._evaluate_credential_file_fixed_end(reader, reference0, end=end0)
+        with pytest.raises(pev.EvaluateSuppliedError) as excinfo:
+            pev._evaluate_supplied_file_fixed_end(reader, reference0, end=end0)
     _assert_refusal(excinfo.value, reference0,
-                    expected_type=pev.EvaluateCredentialError, message=pev._ERROR_MESSAGE)
+                    expected_type=pev.EvaluateSuppliedError, message=pev._ERROR_MESSAGE)
     assert walk_state["calls"] == 2
     assert counts == _counts()
     assert fd_calls == []
@@ -865,7 +865,7 @@ def test_evaluate_credential_file_refusal_zero_policy_work(tmp_path, monkeypatch
     # inode unchanged, and the actual final fstat observation is
     # admitted by the nominal directory admission and the held and
     # re-walked identity including owner and mode.
-    _refit(tmp_path, CREDENTIAL)
+    _refit(tmp_path, SUPPLIED)
     reader = _new_reader()
     counts = _counts()
     opens, closed, fd_calls, events = [], [], [], []
@@ -884,10 +884,10 @@ def test_evaluate_credential_file_refusal_zero_policy_work(tmp_path, monkeypatch
             return terminal_fd_
 
         context.setattr(pev, "_walk_parent", mode_change_walk)
-        with pytest.raises(pev.EvaluateCredentialError) as excinfo:
-            pev._evaluate_credential_file_fixed_end(reader, reference0, end=end0)
+        with pytest.raises(pev.EvaluateSuppliedError) as excinfo:
+            pev._evaluate_supplied_file_fixed_end(reader, reference0, end=end0)
     _assert_refusal(excinfo.value, reference0,
-                    expected_type=pev.EvaluateCredentialError, message=pev._ERROR_MESSAGE)
+                    expected_type=pev.EvaluateSuppliedError, message=pev._ERROR_MESSAGE)
     assert walk_state["calls"] == 2
     assert counts == _counts()
     assert fd_calls == []
@@ -899,7 +899,7 @@ def test_evaluate_credential_file_refusal_zero_policy_work(tmp_path, monkeypatch
     # interruption propagates by identity, and each adapter-owned raw
     # supplied bytes reference in the retained leaf-helper frame is
     # cleared, observed without exposing its value.
-    _refit(tmp_path, CREDENTIAL)
+    _refit(tmp_path, SUPPLIED)
     reader = _new_reader()
     counts = _counts()
     opens, closed, fd_calls, events = [], [], [], []
@@ -917,7 +917,7 @@ def test_evaluate_credential_file_refusal_zero_policy_work(tmp_path, monkeypatch
 
         context.setattr(pev, "os", _OSReadProxy(interrupting_read))
         with pytest.raises(KeyboardInterrupt) as excinfo:
-            pev._evaluate_credential_file_fixed_end(reader, reference0, end=end0)
+            pev._evaluate_supplied_file_fixed_end(reader, reference0, end=end0)
     assert excinfo.value is injection
     assert read_state["calls"] == 2
     # Observe the retained leaf-helper frame without exposing the value.
@@ -940,7 +940,7 @@ def test_evaluate_credential_file_refusal_zero_policy_work(tmp_path, monkeypatch
     # interruption propagates by identity, and the helper-owned raw
     # supplied bytes reference in the retained grammar-check frame is
     # cleared, observed without exposing its value.
-    _refit(tmp_path, CREDENTIAL)
+    _refit(tmp_path, SUPPLIED)
     reader = _new_reader()
     counts = _counts()
     opens, closed, fd_calls, events = [], [], [], []
@@ -958,7 +958,7 @@ def test_evaluate_credential_file_refusal_zero_policy_work(tmp_path, monkeypatch
 
         context.setattr(pev, "all", interrupting_all, raising=False)
         with pytest.raises(KeyboardInterrupt) as excinfo:
-            pev._evaluate_credential_file_fixed_end(reader, reference0, end=end0)
+            pev._evaluate_supplied_file_fixed_end(reader, reference0, end=end0)
     assert excinfo.value is injection
     assert grammar_state["calls"] == 1
     # Observe the retained grammar-check frame without exposing the value.
@@ -978,7 +978,7 @@ def test_evaluate_credential_file_refusal_zero_policy_work(tmp_path, monkeypatch
 
     # A valid wrong synthetic value reaches the real matcher and stops
     # before the fresh selected observation.
-    reference = _refit(tmp_path, CREDENTIAL_OTHER)
+    reference = _refit(tmp_path, SUPPLIED_OTHER)
     reader = _new_reader()
     counts = _counts()
     opens, closed, fd_calls, events = [], [], [], []
@@ -986,14 +986,14 @@ def test_evaluate_credential_file_refusal_zero_policy_work(tmp_path, monkeypatch
                       events, fixed)
     baseline = _open_fds()
     with pytest.raises(ppr.PolicyRequestError) as excinfo:
-        pev._evaluate_credential_file_fixed_end(reader, reference, end=end0)
+        pev._evaluate_supplied_file_fixed_end(reader, reference, end=end0)
     error = excinfo.value
     assert error.args == ("private policy request refused",)
     assert error.__cause__ is None and error.__context__ is None
     # No raw supplied bytes or path output in the fixed error.
     text = str(error).encode("utf-8")
     assert reference.encode("utf-8") not in text
-    assert CREDENTIAL_OTHER not in text
+    assert SUPPLIED_OTHER not in text
     assert counts["capture"] == 1
     assert counts["admit"] == 1
     assert counts["match"] == 1

@@ -231,7 +231,7 @@ def test_stage_loop_positive_two_cases_match_legacy_dispatch(
             owner.op.end = prior_end
             # The fresh admission after the expensive fixture setup;
             # its own entry reads precede the cut counters.
-            admission = ppr.request_current_view(reader, gold_fixture.CREDENTIAL,
+            admission = ppr.request_current_view(reader, gold_fixture.SUPPLIED,
                                                  deadline_ms=30000)
             policy_snapshot = pin_eligibility._isolated_policy_snapshot(
                 admission)
@@ -539,7 +539,7 @@ def test_stage_loop_unavailable_declaration_refuses_without_work(
             # cohort with the withheld corpus refuses before any new
             # pin, directory, ingestion, original, selected or
             # protected work.
-            admission = ppr.request_current_view(reader, gold_fixture.CREDENTIAL,
+            admission = ppr.request_current_view(reader, gold_fixture.SUPPLIED,
                                                  deadline_ms=30000)
             counts = producer_fixture._counts()
             restore = producer_fixture._install_counting(
@@ -611,7 +611,7 @@ def test_stage_loop_generation_change_after_first_case(tmp_path,
             raw_pointer = owner.value.pointer
             prior_end = time.monotonic() - 60.0
             owner.op.end = prior_end
-            admission = ppr.request_current_view(reader, gold_fixture.CREDENTIAL,
+            admission = ppr.request_current_view(reader, gold_fixture.SUPPLIED,
                                                  deadline_ms=30000)
             policy_snapshot = pin_eligibility._isolated_policy_snapshot(
                 admission)

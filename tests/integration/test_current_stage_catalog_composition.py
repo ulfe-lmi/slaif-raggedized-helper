@@ -58,7 +58,7 @@ from slaif_raggedized_helper import source_bound_stage_loss as stage_loss  # noq
 from slaif_raggedized_helper import supplied_policy_eligibility as policy_eligibility  # noqa: E402
 import test_current_ranking_dispatch_composition as ranking_composition  # noqa: E402
 
-CREDENTIAL = ranking_composition.CREDENTIAL
+SUPPLIED = ranking_composition.SUPPLIED
 
 
 def _dispatch(admission, owner, dataset, case_id, *, deadline_ms=30000):
@@ -253,7 +253,7 @@ def test_stage_catalog_h2_identity_and_restricted_h1(tmp_path, monkeypatch):
             bundles, groups, members, triples)
         assert per_original == per_bundle
         start, completion, loop = _per_directory_shapes(members, bundles, groups, triples)
-        admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         # (a) Stable synthetic h2 catalog identity/equality against the
         # separate real legacy path, one guarded catalog, two genuine
         # selected observations, exact pin/custody retained.
@@ -302,7 +302,7 @@ def test_stage_catalog_h2_identity_and_restricted_h1(tmp_path, monkeypatch):
         (ctx2, dataset2, _bundle_ids2, owner2, policy_root2, reader2,
          chunks2) = ranking_composition._scenario(second, withhold_two=True)
         try:
-            admission2 = ppr.request_current_view(reader2, CREDENTIAL, deadline_ms=30000)
+            admission2 = ppr.request_current_view(reader2, SUPPLIED, deadline_ms=30000)
             rows2 = raw_snapshot_rows.parse(owner2.value.data.row_map.map_bytes).rows
             row_b = next(row for row in rows2 if row.chunk_id == chunks2["b"])
             member_b = next(
@@ -426,7 +426,7 @@ def test_stage_catalog_change_after_association_denies_before_catalog(tmp_path, 
         # The independent request establishment after the measured
         # prior pin window: its own initial read is excluded from the
         # denied proof window by the reset below.
-        admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         # The distinct denied window starts from a reset holder and
         # directory attribution, so only its own work is measured.
         holder["counts"] = _counts()
@@ -467,7 +467,7 @@ def test_stage_catalog_change_after_catalog_and_interruption(tmp_path, monkeypat
             bundles, groups, members, triples)
         assert per_original == per_bundle
         start, completion, loop = _per_directory_shapes(members, bundles, groups, triples)
-        admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
 
         def change_generation():
             # The synthetic selected generation changes while the wire
@@ -522,7 +522,7 @@ def test_stage_catalog_change_after_catalog_and_interruption(tmp_path, monkeypat
         # marker object propagates by identity through the cleanup, with
         # custody restored and no admission latch (only ordinary
         # observation failures latch).
-        fresh = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        fresh = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         assert fresh.selection.generation == 2
         interrupt = KeyboardInterrupt("owned-interruption")
         holder["counts"] = _counts()

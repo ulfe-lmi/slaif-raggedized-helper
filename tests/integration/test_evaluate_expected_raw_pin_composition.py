@@ -20,7 +20,7 @@ from slaif_raggedized_helper import raw_snapshot_pin as pin
 from slaif_raggedized_helper import raw_snapshot_selection as selection
 from slaif_raggedized_helper import private_policy_request as ppr
 from test_private_policy_fixed_end_composition import (
-    CREDENTIAL, _counts, _install_counting, _install_policy,
+    SUPPLIED, _counts, _install_counting, _install_policy,
     _publish_selection, _reader)
 from test_raw_snapshot_directory_composition import restore_owned_directories  # noqa: F401
 from test_raw_snapshot_pin_composition import setup_pair
@@ -254,7 +254,7 @@ def _policy_admission(tmp_path, monkeypatch, end, name="policy"):
     counts = _counts()
     _install_counting(monkeypatch, reader, counts)
     admission = ppr._request_current_view_fixed_end(
-        reader, CREDENTIAL, end=end)
+        reader, SUPPLIED, end=end)
     return root, payload, reader, counts, admission
 
 
@@ -267,7 +267,7 @@ def _fresh_admission(policy_root, monkeypatch, end):
     counts = _counts()
     _install_counting(monkeypatch, reader, counts)
     return ppr._request_current_view_fixed_end(
-        reader, CREDENTIAL, end=end), counts
+        reader, SUPPLIED, end=end), counts
 
 
 def _guarded_refuse_case(originals, derived, root, admission, snapshot_id,

@@ -57,9 +57,9 @@ from test_retrieval_representation_composition import make_bundle  # noqa: E402
 _MAGIC = b"slaif-supplied-policy-view-v1\n"
 _KIND = "slaif-current-policy-selection-v1"
 _SELECTION = "current-policy.json"
-CREDENTIAL = b"synthetic-credential-" + b"a" * 22  # exactly 43
+SUPPLIED = b"synthetic-supp-bytes-" + b"a" * 22  # exactly 43
 PRINCIPAL_ID = "alpha-1"
-VERIFIER = hashlib.sha256(CREDENTIAL).digest()
+VERIFIER = hashlib.sha256(SUPPLIED).digest()
 OPERATIONS = ("search", "sources:read")
 CORPORA = ("one", "two")
 VERSIONS = ("v1",)
@@ -277,7 +277,7 @@ def _dispatch(admission, owner, dataset, case_id, bundle_ids, *, deadline_ms=300
 def test_pinned_positive_h2_matches_legacy(tmp_path, monkeypatch):
     (ctx, dataset, bundle_ids, owner, policy_root, reader) = _scenario(tmp_path)
     try:
-        admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         # A still-live pin whose prior acquisition end is already expired:
         # the new bounded dispatch must succeed and that old value returns.
         stale_end = time.monotonic() - 60.0
@@ -317,7 +317,7 @@ def test_pinned_positive_h2_matches_legacy(tmp_path, monkeypatch):
 def test_genuine_scope_narrowing_and_unavailable_refuse(tmp_path, monkeypatch):
     (ctx, dataset, bundle_ids, owner, policy_root, reader) = _scenario(tmp_path)
     try:
-        admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         original_end = owner.op.end
         # (a) The genuine h1 case excludes b under the actual effective
         # intersection on the same full dataset and bundle set: zero Gold
@@ -345,7 +345,7 @@ def test_genuine_scope_narrowing_and_unavailable_refuse(tmp_path, monkeypatch):
             _scenario(second, withhold_two=True))
         try:
             admission2 = ppr.request_current_view(
-                reader2, CREDENTIAL, deadline_ms=30000)
+                reader2, SUPPLIED, deadline_ms=30000)
             original_end2 = owner2.op.end
             counts2 = _counts()
             _install_witness(monkeypatch, ctx2, owner2, reader2, counts2)
@@ -449,7 +449,7 @@ def test_unknown_declared_id_refuses_without_derived_lookup(tmp_path, monkeypatc
         proven = ingestion_store.load(ctx.originals, ctx.derived, extra)
         assert proven.revision.source.logical_id == "d"
         declared = tuple(sorted(bundle_ids + (extra,)))
-        admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         counts = _counts()
         _install_witness(monkeypatch, ctx, owner, reader, counts)
         original_end = owner.op.end
@@ -468,7 +468,7 @@ def test_unknown_declared_id_refuses_without_derived_lookup(tmp_path, monkeypatc
 def test_change_after_three_first_pass_loads_denies_pass_two(tmp_path, monkeypatch):
     (ctx, dataset, bundle_ids, owner, policy_root, reader) = _scenario(tmp_path)
     try:
-        admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
 
         def change_generation():
             # The synthetic selected generation changes while the wire
@@ -495,7 +495,7 @@ def test_change_after_three_first_pass_loads_denies_pass_two(tmp_path, monkeypat
         assert counts["read"] == 4
         # The shared reader is never latched: a fresh admission succeeds
         # only through the actual reader on the new generation.
-        fresh = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        fresh = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         assert fresh.policy_id == admission.policy_id
         assert fresh.selection.generation == 2
         assert owner.op.end == original_end
@@ -515,7 +515,7 @@ def test_change_after_first_load_and_custody_refusals(tmp_path, monkeypatch):
                                     deadline_ms=30000)
         other.close()
         assert other.state == "CLOSED"
-        admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
 
         def change_generation():
             # The synthetic selected generation changes while the wire
@@ -540,7 +540,7 @@ def test_change_after_first_load_and_custody_refusals(tmp_path, monkeypatch):
         # (a) Pre-first refusal: a fresh request captures generation 2;
         # generation 3 is published before dispatch, so the one genuine
         # delegated read before the first load denies it.
-        fresh = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        fresh = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         assert fresh.selection.generation == 2
         _publish_selection(policy_root, 3, _encode_policy(
             [PRINCIPAL], _documents_from_membership(owner)))
@@ -553,7 +553,7 @@ def test_change_after_first_load_and_custody_refusals(tmp_path, monkeypatch):
         # A fresh non-latched admission proves the custody boundaries
         # below: each refusal happens at its named boundary without any
         # protected work, read or policy-state change.
-        custody = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        custody = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         after_a = dict(counts)
         # (b) Busy nonreentrant custody refuses at the guard.
         assert owner.guard.acquire(blocking=False)
@@ -583,7 +583,7 @@ def test_change_after_first_load_and_custody_refusals(tmp_path, monkeypatch):
         # genuine delegated policy read completes late against the fixed
         # local observation end, latching the admission with no further
         # protected stage.  No caller-selectable clock is used.
-        late = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=1000)
+        late = ppr.request_current_view(reader, SUPPLIED, deadline_ms=1000)
         before_late = dict(counts)
         real_read = capture.PolicyCaptureReader.read_selection.__get__(
             reader, type(reader)

@@ -470,7 +470,7 @@ class TestCollectorAndPhaseStrict:
         assert model.attempted_calls is None
 
     def test_phase_event_rejects_non_ledger_fields(self):
-        for extra in ("prompt", "output", "credential", "callback"):
+        for extra in ("prompt", "output", "supplied_bytes", "callback"):
             with pytest.raises(ValidationError):
                 PhaseEvent.model_validate(
                     {"phase": "warmup", "ordinal": 0,
