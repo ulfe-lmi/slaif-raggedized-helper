@@ -1,0 +1,39 @@
+{
+  "at": "2026-12-24T00:40:46.234985+00:00",
+  "identifier": "014-i",
+  "decision": "CONTINUE_SAME_014_PR_WITH_UNRESOLVED_REQUIRED_PYTHON_312_CHECK",
+  "pr": 16,
+  "main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "report_commit": "208afd5638caa3766477260c31849a55f308d2fc",
+  "exact_report_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-i-canonical-report-identity.json",
+    "bytes": 2565,
+    "sha256": "f26a7230c5f8b73a56450d668f620cab93c603c0f60ea0c38d43fce2445a602b"
+  },
+  "hosted_python_312_attempt_1": {
+    "path": "audit/contextualization-order-preparation/Root-014-i-attempt-1-early-failure.json",
+    "bytes": 1526,
+    "sha256": "0b9db98022f561f0112fb26ca5aa87de7f1288fe6ad168b5627d094586700e02"
+  },
+  "hosted_python_312_attempt_2": {
+    "path": "audit/contextualization-order-preparation/Root-014-i-attempt-2-repeat-failure.json",
+    "bytes": 2029,
+    "sha256": "83acda9419ec735a955ab702b13791760fcc94e06f70d7f08b4f69d0360eb455"
+  },
+  "hosted_python_314": {
+    "path": "audit/contextualization-order-preparation/Root-014-i-product-314-attempt-1-proof.json",
+    "bytes": 2176,
+    "sha256": "0a0def9e6bcc64965c3732bb4218bb6884cab1d44dcd7f52fe5aed120c6460d3"
+  },
+  "local_diagnostic": {
+    "path": "audit/contextualization-order-preparation/Root-014-i-local-python-312-signal-diagnostic.json",
+    "bytes": 3484,
+    "sha256": "dc45152e77c5be69a41cae5c4c5c6e57acea4627479f8501f8013001e931591a"
+  },
+  "gate": "FULL_REQUIRED_HOSTED_VERIFICATION_ON_CURRENT_HEAD_BEFORE_DEVELOPMENT_ACCEPTANCE",
+  "rationale": "The two exact Python 3.12 jobs failed after the group A pass summary. The signal origin is unproven. The current report passes independent receiving tests and Python 3.14 hosted product tests. The next reviewed software owners remain in the same objective and branch with unchanged CI. Required checks must pass on the next exact report. The predecessor check remains an observed failure.",
+  "next_round": "014-j",
+  "qualification": "SOFTWARE_FIXTURES_ONLY",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}
