@@ -22,6 +22,17 @@ expiry against the one original end to 504, the exact source span
 refusal to the one private-resource unavailable 404, and the
 established typed provider failure to 502, only from its existing
 bounded outcome.
+The reviewed envelope refusal maps its definite
+configured body limit to the same 413 before any model work, its body
+framing causes and its transport method or target shape causes to the
+fixed 400 values, its unknown target to the same non-disclosing 404
+value the exact source span refusal carries -- so an unavailable
+source target stays indistinguishable from an unauthorized one -- and
+its trusted configuration failure to the fixed server-side result.
+The reviewed serving slot outcome maps the full pool limit to the one
+fixed 429 admission/queue limit, the definite expiry against the one
+original end to the same 504 value, and its one generic refused cause
+to the bounded generic server-side result.
 The other ordinary route failures emit the bounded generic 500
 result: the policy owner's one generic policy refusal stays a
 fixed generic server-side response, and the trusted
@@ -33,17 +44,19 @@ stays a distinct success for its existing owner and is never
 projected as a failure, the route success envelope releases no
 wire value, and a foreign, ambiguous or unbounded value releases
 nothing.  A nominal owned outcome is re-admitted field for field
-before any comparison or lookup, so a changed, inconsistent or
-malformed typed value releases no private value and no ordinary
-exception: the 422 wire carries a field only when the exact
+before any comparison or lookup, so an incomplete, changed,
+inconsistent or malformed typed value releases no private value and
+no ordinary exception: the 422 wire carries a field only when the
+exact
 allowlisted field matches its established reason.  No raw
 exception text, no private source identity, no caller field name
 and no backend detail enter the wire value, and the request ID is
 bounded exactly as the trusted owners bound it.
-This slice introduces the one fixed content-free 401 attribution for
-the private authentication outcome; it introduces no queue
-management, no response bodies for successful routes, no service
-startup and no external exposure.  Baseline NOT_RUN. DHA NONE.
+This slice extends the projection through the reviewed HTTP envelope
+refusal and serving slot outcome owners; it introduces no dispatcher
+consumption, no queue management, no response bodies for successful
+routes, no service startup and no external exposure.  Baseline NOT_RUN.
+DHA NONE.
 """
 
 from __future__ import annotations
@@ -52,14 +65,19 @@ from dataclasses import dataclass
 
 from . import citation_registry as cr
 from . import private_evidence_generation as pegen
+from . import private_online_http_envelope as phe
 from . import private_online_operation_admission as pooa
 from . import private_online_request as por
 from . import private_online_route_admission as pra
+from . import private_online_serving_slots as psl
 from . import private_online_source_read as psr
 
 # The finite wire statuses this projection can emit: the fixed rows
-# of the external error contract for the attributable causes.
-WIRE_STATUSES = frozenset({400, 401, 403, 404, 413, 422, 500, 502, 504})
+# of the external error contract for the attributable causes,
+# including the one fixed 429 admission/queue limit of the reviewed
+# serving slot outcome.
+WIRE_STATUSES = frozenset(
+    {400, 401, 403, 404, 413, 422, 429, 500, 502, 504})
 
 # The fixed content-free refusal-to-project kind and reasons: the
 # bound request identity failed admission, the outcome is a distinct
@@ -138,6 +156,49 @@ _SHAPE_FIELDS = {
     "response_language": "response_language",
 }
 
+# The fixed content-free wire per reviewed envelope refusal cause:
+# one finite HTTP status, one stable code and one fixed safe
+# message, reusing the established route wire value where the cause
+# is the same architecture condition.  The definite configured body
+# limit keeps the route 413 value, the trusted configuration failure
+# keeps the fixed server-side result, the body framing causes keep
+# the fixed 400 body values, the transport method and target shape
+# causes keep the fixed 400 request values, and the unknown target
+# keeps the one non-disclosing 404 value the exact source span
+# refusal carries, so an unavailable source target stays
+# indistinguishable from an unauthorized one.
+_ENVELOPE_WIRES = {
+    "body-length-exceeds-cap": _ROUTE_WIRES["body-too-large"],
+    "body-ceiling": _ROUTE_WIRES["config"],
+    "body-framing-missing": (400, "body-framing-missing",
+                             "request body invalid"),
+    "body-framing-ambiguous": (400, "body-framing-ambiguous",
+                               "request body invalid"),
+    "unexpected-body": (400, "body-unexpected", "request body invalid"),
+    "unknown-method": (400, "method-unknown", "request invalid"),
+    "method-not-allowed": (400, "method-not-allowed", "request invalid"),
+    "malformed-target": (400, "target-malformed", "request invalid"),
+    "unknown-route": (404, "source-unavailable", "resource unavailable"),
+}
+
+# The fixed content-free wire per reviewed serving slot outcome:
+# the full pool limit is the one fixed 429 admission/queue limit, the
+# definite expiry against the one original end keeps the route 504
+# value, and the one generic refused cause keeps the bounded generic
+# server-side result.
+_SLOT_WIRES = {
+    psl._SLOT_LIMIT: (429, "capacity-exhausted", "capacity unavailable"),
+    psl._SLOT_DEADLINE_EXPIRED: _ROUTE_WIRES[pooa._DEADLINE_EXPIRED],
+    psl._SLOT_REFUSED: _ROUTE_WIRES["route"],
+}
+
+
+# The sentinel for an absent nominal owner field: an incomplete
+# nominal outcome (the exact type with its nominal field never
+# initialized) releases the fixed refusal to project without an
+# ordinary exception.
+_MISSING_FIELD = object()
+
 
 @dataclass(frozen=True, slots=True)
 class RouteRefusalWire:
@@ -205,6 +266,38 @@ def _project_route(outcome, request_id):
     return RouteRefusalWire(status, code, message, request_id, field)
 
 
+def _project_envelope(outcome, request_id):
+    """One fixed content-free wire value per reviewed envelope
+    refusal cause.  The nominal outcome's bounded cause is checked
+    for presence, then re-admitted by exact type and owner-vocabulary
+    membership before any comparison or lookup, so an incomplete,
+    changed, inconsistent or malformed typed value releases no
+    private value and no ordinary exception; no envelope wire value
+    carries a field."""
+    reason = getattr(outcome, "reason", _MISSING_FIELD)
+    if (reason is _MISSING_FIELD or type(reason) is not str
+            or reason not in phe.ENVELOPE_REFUSAL_REASONS):
+        return RefusalToProject(KIND_REFUSED, REASON_UNKNOWN)
+    status, code, message = _ENVELOPE_WIRES[reason]
+    return RouteRefusalWire(status, code, message, request_id, None)
+
+
+def _project_slot(outcome, request_id):
+    """One fixed content-free wire value per reviewed serving slot
+    outcome.  The nominal outcome's bounded kind is checked for
+    presence, then re-admitted by exact type and owner-vocabulary
+    membership before any comparison or lookup, so an incomplete,
+    changed, inconsistent or malformed typed value releases no
+    private value and no ordinary exception; no slot wire value
+    carries a field."""
+    kind = getattr(outcome, "kind", _MISSING_FIELD)
+    if (kind is _MISSING_FIELD or type(kind) is not str
+            or kind not in psl.SLOT_OUTCOME_REASONS):
+        return RefusalToProject(KIND_REFUSED, REASON_UNKNOWN)
+    status, code, message = _SLOT_WIRES[kind]
+    return RouteRefusalWire(status, code, message, request_id, None)
+
+
 def project_route_refusal(outcome, request_id):
     """Project one owned typed failure outcome into the private
     content-free route refusal wire value for the exact trusted
@@ -215,7 +308,10 @@ def project_route_refusal(outcome, request_id):
     stays a distinct success for its existing owner and is never
     projected as a failure, the route success envelope releases no
     wire value, and a foreign, ambiguous or unbounded value
-    releases nothing.
+    releases nothing.  The reviewed envelope refusal and serving
+    slot outcome owners are re-admitted field for field before any
+    comparison or lookup, exactly as the existing route, source span
+    and provider outcomes are.
     """
     if not _admit_request_id(request_id):
         return RefusalToProject(KIND_REFUSED, REASON_REQUEST_ID)
@@ -252,4 +348,15 @@ def project_route_refusal(outcome, request_id):
     if type(outcome) is pra.OnlineRouteAdmission:
         # The route success envelope releases no wire value.
         return RefusalToProject(KIND_REFUSED, REASON_SUCCESS)
+    if type(outcome) is phe.HTTPEnvelopeRefused:
+        # The reviewed envelope refusal: one fixed content-free wire
+        # value per established cause, the nominal cause re-admitted
+        # before any comparison or lookup.
+        return _project_envelope(outcome, request_id)
+    if type(outcome) is psl.ServingSlotOutcome:
+        # The reviewed serving slot outcome: the full pool limit,
+        # the definite original deadline and the one generic
+        # refused cause, the nominal kind re-admitted before any
+        # comparison or lookup.
+        return _project_slot(outcome, request_id)
     return RefusalToProject(KIND_REFUSED, REASON_UNKNOWN)

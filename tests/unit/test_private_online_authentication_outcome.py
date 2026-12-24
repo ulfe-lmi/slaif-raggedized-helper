@@ -432,7 +432,7 @@ def test_public_api_surface():
     assert type(row[1]) is str and row[1] and " " not in row[1]
     assert type(row[2]) is str and row[2]
     assert wire.WIRE_STATUSES == frozenset(
-        {400, 401, 403, 404, 413, 422, 500, 502, 504})
+        {400, 401, 403, 404, 413, 422, 429, 500, 502, 504})
     # 401 is reserved for the private authentication outcome, exactly
     # as 403 stays reserved for the established operation denial.
     assert wire._ROUTE_WIRES[pooa._OPERATION_DENIED][0] == 403
