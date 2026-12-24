@@ -37,6 +37,16 @@ owns no pin acquisition, original or catalog I/O, transport,
 configuration, or release, the borrowed-pin read keeps its exact
 normal behavior through the shared private address gate, and the
 raw supplied wire bytes are cleared from the seam's own frames.
+A busy actual registry lock held by an unrelated holder finishes the
+short original end of both the fresh admission and the borrowed read
+under the same fixed content-free refusal with zero policy and store
+work, and a separate bounded witness checks the fixed-end lookup's
+identical stored object and stable miss before the end, the end
+expiry on lock acquisition and after the complete immutable lookup,
+and the lock available to a later caller.  The same busy lock with
+an explicitly invalid end value refuses in both fixed-end entries
+before any registry wait, releasing no usable result for the exact
+registered pair.
 All synthetic and offline: the owned 127.0.0.1 loopback, the cached
 synthetic native fixture and the existing retained original test
 setup are the only execution; no canonical, live, supplied-policy or
@@ -46,7 +56,9 @@ Baseline NOT_RUN. DHA NONE.
 
 import builtins
 import dataclasses
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import sys
 
@@ -623,6 +635,251 @@ def test_late_admission_observation_refuses_release(
         # excerpt's), but the late result released no usable
         # authorization and the seam performed no original I/O.
         assert counts == expected
+        assert reads == []
+        assert owner_a.state == "ACTIVE"
+    finally:
+        assert not reached
+        owner_a.close()
+        assert owner_a.state == "CLOSED"
+
+
+def _crossing_clock(end, after):
+    # A synthetic trusted clock: the first ``after`` observations are
+    # the real monotonic time, and every later observation is the
+    # fixed end itself, so the crossing happens at the counted
+    # observation directly.
+    real = time.monotonic
+    state = {"calls": 0}
+
+    def crossed():
+        state["calls"] += 1
+        if state["calls"] <= after:
+            return real()
+        return end
+
+    return crossed
+
+
+def _end_refused(result):
+    # The fixed request-end refusal of the bounded registry lookup:
+    # the same content-free vocabulary, no partial result.
+    assert type(result) is osa.SourceAddressRefused
+    assert result.kind == osa.KIND_REFUSED
+    assert result.reason == osa.REASON_END
+    return result
+
+
+@pytest.mark.parametrize("operation", ("admit", "borrowed"))
+def test_busy_registry_lock_finishes_under_its_own_end(
+        operation, cited_world, tmp_path, monkeypatch):  # noqa: F811
+    w = cited_world
+    (da,) = w["worlds"][:1]
+    reached = _forbidden_session(monkeypatch)
+
+    root_a = tmp_path / "enriched-root-a"
+    root_a.mkdir(mode=0o700)
+    final_a = _stage(da, root_a)
+    root, payload, reader, counts = _install_policy_world(
+        tmp_path, monkeypatch, "policy", versions=("1", "2"),
+        documents=_documents(w["worlds"], (0, 1)),
+    )
+    owner_a = _acquire(da, root_a, final_a, [v2.POLICY])
+    try:
+        # One real registration in the bounded registry, and the
+        # unrelated holder occupying the actual registry lock.
+        excerpt, pack, owner, binding = _registered_address(
+            w, da, root_a, final_a, owner_a, reader)
+        assert counts == _cycles(1)
+        reads = _read_trace(w, monkeypatch)
+        base = dict(counts)
+        # Any policy or store work beyond the bounded gate fails the
+        # witness: the timed-out read must perform none.
+        downstream = []
+
+        def _downstream(*_args, **_kwargs):
+            downstream.append((_args, _kwargs))
+            raise AssertionError("no downstream work past the gate")
+
+        monkeypatch.setattr(
+            psr.prs, "_authorize_source_read_fixed_end", _downstream)
+        monkeypatch.setattr(
+            psr.pcs, "open_cited_original_source", _downstream)
+        # The unknown well-formed pair: registered nowhere, so only
+        # the occupied lock and the short original end decide.
+        revision_id = "sha256:" + "a" * 64
+        span_id = "b" * 64
+
+        def invoke(end_):
+            assert time.monotonic() < end_
+            if operation == "admit":
+                return psr.admit_source_span(
+                    owner, revision_id, span_id, reader, SUPPLIED,
+                    end=end_)
+            return psr.read_source_span(
+                owner, revision_id, span_id, None, None, None, None,
+                None, b"synthetic fixture", end=end_)
+
+        with ThreadPoolExecutor(1) as pool:
+            with owner._lock:
+                end = time.monotonic() + 0.3
+                entering = threading.Event()
+
+                def entering_call(end_):
+                    entering.set()
+                    return invoke(end_)
+
+                future = pool.submit(entering_call, end)
+                assert entering.wait(1.0)
+                # Hold the actual registry lock past the caller's
+                # short original end, and observe the timed-out read
+                # finish while the lock is still held.
+                time.sleep(max(0.0, end - time.monotonic()) + 0.25)
+                completed_under_held_lock = future.done()
+        assert completed_under_held_lock
+        # The fixed content-free refusal, with zero downstream
+        # policy or store work and the world unchanged.
+        _refused(future.result(timeout=1.0))
+        assert downstream == []
+        assert counts == base
+        assert reads == []
+        assert owner_a.state == "ACTIVE"
+    finally:
+        assert not reached
+        owner_a.close()
+        assert owner_a.state == "CLOSED"
+
+
+def test_fixed_end_lookup_expiry_cutoffs_keep_lock_available(
+        cited_world, tmp_path, monkeypatch):  # noqa: F811
+    w = cited_world
+    (da,) = w["worlds"][:1]
+    reached = _forbidden_session(monkeypatch)
+
+    root_a = tmp_path / "enriched-root-a"
+    root_a.mkdir(mode=0o700)
+    final_a = _stage(da, root_a)
+    root, payload, reader, counts = _install_policy_world(
+        tmp_path, monkeypatch, "policy", versions=("1", "2"),
+        documents=_documents(w["worlds"], (0, 1)),
+    )
+    owner_a = _acquire(da, root_a, final_a, [v2.POLICY])
+    try:
+        excerpt, pack, owner, binding = _registered_address(
+            w, da, root_a, final_a, owner_a, reader)
+        assert counts == _cycles(1)
+        end = time.monotonic() + 20.0
+        # The ordinary exact lookup before the end: the same address
+        # type, the identical stored object, and the stable content-
+        # free miss for the unknown well-formed pair.
+        found = osa.read_source_address_at_end(
+            owner, binding.revision_id, binding.span_id, end)
+        assert type(found) is osa.SourceAddressBinding
+        assert found is binding
+        unknown = osa.read_source_address_at_end(
+            owner, "sha256:" + "a" * 64, "b" * 64, end)
+        assert type(unknown) is osa.SourceAddressMiss
+        # The expiry on lock acquisition: the trusted clock crosses
+        # the end exactly at the locked-state cutoff observation.
+        with monkeypatch.context() as point:
+            point.setattr(osa, "_monotonic",
+                          _crossing_clock(end, after=2))
+            _end_refused(osa.read_source_address_at_end(
+                owner, binding.revision_id, binding.span_id, end))
+        # The expiry after the complete immutable lookup: the clock
+        # crosses exactly at the post-retrieval cutoff observation.
+        with monkeypatch.context() as point:
+            point.setattr(osa, "_monotonic",
+                          _crossing_clock(end, after=3))
+            _end_refused(osa.read_source_address_at_end(
+                owner, binding.revision_id, binding.span_id, end))
+        # The lock is released on every path: it is available to a
+        # later caller, and the ordinary exact lookup is unchanged.
+        assert owner._lock.acquire(timeout=1.0)
+        owner._lock.release()
+        found_again = osa.read_source_address_at_end(
+            owner, binding.revision_id, binding.span_id, end)
+        assert type(found_again) is osa.SourceAddressBinding
+        assert found_again is binding
+        assert owner.remaining == 0
+    finally:
+        assert not reached
+        owner_a.close()
+        assert owner_a.state == "CLOSED"
+
+
+@pytest.mark.parametrize("operation", ("admit", "borrowed"))
+def test_busy_registry_lock_invalid_end_refuses_under_held_lock(
+        operation, cited_world, tmp_path, monkeypatch):  # noqa: F811
+    w = cited_world
+    (da,) = w["worlds"][:1]
+    reached = _forbidden_session(monkeypatch)
+
+    root_a = tmp_path / "enriched-root-a"
+    root_a.mkdir(mode=0o700)
+    final_a = _stage(da, root_a)
+    root, payload, reader, counts = _install_policy_world(
+        tmp_path, monkeypatch, "policy", versions=("1", "2"),
+        documents=_documents(w["worlds"], (0, 1)),
+    )
+    owner_a = _acquire(da, root_a, final_a, [v2.POLICY])
+    try:
+        # One real registration in the bounded registry, and the
+        # unrelated holder occupying the actual registry lock.
+        excerpt, pack, owner, binding = _registered_address(
+            w, da, root_a, final_a, owner_a, reader)
+        assert counts == _cycles(1)
+        reads = _read_trace(w, monkeypatch)
+        base = dict(counts)
+        # Any policy or store work beyond the bounded gate fails the
+        # witness: the invalid-end entry must perform none.
+        downstream = []
+
+        def _downstream(*_args, **_kwargs):
+            downstream.append((_args, _kwargs))
+            raise AssertionError("no downstream work past the gate")
+
+        monkeypatch.setattr(
+            psr.prs, "_authorize_source_read_fixed_end", _downstream)
+        monkeypatch.setattr(
+            psr.pcs, "open_cited_original_source", _downstream)
+        # The exact registered pair: the ordinary exact result
+        # exists for a valid end, but the explicitly invalid end
+        # must refuse before any registry wait or downstream work.
+        revision_id = binding.revision_id
+        span_id = binding.span_id
+
+        def invoke():
+            if operation == "admit":
+                return psr.admit_source_span(
+                    owner, revision_id, span_id, reader, SUPPLIED,
+                    end=None)
+            return psr.read_source_span(
+                owner, revision_id, span_id, None, None, None, None,
+                None, b"synthetic fixture", end=None)
+
+        with ThreadPoolExecutor(1) as pool:
+            with owner._lock:
+                entering = threading.Event()
+
+                def entering_call():
+                    entering.set()
+                    return invoke()
+
+                future = pool.submit(entering_call)
+                assert entering.wait(1.0)
+                # Hold the actual registry lock while the explicitly
+                # invalid end must refuse: the fixed-end validation
+                # precedes any registry wait, so the entry finishes
+                # while the lock is still held.
+                time.sleep(0.5)
+                completed_under_held_lock = future.done()
+        assert completed_under_held_lock
+        # The fixed content-free refusal, with zero downstream
+        # policy or store work and the world unchanged: no usable
+        # admission or span is released for the registered pair.
+        _refused(future.result(timeout=1.0))
+        assert downstream == []
+        assert counts == base
         assert reads == []
         assert owner_a.state == "ACTIVE"
     finally:

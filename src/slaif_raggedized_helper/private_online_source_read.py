@@ -7,13 +7,21 @@ held-pin source span read over the exact established admission
 (objective 014, PAR-014-SOURCE-SPAN-OPEN-HELD-A).
 
 The private bounded read composes the reviewed bounded revision/span
-address lookup (``private_online_source_address.read_source_address``)
+address lookup (the fixed-end
+``private_online_source_address.read_source_address_at_end`` under
+the one original absolute end, with the legacy
+``read_source_address`` preserved for callers without a fixed end)
 with the existing 013 fresh cited-original reopen
 (``private_citation_source.open_cited_original_source``) over one
 exact operator-supplied active enriched PinOwner, under one already
 fixed original monotonic end.  The lookup returns the exact existing
-registry record, and an unknown or invalid address performs no
-current policy or source-store read at all: the refusal is raised
+registry record - the actual registry lock wait bounded by the
+remaining original end before any policy or store work, with the
+same strict cutoff rechecked on lock acquisition and after the
+complete immutable registration is retrieved - and an explicitly
+invalid end, a spent end or lock timeout, like an unknown or
+invalid address, performs no current policy or source-store read at
+all: the refusal is raised
 before the opener is entered, and the adapter passes only the
 registered exact selector, chunk and representation to the opener.
 Both immutable retained contexts are bound to the opener's actual
@@ -249,10 +257,15 @@ def read_source_span(address_owner, revision_id, span_id, originals,
     before any work.
 
     The lookup returns the exact existing registry record by the
-    bounded pair, and an unknown or malformed pair - and a record
-    whose retained snapshot context is detached from the selector's
-    held snapshot or that names an incomplete retained catalog -
-    perform no current policy or source-store read at all.  The
+    bounded pair, with the actual registry lock wait bounded by the
+    remaining original end before any policy or store work and the
+    same strict cutoff rechecked on lock acquisition and after the
+    complete immutable registration is retrieved, and an explicitly
+    invalid end, a spent end or lock timeout, an unknown or
+    malformed pair - and a record whose retained snapshot context
+    is detached from the selector's held snapshot or that names an
+    incomplete retained catalog - perform no current policy or
+    source-store read at all.  The
     adapter passes only the registered exact selector, chunk and
     representation identifiers, binding the record's retained catalog
     against the opener's actual retained catalog at its actual load
@@ -299,7 +312,8 @@ def _read_source_span(address_owner, revision_id, span_id, originals,
         # retained catalog binding refuses before the opener is
         # entered, so no current policy or source-store read happens
         # for it.
-        binding = _address_binding(address_owner, revision_id, span_id)
+        binding = _address_binding(
+            address_owner, revision_id, span_id, end)
         # The record's retained catalog is bound to the opener's
         # actual retained catalog at its actual load boundary, and
         # the same absolute end is observed again immediately before
@@ -323,13 +337,24 @@ def _read_source_span(address_owner, revision_id, span_id, originals,
         supplied = None
 
 
-def _address_binding(address_owner, revision_id, span_id):
+def _address_binding(address_owner, revision_id, span_id, end):
     # The exact complete registration by the bounded pair, shared by
     # the borrowed-pin read and the pre-acquisition admission: an
     # unknown or malformed pair is one stable content-free miss, and
     # the refusal raised here happens before any current policy or
     # source-store read, so neither entry performs one for it.
-    binding = osa.read_source_address(address_owner, revision_id, span_id)
+    # The explicit required end - including an explicitly invalid
+    # end value - always routes through the fixed-end lookup, which
+    # validates the end before any registry wait and bounds the
+    # actual registry lock wait by the remaining original end before
+    # any policy or store work, with the same strict cutoff on lock
+    # acquisition and after the complete immutable registration is
+    # retrieved, so an invalid end, a spent end or a lock timeout
+    # keeps the same fixed content-free refusal with no policy or
+    # store read; the ordinary lookup stays the separate existing
+    # read_source_address API for its intentional callers.
+    binding = osa.read_source_address_at_end(
+        address_owner, revision_id, span_id, end)
     if type(binding) is not osa.SourceAddressBinding:
         raise ValueError
     # The registry record's immutable retained context: the recorded
@@ -365,10 +390,15 @@ def admit_source_span(address_owner, revision_id, span_id, reader, supplied,
 
     The exact complete registration and its immutable retained
     context are taken from the existing address gate shared with the
-    borrowed-pin read: a missing address - and a record whose
-    retained snapshot context is detached from the selector's held
-    snapshot or that names an incomplete retained catalog - performs
-    no policy read at all.  The selector's bound scope is serialized
+    borrowed-pin read, with the actual registry lock wait bounded by
+    the remaining original end before any policy or store work and
+    the same strict cutoff rechecked on lock acquisition and after
+    the complete immutable registration is retrieved: an explicitly
+    invalid end, a spent end or lock timeout, a missing address -
+    and a record whose retained snapshot context is detached from
+    the selector's held snapshot or that names an incomplete
+    retained catalog - performs no policy read at all.  The
+    selector's bound scope is serialized
     with the citation opener's exact original Scope serialization,
     and the actual existing fixed-end source-only policy admission
     then runs under the same one exact end with the optional nominal
@@ -422,7 +452,8 @@ def _admit_source_span(address_owner, revision_id, span_id, reader, supplied,
         # context by the bounded pair, shared with the borrowed-pin
         # read: the refusal raised here happens before any policy
         # read, so unknown addresses perform no policy reads.
-        binding = _address_binding(address_owner, revision_id, span_id)
+        binding = _address_binding(
+            address_owner, revision_id, span_id, end)
         # The citation opener's exact original Scope serialization of
         # the registered selector's bound scope.
         scope_bytes = pcs._scope_bytes(binding.selector.scope)
