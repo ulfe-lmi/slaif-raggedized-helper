@@ -1,0 +1,68 @@
+{
+  "at": "2026-12-24T03:45:22.331708+00:00",
+  "identifier": "014-j",
+  "pr": 16,
+  "main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "report_commit": "4f076c7ac6722c3e5567206caec88b887a074b90",
+  "decision": "CONTINUE_SAME_014_PR_WITH_REPRODUCED_HOSTED_FIXTURE_FAILURE",
+  "gate": "FULL_REQUIRED_HOSTED_VERIFICATION_ON_CURRENT_HEAD_BEFORE_DEVELOPMENT_ACCEPTANCE",
+  "exact_report_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-j-canonical-report-identity.json",
+    "bytes": 2548,
+    "sha256": "04708ce0ea75e3da5f168781d4b5957906a11b4d1b85bc1828552ba794800088"
+  },
+  "hosted_run": {
+    "path": "audit/contextualization-order-preparation/Root-014-j-hosted-attempt-1-run.json",
+    "bytes": 13917,
+    "sha256": "c493ea02d6f56d092ea3d9177a28014e98b334230fc822a02e0f069e8ad20443"
+  },
+  "hosted_jobs": {
+    "path": "audit/contextualization-order-preparation/Root-014-j-hosted-attempt-1-jobs.json",
+    "bytes": 18043,
+    "sha256": "97e98b634134d885d454d9da07ebd03f9e4cefe16362a6c8183bc2d7d6f9435b"
+  },
+  "hosted_product": {
+    "3.14": {
+      "job": 159143330804,
+      "unit_passes": [
+        1701,
+        2467
+      ],
+      "failed_node": "tests/integration/test_private_online_historical_source_catalog.py::test_historical_source_authorization_end_changed_during_construction_refuses",
+      "log": {
+        "path": "audit/contextualization-order-preparation/Root-014-j-failed-314-job-159143330804.log",
+        "bytes": 1025905,
+        "sha256": "90fe63b8ac908fcfa5faf101b013fc371bb6a35ccc28aab1c328a64f98156eeb"
+      }
+    },
+    "3.12": {
+      "job": 159143330827,
+      "unit_passes": [
+        1701,
+        2467
+      ],
+      "failed_node": "tests/integration/test_private_online_historical_source_catalog.py::test_historical_source_authorization_end_changed_during_construction_refuses",
+      "log": {
+        "path": "audit/contextualization-order-preparation/Root-014-j-failed-312-job-159143330827.log",
+        "bytes": 1285432,
+        "sha256": "92fbfa6c7d2eb78ec39da423eb77c9157b17ca93521466cb4c81af5b1de53dad"
+      }
+    }
+  },
+  "ordered_pair": {
+    "path": "audit/contextualization-order-preparation/Root-014-j-historical-catalog-ordered-pair-configured.log",
+    "bytes": 6388,
+    "sha256": "27285ef3c9a7d0bf449328aa93144cde4621a00c560999388fec5a9f04b2951b"
+  },
+  "isolated_node": {
+    "path": "audit/contextualization-order-preparation/Root-014-j-historical-catalog-isolated-configured.log",
+    "bytes": 80,
+    "sha256": "423b1d0e014eb1eab96f4420f7b344c2615be505dd574b756ac884826ca74f2d"
+  },
+  "cause": "The close-before-borrow fixture changes the same owner method through an inner and outer patch scope. Fixture teardown restores the inner observer on the class. The next test observer closes the freshly created owner before acquire checks NEW. The ordered pair reproduces the hosted failure. The following test passes in isolation.",
+  "review_limit": "The earlier receiving proof ran these nodes in separate processes and could not observe cross-test state. The continuation requires the ordered pair and entire catalog module in a single process, followed by every required hosted job on the new exact head.",
+  "next_round": "014-k",
+  "qualification": "SOFTWARE_FIXTURES_ONLY",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}
