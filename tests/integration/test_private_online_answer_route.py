@@ -82,6 +82,7 @@ import threading
 import time
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 
 import pytest  # noqa: F401
 
@@ -1273,13 +1274,15 @@ def test_route_withdrawn_policy_after_staging_refuses_generically(
         assert counts["capture"] == c_owner["capture"] + d_cap + 1
         assert counts["admit"] == c_owner["admit"] + d_ad + 1
         assert counts["match"] == c_owner["match"] + d_mt + 1
-        # The witness's record is the direct owner run's admission
-        # record, whose own original end is already exhausted here:
-        # its recheck refuses before any reader call without
-        # latching, so no further selection read occurs.
-        assert record.recheck(deadline_ms=1000) is False
-        assert record._invalid is False
-        assert record.recheck(deadline_ms=1000) is False
+        # Observe the direct owner's original end for the two manual
+        # rechecks after the live route. Expiry leaves the latch clear
+        # and requires no further selection read.
+        with monkeypatch.context() as cm:
+            cm.setattr(ppr, "time", SimpleNamespace(monotonic=lambda: end))
+            assert record.recheck(deadline_ms=1000) is False
+            assert record._invalid is False
+            assert record.recheck(deadline_ms=1000) is False
+        assert record._end == end
         assert counts["read_selection"] == c_owner["read_selection"] + d_rs + 2
         # Nothing published: no new address, no slot.
         assert address_owner.remaining == 2
