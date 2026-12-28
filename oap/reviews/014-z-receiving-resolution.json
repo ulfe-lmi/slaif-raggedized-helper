@@ -1,0 +1,30 @@
+{
+  "at": "2026-12-28T15:05:52.677949+00:00",
+  "identifier": "014-z",
+  "pr": 16,
+  "main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "implementation": "a6671f1f35abc6e8a1fb8ccc0a5462427176322c",
+  "report_commit": "267f969384b004d574c0ddfeb31754298f852e5e",
+  "decision": "CONTINUE_SAME_014_PR_WITH_REQUIRED_PRODUCT_CHECKS_UNRESOLVED",
+  "next_round": "014-aa",
+  "gate": "FULL_REQUIRED_HOSTED_VERIFICATION_ON_CURRENT_HEAD_BEFORE_DEVELOPMENT_ACCEPTANCE",
+  "exact_report_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-z-canonical-report-identity.json",
+    "bytes": 3575,
+    "sha256": "549710fb6c72c3b91826c5cb7693d239014bce59c2478f3b9ed0b999ae1b954a"
+  },
+  "independent_local_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-z-independent-exact-implementation-tests.json",
+    "bytes": 5342,
+    "sha256": "2712f9446bc1ee96e7d01e7eb823d124faa22ea45f949bb8bda9a12956f0b7de"
+  },
+  "inherited_workflow_blob": "505ed8f49d56d449fd17a0b591aad9d4147eebf8",
+  "replan": {
+    "path": "audit/contextualization-order-preparation/Root-014-z-same-objective-unit-fixture-replan.json",
+    "bytes": 2400,
+    "sha256": "cceb840730e1adec3620a81aab2e3c864c4c93fb39a4628c0da4e8b835414ab8"
+  },
+  "qualification": "SOFTWARE_FIXTURES_ONLY",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}
