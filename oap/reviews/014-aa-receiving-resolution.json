@@ -1,0 +1,59 @@
+{
+  "at": "2026-12-28T16:32:40.278900+00:00",
+  "identifier": "014-aa",
+  "pr": 16,
+  "base": "267f969384b004d574c0ddfeb31754298f852e5e",
+  "main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "report_commit": "908984c8166269e7d183e2299627d41353b89235",
+  "implementation": "6914042adbce1991456d3b09a911ae103076e017",
+  "product_tree": "5c10b7f6cc9be0559690cbb35911dc57d3caea6e",
+  "decision": "CLOSED_EXACT_014_AA_RECEIVING_CONTINUATION",
+  "gate": "FULL_REQUIRED_HOSTED_VERIFICATION_SUCCEEDED_ON_EXACT_HEAD",
+  "exact_report_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-aa-canonical-report-identity.json",
+    "bytes": 3466,
+    "sha256": "a1acbefcfdc81ed2cfbc5252dc3640f11f3dd7d4937a058c7f581b3938761e0d"
+  },
+  "independent_local_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-aa-independent-exact-implementation-tests.json",
+    "bytes": 1826,
+    "sha256": "01ddbf3e584f051c901ab6282ef5decb66dbdd1da9fa168646e701856c20bed5"
+  },
+  "hosted_run": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52324530296-attempt-1/run.json",
+    "bytes": 13870,
+    "sha256": "a3649c7c72e6e6c6f57dc7cf07dcbe6fbb5d9a4fd7e9117a159cba1cce9cc514"
+  },
+  "hosted_proof": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52324530296-attempt-1/exact-required-proof.json",
+    "bytes": 1339,
+    "sha256": "f9d6344fa5e4f273850b56b4ed7062330a3153dc8e6481966af445e3c5318f8a"
+  },
+  "exact_unit_proof": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52324530296-attempt-1/exact-unit-proof.json",
+    "bytes": 3461,
+    "sha256": "6a8cc73aa173979b4124e9222ed2292441fba653ec3437a0632c521c7a8a82fd"
+  },
+  "hosted_checkout_and_integration": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52324530296-attempt-1/checkout-and-integration-reconciliation.json",
+    "bytes": 3220,
+    "sha256": "8822ffb07c04fe639a325a6614d769178905443d483f40403fb3c2bb141c9905"
+  },
+  "previous_resolution": {
+    "path": "workorders/014-z-receiving-resolution.json",
+    "bytes": 1327,
+    "sha256": "bbdd7f64164dfd1163089bbbf4fc2a3f6582f7608f147bdae84ddfc5f5d3459a"
+  },
+  "reviewed_product_tree": "0b2fca5685c5ecde02f5a6c334adcc7f44778d86",
+  "strongest_remaining_reason": "Configured startup, request custody and live qualification remain open. The local Python 3.12 aggregate timeout and the published report formatting defect remain recorded.",
+  "rationale": "The exact test fixture correction contains process-wide test side effects and preserves the real setup limits and both hosted unit groups. Independent synthetic checks and both complete hosted suites passed for the exact development head.",
+  "qualification": "SOFTWARE_FIXTURES_ONLY",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE",
+  "next_round": "014-ab",
+  "publication_supplement": {
+    "path": "audit/contextualization-order-preparation/Root-014-aa-canonical-publication-supplement-review.json",
+    "bytes": 1738,
+    "sha256": "bea895164833eeacdeac92c9d257dde51424c903bdb459fc7eebb7d9a4077baa"
+  }
+}
