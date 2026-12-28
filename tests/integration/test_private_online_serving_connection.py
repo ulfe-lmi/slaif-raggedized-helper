@@ -22,10 +22,32 @@ finite delivery interruption keeping the accepted prefix without
 restarting a response, the exactly one close on terminal success,
 refusal, ordinary failure and interruption, the suffix beyond the
 admitted request observing one work item and one response, the
-synthetic exact dispatch and identity witnesses of the search,
-answer and retained-span arms over the real stage and real
-delivery, the owner typed refusal delivered as its fixed row, and
-the entry's fixed content-free setup accounts.  The connection
+synthetic exact dispatch and identity witnesses of the search
+and retained-span arms over the real stage and real delivery,
+the answer arm deciding the combined readiness before any slot,
+query or model work - the real synthetic connected input passing
+the reviewed application admission under the original operation
+end and the exact matching trusted status facts dispatching the
+same admitted handoff by identity with the exact response bytes,
+one owned close and zero repeated policy capture, the missing
+readiness, the advanced admitted policy epoch, the mismatched
+readiness snapshot, the mode outside the ordinary online answer
+mode, the malformed trusted readiness, the altered retained
+policy record end, the altered admitted request shape and the
+changed accepted prefix count each keeping their exact bounded
+response with zero answer and slot work - the altered retained
+end, the altered admitted request shape and the changed accepted
+prefix count keeping the existing application input refusal
+before any readiness evaluation, the partial trusted
+observations, the incomplete nominal readiness result and the
+foreign readiness-shaped result with its property unobserved
+keeping the fixed 503 profile-unavailable row, the nominal
+ready value constructed independently by value dispatching the
+same admitted handoff by identity, and the deterministic
+crossing of the original end after the readiness projection
+keeping the definite deadline account - the owner typed refusal
+delivered as its fixed row, and the entry's fixed content-free
+setup accounts.  The connection
 acquires no operation slot, replaces no admission and restarts no
 delivery.  Baseline NOT_RUN. DHA NONE.
 """
@@ -33,6 +55,7 @@ delivery.  Baseline NOT_RUN. DHA NONE.
 from __future__ import annotations
 
 import dataclasses
+import datetime
 import hashlib
 import inspect
 import json
@@ -52,6 +75,8 @@ from slaif_raggedized_helper import private_online_http_envelope as hpe
 from slaif_raggedized_helper import private_online_http_response as hpr
 from slaif_raggedized_helper import private_online_http_response_delivery as hrd
 from slaif_raggedized_helper import private_online_operation_admission as pooa
+from slaif_raggedized_helper import private_online_request as por
+from slaif_raggedized_helper import private_online_request_body as prb
 from slaif_raggedized_helper import private_online_route_admission as pra
 from slaif_raggedized_helper import private_online_search_route as psr
 from slaif_raggedized_helper import private_online_serving_answer as psoa
@@ -68,7 +93,7 @@ from slaif_raggedized_helper import private_online_serving_status_route as ssr
 from slaif_raggedized_helper import private_online_source_route as psrc
 from slaif_raggedized_helper import rerank_profile_readiness as rpr
 from slaif_raggedized_helper import source_admission as sa
-from slaif_raggedized_helper.schema import fingerprint
+from slaif_raggedized_helper.schema import QualificationRecord, fingerprint
 
 MODULE = "slaif_raggedized_helper.private_online_serving_connection"
 REQUEST_ID = "synthetic-request-014"
@@ -92,6 +117,7 @@ AUTH = b"Bearer " + SUPPLIED
 PRINCIPAL_ID = "alpha-1"
 VERIFIER = hashlib.sha256(SUPPLIED).digest()
 OPERATIONS_SRC = ("sources:read",)
+_ANSWER_OPERATIONS = ("answer", "sources:read")
 CORPORA = ("corpus-a",)
 VERSIONS = ("v1",)
 LABELS = ("label-a", "label-b")
@@ -102,11 +128,15 @@ REVISION_ID = "sha256:" + "0" * 64
 OTHER_REVISION_ID = "sha256:" + "1" * 64
 
 SNAPSHOT_ID = "sha256:" + hashlib.sha256(b"synthetic-snapshot-a").hexdigest()
+OTHER_SNAPSHOT_ID = "sha256:" + hashlib.sha256(
+    b"synthetic-snapshot-b").hexdigest()
 ROUTE_ID = "sha256:" + hashlib.sha256(b"synthetic-route-a").hexdigest()
 CODE_SCOPE = "code-synthetic-a"
 MODEL_SCOPE = "model-synthetic-a"
 RUNTIME_SCOPE = "runtime-synthetic-a"
 EPOCH = 3
+RECORDED_AT = datetime.datetime(
+    2026, 1, 2, tzinfo=datetime.timezone.utc)
 
 EXAMPLE_CONFIG = (Path(__file__).resolve().parents[2] / "config"
                   / "examples" / "example-config.json")
@@ -666,6 +696,98 @@ def _plain_facts():
     return selection, facts
 
 
+def _answer_principal():
+    # The answer route's principal: the same trusted supplied
+    # evidence with the answer route's exact granted operations.
+    return (PRINCIPAL_ID, VERIFIER, _ANSWER_OPERATIONS, CORPORA,
+            VERSIONS, LABELS)
+
+
+def _answer_request_body():
+    # The exact synthetic connected answer request body of the
+    # reviewed application admission fixture.
+    return json.dumps(
+        {
+            "question": "what is the retained source",
+            "corpus_ids": ["corpus-a"],
+            "limit": 2,
+            "retrieval_mode": "hybrid",
+            "history": [["user", "hello"]],
+            "response_language": "en",
+        }
+    ).encode("utf-8")
+
+
+def _admitted_answer_handoff(tmp_path, end, generation=EPOCH):
+    # The real reviewed application admission under the original
+    # operation end over the disposable synthetic answer policy,
+    # bound into the exact accepted input handoff of the answer
+    # body route at the same original end.
+    root, payload = _install_policy(tmp_path, "answer-policy-a",
+                                    [_answer_principal()], [])
+    _publish_selection(root, generation, payload)
+    reader = capture.PolicyCaptureReader(str(root))
+    admission = pra._admit_online_route_request_fixed_end(
+        _answer_request_body(), REQUEST_ID,
+        route=prb.OnlineRoute.ANSWER, end=end, reader=reader,
+        supplied_bytes=SUPPLIED, body_ceiling_bytes=CEILING,
+        max_result_count=_MAX_RESULT_COUNT,
+        supported_retrieval_modes=_MODES,
+        supported_response_languages=_LANGUAGES)
+    assert type(admission) is pra.OnlineRouteAdmission
+    return sio.ServingInputHandoff(
+        _envelope(hpe.HTTPRouteKind.ANSWER, "POST", body_length=2),
+        end, admission, 2, None, b"")
+
+
+def _counting_reader(reader):
+    # The trusted reader with its own operations counted, so the
+    # connected entry's zero repeated policy capture is witnessed
+    # against the reviewed application admission's own one capture
+    # and one selected reread.
+    counts = {"read_selection": 0, "capture": 0}
+    real_read = reader.read_selection
+    real_capture = reader.capture
+
+    def counting_read(**kwargs):
+        counts["read_selection"] += 1
+        return real_read(**kwargs)
+
+    def counting_capture(**kwargs):
+        counts["capture"] += 1
+        return real_capture(**kwargs)
+
+    reader.read_selection = counting_read
+    reader.capture = counting_capture
+    return reader, counts
+
+
+def _qualification_record(**overrides):
+    # The canonical typed GATEWAY-01 qualification evidence of the
+    # live passing record bound to the selected scopes.
+    base = dict(
+        test_name=pss.GATEWAY_QUALIFICATION_TEST_NAME,
+        recorded_at=RECORDED_AT, code_scope=CODE_SCOPE,
+        model_scope=MODEL_SCOPE, runtime_scope=RUNTIME_SCOPE,
+        mode=pss.RECORD_MODE_LIVE, status=pss.RECORD_STATUS_PASS)
+    base.update(overrides)
+    return QualificationRecord(**base)
+
+
+def _ready_gateway():
+    # The trusted gateway observation with the live-qualified route
+    # evidence: the ready serving facts of the answer arm.
+    return _gateway_observation(
+        route_evidence=_evidence(
+            qualification=_qualification_record()))
+
+
+def _ready_profile():
+    # The serving owner's current epoch-bound profile observation
+    # over the fully ready nominal report.
+    return pss.ProfileObservation(_nominal_profile_report(), EPOCH)
+
+
 # ------------------------------------------------------------------ origin
 
 
@@ -1154,16 +1276,40 @@ def test_search_dispatch_witness(monkeypatch):
     assert closes["close"] == 1
 
 
-def test_answer_dispatch_witness(monkeypatch):
-    # The synthetic exact answer dispatch: the owner receives the
-    # exact handoff by identity with the same operator pool, the
-    # owner result reaches the common stage and the delivery by
-    # identity, and the exact JSON document is delivered with one
-    # owned close.
+def test_answer_dispatch_witness(tmp_path, monkeypatch):
+    # The real synthetic connected answer input over the reviewed
+    # application admission under the original operation end: the
+    # exact matching trusted status facts pass the combined
+    # readiness gate before any slot, query or model work, the
+    # owner receives the same admitted handoff by identity with
+    # the same operator pool, the owner result reaches the common
+    # stage and the delivery by identity, the exact JSON document
+    # is delivered with one owned close, and the gate keeps zero
+    # repeated policy capture.
     owner, peer = _pair()
     owner.settimeout(1.25)
     end = _end()
-    handoff = _answer_handoff(end)
+    root, payload = _install_policy(tmp_path, "answer-policy-a",
+                                    [_answer_principal()], [])
+    _publish_selection(root, EPOCH, payload)
+    reader, captures = _counting_reader(
+        capture.PolicyCaptureReader(str(root)))
+    body = _answer_request_body()
+    peer.sendall(_raw_head("POST", "/v1/answer", [
+        (b"Host", b"synthetic-014"),
+        (b"Authorization", AUTH),
+        (b"Content-Length", str(len(body)).encode("ascii")),
+    ]) + body)
+    handoffs = []
+    real_input = sio.read_online_serving_input
+
+    def recording_input(*args, **kwargs):
+        handoff = real_input(*args, **kwargs)
+        handoffs.append(handoff)
+        return handoff
+
+    monkeypatch.setattr(sio, "read_online_serving_input",
+                        recording_input)
     slots = sots.ServingOperationSlots(2, 1)
     payload = b'{"answers":[]}'
     result = par.OnlineAnswerRouteResult(REQUEST_ID, par.STATUS_SUCCESS,
@@ -1172,18 +1318,31 @@ def test_answer_dispatch_witness(monkeypatch):
     monkeypatch.setattr(
         psoa, "execute_online_serving_answer",
         lambda *args, **kwargs: calls.append((args, kwargs)) or result)
-    _stub_input(monkeypatch, handoff)
+    selection = _selection()
     stage_calls = []
     _stage_spy(monkeypatch, stage_calls)
     delivery_calls = []
     _delivery_spy(monkeypatch, delivery_calls)
     closes = _counting_close(monkeypatch)
-    outcome = _call(owner, end, slots=slots)
+    outcome = _call(
+        owner, end, slots=slots, reader=reader,
+        expected_snapshot_id=SNAPSHOT_ID, selection=selection,
+        snapshot=_snapshot_observation(), gateway=_ready_gateway(),
+        profile=_ready_profile())
     assert outcome.kind == conn.KIND_COMPLETE
+    assert len(handoffs) == 1
+    admitted = handoffs[0]
+    assert type(admitted) is sio.ServingInputHandoff
+    assert type(admitted.route_admission) is pra.OnlineRouteAdmission
+    assert admitted.route_admission.request_id == REQUEST_ID
+    assert admitted.route_admission.end is end
+    assert admitted.route_admission.route is prb.OnlineRoute.ANSWER
+    assert (admitted.route_admission.operation.required_operations
+            == ("answer", "sources:read"))
     assert len(calls) == 1
     args, kwargs = calls[0]
     assert len(args) == 1
-    assert args[0] is handoff
+    assert args[0] is admitted
     # The answer owner keeps the existing handoff-end contract: no
     # end parameter at its boundary.
     assert "end" not in kwargs
@@ -1201,6 +1360,370 @@ def test_answer_dispatch_witness(monkeypatch):
     assert stream is owner
     assert kwargs["end"] is end
     _assert_witness_wire(peer, payload)
+    assert closes["close"] == 1
+    # Zero repeated policy capture: the only trusted reader
+    # operations observed through the connected entry are the
+    # reviewed application admission's own one capture and one
+    # selected reread.
+    assert captures == {"read_selection": 1, "capture": 1}
+
+
+@pytest.mark.parametrize(
+    "control",
+    [
+        dict(snapshot=None, id="missing-readiness"),
+        dict(generation=EPOCH + 1, id="advanced-admitted-epoch"),
+        dict(snapshot=_snapshot_observation(snapshot_id=OTHER_SNAPSHOT_ID),
+             id="mismatched-readiness-snapshot"),
+        dict(selection_overrides=dict(
+            serving_mode=pss.SERVING_MODE_LEXICAL_ONLY),
+            id="mode-outside-ordinary-online-answer"),
+        dict(snapshot=_snapshot_observation(
+            snapshot_id="not-a-fingerprint"),
+            id="malformed-trusted-readiness"),
+    ],
+)
+def test_answer_readiness_refusals_keep_the_fixed_profile_unavailable_row(
+        tmp_path, monkeypatch, control):
+    # The combined readiness gate keeps the exact fixed 503
+    # profile-unavailable application response under the original
+    # operation end for each bounded control - the missing
+    # readiness, the advanced admitted policy epoch, the mismatched
+    # readiness snapshot, the mode outside the ordinary online
+    # answer mode and the malformed trusted readiness - with the
+    # answer owner and slot counters remaining zero.
+    owner, peer = _pair()
+    owner.settimeout(1.25)
+    end = _end()
+    handoff = _admitted_answer_handoff(
+        tmp_path, end, generation=control.get("generation", EPOCH))
+    _stub_input(monkeypatch, handoff)
+    selection = _selection(**control.get("selection_overrides", {}))
+    slots = sots.ServingOperationSlots(2, 1)
+    calls = _zero_owner_work(monkeypatch)
+    closes = _counting_close(monkeypatch)
+    outcome = _call(
+        owner, end, slots=slots,
+        expected_snapshot_id=SNAPSHOT_ID, selection=selection,
+        snapshot=control.get("snapshot"), gateway=_ready_gateway(),
+        profile=_ready_profile())
+    assert outcome.kind == conn.KIND_COMPLETE
+    assert calls == {"search": [], "answer": [], "span": [],
+                     "revision": [], "status": []}
+    assert slots._active == 0
+    assert slots._answer_active == 0
+    document = _refusal_document(503, "profile-unavailable",
+                                 "serving profile unavailable")
+    wire = _head_bytes(503, hpr.CONTENT_JSON, len(document)) + document
+    assert _read_all(peer) == wire
+    assert closes["close"] == 1
+
+
+def test_altered_retained_record_end_keeps_the_application_input_refusal(
+        tmp_path, monkeypatch):
+    # The accepted answer handoff whose retained policy record's
+    # fixed end no longer agrees with the original operation end
+    # - the outer admitted end still matching - keeps the existing
+    # application input refusal before any readiness evaluation
+    # and answer dispatch, with the answer owner and slot
+    # counters remaining zero.
+    owner, peer = _pair()
+    owner.settimeout(1.25)
+    end = _end()
+    handoff = _admitted_answer_handoff(tmp_path, end)
+    record = handoff.route_admission.operation.admission
+    object.__setattr__(record, "_end", end + 1.0)
+    _stub_input(monkeypatch, handoff)
+    slots = sots.ServingOperationSlots(2, 1)
+    calls = _zero_owner_work(monkeypatch)
+    closes = _counting_close(monkeypatch)
+    outcome = _call(
+        owner, end, slots=slots,
+        expected_snapshot_id=SNAPSHOT_ID, selection=_selection(),
+        snapshot=_snapshot_observation(), gateway=_ready_gateway(),
+        profile=_ready_profile())
+    assert outcome.kind == conn.KIND_COMPLETE
+    assert calls == {"search": [], "answer": [], "span": [],
+                     "revision": [], "status": []}
+    assert slots._active == 0
+    assert slots._answer_active == 0
+    document = _refusal_document(500, "route-internal",
+                                 "internal route failure")
+    wire = _head_bytes(500, hpr.CONTENT_JSON, len(document)) + document
+    assert _read_all(peer) == wire
+    assert closes["close"] == 1
+
+
+@pytest.mark.parametrize(
+    "shape",
+    ["foreign", "absent"],
+)
+def test_altered_admitted_request_shape_keeps_the_application_input_refusal(
+        tmp_path, monkeypatch, shape):
+    # The accepted answer handoff whose admitted request is
+    # altered to a shape the existing bound answer handoff
+    # admission no longer admits - a foreign nominal shape or the
+    # request absent - the outer admitted end and identity still
+    # matching, keeps the existing application input refusal
+    # before any readiness evaluation and answer dispatch, with
+    # the answer owner and slot counters remaining zero.
+    owner, peer = _pair()
+    owner.settimeout(1.25)
+    end = _end()
+    handoff = _admitted_answer_handoff(tmp_path, end)
+    assert type(handoff.route_admission.request) is por.OnlineAnswerRequest
+    object.__setattr__(handoff.route_admission, "request",
+                       SimpleNamespace() if shape == "foreign"
+                       else None)
+    _stub_input(monkeypatch, handoff)
+    slots = sots.ServingOperationSlots(2, 1)
+    calls = _zero_owner_work(monkeypatch)
+    closes = _counting_close(monkeypatch)
+    outcome = _call(
+        owner, end, slots=slots,
+        expected_snapshot_id=SNAPSHOT_ID, selection=_selection(),
+        snapshot=_snapshot_observation(), gateway=_ready_gateway(),
+        profile=_ready_profile())
+    assert outcome.kind == conn.KIND_COMPLETE
+    assert calls == {"search": [], "answer": [], "span": [],
+                     "revision": [], "status": []}
+    assert slots._active == 0
+    assert slots._answer_active == 0
+    document = _refusal_document(500, "route-internal",
+                                 "internal route failure")
+    wire = _head_bytes(500, hpr.CONTENT_JSON, len(document)) + document
+    assert _read_all(peer) == wire
+    assert closes["close"] == 1
+
+
+def test_altered_accepted_prefix_count_keeps_the_application_input_refusal(
+        tmp_path, monkeypatch):
+    # The accepted answer handoff whose admitted consumed prefix
+    # count no longer agrees with the declared body length and
+    # the exact retained bytes beyond it - the outer admitted end
+    # and identity still matching - keeps the existing
+    # application input refusal before any readiness evaluation
+    # and answer dispatch, with the answer owner and slot
+    # counters remaining zero.
+    owner, peer = _pair()
+    owner.settimeout(1.25)
+    end = _end()
+    handoff = _admitted_answer_handoff(tmp_path, end)
+    assert handoff.consumed_prefix_bytes == 2
+    object.__setattr__(handoff, "consumed_prefix_bytes", 3)
+    _stub_input(monkeypatch, handoff)
+    slots = sots.ServingOperationSlots(2, 1)
+    calls = _zero_owner_work(monkeypatch)
+    closes = _counting_close(monkeypatch)
+    outcome = _call(
+        owner, end, slots=slots,
+        expected_snapshot_id=SNAPSHOT_ID, selection=_selection(),
+        snapshot=_snapshot_observation(), gateway=_ready_gateway(),
+        profile=_ready_profile())
+    assert outcome.kind == conn.KIND_COMPLETE
+    assert calls == {"search": [], "answer": [], "span": [],
+                     "revision": [], "status": []}
+    assert slots._active == 0
+    assert slots._answer_active == 0
+    document = _refusal_document(500, "route-internal",
+                                 "internal route failure")
+    wire = _head_bytes(500, hpr.CONTENT_JSON, len(document)) + document
+    assert _read_all(peer) == wire
+    assert closes["close"] == 1
+
+
+@pytest.mark.parametrize(
+    "kind",
+    ["selection", "snapshot", "projection"],
+)
+def test_partially_initialized_trusted_observations_keep_the_fixed_row(
+        tmp_path, monkeypatch, kind):
+    # A partially initialized nominal selection, snapshot or
+    # trusted readiness observation - the exact type with
+    # unobserved members - keeps the exact fixed 503
+    # profile-unavailable application response under the original
+    # operation end, with the answer owner and slot counters
+    # remaining zero and no ordinary exception escaping the gate.
+    owner, peer = _pair()
+    owner.settimeout(1.25)
+    end = _end()
+    handoff = _admitted_answer_handoff(tmp_path, end)
+    _stub_input(monkeypatch, handoff)
+    if kind == "selection":
+        selection = object.__new__(pss.ServingStatusSelection)
+        object.__setattr__(selection, "serving_mode",
+                           pss.SERVING_MODE_ONLINE)
+        snapshot = _snapshot_observation()
+        profile = _ready_profile()
+    elif kind == "snapshot":
+        selection = _selection()
+        snapshot = object.__new__(pss.SnapshotObservation)
+        profile = _ready_profile()
+    else:
+        selection = _selection()
+        snapshot = _snapshot_observation()
+        profile = object.__new__(pss.ProfileObservation)
+    slots = sots.ServingOperationSlots(2, 1)
+    calls = _zero_owner_work(monkeypatch)
+    closes = _counting_close(monkeypatch)
+    outcome = _call(
+        owner, end, slots=slots,
+        expected_snapshot_id=SNAPSHOT_ID, selection=selection,
+        snapshot=snapshot, gateway=_ready_gateway(), profile=profile)
+    assert outcome.kind == conn.KIND_COMPLETE
+    assert calls == {"search": [], "answer": [], "span": [],
+                     "revision": [], "status": []}
+    assert slots._active == 0
+    assert slots._answer_active == 0
+    document = _refusal_document(503, "profile-unavailable",
+                                 "serving profile unavailable")
+    wire = _head_bytes(503, hpr.CONTENT_JSON, len(document)) + document
+    assert _read_all(peer) == wire
+    assert closes["close"] == 1
+
+
+@pytest.mark.parametrize(
+    "control",
+    [dict(value="incomplete", id="incomplete-result"),
+     dict(value="foreign", id="foreign-result")],
+)
+def test_incomplete_or_foreign_readiness_result_keeps_the_fixed_row(
+        tmp_path, monkeypatch, control):
+    # The incomplete nominal readiness result - the exact type
+    # with its status member unobserved - and the foreign
+    # readiness-shaped result - whose status property would
+    # record any observation - keep the exact fixed 503
+    # profile-unavailable application response under the original
+    # operation end, with the answer owner and slot counters
+    # remaining zero, no ordinary exception escaping the gate and
+    # the foreign result's property never observed.
+    owner, peer = _pair()
+    owner.settimeout(1.25)
+    end = _end()
+    handoff = _admitted_answer_handoff(tmp_path, end)
+    _stub_input(monkeypatch, handoff)
+    observed = {"status": 0}
+    if control["value"] == "incomplete":
+        result = object.__new__(pss.ReadinessOutcome)
+    else:
+        class _ForeignReadiness:
+            @property
+            def status(self):
+                observed["status"] += 1
+                return "ready"
+        result = _ForeignReadiness()
+    monkeypatch.setattr(pss, "project_readiness",
+                        lambda *args, **kwargs: result)
+    slots = sots.ServingOperationSlots(2, 1)
+    calls = _zero_owner_work(monkeypatch)
+    closes = _counting_close(monkeypatch)
+    outcome = _call(
+        owner, end, slots=slots,
+        expected_snapshot_id=SNAPSHOT_ID, selection=_selection(),
+        snapshot=_snapshot_observation(), gateway=_ready_gateway(),
+        profile=_ready_profile())
+    assert outcome.kind == conn.KIND_COMPLETE
+    assert calls == {"search": [], "answer": [], "span": [],
+                     "revision": [], "status": []}
+    assert slots._active == 0
+    assert slots._answer_active == 0
+    document = _refusal_document(503, "profile-unavailable",
+                                 "serving profile unavailable")
+    wire = _head_bytes(503, hpr.CONTENT_JSON, len(document)) + document
+    assert _read_all(peer) == wire
+    assert closes["close"] == 1
+    # The foreign readiness-shaped result's property was never
+    # observed: the exact nominal readiness result type is
+    # checked before any status observation.
+    assert observed["status"] == 0
+
+
+def test_independent_value_ready_result_dispatches_the_admitted_handoff(
+        tmp_path, monkeypatch):
+    # The nominal ready value constructed independently by value
+    # - a built-in string equal in value, not identity, to the
+    # reviewed ready constant - passes the gate's exact readiness
+    # status check: the owner receives the same admitted handoff
+    # by identity with the same operator pool, the owner result
+    # reaches the common stage and the delivery by identity, the
+    # exact JSON document is delivered with one owned close.
+    owner, peer = _pair()
+    owner.settimeout(1.25)
+    end = _end()
+    handoff = _admitted_answer_handoff(tmp_path, end)
+    value_ready = "".join(chr(c) for c in (114, 101, 97, 100, 121))
+    assert value_ready == pss.READINESS_READY
+    assert value_ready is not pss.READINESS_READY
+    monkeypatch.setattr(
+        pss, "project_readiness",
+        lambda *args, **kwargs: pss.ReadinessOutcome(value_ready))
+    _stub_input(monkeypatch, handoff)
+    slots = sots.ServingOperationSlots(2, 1)
+    payload = b'{"answers":[]}'
+    result = par.OnlineAnswerRouteResult(REQUEST_ID, par.STATUS_SUCCESS,
+                                         payload)
+    calls = []
+    monkeypatch.setattr(
+        psoa, "execute_online_serving_answer",
+        lambda *args, **kwargs: calls.append((args, kwargs)) or result)
+    closes = _counting_close(monkeypatch)
+    outcome = _call(
+        owner, end, slots=slots,
+        expected_snapshot_id=SNAPSHOT_ID, selection=_selection(),
+        snapshot=_snapshot_observation(), gateway=_ready_gateway(),
+        profile=_ready_profile())
+    assert outcome.kind == conn.KIND_COMPLETE
+    assert len(calls) == 1
+    args, kwargs = calls[0]
+    assert args[0] is handoff
+    assert kwargs["pool"] is slots
+    _assert_witness_wire(peer, payload)
+    assert closes["close"] == 1
+
+
+def test_deterministic_crossing_after_projection_keeps_the_deadline_account(
+        tmp_path, monkeypatch):
+    # A definite crossing of the same original end after the
+    # readiness evaluation is fully complete - the projection
+    # released its exact ready value - keeps the existing
+    # definite deadline account: no answer dispatch, zero slot,
+    # query or model work, nothing written to the accepted stream
+    # and one owned close.
+    owner, peer = _pair()
+    owner.settimeout(1.25)
+    end = _end()
+    handoff = _admitted_answer_handoff(tmp_path, end)
+    real_monotonic = time.monotonic
+    offset = {"shift": 0.0}
+
+    def fake_monotonic():
+        return real_monotonic() + offset["shift"]
+
+    def crossing_projection(*args, **kwargs):
+        # The deterministic crossing: the readiness evaluation
+        # completes and releases the exact ready value after the
+        # original end has definitely passed.
+        offset["shift"] = end - real_monotonic() + 0.25
+        return pss.ReadinessOutcome(pss.READINESS_READY)
+
+    monkeypatch.setattr(time, "monotonic", fake_monotonic)
+    monkeypatch.setattr(pss, "project_readiness", crossing_projection)
+    _stub_input(monkeypatch, handoff)
+    slots = sots.ServingOperationSlots(2, 1)
+    calls = _zero_owner_work(monkeypatch)
+    closes = _counting_close(monkeypatch)
+    outcome = _call(
+        owner, end, slots=slots,
+        expected_snapshot_id=SNAPSHOT_ID, selection=_selection(),
+        snapshot=_snapshot_observation(), gateway=_ready_gateway(),
+        profile=_ready_profile())
+    assert outcome.kind == conn.KIND_WITHHELD
+    assert outcome.reason == pooa._DEADLINE_EXPIRED
+    assert calls == {"search": [], "answer": [], "span": [],
+                     "revision": [], "status": []}
+    assert slots._active == 0
+    assert slots._answer_active == 0
+    assert _read_all(peer) == b""
     assert closes["close"] == 1
 
 

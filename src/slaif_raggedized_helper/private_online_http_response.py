@@ -23,8 +23,9 @@ byte value of a reviewed response wire, staged without re-parsing.
 The status-to-body combination is admitted by the exact owned pair:
 liveness 200 keeps the alive token, readiness keeps ready on 200 and
 the explicit stable 503 unavailable token, and every owned refusal
-wire status keeps its JSON document, so an explicit 503 never
-carries a JSON body and a foreign combination is refused.
+wire status keeps its JSON document, so the explicit 503 carries
+only the exact owned profile-unavailable JSON document and every
+other foreign combination is refused.
 
 Safety structure:
 
@@ -47,7 +48,9 @@ Safety structure:
    encoding, the JSON body is a non-empty exact ``bytes`` value, and
    the status-to-body combination is the exact owned pair, so a
    foreign token, an empty document or a foreign kind-and-status
-   pair is refused;
+   pair is refused; the 503 JSON body is the exact owned
+   profile-unavailable document, verified as the exact owned
+   document bytes;
 6. the complete body's exact byte length is checked against the
    configured cap after admission, before any head is built;
 7. the one final clock observation after the complete staged value
@@ -197,7 +200,8 @@ def _body_bytes(status, content_kind, body):
     # the minimal status body is one of the canonical bounded status
     # tokens in exact strict UTF-8, the JSON body is a non-empty
     # exact bytes value, and the status-to-body combination is the
-    # exact owned pair.
+    # exact owned pair; the 503 JSON body is the exact owned
+    # profile-unavailable document.
     if content_kind == CONTENT_STATUS:
         if type(body) is not str or body not in _MINIMAL_STATUS_TOKENS:
             return None, REASON_BODY
@@ -217,7 +221,12 @@ def _body_bytes(status, content_kind, body):
     if type(body) is not bytes or not body:
         return None, REASON_BODY
     if status == _STATUS_SERVICE_UNAVAILABLE:
-        return None, REASON_COMBINATION
+        # The one newly owned application refusal: the complete
+        # bounded profile-unavailable document, verified as the
+        # exact owned document bytes, so every other 503 JSON
+        # combination stays refused.
+        if not wire.verify_profile_unavailable_document(body):
+            return None, REASON_COMBINATION
     return body, None
 
 

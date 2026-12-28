@@ -20,13 +20,33 @@ and freshly validates only the exact candidate with its own current
 owners, because the exact owner coverage can differ between real
 generations and a stale previous annotation policy must not block
 replacing that selection.  The enriched read entry verifies whichever
-pointer it returns.  The result is bounded selected data only: no
-current request authorization, no long-lived capture and no pin
-authority is granted.  DHA NONE.
+pointer it returns.  The fixed private startup observation
+(``observe_selected_enriched_startup``) adds one bounded fixed-end
+identity check to the same selected owner: the trusted process
+inputs are the exact finite float original observation end, the
+expected enriched snapshot identity and generation, the opened
+source and derived stores, the existing explicit enriched loader
+context and the exact caller-owned open resident encoder; the
+original absolute end is installed as the operation's own end
+before the actual current pointer is compared against the
+expectation under the existing selection lock and before the
+enriched loader begins, the validated final enriched core supplies
+the four query identity fields to the existing bounded startup
+encoder check under that same absolute end, and the observation
+rechecks the exact pointer and namespace after confirmation,
+confirms the snapshot identity and generation and releases the
+bounded result, with the single existing outer ownership cleanup
+closing the operation exactly once and the original absolute end
+checked once more after the fully constructed bounded result is
+admitted, with the borrowed stores and encoder left caller-owned.
+The result is bounded selected data or bounded selected identity
+only: no current request authorization, no long-lived capture and
+no pin authority is granted.  DHA NONE.
 """
 
 import fcntl
 import json
+import math
 import os
 import re
 import secrets
@@ -34,6 +54,7 @@ import threading
 import time
 from dataclasses import dataclass
 
+from . import query_embedding
 from . import raw_snapshot_directory as reader, raw_snapshot_publication as publication
 
 
@@ -61,6 +82,13 @@ class Pointer:
 class Selection:
     pointer: Pointer
     data: object
+
+
+@dataclass(frozen=True, slots=True)
+class StartupSelectionIdentity:
+    """Bounded selected startup identity; no data, pin or authority."""
+    snapshot_id: str
+    generation: int
 
 
 _KIND = "raw-snapshot-selection-data-v1"
@@ -134,11 +162,19 @@ def _identity(fd):
 
 
 class _Operation:
-    def __init__(self, path, deadline_ms, kind=_KIND, directory=None):
+    def __init__(self, path, deadline_ms, kind=_KIND, directory=None, end=None):
         reader._check(type(deadline_ms) is int and 1 <= deadline_ms <= 120000)
         publication._path_check(path)
         self.path = path
-        self.end = time.monotonic() + deadline_ms / 1000
+        if end is None:
+            self.end = time.monotonic() + deadline_ms / 1000
+        else:
+            # The exact trusted original absolute end is installed by
+            # the owner before any namespace work.
+            reader._check(
+                type(end) is float and math.isfinite(end) and time.monotonic() < end
+            )
+            self.end = end
         self.owner = reader._Owner()
         self.pid = os.getpid()
         self.guard = threading.Lock()
@@ -269,12 +305,12 @@ class _Operation:
             guard.release()
 
 
-def _run(path, deadline_ms, action, kind=_KIND, directory=None):
+def _run(path, deadline_ms, action, kind=_KIND, directory=None, end=None):
     op = None
     error = None
     result = None
     try:
-        op = _Operation(path, deadline_ms, kind=kind, directory=directory)
+        op = _Operation(path, deadline_ms, kind=kind, directory=directory, end=end)
         result = action(op)
     except BaseException as exc:
         error = exc
@@ -296,7 +332,9 @@ def _run(path, deadline_ms, action, kind=_KIND, directory=None):
             error = exc
     if error is not None:
         if isinstance(error, Exception):
-            raise SelectionError(op is not None and op.attempted) from error
+            if end is None:
+                raise SelectionError(op is not None and op.attempted) from error
+            raise SelectionError(op is not None and op.attempted)
         raise error
     return result
 
@@ -539,4 +577,107 @@ def compare_and_select_enriched_data(
         directory=_enriched_directory(
             owners, grants, restrictions, template_id, policy, runtime, policy_observation
         ),
+    )
+
+
+def observe_selected_enriched_startup(
+    op_end,
+    expected_snapshot_id,
+    expected_generation,
+    originals,
+    derived,
+    store_root,
+    encoder,
+    *,
+    owners,
+    grants,
+    restrictions,
+    template_id,
+    policy,
+    runtime=None,
+    policy_observation=None,
+):
+    """Fixed private startup observation of the selected enriched identity.
+
+    The trusted process inputs are the exact finite float original
+    observation end, the expected enriched snapshot identity and
+    generation, the opened source and derived stores, the existing
+    explicit enriched loader context and the exact caller-owned open
+    resident encoder.  The original absolute end is installed as the
+    operation's own end before the actual current pointer is compared
+    against the expectation under the existing selection lock, so a
+    mismatch reaches no full load and no encoder check and every
+    operation boundary works under that same absolute end.  The
+    validated final enriched core supplies the four query identity
+    fields to the existing bounded startup encoder check under the
+    same absolute end.  The observation rechecks the exact pointer
+    and namespace after confirmation, confirms the snapshot identity
+    and generation, and returns the bounded result; the single
+    existing outer ownership cleanup closes the operation exactly
+    once with its failure and interruption semantics, and the
+    original absolute end is checked once more after the fully
+    constructed bounded result is admitted before it is released.
+    No query encoding, model dispatch, request admission, publication
+    mutation or encoder close occurs; the borrowed stores and encoder
+    remain caller-owned and only the bounded selection identity is
+    returned.  No current request authorization, pin or retention
+    authority is granted.  DHA NONE.
+    """
+    if (
+        type(op_end) is not float
+        or not math.isfinite(op_end)
+        or time.monotonic() >= op_end
+        or type(expected_snapshot_id) is not str
+        or re.fullmatch(r"sha256:[0-9a-f]{64}", expected_snapshot_id) is None
+        or type(expected_generation) is not int
+        or not 1 <= expected_generation <= _MAX_GENERATION
+        or type(encoder) is not query_embedding.ResidentQueryEncoder
+    ):
+        raise SelectionError() from None
+    try:
+        deadline_ms = int((op_end - time.monotonic()) * 1000)
+    except OverflowError:
+        deadline_ms = 0
+    if not 1 <= deadline_ms <= 120000:
+        raise SelectionError() from None
+
+    def observe(op):
+        op.deadline()
+        exists = op.open(False)
+        current = op.pointer()
+        if not exists:
+            reader._check(current is None)
+        reader._check(
+            current is not None
+            and current.snapshot_id == expected_snapshot_id
+            and current.generation == expected_generation
+        )
+        selected = op.load(originals, derived, current)
+        declared = json.loads(selected.data.core_bytes)["embedding"]
+        encoder._check_startup_identity(
+            op_end,
+            (
+                declared["space_id"],
+                declared["definition_fingerprint"],
+                declared["query_policy_fingerprint"],
+                declared["query_execution_fingerprint"],
+            ),
+        )
+        op.namespace()
+        reader._check(op.pointer() == current)
+        reader._check(
+            current.snapshot_id == expected_snapshot_id
+            and current.generation == expected_generation
+        )
+        return StartupSelectionIdentity(expected_snapshot_id, expected_generation)
+
+    return _run(
+        store_root,
+        deadline_ms,
+        observe,
+        kind=_ENRICHED_KIND,
+        directory=_enriched_directory(
+            owners, grants, restrictions, template_id, policy, runtime, policy_observation
+        ),
+        end=op_end,
     )

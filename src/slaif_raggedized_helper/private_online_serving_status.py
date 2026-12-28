@@ -62,6 +62,25 @@ the answer-serving mode a configured fallback is a contribution under
 the same conditions; a fallback observation supplied for an
 unconfigured fallback is a mismatch.
 
+One pure nominal association for the startup owner: the nominal route
+evidence producer binds the admitted configured gateway route to its
+canonical gateway backend fingerprint identity and its configured
+pinned dialect, with the qualification absent on the nominal evidence
+until trusted qualification evidence is separately supplied. The
+producer performs no document parsing, startup resource acquisition,
+probe, model call, runtime assumption or route selection; a missing or
+foreign route, or a malformed declared shape accepted by bypassing
+typed construction, refuses with the fixed word.
+
+One pure private configured selection for the normal online mode:
+the nominal selection producer associates the already loaded nominal
+operator configuration with its actual configured gateway route, the
+exact ready startup snapshot observation, the two explicitly chosen
+configured profile names and the independently supplied current
+scopes into the nominal ServingStatusSelection of the normal online
+mode together with the nominal route evidence, and an absent,
+inconsistent or unsupported declaration refuses with the fixed word.
+
 Private reasons are fixed word and content-free. They stay on the
 operator-side readiness observation: the outward body and the outcome
 representation expose only the canonical bounded status, with the
@@ -82,8 +101,14 @@ import re
 from dataclasses import dataclass
 from datetime import datetime
 
+from pydantic import ValidationError
+
 from . import rerank_profile_readiness as rpr
-from .config import ProfilePurpose
+from .config import (Device, Dtype, GeneratorConfig,
+                     ProfileConfig, ProfilePurpose,
+                     RaggedizedConfig, RouteCapabilities,
+                     RouteConfig)
+from .model_clients.gateway import gateway_backend_fingerprint
 from .schema import QualificationRecord
 
 # The fixed serving mode vocabulary: the default full online serving
@@ -194,6 +219,7 @@ ERROR_SELECTION = "serving selection malformed"
 ERROR_SNAPSHOT = "snapshot observation malformed"
 ERROR_POLICY = "policy observation malformed"
 ERROR_GATEWAY = "gateway observation malformed"
+ERROR_ROUTE = "gateway route malformed"
 ERROR_ROUTE_EVIDENCE = "route evidence malformed"
 ERROR_PROFILE = "profile readiness malformed"
 ERROR_FALLBACK = "fallback observation malformed"
@@ -594,6 +620,221 @@ class ReadinessOutcome:
                 self.status in (READINESS_READY, READINESS_UNAVAILABLE):
             return f"ReadinessOutcome(status={self.status!r})"
         return "ReadinessOutcome(status=<non-admitted>)"
+
+
+def nominal_route_evidence(route) -> RouteEvidence:
+    """The nominal route evidence for the admitted configured gateway route.
+
+    One pure derivation for the startup composition: the admitted typed
+    route is bound to its canonical gateway backend fingerprint identity
+    and its configured pinned dialect, and the qualification stays
+    absent on the nominal evidence. No document parsing, startup
+    resource acquisition, probe, model call, runtime assumption or
+    route selection enters the derivation: a missing or foreign route,
+    or a malformed declared shape accepted by bypassing typed
+    construction, refuses with the fixed word and no route content.
+    The canonical RouteConfig URL admission over the declared address
+    is part of that malformed-shape check, so an unsupported scheme,
+    missing host, unsupported API path, query string or fragment
+    refuses identically.
+    The fixed refusal is raised after the caught validation scope has
+    exited, so it carries no cause, no context and no rejected
+    declaration.
+    """
+    if type(route) is not RouteConfig:
+        raise ServingStatusError(ERROR_ROUTE)
+    # Nominal field types and bounds are checked before any
+    # fingerprinting, so a bypass-constructed route can only ever
+    # escape as the fixed refusal.
+    model = getattr(route, "model", _MISSING)
+    if type(model) is not str or not model or len(model) > 256:
+        raise ServingStatusError(ERROR_ROUTE)
+    base_url = getattr(route, "base_url", _MISSING)
+    if type(base_url) is not str or not base_url or len(base_url) > 1024:
+        raise ServingStatusError(ERROR_ROUTE)
+    api = getattr(route, "api", _MISSING)
+    if type(api) is not str or api != GATEWAY_RESPONSES_API:
+        raise ServingStatusError(ERROR_ROUTE)
+    timeout = getattr(route, "timeout_seconds", _MISSING)
+    if type(timeout) is not float or not math.isfinite(timeout) \
+            or timeout <= 0:
+        raise ServingStatusError(ERROR_ROUTE)
+    capabilities = getattr(route, "capabilities", _MISSING)
+    if type(capabilities) is not RouteCapabilities:
+        raise ServingStatusError(ERROR_ROUTE)
+    for name in ("streaming", "vision", "json_mode",
+                 "structured_outputs", "prompt_caching",
+                 "stored_responses"):
+        if type(getattr(capabilities, name, _MISSING)) is not bool:
+            raise ServingStatusError(ERROR_ROUTE)
+    # The canonical RouteConfig URL admission (scheme, userinfo,
+    # query, fragment, hostname and the pinned API path) runs before
+    # any fingerprinting, so a bypass-constructed declared address
+    # that the real typed route would reject can only ever escape as
+    # the fixed refusal, raised after the caught scope has exited so
+    # it carries no cause or context.
+    try:
+        RouteConfig.model_validate(
+            {
+                "base_url": base_url,
+                "model": model,
+                "api": api,
+                "timeout_seconds": timeout,
+                "capabilities": capabilities,
+            }
+        )
+        admitted = True
+    except ValidationError:
+        admitted = False
+    if not admitted:
+        raise ServingStatusError(ERROR_ROUTE)
+    return RouteEvidence(gateway_backend_fingerprint(route), api)
+
+
+def configured_online_selection(config, snapshot, rerank_profile,
+                                query_profile, *, code_scope,
+                                model_scope, runtime_scope):
+    """The pure private configured selection for the normal online mode.
+
+    The normal online selection is the single association of the
+    existing inputs: the already loaded nominal operator
+    configuration with its actual configured gateway route, the exact
+    ready startup SnapshotObservation of the reviewed startup owner
+    (the exact selected enriched snapshot identity and the observed
+    policy epoch), the two explicitly chosen configured profile names
+    and the independently supplied current code, model and runtime
+    scopes.  The reviewed nominal route derivation binds the
+    configured gateway route to its canonical gateway backend
+    fingerprint identity and its pinned dialect, with the
+    qualification absent on the nominal evidence; the existing
+    dual-role profile selector supplies the exact selected rerank
+    and query profile identities with their canonical roles; and the
+    existing status admission checks every declared field before the
+    nominal selection is released.  The derived nominal
+    ServingStatusSelection is the normal online mode over the
+    observed snapshot identity and policy epoch, the exact configured
+    route identity, the selected profile identities and the trusted
+    scopes, with no configured fallback; the ordinary gateway-only
+    online selection is the nominal selection together with the
+    nominal route evidence.
+
+    Pure: no configuration reload, network work, model work, request
+    admission or publication mutation.  The fixed refusal is the
+    existing fixed word, content-free private status refusal, raised
+    after the caught validation scope has exited, so it carries no
+    cause, no context and no rejected declaration.
+
+    Safety structure:
+
+    1. the already loaded configuration is re-admitted as the exact
+       nominal operator configuration model before any field is
+       read, and the nominal generator block, its declared fallback
+       and its configured route are observed by attribute: the
+       ordinary gateway-only online selection admits no configured
+       fallback, so a foreign or partially initialized declaration,
+       and any declared fallback, refuse with the fixed word;
+    2. the configured gateway route is bound by the reviewed nominal
+       route derivation, which keeps its own fixed word for an
+       absent, foreign or malformed declared route shape, and the
+       nominal evidence carries the exact configured route identity
+       and its pinned dialect with the qualification absent;
+    3. the exact nominal observation type is admitted before any
+       snapshot attribute read, and the consumed observation fields
+       are then admitted by the existing canonical field checks
+       before the existing status admission re-checks them: an
+       absent, foreign, partially initialized or unready observation
+       refuses with the fixed word;
+    4. the independently supplied current scopes follow the existing
+       canonical field bounds, and the two explicitly chosen
+       configured profile names are resolved by the existing
+       dual-role profile selector: an absent or wrong-purpose
+       configured profile, a partially initialized nominal input and
+       a repeated configured identity, refuse with the fixed word;
+    5. the derived nominal selection is re-admitted by the existing
+       status admission before release, so the observed snapshot
+       identity and policy epoch, the exact configured route
+       identity, the selected profile identities and the trusted
+       scopes are the only declared fields of the released nominal
+       selection, with the qualification and the fallback absent.
+    """
+    if type(config) is not RaggedizedConfig:
+        raise ServingStatusError(ERROR_SELECTION)
+    generator = getattr(config, "generator", _MISSING)
+    if generator is _MISSING or type(generator) is not GeneratorConfig:
+        raise ServingStatusError(ERROR_SELECTION)
+    fallback = getattr(generator, "fallback", _MISSING)
+    if fallback is _MISSING or fallback is not None:
+        raise ServingStatusError(ERROR_SELECTION)
+    # The reviewed nominal route derivation owns the configured
+    # route admission, including its own fixed word for an absent,
+    # foreign or malformed declared shape.
+    evidence = nominal_route_evidence(getattr(generator, "route", _MISSING))
+    if snapshot is None:
+        raise ServingStatusError(ERROR_SNAPSHOT)
+    if type(snapshot) is not SnapshotObservation:
+        raise ServingStatusError(ERROR_SNAPSHOT)
+    # The consumed observation fields are admitted by the existing
+    # canonical field checks before the existing status admission
+    # re-checks them, so a partially initialized exact observation
+    # can only ever escape as the fixed refusal.
+    _fingerprint(getattr(snapshot, "snapshot_id", _MISSING),
+                 ERROR_SNAPSHOT)
+    _epoch(getattr(snapshot, "policy_epoch", _MISSING), ERROR_SNAPSHOT)
+    _flag(getattr(snapshot, "ready", _MISSING), ERROR_SNAPSHOT)
+    _validate_snapshot(snapshot)
+    if not snapshot.ready:
+        raise ServingStatusError(ERROR_SNAPSHOT)
+    _scope(code_scope, ERROR_SELECTION, 128)
+    _scope(model_scope, ERROR_SELECTION, 256)
+    _scope(runtime_scope, ERROR_SELECTION, 256)
+    profiles = getattr(config, "profiles", _MISSING)
+    if profiles is _MISSING or type(profiles) is not list:
+        raise ServingStatusError(ERROR_SELECTION)
+    names = []
+    for profile in profiles:
+        if type(profile) is not ProfileConfig:
+            raise ServingStatusError(ERROR_SELECTION)
+        # The consumed profile fields are admitted against the
+        # typed profile declaration before the existing dual-role
+        # selector observes them, so a partially initialized exact
+        # profile can only ever escape as the fixed refusal.
+        name = getattr(profile, "name", _MISSING)
+        if type(name) is not str or not 1 <= len(name) <= 128:
+            raise ServingStatusError(ERROR_SELECTION)
+        if type(getattr(profile, "purpose", _MISSING)) \
+                is not ProfilePurpose:
+            raise ServingStatusError(ERROR_SELECTION)
+        if type(getattr(profile, "device", _MISSING)) is not Device:
+            raise ServingStatusError(ERROR_SELECTION)
+        if type(getattr(profile, "dtype", _MISSING)) is not Dtype:
+            raise ServingStatusError(ERROR_SELECTION)
+        names.append(name)
+    # The typed operator configuration requires unique configured
+    # names; the bounded selection enforces the same invariant.
+    if len(set(names)) != len(names):
+        raise ServingStatusError(ERROR_SELECTION)
+    # The existing dual-role profile selector resolves the two
+    # explicitly chosen configured profile names: its bounded
+    # unavailable or invalid outcome keeps the fixed word.
+    report = rpr.select_profiles(config, rerank_profile, query_profile)
+    if report.status != rpr.SELECTION_SELECTED \
+            or report.rerank is None or report.query is None:
+        raise ServingStatusError(ERROR_SELECTION)
+    selection = ServingStatusSelection(
+        SERVING_MODE_ONLINE,
+        snapshot.snapshot_id,
+        snapshot.policy_epoch,
+        evidence.route_identity,
+        code_scope,
+        model_scope,
+        runtime_scope,
+        rerank_profile=report.rerank,
+        query_profile=report.query,
+    )
+    # The existing status admission re-checks the derived nominal
+    # selection before release.
+    _validate_selection(selection)
+    return selection, evidence
 
 
 def project_liveness() -> LivenessOutcome:

@@ -1,5 +1,7 @@
-"""Bounded current policy observation for the private serving owners
-(objective 014, PAR-014-SERVING-CURRENT-POLICY-OBSERVATION-A).
+"""Bounded current policy and startup snapshot observation for the
+private serving owners (objective 014,
+PAR-014-SERVING-CURRENT-POLICY-OBSERVATION-A and
+PAR-014-SERVING-STARTUP-SNAPSHOT-POLICY-A).
 
 One private bounded observation between the reviewed private policy
 capture reader and the reviewed serving status projection: it
@@ -16,6 +18,28 @@ keeps every other bounded cause.  Current request authority remains
 with the ordinary input owner, and the snapshot publication
 generation, model observations and status selection remain their
 existing distinct projection inputs, outside this owner.
+
+A second private bounded startup observation associates the two
+reviewed facts before the startup status producer can supply the
+existing SnapshotObservation: it receives the same trusted
+PolicyCaptureReader, the expected selected enriched snapshot
+identity and generation, the borrowed caller-owned open resident
+CPU encoder, the existing approved source and derived stores and
+the existing explicit enriched loader context, and one trusted
+finite absolute observation end that spans the whole work.  It
+obtains the exact current policy selection through the existing
+capture and semantic policy admission path, invokes the reviewed
+selected enriched observation under the same end, re-observes the
+policy through the same trusted reader and compares the exact
+captured selection bytes and generation, and then releases the
+exact existing bounded SnapshotObservation with the observed
+policy epoch, the checked snapshot identity and the ready flag;
+the final original-end check follows result construction, and the
+same one fixed content-free observation refusal keeps every other
+bounded cause.  The operation returns one point-in-time trusted
+startup observation: current readiness reobservation, the full
+serving selection, the worker incarnation, the gateway live
+qualification and the operator entry remain separate.
 
 Safety structure:
 
@@ -72,6 +96,7 @@ from dataclasses import dataclass
 
 from . import private_online_serving_status as pss
 from . import private_policy_capture as ppc
+from . import raw_snapshot_selection as rss
 from . import supplied_policy_wire as wire
 from .private_policy_request import _MAX_DEADLINE_MS
 
@@ -228,6 +253,129 @@ def observe_current_serving_policy(reader, *, end):
     ):
         return _refused()
     result = pss.PolicyObservation(captured.selection.generation, True)
+    # The final clock observation runs immediately before the
+    # outward release, after constructing the result: no
+    # observation is released after the cutoff.
+    if time.monotonic() >= end:
+        return _refused()
+    return result
+
+
+def observe_startup_snapshot_policy(
+    reader,
+    expected_snapshot_id,
+    expected_generation,
+    originals,
+    derived,
+    store_root,
+    encoder,
+    *,
+    owners,
+    grants,
+    restrictions,
+    template_id,
+    policy,
+    runtime=None,
+    policy_observation=None,
+    end,
+):
+    """Observe the actual selected snapshot and current policy for startup.
+
+    ``reader`` is the existing trusted PolicyCaptureReader over its
+    operator-owned root, ``expected_snapshot_id`` and
+    ``expected_generation`` the expected selected enriched snapshot
+    identity and generation, ``originals`` and ``derived`` the
+    existing approved source and derived stores, ``store_root`` the
+    snapshot publication root, ``encoder`` the exact caller-owned
+    open resident CPU encoder, and the remaining keyword arguments
+    the existing explicit enriched loader context; ``end`` is the
+    one trusted finite absolute monotonic observation end,
+    received explicitly.  One trusted absolute observation end
+    spans the work: the exact current policy selection is obtained
+    through the existing capture and semantic policy admission
+    path, the reviewed selected enriched observation is invoked
+    under the same end, and the policy is re-observed through the
+    same trusted reader before the bounded SnapshotObservation is
+    released, with the observed policy epoch, the checked snapshot
+    identity and the ready flag.  The final original-end check
+    follows result construction.  Returns the exact existing
+    bounded SnapshotObservation or the owner's one fixed
+    content-free observation refusal, with no policy payload, wire
+    byte, root path or lower-level error text retained.  The
+    borrowed stores and encoder stay caller-owned; no encoding,
+    query dispatch, model work, publication mutation or encoder
+    close occurs.
+    """
+    refused = _admit_end(end)
+    if refused is not None:
+        return refused
+    if type(reader) is not ppc.PolicyCaptureReader:
+        return _refused()
+    budget = _budget(end)
+    if budget is None:
+        return _refused()
+    try:
+        captured = reader.capture(deadline_ms=budget)
+    except ppc.PolicyCaptureError:
+        return _refused()
+    refused = _still_within(end)
+    if refused is not None:
+        return refused
+    # The existing semantic policy admission over the captured
+    # wire bytes, between the capture and the selected snapshot
+    # check.
+    try:
+        wire.admit_policy_bytes(captured.wire_bytes)
+    except wire.PolicyWireError:
+        return _refused()
+    refused = _still_within(end)
+    if refused is not None:
+        return refused
+    # The reviewed selected enriched observation under the same
+    # original absolute end: the checked snapshot identity and
+    # generation with the borrowed encoder left caller-owned.
+    try:
+        confirmed = rss.observe_selected_enriched_startup(
+            end,
+            expected_snapshot_id,
+            expected_generation,
+            originals,
+            derived,
+            store_root,
+            encoder,
+            owners=owners,
+            grants=grants,
+            restrictions=restrictions,
+            template_id=template_id,
+            policy=policy,
+            runtime=runtime,
+            policy_observation=policy_observation,
+        )
+    except rss.SelectionError:
+        return _refused()
+    refused = _still_within(end)
+    if refused is not None:
+        return refused
+    budget = _budget(end)
+    if budget is None:
+        return _refused()
+    try:
+        final = reader.read_selection(deadline_ms=budget)
+    except ppc.PolicyCaptureError:
+        return _refused()
+    refused = _still_within(end)
+    if refused is not None:
+        return refused
+    # The observed record must hold through the reread: the exact
+    # publication generation and the exact selection bytes.
+    if (
+        final.generation != captured.selection.generation
+        or final.selection_bytes != captured.selection.selection_bytes
+    ):
+        return _refused()
+    result = pss.SnapshotObservation(
+        confirmed.snapshot_id, captured.selection.generation, True
+    )
     # The final clock observation runs immediately before the
     # outward release, after constructing the result: no
     # observation is released after the cutoff.

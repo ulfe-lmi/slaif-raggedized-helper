@@ -9,8 +9,10 @@ parsing, source read, policy read or listener operation.  The owned
 finite response stages are exercised directly: the exact head bytes
 of every owned status, the minimal status bodies through the
 genuine serving status owner, the explicit 503 with its stable
-unavailable token, the multibyte body length as the exact byte
-count without any character-count assumption, the complete body
+unavailable token and the one owned profile-unavailable JSON
+document under the same explicit 503, the multibyte body length as
+the exact byte count without any character-count assumption, the
+complete body
 identity, the foreign status and content kinds, the configured body
 cap, the finite owned refusal vocabulary and a final clock
 observation crossing the same original end during staging, with
@@ -173,6 +175,88 @@ def test_explicit_503_keeps_the_stable_unavailable_token():
     _refused(503, hpr.CONTENT_JSON, b"{}", hpr.REASON_COMBINATION)
     _refused(503, hpr.CONTENT_STATUS, "alive", hpr.REASON_COMBINATION)
     _refused(503, hpr.CONTENT_STATUS, "ready", hpr.REASON_COMBINATION)
+
+
+def test_owned_503_profile_unavailable_document_stages():
+    # The one newly owned application refusal: the exact owned
+    # profile-unavailable document stages through the explicit 503
+    # with the literal Service Unavailable phrase, application/json,
+    # the exact byte length and the fixed Connection close, and the
+    # separate liveness and unavailable readiness fixtures keep
+    # their existing status, kind and exact wire bytes.
+    value = wire.make_profile_unavailable_refusal("req-stage-1")
+    assert type(value) is wire.RouteRefusalWire
+    document = wire.render_refusal_document(value, "req-stage-1", 65536)
+    assert type(document) is wire.RefusalDocument
+    body = document.body
+    assert document.status == 503
+    value = _staged(503, hpr.CONTENT_JSON, body, cap=len(body))
+    assert value.status == 503
+    assert value.body is body
+    assert value.head == (b"HTTP/1.1 503 Service Unavailable\r\n"
+                          b"Content-Type: application/json\r\n"
+                          b"Content-Length: "
+                          + str(len(body)).encode("ascii")
+                          + b"\r\nConnection: close\r\n"
+                          b"\r\n")
+    liveness = ss.status_body(ss.project_liveness())
+    staged = _staged(200, hpr.CONTENT_STATUS, liveness)
+    assert staged.status == 200
+    assert staged.body == liveness.encode("utf-8")
+    token = ss.status_body(ss.ReadinessOutcome(ss.READINESS_UNAVAILABLE))
+    staged = _staged(503, hpr.CONTENT_STATUS, token)
+    assert staged.status == 503
+    assert staged.body == b"unavailable"
+
+
+def test_503_json_keeps_the_owned_document_only():
+    # Bounded controls: a foreign or incomplete refusal value, a
+    # mixed status/code/message row, a malformed or mismatched
+    # request identity and any validation field on the row keep the
+    # fixed combination refusal; only the complete owned document
+    # is staged.  The staging owner keeps its ordinary exact-byte
+    # discipline: the exhausted original end and the insufficient
+    # body cap keep their fixed refusals for the owned document.
+    value = wire.make_profile_unavailable_refusal("req-stage-1")
+    document = wire.render_refusal_document(value, "req-stage-1", 65536)
+    owned_body = document.body
+    for body in ("owned document text", None, b"", bytearray(owned_body)):
+        _refused(503, hpr.CONTENT_JSON, body, hpr.REASON_BODY)
+    for body in (
+        b"malformed",
+        b" " + owned_body,
+        owned_body + b" ",
+        b'{"code":"profile-unavailable",'
+        b'"message":"changed message",'
+        b'"request_id":"req-stage-1"}',
+        b'{"code":"capacity-exhausted",'
+        b'"message":"serving profile unavailable",'
+        b'"request_id":"req-stage-1"}',
+        b'{"code":"profile-unavailable",'
+        b'"message":"capacity unavailable",'
+        b'"request_id":"req-stage-1"}',
+        b'{"message":"serving profile unavailable",'
+        b'"request_id":"req-stage-1",'
+        b'"code":"profile-unavailable"}',
+        b'{"code":"profile-unavailable",'
+        b'"message":"serving profile unavailable",'
+        b'"request_id":"req-stage-1",'
+        b'"field":"question"}',
+        b'{"code":"profile-unavailable",'
+        b'"message":"serving profile unavailable",'
+        b'"request_id":"' + b"r" * 129 + b'"}',
+    ):
+        _refused(503, hpr.CONTENT_JSON, body, hpr.REASON_COMBINATION)
+    # The oversized foreign body is withheld by the verifier's
+    # finite pre-decode byte bound, before any decoding or JSON
+    # parsing.
+    oversized = b"x" * (wire._PROFILE_UNAVAILABLE_DOCUMENT_MAX_BYTES
+                        + 1)
+    _refused(503, hpr.CONTENT_JSON, oversized, hpr.REASON_COMBINATION)
+    _refused(503, hpr.CONTENT_JSON, owned_body,
+             pooa._DEADLINE_EXPIRED, end=time.monotonic() - 1.0)
+    _refused(503, hpr.CONTENT_JSON, owned_body, hpr.REASON_CAP,
+             cap=len(owned_body) - 1)
 
 
 def test_staged_head_keeps_the_fixed_connection_close():

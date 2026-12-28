@@ -9,8 +9,13 @@ and 19.5 boundary, provenance A/I): the existing input owner reads
 one request, the admitted envelope selects one already reviewed
 status, search, answer, revision or retained-span owner, the
 existing status stage remains the output of the status owner, the
-common response stage frames the existing content outcomes and
-finite refusals, the existing delivery owner writes the one
+answer arm decides the combined readiness over the admitted
+input's own retained policy publication epoch and the separately
+trusted serving observations before any slot, query or model work,
+keeping the exact fixed unavailable application response on the
+refused or unavailable readiness, the common response stage frames
+the existing content outcomes and finite refusals, the existing
+delivery owner writes the one
 response, and the connection owner accounts for the complete,
 incomplete or withheld outcome and closes the accepted stream once
 across every exit.  The enclosing listener and the operator
@@ -78,11 +83,37 @@ Safety structure:
    operation by the reviewed current policy observation owner under
    the same admitted original end, and an absent or invalid reader
    keeping the route's fixed unavailable handling with the policy
-   input absent - the other route arms pass their existing
-   transport-neutral result or typed refusal to the common response
-   stage with the same request identity and end, and the image arm
-   stages the existing finite ready-for-delivery row with zero
-   image work;
+   input absent - the answer arm first invokes the existing bound
+   answer handoff admission as the authoritative accepted handoff
+   check - its returned route admission already binds the exact
+   admitted envelope, the consumed prefix count and the retained
+   bytes beyond it, the typed answer request and the retained
+   policy record's fixed end - then keeps the connected server's
+   request identity and original end comparison and the minimal
+   exact nominal epoch checks before its publication epoch is
+   read, the inconsistent accepted handoff - including the
+   changed consumed prefix count and the unobserved member -
+   keeping the existing fixed input-phase refusal with no
+   retained exception context, and decides the combined readiness
+   over the admitted input's own retained policy publication
+   epoch, the separately trusted serving observations, the exact
+   expected answer snapshot identity and the selected mode, the
+   exact nominal readiness result type checked before any status
+   observation and the exact built-in string equal in value to
+   the reviewed ready constant required before release, the
+   refused or unavailable readiness - the well-formed unavailable
+   projection, the missing or malformed trusted readiness, the
+   partially initialized trusted observation, the incomplete
+   nominal readiness result and the foreign readiness-shaped
+   result with its property unobserved - keeping the exact fixed
+   unavailable application response with zero slot, query or
+   model work, and the definite crossing of the same original end
+   after the readiness evaluation is fully complete keeping the
+   existing definite deadline account - the
+   other route arms pass their existing transport-neutral result or
+   typed refusal to the common response stage with the same request
+   identity and end, and the image arm stages the existing finite
+   ready-for-delivery row with zero image work;
 4. every ordinary refusal - the typed input and route refusals of
    any phase and the generic route failure of an ordinary phase
    fault - is staged through the common response stage and
@@ -101,6 +132,7 @@ from __future__ import annotations
 
 import math
 import socket
+import time
 from dataclasses import dataclass
 
 from . import private_online_http_envelope as hpe
@@ -114,8 +146,10 @@ from . import private_online_serving_response as psrv
 from . import private_online_serving_revision as psor
 from . import private_online_serving_search as pssr
 from . import private_online_serving_source_span as pssp
+from . import private_online_serving_status as pss
 from . import private_online_serving_status_route as psst
 from . import private_policy_capture as ppc
+from . import policy_selection as psl
 
 __all__ = (
     "CONNECTION_OUTCOME_KINDS",
@@ -248,6 +282,109 @@ def _admit_setup(end, request_id):
     return None
 
 
+def _answer_readiness_gate(handoff, request_id, end, expected_snapshot_id,
+                           selection, snapshot, gateway, profile, fallback):
+    # The combined readiness decision of the answer arm before any
+    # slot, query or model work.  The existing bound answer
+    # handoff admission is invoked as the authoritative accepted
+    # handoff check: its returned route admission already binds
+    # the exact admitted envelope, the consumed prefix count and
+    # the retained bytes beyond it, the typed answer request and
+    # the retained policy record's fixed original end - zero
+    # policy capture at this boundary.  Over it, the connected
+    # server's request identity and original end are compared and
+    # the minimal exact nominal epoch checks apply, the retained
+    # policy selection's exact type and the exact nominal
+    # selected-publication generation shape the reviewed selection
+    # owner admits, before the publication epoch is read.  The
+    # inconsistent accepted handoff - including the changed
+    # consumed prefix count and the unobserved member - keeps the
+    # existing fixed input-phase refusal with no retained
+    # exception context.  The separately trusted serving
+    # observations are projected through the existing readiness
+    # projection over the retained epoch, the exact expected
+    # answer snapshot identity must agree with the selected
+    # readiness snapshot, and the selected mode must allow
+    # ordinary online answers.  The exact nominal readiness
+    # result type is checked before any status observation - a
+    # foreign readiness-shaped result keeps the fixed unavailable
+    # response without a property read - and the exact built-in
+    # string equal in value to the reviewed ready constant is
+    # required before release.  The refused or unavailable
+    # readiness - the well-formed unavailable projection, the
+    # missing or malformed trusted readiness, the partially
+    # initialized trusted observation, the incomplete nominal
+    # readiness result and the definite crossing of the same
+    # original end after the readiness evaluation is fully
+    # complete - keeps the fixed unavailable application
+    # response, with no cause, context or diagnostic escaping the
+    # gate.
+    fault = False
+    try:
+        # The authoritative accepted handoff check: the existing
+        # bound answer handoff admission, field for field.
+        admission = psoa._bind_answer_handoff(handoff)
+        if type(admission.request_id) is not str \
+                or admission.request_id != request_id:
+            raise psin.ServingInputRefused(psin._REFUSED)
+        if type(admission.end) is not float \
+                or not math.isfinite(admission.end) \
+                or admission.end != end:
+            raise psin.ServingInputRefused(psin._REFUSED)
+        operation = getattr(admission, "operation", None)
+        record = getattr(operation, "admission", None)
+        selection_record = getattr(record, "selection", None)
+        if type(selection_record) is not psl.PolicySelection:
+            raise psin.ServingInputRefused(psin._REFUSED)
+    except AttributeError:
+        # An unobserved accepted-handoff member keeps the
+        # existing application input refusal.
+        fault = True
+    if fault:
+        # The one fixed generic cause of the owning input phase,
+        # raised with no retained exception context.
+        raise psin.ServingInputRefused(psin._REFUSED)
+    generation = getattr(selection_record, "generation", None)
+    # The exact nominal selected-publication generation shape the
+    # reviewed selection owner admits.
+    if type(generation) is not int or generation < 1:
+        return True
+    try:
+        if type(selection) is not pss.ServingStatusSelection:
+            return True
+        if type(selection.serving_mode) is not str \
+                or selection.serving_mode not in pss.ANSWER_SERVING_MODES:
+            return True
+        if type(expected_snapshot_id) is not str \
+                or expected_snapshot_id != selection.snapshot_id:
+            return True
+        outcome = pss.project_readiness(
+            selection, snapshot=snapshot,
+            policy=pss.PolicyObservation(generation, True),
+            gateway=gateway, profile=profile, fallback=fallback)
+        # The exact nominal readiness result before any member is
+        # observed: a foreign readiness-shaped result keeps the
+        # fixed unavailable response without a property read.
+        if type(outcome) is not pss.ReadinessOutcome:
+            return True
+        status = outcome.status
+    except Exception:
+        # A missing or malformed trusted readiness observation, a
+        # partially initialized trusted observation, or an
+        # incomplete projection: the fixed unavailable
+        # application response, no observation detail.
+        return True
+    if type(status) is not str or status != pss.READINESS_READY:
+        # The exact built-in string equal in value to the
+        # reviewed ready constant, validated before release.
+        return True
+    # The same original end, checked immediately before dispatch,
+    # after the readiness evaluation is fully complete.
+    if time.monotonic() >= end:
+        return True
+    return False
+
+
 def _dispatch(handoff, request_id, end, *, max_result_count,
               body_cap_bytes, slots, originals, derived, store_root,
               encoder, composition, expected_snapshot_id,
@@ -310,9 +447,47 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
         if route is hpe.HTTPRouteKind.ANSWER:
             # The reviewed serving answer operation over the exact
             # admitted envelope and the same operator-configured
-            # pool: the owner releases its own slot, and the
-            # owner's existing transport-neutral result is framed
-            # by the common response stage.
+            # pool: the combined readiness gate decides first -
+            # the existing bound answer handoff admission invoked
+            # as the authoritative accepted handoff check, whose
+            # returned route admission already binds the exact
+            # admitted envelope, the consumed prefix count and
+            # the retained bytes beyond it, the typed answer
+            # request and the retained policy record's fixed end,
+            # then the connected server's request identity and
+            # original end comparison and the minimal exact
+            # nominal epoch checks - the inconsistent accepted
+            # handoff - including the changed consumed prefix
+            # count and the unobserved member - keeping the
+            # existing fixed input-phase refusal with no retained
+            # exception context - over the separately trusted
+            # serving observations, the exact expected answer
+            # snapshot identity and the selected mode; the exact
+            # nominal readiness result type is checked before any
+            # status observation and the exact built-in string
+            # equal in value to the reviewed ready constant is
+            # required before release, and the refused or
+            # unavailable readiness - the well-formed unavailable
+            # projection, the missing or malformed trusted
+            # readiness, the partially initialized trusted
+            # observation, the incomplete nominal readiness result
+            # and the foreign readiness-shaped result with its
+            # property unobserved - keeps the exact fixed
+            # unavailable application response through the common
+            # response stage, and the definite crossing of the
+            # same original end after the readiness evaluation
+            # keeps the existing definite deadline account, each
+            # with zero slot, query or model work.
+            if _answer_readiness_gate(
+                    handoff, request_id, end, expected_snapshot_id,
+                    selection, snapshot, gateway, profile, fallback):
+                return psrv.stage_serving_route_response(
+                    request_id,
+                    prw.make_profile_unavailable_refusal(request_id),
+                    end=end, body_ceiling_bytes=body_cap_bytes)
+            # The owner releases its own slot, and the owner's
+            # existing transport-neutral result is framed by the
+            # common response stage.
             result = psoa.execute_online_serving_answer(
                 handoff, pool=slots, originals=originals,
                 derived=derived, store_root=store_root,

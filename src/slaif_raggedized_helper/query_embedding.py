@@ -37,6 +37,15 @@ class QueryEmbedding:
     query_policy_id: str
 
 
+@dataclasses.dataclass(frozen=True)
+class QueryIdentityConfirmed:
+    """The exact verified startup declaration of the open session."""
+    space_id: str
+    definition_fingerprint: str
+    query_policy_id: str
+    execution_fingerprint: str
+
+
 def _source_hash():
     return hashlib.sha256(native_tokenizers._read_artifact(Path(__file__), 131072)).hexdigest()
 
@@ -276,6 +285,52 @@ class ResidentQueryEncoder:
                     self._identity_matches(session, record, expected)
                 end_check()
             except ValueError:
+                raise QueryRefused('query encoder refused') from None
+        finally:
+            self._lock.release()
+
+    def _check_startup_identity(self, op_end, expected):
+        # Bounded startup CPU query identity check: the software
+        # startup path receives one trusted exact finite float
+        # original observation end and one expected embedding
+        # declaration from the already validated product, and the
+        # check admits them once under the existing encoder lock
+        # while the observed session is open.  The exact genuine
+        # runtime/worker/bridge identity comparison of the
+        # pre-dispatch encode gate runs against the same actual
+        # session; the original observation end is checked before
+        # any session work, around the genuine policy/source/session
+        # verification, and once more immediately before the fully
+        # constructed confirmation is released.  Every ordinary
+        # outcome, including an owner-read fault such as the source
+        # artifact OSError, is kept behind the existing fixed
+        # content-free refusal with no diagnostic.  No encoding,
+        # model dispatch, request admission or encoder close occurs,
+        # the caller-owned encoder stays available for normal use,
+        # the borrowed custody is released on every exit and a
+        # non-Exception interruption preserves its original identity.
+        if (type(op_end) is not float
+                or not math.isfinite(op_end)):
+            raise QueryRefused('query encoder refused') from None
+        self._acquire()
+        try:
+            if self._state != 'open':
+                raise QueryRefused('query encoder refused')
+            try:
+                def end_check():
+                    if time.monotonic() >= op_end:
+                        raise ValueError
+                end_check()
+                self._check()
+                end_check()
+                session = self._session
+                record = cpu_execution_contract._validate(session.execution_record)
+                self._expected_identity(expected)
+                self._identity_matches(session, record, expected)
+                confirmed = QueryIdentityConfirmed(*expected)
+                end_check()
+                return confirmed
+            except Exception:
                 raise QueryRefused('query encoder refused') from None
         finally:
             self._lock.release()
