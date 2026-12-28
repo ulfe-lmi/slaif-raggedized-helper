@@ -1,5 +1,6 @@
 """Private bounded per-connection serving entry (objective 014,
-PAR-014-SERVING-CONNECTION-A).
+PAR-014-SERVING-CONNECTION-A, extended by
+PAR-014-SERVING-CURRENT-READINESS-A).
 
 One private bounded composition of the reviewed serving layers over
 the serving owner's one already accepted private connected stream
@@ -23,7 +24,16 @@ identity, the selected bounded stage configuration and every
 route dependency: the reviewed serving operation slots for the
 search and answer owners, the trusted existing search and answer
 resources, the trusted retained-span and revision dependencies and
-the existing status observations.  The connection owner dispatches
+the existing status observations; the readiness policy input is
+this entry's own trusted reader slot, handed off to the reviewed
+status route for every admitted status request - the exact trusted
+policy capture reader observed once per readiness operation by the
+reviewed current policy observation owner under the same admitted
+original end, and an absent or invalid reader keeping the route's
+fixed unavailable handling with the policy input absent - while the
+status route's direct projection interface of the exact trusted
+policy observation is retained for the trusted direct caller.  The
+connection owner dispatches
 only by the fixed route enum the admitted envelope carries, with
 the original request identity and the same caller-owned end
 throughout, including on exceptions; it acquires no operation
@@ -61,11 +71,18 @@ Safety structure:
    envelope's fixed route enum is the only dispatch source, with
    the exact nominal handoff re-admitted before any comparison;
 3. the status route already returns the existing stage type and is
-   delivered without another stage call, the other route arms pass
-   their existing transport-neutral result or typed refusal to the
-   common response stage with the same request identity and end,
-   and the image arm stages the existing finite ready-for-delivery
-   row with zero image work;
+   delivered without another stage call, and this entry's own
+   trusted reader slot is handed off to the status route as the
+   readiness policy input for every admitted status request - the
+   exact trusted policy capture reader observed once per readiness
+   operation by the reviewed current policy observation owner under
+   the same admitted original end, and an absent or invalid reader
+   keeping the route's fixed unavailable handling with the policy
+   input absent - the other route arms pass their existing
+   transport-neutral result or typed refusal to the common response
+   stage with the same request identity and end, and the image arm
+   stages the existing finite ready-for-delivery row with zero
+   image work;
 4. every ordinary refusal - the typed input and route refusals of
    any phase and the generic route failure of an ordinary phase
    fault - is staged through the common response stage and
@@ -98,6 +115,7 @@ from . import private_online_serving_revision as psor
 from . import private_online_serving_search as pssr
 from . import private_online_serving_source_span as pssp
 from . import private_online_serving_status_route as psst
+from . import private_policy_capture as ppc
 
 __all__ = (
     "CONNECTION_OUTCOME_KINDS",
@@ -352,11 +370,19 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
                 end=end, body_ceiling_bytes=body_cap_bytes)
         # The two owned status routes: the existing status stage
         # is the output of the status owner, delivered without
-        # another stage call.
+        # another stage call.  The readiness policy input is this
+        # entry's own trusted reader slot, handed off for every
+        # admitted status request: the exact trusted policy capture
+        # reader observed once per readiness operation by the
+        # reviewed current policy observation owner under the same
+        # admitted original end, and an absent or invalid reader
+        # keeping the route's fixed unavailable handling with the
+        # policy input absent.
         return psst.serve_status_route(
             handoff, end=end, body_cap_bytes=body_cap_bytes,
             selection=selection, snapshot=snapshot,
-            policy=status_policy, gateway=gateway, profile=profile,
+            policy=(reader if type(reader) is ppc.PolicyCaptureReader
+                    else None), gateway=gateway, profile=profile,
             fallback=fallback)
     finally:
         handoff = None

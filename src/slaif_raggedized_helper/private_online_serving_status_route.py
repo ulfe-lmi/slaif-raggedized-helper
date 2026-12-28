@@ -1,6 +1,7 @@
 """Bounded status-route connection for the body-free health and
 readiness routes (objective 014, PAR-014-SERVING-STATUS-ROUTE-A,
-extended by PAR-014-SERVING-STATUS-INPUT-CONSUMER-A).
+extended by PAR-014-SERVING-STATUS-INPUT-CONSUMER-A and
+PAR-014-SERVING-CURRENT-READINESS-A).
 
 One private bounded connection between the reviewed serving input
 owners and the reviewed serving status projection and fixed HTTP
@@ -29,10 +30,18 @@ zero application admission; the readiness route consumes the
 existing trusted observations and stages the exact ready or
 unavailable token under the existing 200 and 503 mappings, so a
 bounded stale or absent observation control keeps the explicit stable
-unavailable result.  The outward body and head contain only the
-existing bounded status and wire fields; the operator-side reasons
-stay private on the readiness observation, and every setup fault
-stays content-free.
+unavailable result.  The readiness route's trusted status-policy slot
+carries either the exact trusted policy observation, which reaches
+the projection unchanged, or the serving owners' trusted policy
+capture reader: on the reader the reviewed current policy
+observation owner observes the actual selected policy once under the
+same admitted original end, the exact observed policy is the sole
+policy input of the projection, the fixed observation refusal keeps
+the policy input absent, and the direct projection interface of the
+exact trusted policy observation is retained.  The outward body and
+head contain only the existing bounded status and wire fields; the
+operator-side reasons stay private on the readiness observation, and
+every setup fault stays content-free.
 
 Safety structure:
 
@@ -66,13 +75,22 @@ Safety structure:
    projection;
 5. only then the projection: the health route takes the live-process
    observation with no serving input and never touches the
-   readiness observations, and the readiness route projects the
-   existing trusted observations through the reviewed projection;
-   each owned status route requires its own exact projection outcome
-   kind and its observable bounded status field before staging, and
-   every malformed observation or outcome, and the liveness
-   projector's typed setup error, keep one fixed content-free setup
-   refusal before any stage work;
+   readiness observations, and the readiness route first resolves the
+   trusted status-policy slot - the exact trusted policy observation
+   passes through unchanged for the direct projection interface, and
+   the serving owners' trusted policy capture reader is observed once
+   by the reviewed current policy observation owner under the same
+   admitted original end, whose exact observed policy is the sole
+   policy input of the projection, whose fixed observation refusal
+   keeps the policy input absent, and whose missing or foreign
+   observation result keeps the fixed combination refusal before any
+   projection - and only then projects the existing trusted
+   observations through the reviewed projection; each owned status
+   route requires its own exact projection outcome kind and its
+   observable bounded status field before staging, and every
+   malformed observation or outcome, and the liveness projector's
+   typed setup error, keep one fixed content-free setup refusal
+   before any stage work;
 6. the one nominal status-to-body pair (200 with the alive or ready
    token, 503 with the unavailable token) is handed to the existing
    exact stage, which owns the cap, the body admission, the head
@@ -93,12 +111,13 @@ outcome keeps the same fixed combination refusal; and a crossing
 observed at the end binding, at the projection or at the stage's
 final cutoff keeps the fixed definite deadline cause.  No input value, supplied text,
 key, path, hash or lower-level exception context escapes.  The owner
-performs no model work, no header parsing, no source read, no policy
-read and no listener operation, and it mutates no returned evidence;
-delivery and normal cleanup remain separate owners.  All synthetic
-and offline; no representative measurement, deployed service, GPU,
-precision or installed-service qualification is established.
-Baseline NOT_RUN. DHA NONE.
+performs no model work, no header parsing, no source read and no
+listener operation, it reads no policy wire byte itself and retains
+no policy material outside the reviewed observation owner, and it
+mutates no returned evidence; delivery and normal cleanup remain
+separate owners.  All synthetic and offline; no representative
+measurement, deployed service, GPU, precision or installed-service
+qualification is established.  Baseline NOT_RUN. DHA NONE.
 """
 from __future__ import annotations
 
@@ -107,7 +126,9 @@ import time
 
 from . import private_online_http_envelope as hpe
 from . import private_online_http_response as hpr
+from . import private_online_serving_policy_observation as psop
 from . import private_online_serving_status as ss
+from . import private_policy_capture as ppc
 from .private_online_http_body_read import (
     FixedBodyReadRefused,
     _admit_envelope,
@@ -221,17 +242,27 @@ def _admit_status_end(handoff, end):
     return None
 
 
-def _project(handoff, selection, snapshot, policy, gateway, profile,
+def _project(handoff, end, selection, snapshot, policy, gateway, profile,
              fallback):
     # The one bounded projection, only after every binding above: the
     # health route takes the live-process observation with no
     # serving input and zero readiness work, and the readiness route
-    # projects the existing trusted observations through the reviewed
-    # projection.  Each owned status route requires its own exact
-    # projection outcome kind and its observable bounded status field
-    # before staging, and every malformed observation or outcome,
-    # and the liveness projector's typed setup error, keep one fixed
-    # content-free setup refusal before any stage work.
+    # first resolves the trusted status-policy slot: the exact
+    # trusted policy observation passes through unchanged for the
+    # direct projection interface, and the serving owners' trusted
+    # policy capture reader is observed once by the reviewed current
+    # policy observation owner under the same admitted original end,
+    # whose exact observed policy is the sole policy input of the
+    # projection, whose fixed observation refusal keeps the policy
+    # input absent, and whose missing or foreign observation result
+    # keeps the fixed combination refusal before any projection.
+    # Only then the readiness route projects the existing trusted
+    # observations through the reviewed projection.  Each owned
+    # status route requires its own exact projection outcome kind and
+    # its observable bounded status field before staging, and every
+    # malformed observation or outcome, and the liveness projector's
+    # typed setup error, keep one fixed content-free setup refusal
+    # before any stage work.
     if handoff.envelope.route is hpe.HTTPRouteKind.HEALTH:
         try:
             outcome = ss.project_liveness()
@@ -244,6 +275,21 @@ def _project(handoff, selection, snapshot, policy, gateway, profile,
         try:
             return _STATUS_OK, ss.status_body(outcome)
         except ss.ServingStatusError:
+            return _refused(hpr.REASON_COMBINATION)
+    if type(policy) is ppc.PolicyCaptureReader:
+        # The reviewed current policy observation owner over the
+        # trusted reader, once per readiness operation under the
+        # same admitted original end: the exact observed policy is
+        # the sole policy input of the projection, and the fixed
+        # observation refusal keeps the policy input absent.
+        observed = psop.observe_current_serving_policy(policy, end=end)
+        if type(observed) is ss.PolicyObservation:
+            policy = observed
+        elif type(observed) is psop.PrivatePolicyObservationRefusal:
+            policy = None
+        else:
+            # A missing or foreign observation result: one fixed
+            # content-free setup refusal before any projection.
             return _refused(hpr.REASON_COMBINATION)
     try:
         outcome = ss.project_readiness(selection, snapshot=snapshot,
@@ -279,13 +325,17 @@ def serve_status_route(handoff, *, end, body_cap_bytes,
     optional ``snapshot``, ``policy``, ``gateway``, ``profile`` and
     ``fallback`` observations) are the existing trusted observations
     of the serving owners and are consumed only by the readiness
-    route.  The handoff fields, the accepted envelope, the body-free
-    shape, the absence of an application admission and the matching
-    original deadline are bound before any projection.  Returns the
-    complete nominal staged response - the exact head bytes and the
-    complete bounded status body within the cap - or the established
-    fixed content-free staging refusal, with no partial staged
-    result.
+    route.  The ``policy`` slot carries either the exact trusted
+    policy observation, which reaches the projection unchanged, or
+    the serving owners' trusted policy capture reader, which the
+    reviewed current policy observation owner observes once under
+    the admitted original end before the projection.  The handoff
+    fields, the accepted envelope, the body-free shape, the absence
+    of an application admission and the matching original deadline
+    are bound before any projection.  Returns the complete nominal
+    staged response - the exact head bytes and the complete bounded
+    status body within the cap - or the established fixed
+    content-free staging refusal, with no partial staged result.
     """
     refused = _admit_status_handoff(handoff)
     if refused is not None:
@@ -293,8 +343,8 @@ def serve_status_route(handoff, *, end, body_cap_bytes,
     refused = _admit_status_end(handoff, end)
     if refused is not None:
         return refused
-    projected = _project(handoff, selection, snapshot, policy, gateway,
-                         profile, fallback)
+    projected = _project(handoff, end, selection, snapshot, policy,
+                         gateway, profile, fallback)
     if type(projected) is not tuple:
         return projected
     status, body = projected
