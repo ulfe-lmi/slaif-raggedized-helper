@@ -1,0 +1,58 @@
+{
+  "at": "2026-12-28T13:33:17.356453+00:00",
+  "identifier": "014-x",
+  "pr": 16,
+  "base": "0d6c07b73d36cb83c03540236edd48b651f187a9",
+  "main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "implementation": "080b4ccd7e74084879631154dada63e70e0ec1a2",
+  "report_commit": "0875ea4be5a3b9e7262f52704d0ceb14a83f1175",
+  "decision": "CONTINUE_SAME_014_PR_WITH_UNRESOLVED_REQUIRED_PYTHON_312_CHECK",
+  "gate": "FULL_REQUIRED_HOSTED_VERIFICATION_ON_CURRENT_HEAD_BEFORE_DEVELOPMENT_ACCEPTANCE",
+  "exact_report_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-x-canonical-report-identity.json",
+    "bytes": 3513,
+    "sha256": "a51e5462dac2faffd9eb6feed1bd32fe55c177b431277a1aee00e4c69f959cef"
+  },
+  "independent_local_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-x-independent-exact-implementation-tests.json",
+    "bytes": 3227,
+    "sha256": "ec78c7455b79f9f125ae020f6e641fdaa0d2ba44c132008291f52586f79fda8e"
+  },
+  "hosted_python_312_attempt_1": {
+    "path": "audit/contextualization-order-preparation/Root-014-x-attempt-1-early-failure.json",
+    "bytes": 3447,
+    "sha256": "ed90963aaae752aa80b498a48ce8e1d900a446f6ed4f5e81c9a770d144b187e7"
+  },
+  "hosted_python_312_attempt_2": {
+    "path": "audit/contextualization-order-preparation/Root-014-x-attempt-2-repeat-failure.json",
+    "bytes": 3194,
+    "sha256": "b41c691f36464ff2f1c65df5ae2a559b8c8ac68edd033f969d4ab7d713469bd8"
+  },
+  "hosted_python_314": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52295934317-attempt-2/exact-partial-required-proof.json",
+    "bytes": 10281,
+    "sha256": "d6bde2cd2e1ed8cb2aa1da6be1aa76fd1f491a1489ee498f64df290bfe1c8724"
+  },
+  "local_diagnostic": {
+    "path": "audit/contextualization-order-preparation/Root-014-x-local-python-312-signal-diagnostic.json",
+    "bytes": 2739,
+    "sha256": "e935254d89e5fc2bd7c508cc9fc78da18cebcbda6b317c0eec0ec65a55c7ab4d"
+  },
+  "replan": {
+    "path": "audit/contextualization-order-preparation/Root-014-x-same-objective-hosted-gate-replan.json",
+    "bytes": 2978,
+    "sha256": "bc12fdc7b0c62875ba0fd01492ffede974b5ea587765e5df941437b00228ff1b"
+  },
+  "previous_resolution": {
+    "path": "workorders/014-w-receiving-resolution.json",
+    "bytes": 3030,
+    "sha256": "e137a72ebb0eb637e72ee9bdaac8c7a9747a7909d6550b3c1b180d76ffc7b8db"
+  },
+  "workflow_blob": "505ed8f49d56d449fd17a0b591aad9d4147eebf8",
+  "rationale": "Both exact hosted Python 3.12 unit executions and the locked local supervisor ended on signal 9 at distinct points. The isolated stopped tests passed and the runner signal sender remains unidentified. The next bounded private source-view transfer has independent exact software evidence and uses the existing hosted workflow. A partition change would alter the timing of the established suite and requires a separately reviewed controlled comparison. The measured successful 014-w executions establish that the current partition can complete.",
+  "strongest_remaining_reason": "The same-head Python 3.12 recurrence can consume another hosted run. Keeping the next transfer independently reviewed and the complete required gate open preserves the test and acceptance obligations.",
+  "qualification": "SOFTWARE_FIXTURES_ONLY",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE",
+  "next_round": "014-y"
+}
