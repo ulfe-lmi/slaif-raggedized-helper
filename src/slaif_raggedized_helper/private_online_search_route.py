@@ -80,8 +80,23 @@ input are cleared from this route owner frame on all exits, and a
 non-Exception BaseException propagates by identity, preserving
 interruption and cleanup semantics.  The deliverable is the
 transport-neutral route result: no public listener, installed service
-activity or operational qualification is added.  All synthetic and
-offline; the focused integration witnesses are the only execution.
+activity or operational qualification is added.
+
+One bounded variant over the already admitted factory envelope
+verifies the matching trusted request identity and the exact
+original end before any expensive work and preserves the exact
+bound input through the final existing policy and clock check:
+no second application admission, no additional policy capture
+and no extra result stage occur after the accepted handoff, the
+ordinary owned search, the one existing strict staging and the
+ordinary terminal current-policy observation are the only work,
+a wrong or incomplete nominal binding - a foreign envelope type,
+the answer route, a missing or foreign nominal request or
+operation, or a trusted request identity or original end that
+does not match the bound values - yields the existing safe fixed
+refusal without model work, and a definite observed expiry uses
+the existing 504.  All synthetic and offline; the focused
+integration witnesses are the only execution.
 Baseline NOT_RUN.  DHA NONE.
 """
 
@@ -97,6 +112,9 @@ from . import private_online_refusal_wire as prw
 from . import private_online_route_admission as pra
 from . import private_online_search_owner as poso
 from . import private_online_search_wire as psw
+from .citation_registry import MAX_REQUEST_ID
+from .private_online_request import OnlineSearchRequest
+from .private_online_request_body import OnlineRoute
 from .private_policy_request import _MAX_DEADLINE_MS
 
 # The one fixed safe status of the released route result: a fixed
@@ -128,19 +146,20 @@ class OnlineSearchRouteResult:
 
 def _terminal_release(admission, staged, byte_ceiling,
                       request_identity, end, bound_operation,
-                      bound_record):
+                      bound_record, bound_route, bound_request):
     """The terminal release after the staged bytes are complete,
     immediately before the usable return: the same current admitted
     authority and original end are observed one last time.  The
     exact server request identity, the exact original end and the
-    exact factory-produced admission, operation and policy record
-    captured at entry, before the owned search or staging, bind the
-    terminal observation to the original expected values supplied
-    by the trusted caller, and the live envelope must still bind
-    the
-    exact captured operation and record with the unchanged original
-    end and identity immediately before the actual terminal
-    observation and at the final decision immediately after it, so
+    exact factory-produced envelope - its identity, typed request,
+    route, operation and policy record - captured at entry, before
+    the owned search or staging, bind the terminal observation to
+    the original expected values supplied by the trusted caller,
+    and the live envelope must still bind the exact captured
+    request, route, operation and record with the unchanged
+    original end and identity immediately before the actual
+    terminal observation and at the final decision immediately
+    after it, so
     a changed bound input or a changed live envelope binding after
     entry receives the existing safe generic refusal before another
     policy observation, never the replacement value.  The complete
@@ -165,10 +184,13 @@ def _terminal_release(admission, staged, byte_ceiling,
     # Bound to the exact original deadline before the recheck: the
     # exact bound admission still carries the captured original end
     # and the exact server request identity, the live envelope still
-    # binds the exact factory-produced operation and policy record
-    # captured before the owned search with its own end unchanged,
-    # and the original deadline holds.
+    # binds the exact admitted typed request and route and the
+    # exact factory-produced operation and policy record captured
+    # before the owned search with its own end unchanged, and the
+    # original deadline holds.
     if (type(end) is not float or not math.isfinite(end)
+            or admission.request is not bound_request
+            or admission.route is not bound_route
             or admission.operation is not bound_operation
             or admission.operation.admission is not bound_record
             or admission.end != end
@@ -206,12 +228,14 @@ def _terminal_release(admission, staged, byte_ceiling,
     )
     # Immediately before the actual terminal observation, after the
     # complete result is staged: the live envelope must still bind
-    # the exact captured operation and record with the unchanged
-    # original end and the exact server request identity, a changed
-    # live envelope binding refusing with the existing safe generic
-    # refusal before another policy observation, never the
-    # replacement value.
-    if (admission.operation is not bound_operation
+    # the exact captured request, route, operation and record with
+    # the unchanged original end and the exact server request
+    # identity, a changed live envelope binding refusing with the
+    # existing safe generic refusal before another policy
+    # observation, never the replacement value.
+    if (admission.request is not bound_request
+            or admission.route is not bound_route
+            or admission.operation is not bound_operation
             or admission.operation.admission is not bound_record
             or admission.end != end
             or bound_record._end != end
@@ -252,10 +276,12 @@ def _terminal_release(admission, staged, byte_ceiling,
         raise pra.OnlineRouteRefused(pra._REFUSED)
     # The final decision immediately after the actual terminal
     # observation: the live envelope must still bind the same exact
-    # captured operation and record with the unchanged original end
-    # and the exact server request identity, and the record is not
-    # latched.
-    if (admission.operation is not bound_operation
+    # captured request, route, operation and record with the
+    # unchanged original end and the exact server request identity,
+    # and the record is not latched.
+    if (admission.request is not bound_request
+            or admission.route is not bound_route
+            or admission.operation is not bound_operation
             or admission.operation.admission is not bound_record
             or bound_record._invalid is not False
             or bound_record._end != end
@@ -263,6 +289,122 @@ def _terminal_release(admission, staged, byte_ceiling,
             or admission.request_id != request_identity):
         raise pra.OnlineRouteRefused(pra._REFUSED)
     return result
+
+
+def _release_admitted_online_search(
+    admission, request_identity, bound_end,
+    originals, derived, store_root, encoder,
+    composition, expected_snapshot_id, expected_generation,
+    owners, grants, restrictions, template_id, policy,
+    policy_observation, default_result_count, max_result_count,
+    byte_ceiling,
+):
+    """The shared processing tail of both route entries after the
+    admitted envelope is bound: the exact admitted typed request
+    and route are captured with the bound operation and record
+    before the owned search, the normal owned search over the
+    admitted envelope, the one existing strict staging under the
+    trusted response byte ceiling and the terminal release bound
+    to the exact bound input captured at entry, the only work of
+    either entry after its own admission: no second application
+    admission, no additional policy capture and no extra result
+    stage.  An ambiguous staging refusal raises the existing safe
+    generic route failure, and every ordinary failure of the
+    owned search or of the terminal release propagates to the
+    calling entry's preserved refusal mapping, which projects it
+    through the already established refusal mapper.  The bound
+    operation and record captured here, the bound envelope fields
+    and every supplied input are cleared from this frame on all
+    exits, and a non-Exception BaseException propagates by
+    identity, preserving interruption and cleanup
+    semantics."""
+    response = None
+    staged = None
+    bound_route = None
+    bound_request = None
+    bound_operation = None
+    bound_record = None
+    try:
+        # The exact admitted typed request and route captured
+        # before the owned search: the live envelope must still
+        # bind them immediately before and after the terminal
+        # policy observation.
+        bound_route = admission.route
+        bound_request = admission.request
+        bound_operation = admission.operation
+        bound_record = admission.operation.admission
+        # The normal owned search over the admitted envelope: no
+        # second application admission, no additional policy
+        # capture and no extra result stage after the accepted
+        # handoff.
+        response = poso._execute_admitted_online_search_owner(
+            admission,
+            originals,
+            derived,
+            store_root,
+            encoder,
+            composition=composition,
+            expected_snapshot_id=expected_snapshot_id,
+            expected_generation=expected_generation,
+            owners=owners,
+            grants=grants,
+            restrictions=restrictions,
+            template_id=template_id,
+            policy=policy,
+            policy_observation=policy_observation,
+            default_result_count=default_result_count,
+            max_result_count=max_result_count,
+        )
+        # The one existing staging through the strict search wire
+        # under the trusted response byte ceiling: no extra
+        # result stage after the accepted handoff.
+        staged = psw.stage_search_response_wire(response, byte_ceiling)
+        if type(staged) is not psw.SearchWireStaged:
+            # An ambiguous staging refusal: the existing safe
+            # generic route failure, no inferred cause and no
+            # staged bytes.
+            raise pra.OnlineRouteRefused(_GENERIC_ROUTE)
+        # The terminal release immediately before the usable
+        # return, over the same current admitted authority and
+        # the original end, bound to the exact bound input
+        # captured at entry: the ordinary terminal
+        # current-policy observation remains required.
+        return _terminal_release(
+            admission, staged, byte_ceiling,
+            request_identity, bound_end, bound_operation,
+            bound_record, bound_route, bound_request)
+    finally:
+        # The bound envelope fields captured here and every
+        # supplied input are cleared from this frame on success
+        # and on every failure, without changing the fixed
+        # content-free wire values or the identity propagation of
+        # a non-Exception BaseException, where this frame can
+        # survive in the traceback.
+        admission = None
+        response = None
+        staged = None
+        bound_route = None
+        bound_request = None
+        bound_operation = None
+        bound_record = None
+        request_identity = None
+        bound_end = None
+        originals = None
+        derived = None
+        store_root = None
+        encoder = None
+        composition = None
+        expected_snapshot_id = None
+        expected_generation = None
+        owners = None
+        grants = None
+        restrictions = None
+        template_id = None
+        policy = None
+        policy_observation = None
+        default_result_count = None
+        max_result_count = None
+        byte_ceiling = None
 
 
 def _execute_admitted_online_search_route(
@@ -331,8 +473,6 @@ def _execute_admitted_online_search_route(
     refusal = None
     request_identity = None
     bound_end = None
-    bound_operation = None
-    bound_record = None
     try:
         try:
             admission = pra._admit_online_route_request_fixed_end(
@@ -361,43 +501,18 @@ def _execute_admitted_online_search_route(
                 raise pra.OnlineRouteRefused(pra._REFUSED)
             request_identity = request_id
             bound_end = end
-            bound_operation = admission.operation
-            bound_record = admission.operation.admission
-            response = poso._execute_admitted_online_search_owner(
-                admission,
-                originals,
-                derived,
-                store_root,
-                encoder,
-                composition=composition,
-                expected_snapshot_id=expected_snapshot_id,
-                expected_generation=expected_generation,
-                owners=owners,
-                grants=grants,
-                restrictions=restrictions,
-                template_id=template_id,
-                policy=policy,
-                policy_observation=policy_observation,
-                default_result_count=default_result_count,
-                max_result_count=max_result_count,
-            )
-            # Stage the complete result through the existing strict
-            # search wire under the trusted response byte ceiling.
-            staged = psw.stage_search_response_wire(response, byte_ceiling)
-            if type(staged) is not psw.SearchWireStaged:
-                # An ambiguous staging refusal: the existing safe
-                # generic route failure, no inferred cause and no
-                # staged bytes.
-                refusal = pra.OnlineRouteRefused(_GENERIC_ROUTE)
-            else:
-                # The terminal release immediately before the usable
-                # return, over the same current admitted authority
-                # and the original end, bound to the exact bound
-                # input captured at entry.
-                result = _terminal_release(
-                    admission, staged, byte_ceiling,
-                    request_identity, bound_end, bound_operation,
-                    bound_record)
+            # The shared processing tail after the admitted
+            # envelope is bound: the normal owned search, the one
+            # existing strict staging and the terminal release
+            # bound to the exact bound input captured at entry.
+            result = _release_admitted_online_search(
+                admission, request_identity, bound_end,
+                originals, derived, store_root, encoder,
+                composition, expected_snapshot_id,
+                expected_generation, owners, grants,
+                restrictions, template_id, policy,
+                policy_observation, default_result_count,
+                max_result_count, byte_ceiling)
         except pra.OnlineRouteRefused as exc:
             # The existing attributable route refusal with its fixed
             # cause: the shared mapper projects it to its fixed wire
@@ -429,8 +544,6 @@ def _execute_admitted_online_search_route(
         reader = None
         request_identity = None
         bound_end = None
-        bound_operation = None
-        bound_record = None
         originals = None
         derived = None
         store_root = None
@@ -449,4 +562,199 @@ def _execute_admitted_online_search_route(
         default_result_count = None
         supported_retrieval_modes = None
         supported_response_languages = None
+        byte_ceiling = None
+
+
+def _execute_admitted_online_search_route_admitted(
+    route_admission, request_id, *, end, max_result_count,
+    originals, derived, store_root, encoder,
+    composition, expected_snapshot_id, expected_generation,
+    owners, grants, restrictions, template_id, policy,
+    policy_observation, default_result_count, byte_ceiling,
+):
+    """One trusted search request route over the already admitted
+    factory envelope: the matching trusted server request identity
+    and the exact original absolute monotonic end are verified
+    before any expensive work, the exact bound nominal typed
+    request and operation and the trusted search route are
+    required before any model work, and the admitted envelope is
+    preserved unchanged through the normal owned search and the
+    one existing strict staging to the terminal release, which
+    runs the final existing policy and clock checks bound to the
+    exact bound input captured at entry, the live envelope's exact
+    admitted typed request and route re-verified immediately before
+    and immediately after the terminal observation.  No second
+    application
+    admission, no additional policy capture and no extra result
+    stage occur after the accepted handoff: the ordinary owned
+    search, the one existing staging and the ordinary terminal
+    current-policy observation are the only work.  A wrong or
+    incomplete nominal binding - a foreign envelope type, the
+    answer route, a missing or foreign nominal request or
+    operation, a trusted request identity that does not carry the
+    bounded ID shape, or a trusted request identity or original
+    end that does not match the bound values - yields the
+    existing safe fixed refusal without model work, a malformed
+    or over-ceiling end keeps the established generic refusal,
+    and a definite observed expiry uses the existing 504.  Every
+    ordinary failure is one fixed content-free wire value through
+    the already established refusal mapper: the existing
+    attributable route refusals keep their exact causes and fixed
+    wire rows, and an ambiguous owner or staging refusal uses the
+    existing safe generic route failure without inferring an
+    authentication, scope or backend cause.  The supplied
+    admission and every trusted input are cleared from this route
+    owner frame on all exits, and a non-Exception BaseException
+    propagates by identity, preserving interruption and cleanup
+    semantics.  The deliverable is the same transport-neutral
+    route result: no public listener, installed service activity
+    or operational qualification is added.
+    """
+    result = None
+    refusal = None
+    request_identity = None
+    bound_end = None
+    try:
+        try:
+            admission = route_admission
+            # The exact bound nominal envelope before any
+            # expensive work: the existing safe fixed refusal for
+            # a wrong or incomplete nominal binding, with no
+            # model work.
+            if type(admission) is not pra.OnlineRouteAdmission:
+                raise pra.OnlineRouteRefused(pra._REFUSED)
+            # The trusted server request identity under the
+            # existing bounded ID shape, verified before the
+            # match against the bound value.
+            if (type(request_id) is not str
+                    or not 1 <= len(request_id) <= MAX_REQUEST_ID):
+                raise pra.OnlineRouteRefused("request-id")
+            encodable = True
+            try:
+                request_id.encode("utf-8", "strict")
+            except UnicodeEncodeError:
+                encodable = False
+            if not encodable:
+                # Emitted after the handler exits: no original
+                # exception is retained.
+                raise pra.OnlineRouteRefused("request-id")
+            # The trusted exact finite float end and the remaining
+            # whole-request ceiling, verified before any work: a
+            # malformed or over-ceiling end keeps the established
+            # generic refusal, and a definite observed expiry
+            # keeps the existing 504.
+            if type(end) is not float or not math.isfinite(end):
+                raise pra.OnlineRouteRefused(pra._REFUSED)
+            if end - time.monotonic() > _MAX_DEADLINE_MS / 1000.0:
+                raise pra.OnlineRouteRefused(pra._REFUSED)
+            if end - time.monotonic() <= 0.0:
+                # A definite observed expiry before any work.
+                raise pra.OnlineRouteRefused(pooa._DEADLINE_EXPIRED)
+            # The trusted search route only: the answer route is
+            # outside this scope, and a missing nominal route
+            # keeps the existing safe fixed refusal.
+            if getattr(admission, "route", None) is not OnlineRoute.SEARCH:
+                raise pra.OnlineRouteRefused(pra._REFUSED)
+            # The exact nominal typed request and operation
+            # before success: a missing or foreign request or
+            # operation keeps the existing safe fixed refusal.
+            if type(getattr(admission, "request", None)) is not \
+                    OnlineSearchRequest:
+                raise pra.OnlineRouteRefused(pra._REFUSED)
+            if type(getattr(admission, "operation", None)) is not \
+                    pooa.OnlineOperationAdmission:
+                raise pra.OnlineRouteRefused(pra._REFUSED)
+            # The matching request identity and original end,
+            # verified before any expensive work: the exact
+            # trusted identity and end primitives are required
+            # before their comparisons, the bound envelope's
+            # identity and end and the recorded policy end carry
+            # the exact supplied values, and the terminal
+            # release is bound to the original expected values
+            # and never a replacement.
+            if type(admission.request_id) is not str:
+                # The exact trusted identity primitive before
+                # any comparison: a non-primitive identity keeps
+                # the existing safe fixed refusal.
+                raise pra.OnlineRouteRefused(pra._REFUSED)
+            if admission.request_id != request_id:
+                raise pra.OnlineRouteRefused(pra._REFUSED)
+            if type(admission.end) is not float:
+                # The exact trusted end primitive before any
+                # comparison: a non-primitive end keeps the
+                # existing safe fixed refusal.
+                raise pra.OnlineRouteRefused(pra._REFUSED)
+            if admission.end != end:
+                raise pra.OnlineRouteRefused(pra._REFUSED)
+            if type(admission.operation.admission._end) is not float:
+                raise pra.OnlineRouteRefused(pra._REFUSED)
+            if admission.operation.admission._end != end:
+                raise pra.OnlineRouteRefused(pra._REFUSED)
+            request_identity = request_id
+            bound_end = end
+            # The shared processing tail after the admitted
+            # envelope is bound: the normal owned search over the
+            # already admitted envelope, the one existing strict
+            # staging and the terminal release bound to the exact
+            # bound input captured at entry - no second
+            # application admission, no additional policy capture
+            # and no extra result stage after the accepted
+            # handoff.
+            result = _release_admitted_online_search(
+                admission, request_identity, bound_end,
+                originals, derived, store_root, encoder,
+                composition, expected_snapshot_id,
+                expected_generation, owners, grants,
+                restrictions, template_id, policy,
+                policy_observation, default_result_count,
+                max_result_count, byte_ceiling)
+        except pra.OnlineRouteRefused as exc:
+            # The existing attributable route refusal with its
+            # fixed cause: the shared mapper projects it to its
+            # fixed wire value, the definite deadline expiry
+            # keeping 504.
+            refusal = exc
+        except poso.OnlineSearchOwnerError:
+            # An ambiguous owner refusal: the existing safe
+            # generic route failure, no inferred cause and no
+            # released partial public value.
+            refusal = pra.OnlineRouteRefused(_GENERIC_ROUTE)
+        except Exception:
+            # Any other ordinary phase failure: the existing safe
+            # generic route failure, no original exception
+            # retained.
+            refusal = pra.OnlineRouteRefused(_GENERIC_ROUTE)
+        # Project the attributable refusal through the already
+        # established shared mapper; a non-Exception BaseException
+        # has already propagated by identity through the outer
+        # span.
+        if refusal is not None:
+            return prw.project_route_refusal(refusal, request_id)
+        return result
+    finally:
+        # The supplied admission and every trusted input are
+        # cleared from this route owner frame on success and on
+        # every failure, without changing the fixed content-free
+        # wire values or the identity propagation of a
+        # non-Exception BaseException, where this frame can
+        # survive in the traceback.
+        route_admission = None
+        admission = None
+        request_identity = None
+        bound_end = None
+        originals = None
+        derived = None
+        store_root = None
+        encoder = None
+        composition = None
+        expected_snapshot_id = None
+        expected_generation = None
+        owners = None
+        grants = None
+        restrictions = None
+        template_id = None
+        policy = None
+        policy_observation = None
+        max_result_count = None
+        default_result_count = None
         byte_ceiling = None
