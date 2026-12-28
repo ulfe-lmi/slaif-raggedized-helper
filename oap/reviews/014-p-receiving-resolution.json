@@ -1,0 +1,48 @@
+{
+  "at": "2026-12-28T02:45:54.711754+00:00",
+  "identifier": "014-p",
+  "pr": 16,
+  "base": "ffcf5946b7e56dad0a30e8b45320bb1c7ba75048",
+  "main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "report_commit": "b1a5396cd6992ebbd6e5d24318f06c2686082645",
+  "implementation": "a09efe252c121ae66a8dfd594bf26dc1dc7e0334",
+  "product_tree": "03e38400601ebd3ede2a3859268917faa5f625e4",
+  "decision": "CLOSED_EXACT_014_P_RECEIVING_CONTINUATION",
+  "gate": "FULL_REQUIRED_HOSTED_VERIFICATION_SUCCEEDED_ON_EXACT_HEAD",
+  "exact_report_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-p-canonical-report-identity.json",
+    "bytes": 2788,
+    "sha256": "633adec5e7c8fae5a93ea2efd07ad77e851b96a6fbf7ce4d7e5dfb10e4ec95c1"
+  },
+  "independent_local_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-p-independent-exact-implementation-tests.json",
+    "bytes": 1964,
+    "sha256": "8689e38b138bca1e6ddd97211ad4cb9e68aa65aa9e085231158a37820013f46c"
+  },
+  "hosted_run": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52204613773-attempt-2/run.json",
+    "bytes": 13965,
+    "sha256": "975f033f393ab228c3f96957e610fb0e8f56c8227757a399c501381158c642f5"
+  },
+  "hosted_proof": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52204613773-attempt-2/exact-required-proof.json",
+    "bytes": 1339,
+    "sha256": "d77f59ad3bc814f7261310ace04ba0629eb3a5b84daa8bebb1460d9de9889847"
+  },
+  "exact_unit_proof": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52204613773-attempt-2/exact-unit-proof.json",
+    "bytes": 3461,
+    "sha256": "fe40d490e2958cc646046605ab7ba4c8e7ea466d8649b06a176ade1f521266ba"
+  },
+  "first_attempt_failure": {
+    "path": "audit/contextualization-order-preparation/Root-014-p-attempt-1-hosted-failure.json",
+    "bytes": 1686,
+    "sha256": "60dcb402a3bf8db44f084705a410fe7bb101b04b1915a21681c00d650a53625f"
+  },
+  "strongest_remaining_reason": "The application answer, source view and normal serving compositions remain separate scopes on this objective.",
+  "rationale": "The exact reviewed source transfer preserves fixed request boundaries and response ownership. Independent synthetic and hosted checks completed for the bounded development step.",
+  "qualification": "SOFTWARE_FIXTURES_ONLY",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE",
+  "next_round": "014-q"
+}
