@@ -8,12 +8,20 @@ under one trusted operation end (ARCH 13.1-13.4, 15.4, 16.1-16.4
 and 19.5 boundary, provenance A/I): the existing input owner reads
 one request, the admitted envelope selects one already reviewed
 status, search, answer, revision or retained-span owner, the
-existing status stage remains the output of the status owner, the
-answer arm decides the combined readiness over the admitted
-input's own retained policy publication epoch and the separately
-trusted serving observations before any slot, query or model work,
-keeping the exact fixed unavailable application response on the
-refused or unavailable readiness, the common response stage frames
+existing status stage remains the output of the status owner,
+the search arm forwards this entry's existing trusted serving
+observations to the owned search owner, whose pre-slot readiness
+decision over the admitted input's own retained policy
+publication epoch, the trusted expected search snapshot identity
+and the separately trusted serving observations decides the
+combined readiness before any slot or query work, keeping the
+exact fixed unavailable application response on the refused or
+unavailable readiness, the answer arm decides the combined
+readiness over the admitted input's own retained policy
+publication epoch and the separately trusted serving observations
+before any slot, query or model work, keeping the exact fixed
+unavailable application response on the refused or unavailable
+readiness, the common response stage frames
 the existing content outcomes and finite refusals, the existing
 delivery owner writes the one
 response, and the connection owner accounts for the complete,
@@ -110,6 +118,19 @@ Safety structure:
    model work, and the definite crossing of the same original end
    after the readiness evaluation is fully complete keeping the
    existing definite deadline account - the
+   search arm forwards this entry's existing trusted serving
+   observations to the owned search owner, whose pre-slot
+   readiness decision over the admitted input's own retained
+   policy publication epoch, the trusted expected search snapshot
+   identity and the separately trusted serving observations keeps
+   the exact fixed unavailable application response with zero
+   slot or query work on the refused or unavailable readiness -
+   the well-formed unavailable projection, the missing or
+   malformed trusted readiness, the partially initialized trusted
+   observation, the mode outside the ordinary online mode and the
+   incomplete nominal readiness result - and the definite
+   crossing of the same original end after the readiness
+   evaluation keeps the existing definite deadline account - the
    other route arms pass their existing transport-neutral result or
    typed refusal to the common response stage with the same request
    identity and end, and the image arm stages the existing finite
@@ -421,13 +442,28 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
             raise pra.OnlineRouteRefused(pra._REFUSED)
         route = envelope.route
         if route is hpe.HTTPRouteKind.SEARCH:
-            # The reviewed serving search operation over the exact
-            # admitted envelope and the operator-configured slots:
-            # the owner releases its own slot, the connection
-            # acquires no second one, and the owner's existing
-            # transport-neutral result is framed by the common
-            # response stage.
-            result = pssr.execute_serving_search_operation(
+            # The reviewed serving search operation over the
+            # exact admitted envelope and the
+            # operator-configured slots: the connected entry
+            # forwards this entry's existing trusted serving
+            # observations - the server's ordinary online
+            # selection, the snapshot, gateway and profile
+            # observations and the configured fallback - whose
+            # pre-slot readiness decision over the admitted
+            # input's own retained policy publication epoch, the
+            # trusted expected search snapshot identity and the
+            # separately trusted serving observations runs before
+            # the slot cut, keeping the exact fixed
+            # profile-unavailable application response on the
+            # refused or unavailable readiness and the definite
+            # crossing of the same original end after the
+            # readiness evaluation keeping the existing definite
+            # deadline account, each with zero slot or query
+            # work; the owner releases its own slot, the
+            # connection acquires no second one, and the owner's
+            # existing transport-neutral result is framed by the
+            # common response stage.
+            result = pssr._execute_connected_serving_search_operation(
                 handoff, request_id, end=end, slots=slots,
                 originals=originals, derived=derived,
                 store_root=store_root, encoder=encoder,
@@ -440,7 +476,10 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
                 policy_observation=policy_observation,
                 default_result_count=default_result_count,
                 max_result_count=max_result_count,
-                byte_ceiling=byte_ceiling)
+                byte_ceiling=byte_ceiling,
+                selection=selection, snapshot=snapshot,
+                gateway=gateway, profile=profile,
+                fallback=fallback)
             return psrv.stage_serving_route_response(
                 request_id, result, end=end,
                 body_ceiling_bytes=body_cap_bytes)

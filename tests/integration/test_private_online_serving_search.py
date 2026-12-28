@@ -62,13 +62,44 @@ staging failure demonstrate the cleanup order - the exact slot
 released exactly once after the owned closure, with the capacity
 recovered and the independent slot untouched - while a non-Exception
 interruption propagates by identity with the scoped aliases
-cleared.  All synthetic and offline: the owned loopback session over
+cleared.  The private connected entry witnesses add the
+pre-slot readiness decision over the matching configured online
+observations: the one combined readiness projection over the
+admitted read's own retained selected policy publication epoch
+with no additional policy capture or reread at the boundary
+releases the one existing slot admission and the stubbed
+admitted search entry with the gate observed before the slot cut,
+while the missing readiness, the mismatched expected search
+snapshot, the stale admitted policy epoch, the mode outside the
+ordinary online mode and the malformed trusted readiness keep the
+exact fixed profile-unavailable application response with zero
+slot or query work, the malformed accepted body or changed bound
+handoff keeps the current input refusal before any readiness
+decision, and the definite crossing of the same original end
+after the readiness evaluation keeps the owner's definite
+deadline projection for every outcome, the nominal
+selection carrying a foreign snapshot identity member keeps
+the exact fixed profile-unavailable application response
+before the expected identity comparison with zero comparison
+observations and zero slot or query work, and the non-Exception
+interruption of the one readiness projection propagates by
+identity with zero later slot or query work while the two
+surviving product frames of the bounded gate callback and the
+gate body keep no bound observation argument, held record,
+outcome or extracted status reference, and the non-Exception
+interruption of the bounded cutoff observation after the
+projection release of an exact nominal outcome carrying a
+synthetic non-authoritative status member keeps the same
+bounded frame lifetime with zero later slot or query work.
+All synthetic and
+offline: the owned loopback session over
 the controlled synthetic worker and the cached synthetic CPU fixture
 are the only execution; the resident session loads no model package
 or weights.  Bounded pytest in owned scratch: wall 120 s, CPU 60 s,
 address space 1 GiB, one thread.  Baseline NOT_RUN.  DHA NONE.
 """
 import dataclasses
+import datetime
 import inspect
 import json
 import socket
@@ -76,6 +107,7 @@ import sys
 import time
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -111,10 +143,15 @@ from test_private_online_search_owner import (  # noqa: E402
     short_titled_product,  # noqa: F401
 )
 from test_rerank_normal_composition import (  # noqa: E402
+    LIMIT,
+    MODEL_FP,
     OWNER,
     REQUEST_ID,
+    UID,
+    _profile_inputs,
     _transport_setup,
 )
+from test_rerank_local_transport import ControlledCollaborator  # noqa: E402
 from test_parent_request_seam_composition import (  # noqa: E402
     GRANTS_OK,
     TEMPLATE_ID,
@@ -123,6 +160,7 @@ from test_enriched_verified_partition_composition import (  # noqa: E402
     _owners,
 )
 from test_rerank_pair_request import (  # noqa: E402
+    expected_fingerprint,
     native_fixture,
 )
 from test_contextualization_owned_reuse import (  # noqa: E402
@@ -168,6 +206,24 @@ from slaif_raggedized_helper import (  # noqa: E402
 )
 from slaif_raggedized_helper import (  # noqa: E402
     private_online_serving_slots as psl,
+)
+from slaif_raggedized_helper import (  # noqa: E402
+    private_online_serving_status as psst,
+)
+from slaif_raggedized_helper import (  # noqa: E402
+    raw_snapshot_query as query,
+)
+from slaif_raggedized_helper import (  # noqa: E402
+    rerank_local_transport as rlt,
+)
+from slaif_raggedized_helper import (  # noqa: E402
+    rerank_profile_readiness as rpr,
+)
+from slaif_raggedized_helper import (  # noqa: E402
+    config as cfg,
+)
+from slaif_raggedized_helper.schema import (  # noqa: E402
+    QualificationRecord,
 )
 from slaif_raggedized_helper import (  # noqa: E402
     private_policy_request as ppr,
@@ -444,6 +500,133 @@ def _call(fx, seams, handoff, *, request_id=REQUEST_ID, end, slots,
         byte_ceiling=byte_ceiling,
     )
 
+
+
+# The canonical gateway backend fingerprint of the connected
+# readiness witness: the exact nominal shape the reviewed status
+# projection admits.
+_GATEWAY_ROUTE_ID = "sha256:" + "e" * 64
+# The other selected snapshot identity of the mismatched expected
+# snapshot witness: a valid fingerprint shape the retained
+# selection does not carry.
+_OTHER_FINAL = "sha256:" + "d" * 64
+
+_EXAMPLE_CONFIG = (Path(__file__).resolve().parents[2] / "config"
+                   / "examples" / "example-config.json")
+_SELECTED_PROFILES = None
+
+
+def _selected_profiles():
+    # The existing selector's result over the shipped synthetic
+    # example configuration.
+    global _SELECTED_PROFILES
+    if _SELECTED_PROFILES is None:
+        selection = rpr.select_profiles(
+            cfg.load_config(str(_EXAMPLE_CONFIG)))
+        assert selection.status == rpr.SELECTION_SELECTED
+        assert selection.rerank is not None \
+            and selection.query is not None
+        _SELECTED_PROFILES = selection
+    return _SELECTED_PROFILES
+
+
+def _connected_selection(snapshot_id, policy_epoch, **overrides):
+    # The current admitted serving configuration of the connected
+    # search witness: the ordinary online mode over the fixture
+    # snapshot and policy epoch with the selected profiles.
+    selected = _selected_profiles()
+    base = dict(serving_mode=psst.SERVING_MODE_ONLINE,
+                snapshot_id=snapshot_id, policy_epoch=policy_epoch,
+                route_identity=_GATEWAY_ROUTE_ID,
+                code_scope="code-synthetic-a",
+                model_scope="model-synthetic-a",
+                runtime_scope="runtime-synthetic-a",
+                rerank_profile=selected.rerank,
+                query_profile=selected.query)
+    base.update(overrides)
+    return psst.ServingStatusSelection(**base)
+
+
+def _connected_snapshot(snapshot_id, policy_epoch, **overrides):
+    base = dict(snapshot_id=snapshot_id, policy_epoch=policy_epoch,
+                ready=True)
+    base.update(overrides)
+    return psst.SnapshotObservation(**base)
+
+
+def _connected_gateway(policy_epoch):
+    # The trusted gateway observation with the live-qualified
+    # GATEWAY-01 route evidence bound to the selected scopes.
+    return psst.GatewayObservation(
+        route_identity=_GATEWAY_ROUTE_ID, policy_epoch=policy_epoch,
+        ready=True,
+        route_evidence=psst.RouteEvidence(
+            _GATEWAY_ROUTE_ID, psst.GATEWAY_RESPONSES_API,
+            QualificationRecord(
+                test_name=psst.GATEWAY_QUALIFICATION_TEST_NAME,
+                recorded_at=datetime.datetime(
+                    2026, 1, 2, tzinfo=datetime.timezone.utc),
+                code_scope="code-synthetic-a",
+                model_scope="model-synthetic-a",
+                runtime_scope="runtime-synthetic-a",
+                mode=psst.RECORD_MODE_LIVE,
+                status=psst.RECORD_STATUS_PASS)))
+
+
+def _connected_profile(policy_epoch):
+    # The serving owner's current epoch-bound profile observation
+    # over the fully ready nominal report.
+    selected = _selected_profiles()
+    selection = rpr.SelectionReport(
+        rpr.SELECTION_SELECTED, selected.rerank, selected.query,
+        None)
+    readiness = rpr.ReadinessAssessment(
+        rpr.READINESS_READY, (), True, True, "qualified", ())
+    return psst.ProfileObservation(
+        rpr.ProfileReadinessReport(selection, readiness),
+        policy_epoch)
+
+
+def _ready_connected_facts(snapshot_id, policy_epoch):
+    # The matching configured online observations of the connected
+    # search witness: selection, snapshot, gateway, profile and
+    # the configured fallback (absent).
+    return (_connected_selection(snapshot_id, policy_epoch),
+            _connected_snapshot(snapshot_id, policy_epoch),
+            _connected_gateway(policy_epoch),
+            _connected_profile(policy_epoch),
+            None)
+
+
+def _call_connected(fx, handoff, *, request_id=REQUEST_ID, end, slots,
+                    byte_ceiling=BYTE_CEILING, expected_snapshot_id,
+                    selection, snapshot, gateway, profile, fallback,
+                    composition=None):
+    # One private connected serving search operation over the
+    # fixture serving world: the fixture values supply the stores,
+    # root, encoder and pointer identity, and the trusted
+    # readiness observations are supplied by the witness.
+    d = fx["d"]
+    return pss._execute_connected_serving_search_operation(
+        handoff, request_id, end=end, slots=slots,
+        originals=d["store"],
+        derived=d["derived"],
+        store_root=str(fx["root"]),
+        encoder=fx["encoder"],
+        composition=composition,
+        expected_snapshot_id=expected_snapshot_id,
+        expected_generation=1,
+        owners=_owners(d),
+        grants=GRANTS_OK,
+        restrictions=None,
+        template_id=TEMPLATE_ID,
+        policy=POLICY,
+        policy_observation=lambda: POLICY,
+        default_result_count=4,
+        max_result_count=MAX_RESULT_COUNT,
+        byte_ceiling=byte_ceiling,
+        selection=selection, snapshot=snapshot,
+        gateway=gateway, profile=profile, fallback=fallback)
 
 def _hit_from_json(hit):
     # The public hit reconstructed from the staged JSON for the
@@ -1916,6 +2099,948 @@ def test_serving_search_operation_expiry_during_cleanup_withholds_the_bytes(
         assert pool._active == 0
         assert pool._principals == {}
         assert releases == [1]
+        assert not fx["reached"]
+    finally:
+        owner.close()
+        peer.close()
+        seams["client"].close()
+        seams["transport"].close()
+
+
+def test_connected_serving_search_binds_runtime_for_each_real_worker_request(
+        search_owner_world, tmp_path, monkeypatch):  # noqa: F811
+    fx = search_owner_world
+    runtime, definition = native_fixture(tmp_path)
+    tokenizer_fp = "sha256:" + expected_fingerprint(definition)
+    private = tmp_path / "private"
+    private.mkdir(mode=0o700)
+    holder = {}
+    collaborator = ControlledCollaborator(holder)
+    transport = rlt.RerankLocalTransport(
+        private, UID, collaborator, model_fingerprint=MODEL_FP,
+        tokenizer_fingerprint=tokenizer_fp, clock=time.monotonic)
+    transport.open()
+    holder["transport"] = transport
+    client = rlt.RerankLocalClient(
+        private, expected_model_fingerprint=MODEL_FP,
+        expected_tokenizer_fingerprint=tokenizer_fp, deadline_seconds=15.0)
+    try:
+        assert transport.warm() is True
+        setup_ends = []
+        real_readiness = client._readiness_fixed_end
+
+        def observe_warmed(end):
+            setup_ends.append(end)
+            return real_readiness(end)
+
+        monkeypatch.setattr(client, "_readiness_fixed_end", observe_warmed)
+        config, manifest, worker, scope, facts = _profile_inputs(tokenizer_fp)
+        startup_end = time.monotonic() + 30.0
+        prepared = query._prepare_retained_rerank_runtime(
+            client, config, manifest, worker, end=startup_end,
+            expected_epoch=worker.epoch, gate_evidence=facts,
+            serving_scope=scope, definition=definition, runtime=runtime,
+            limit=LIMIT)
+        assert type(prepared) is query.RetainedRerankRuntime
+        assert prepared.client is client
+        assert setup_ends == [startup_end]
+
+        pool = psl.ServingOperationSlots(total=1, per_principal=1)
+        phases = []
+        bindings = []
+        staged = []
+        rechecks = []
+        dispatch_ends = []
+        _recorded_dispatch(client, dispatch_ends)
+        real_gate = psst.project_readiness
+        real_bind = query._bind_retained_rerank_composition
+        real_stage = psw.stage_search_response_wire
+        real_recheck = ppr.PolicyRequestAdmission.recheck
+        real_release = psl.ServingOperationSlot.release
+
+        def project_readiness(*args, **kwargs):
+            phases.append(("readiness", pool._active))
+            return real_gate(*args, **kwargs)
+
+        def bind(value, request_id, end):
+            phases.append(("bind", pool._active))
+            assert value is prepared
+            assert len(collaborator.starts) == len(bindings)
+            composition = real_bind(value, request_id, end)
+            assert type(composition) is query.RetainedRerankComposition
+            assert composition.request_id == request_id
+            assert composition.client is client
+            assert composition.profile is prepared.profile
+            assert composition.worker is prepared.worker
+            assert setup_ends == [startup_end]
+            assert len(collaborator.starts) == len(bindings)
+            assert transport.live_operations() == ()
+            bindings.append((request_id, end, composition))
+            return composition
+
+        def stage(response, byte_ceiling):
+            phases.append(("stage", pool._active))
+            out = real_stage(response, byte_ceiling)
+            staged.append(out)
+            return out
+
+        def recheck(record, *, deadline_ms):
+            rechecks.append((record, pool._active, len(staged)))
+            return real_recheck(record, deadline_ms=deadline_ms)
+
+        def release(slot):
+            phases.append(("release", pool._active))
+            return real_release(slot)
+
+        monkeypatch.setattr(psst, "project_readiness", project_readiness)
+        monkeypatch.setattr(query, "_bind_retained_rerank_composition", bind)
+        monkeypatch.setattr(psw, "stage_search_response_wire", stage)
+        monkeypatch.setattr(ppr.PolicyRequestAdmission, "recheck", recheck)
+        monkeypatch.setattr(psl.ServingOperationSlot, "release", release)
+
+        facts = _ready_connected_facts(fx["final1"], 1)
+        selection, snapshot, gateway, profile, fallback = facts
+        ends = []
+        expected_worker_results = {}
+        for index, suffix in enumerate(("a", "b")):
+            request_id = REQUEST_ID + "-runtime-" + suffix
+            end = time.monotonic() + 30.0
+            ends.append(end)
+            with monkeypatch.context() as operation_patch:
+                handoff, _, counts, owner, peer, _, _ = _input_owner_search(
+                    tmp_path, operation_patch, fx, "policy-runtime-" + suffix,
+                    end=end, request_id=request_id)
+                try:
+                    assert type(handoff) is sio.ServingInputHandoff
+                    record = handoff.route_admission.operation.admission
+                    assert handoff.route_admission.request_id == request_id
+                    assert record._end is end
+                    previous_rechecks = len(rechecks)
+                    result = _call_connected(
+                        fx, handoff, request_id=request_id, end=end, slots=pool,
+                        composition=prepared, expected_snapshot_id=fx["final1"],
+                        selection=selection, snapshot=snapshot,
+                        gateway=gateway, profile=profile, fallback=fallback)
+                finally:
+                    owner.close()
+                    peer.close()
+            assert type(result) is psrt.OnlineSearchRouteResult
+            assert result.request_id == request_id
+            assert result.status == psrt.STATUS_SUCCESS
+            assert len(bindings) == len(staged) == index + 1
+            assert bindings[index][0] == request_id
+            assert bindings[index][1] is end
+            assert type(staged[index]) is psw.SearchWireStaged
+            assert result.payload is staged[index].payload
+            document = json.loads(result.payload)
+            assert list(document) == list(TOP_KEYS)
+            assert document["request_id"] == request_id
+            assert document["snapshot_id"] == fx["final1"]
+            assert document["status"] == "success"
+            assert document["retrieval_mode"] == sor.MODE_RERANKED
+            assert document["degraded"] is False
+            assert document["degradation_reason"] is None
+            assert document["timings_ms"] == {
+                "rerank_queue_ms": 1.0, "rerank_compute_ms": 2.0}
+            assert [(hit["document_id"], hit["rerank_score"])
+                    for hit in document["hits"]] == [("a", 0.5), ("c", 0.25)]
+            assert len(collaborator.starts) == index + 1
+            wire = collaborator.starts[index].wire
+            assert wire.request_id == request_id
+            assert [pair.query for pair in wire.pairs] == [QUESTION, QUESTION]
+            pair_ids = [pair.pair_id for pair in wire.pairs]
+            expected_worker_results[request_id] = {
+                "scores": dict(zip(pair_ids, (0.25, 0.5), strict=True)),
+                "queue_seconds": 0.001,
+                "compute_seconds": 0.002,
+            }
+            assert transport.results(OWNER) == expected_worker_results
+            assert transport.live_operations() == ()
+            assert phases == [
+                ("readiness", 0), ("bind", 1), ("stage", 1), ("release", 1),
+            ] * (index + 1)
+            operation_rechecks = rechecks[previous_rechecks:]
+            assert len(operation_rechecks) == RECHECKS_OPERATION_FULL
+            assert all(seen is record for seen, _, _ in operation_rechecks)
+            assert [(active, prior_stages)
+                    for _, active, prior_stages in operation_rechecks] == (
+                [(0, index)]
+                + [(1, index)] * (RECHECKS_OPERATION_FULL - 2)
+                + [(1, index + 1)])
+            assert counts["capture"] == counts["admit"] == counts["match"] == 1
+            assert counts["match_operations"] == [SEARCH_OPERATIONS]
+            assert pool._active == 0
+            assert pool._principals == {}
+        assert ends[1] > ends[0]
+        assert dispatch_ends == ends
+        assert all(observed is end for observed, end in zip(dispatch_ends, ends))
+        assert bindings[0][2] is not bindings[1][2]
+        assert setup_ends == [startup_end]
+        assert not fx["reached"]
+    finally:
+        client.close()
+        transport.close()
+
+
+@pytest.mark.parametrize("control", [
+    "unready", "saturated", "malformed", "cutoff-complete",
+    "cutoff-refused", "interrupted",
+])
+def test_connected_serving_search_runtime_binding_controls(
+        search_owner_world, tmp_path, monkeypatch, control):  # noqa: F811
+    fx = search_owner_world
+    selection, snapshot, gateway, profile, fallback = _ready_connected_facts(
+        fx["final1"], 1)
+    end = time.monotonic() + 30.0
+    handoff, _, _, owner, peer = _handoff_search(
+        tmp_path, monkeypatch, fx, "policy-runtime-control", end=end)
+    pool = psl.ServingOperationSlots(total=1, per_principal=1)
+    occupier = None
+    try:
+        if control == "unready":
+            snapshot = None
+        if control == "saturated":
+            _, _, reader, _ = _policy(
+                tmp_path, monkeypatch, fx, "policy-runtime-occupier")
+            other = _route_admission(_search_doc(), reader, rob.OnlineRoute.SEARCH, end)
+            occupier = psl.admit_serving_operation(other, pool)
+            assert type(occupier) is psl.ServingOperationSlot
+
+        prepared = object.__new__(query.RetainedRerankRuntime)
+        interruption = KeyboardInterrupt()
+        releases = []
+        bind_calls = []
+        query_calls = []
+        real_release = psl.ServingOperationSlot.release
+        real_bind = query._bind_retained_rerank_composition
+        crossed = False
+
+        def monotonic():
+            return end if crossed else time.monotonic()
+
+        def bind(value, request_id, operation_end):
+            nonlocal crossed
+            bind_calls.append((value is prepared, request_id, operation_end, pool._active))
+            if control == "interrupted":
+                raise interruption
+            if control in ("cutoff-complete", "cutoff-refused"):
+                crossed = True
+                if control == "cutoff-complete":
+                    return object.__new__(query.RetainedRerankComposition)
+            return real_bind(value, request_id, operation_end)
+
+        def release(slot):
+            releases.append((slot, pool._active))
+            return real_release(slot)
+
+        def observe_query(*args, **kwargs):
+            query_calls.append((args, kwargs))
+            pytest.fail("the runtime binding control reached the admitted query")
+
+        clock = SimpleNamespace(monotonic=monotonic)
+        monkeypatch.setattr(pss, "time", clock)
+        monkeypatch.setattr(query, "time", clock)
+        monkeypatch.setattr(query, "_bind_retained_rerank_composition", bind)
+        monkeypatch.setattr(psl.ServingOperationSlot, "release", release)
+        monkeypatch.setattr(
+            psrt, "_execute_admitted_online_search_route_admitted", observe_query)
+
+        def execute():
+            return _call_connected(
+                fx, handoff, end=end, slots=pool, composition=prepared,
+                expected_snapshot_id=fx["final1"], selection=selection,
+                snapshot=snapshot, gateway=gateway, profile=profile,
+                fallback=fallback)
+
+        if control == "interrupted":
+            with pytest.raises(KeyboardInterrupt) as caught:
+                execute()
+            assert caught.value is interruption
+            frames = _module_frames(caught.value)
+            assert [frame.f_code.co_name for frame in frames] == [
+                "_execute_connected_serving_search_operation",
+                "_execute_search_operation_body",
+            ]
+            for frame in frames:
+                assert frame.f_locals["composition"] is None
+                assert all(value is not prepared for value in frame.f_locals.values())
+        else:
+            expected = {
+                "unready": prw.make_profile_unavailable_refusal(REQUEST_ID),
+                "saturated": prw.RouteRefusalWire(
+                    429, "capacity-exhausted", "capacity unavailable", REQUEST_ID, None),
+                "malformed": prw.RouteRefusalWire(
+                    500, "route-internal", "internal route failure", REQUEST_ID, None),
+                "cutoff-complete": prw.RouteRefusalWire(
+                    504, "deadline-exceeded", "deadline exceeded", REQUEST_ID, None),
+                "cutoff-refused": prw.RouteRefusalWire(
+                    504, "deadline-exceeded", "deadline exceeded", REQUEST_ID, None),
+            }
+            assert execute() == expected[control]
+        assert query_calls == []
+        if control in ("unready", "saturated"):
+            assert bind_calls == releases == []
+        else:
+            assert bind_calls == [(True, REQUEST_ID, end, 1)]
+            assert bind_calls[0][2] is end
+            assert len(releases) == 1
+            assert releases[0][1] == 1
+        assert pool._active == (1 if occupier is not None else 0)
+        if occupier is None:
+            assert pool._principals == {}
+        assert not fx["reached"]
+    finally:
+        owner.close()
+        peer.close()
+        if occupier is not None:
+            occupier.release()
+
+
+def test_connected_serving_search_ready_gate_precedes_the_slot_cut(
+        search_owner_world, tmp_path, monkeypatch):  # noqa: F811
+    """The normal connected path over the real admitted search
+    handoff: the matching configured online observations pass the
+    combined readiness gate at the owner's pre-slot boundary -
+    the one readiness projection over the admitted read's own
+    retained selected policy publication epoch with no additional
+    policy capture or reread at the boundary - and release the
+    one existing slot admission, the stubbed admitted search
+    entry and the owned cleanup under the exact original
+    deadline, with the gate observed before the slot cut and the
+    slot released once after cleanup."""
+    fx = search_owner_world
+    end = time.monotonic() + 30.0
+    (handoff, _reader, counts, owner,
+     peer) = _handoff_search(
+        tmp_path, monkeypatch, fx, "policy-op-ready-main", end=end)
+    admission = handoff.route_admission
+    record = admission.operation.admission
+    pool = psl.ServingOperationSlots(total=2, per_principal=1)
+    seams = _seams(tmp_path, monkeypatch, fx, pool)
+    readiness_active = []
+    real_readiness = psst.project_readiness
+
+    def counting_readiness(selection, **kwargs):
+        readiness_active.append(pool._active)
+        return real_readiness(selection, **kwargs)
+
+    monkeypatch.setattr(psst, "project_readiness", counting_readiness)
+    result = psrt.OnlineSearchRouteResult(
+        REQUEST_ID, psrt.STATUS_SUCCESS, b'{"results":[]}')
+    admitted_calls = []
+
+    def stubbed_admitted(admission, request_id, **kwargs):
+        admitted_calls.append((admission, request_id, kwargs))
+        return result
+
+    monkeypatch.setattr(
+        psrt, "_execute_admitted_online_search_route_admitted",
+        stubbed_admitted)
+    monkeypatch.setattr(
+        query, "_bind_retained_rerank_composition",
+        lambda *_args: pytest.fail("borrowed composition reached the binder"))
+    releases = []
+    real_release = psl.ServingOperationSlot.release
+
+    def counting_release(self):
+        releases.append(1)
+        return real_release(self)
+
+    monkeypatch.setattr(psl.ServingOperationSlot, "release",
+                        counting_release)
+    try:
+        selection, snapshot, gateway, profile, fallback = \
+            _ready_connected_facts(fx["final1"], 1)
+        out = _call_connected(
+            fx, handoff, request_id=REQUEST_ID, end=end, slots=pool,
+            expected_snapshot_id=fx["final1"],
+            selection=selection, snapshot=snapshot,
+            gateway=gateway, profile=profile, fallback=fallback,
+            composition=seams["composition"])
+        assert out is result
+        # The gate runs before the slot cut: the one readiness
+        # projection observes the recovered pool, and the slot
+        # cut's one genuine recheck runs on the admitted record
+        # after the gate, before the allocation.
+        assert readiness_active == [0]
+        assert len(seams["recheck_calls"]) == 1
+        assert seams["recheck_calls"][0][0] == id(record)
+        assert seams["recheck_calls"][0][2] is False
+        # The admitted search entry receives the very same
+        # nominal route admission and identity under the same
+        # original end.
+        assert len(admitted_calls) == 1
+        admitted_adm, admitted_id, admitted_kwargs = admitted_calls[0]
+        assert admitted_adm is admission
+        assert admitted_id == REQUEST_ID
+        assert admitted_kwargs["end"] is end
+        assert admitted_kwargs["composition"] is seams["composition"]
+        # The owned slot was held once through the stubbed work
+        # and released exactly once after the cleanup, with the
+        # capacity recovered.
+        assert releases == [1]
+        assert pool._active == 0
+        assert pool._principals == {}
+        # No additional policy capture or reread at the
+        # readiness boundary: the exact admitted read's own one
+        # capture and selected reread plus the slot cut's one
+        # recheck remain the only reads.
+        assert counts == {
+            "capture": 1,
+            "read_selection": 2,
+            "admit": 1,
+            "match": 1,
+            "match_operations": [SEARCH_OPERATIONS],
+        }
+        assert not fx["reached"]
+    finally:
+        owner.close()
+        peer.close()
+        seams["client"].close()
+        seams["transport"].close()
+
+
+@pytest.mark.parametrize(
+    "control",
+    [
+        dict(snapshot_absent=True, id="missing-readiness"),
+        dict(mismatched=True, id="mismatched-expected-snapshot"),
+        dict(policy_epoch=2, id="stale-admitted-policy-epoch"),
+        dict(selection_overrides=dict(
+            serving_mode=psst.SERVING_MODE_LEXICAL_ONLY),
+            id="mode-outside-ordinary-online"),
+        dict(snapshot_id="not-a-fingerprint",
+             id="malformed-trusted-readiness"),
+    ],
+)
+def test_connected_serving_search_refusals_keep_the_fixed_profile_unavailable_row(
+        search_owner_world, tmp_path, monkeypatch,  # noqa: F811
+        control):
+    """The bounded controls of the normal connected path - the
+    missing readiness, the mismatched expected search snapshot,
+    the stale admitted policy epoch, the mode outside the ordinary
+    online mode and the malformed trusted readiness - keep the
+    exact fixed profile-unavailable application response with
+    zero slot or query work: the admitted search entry is never
+    called, the capacity stays recovered and no additional policy
+    capture or reread occurs at the readiness boundary."""
+    fx = search_owner_world
+    end = time.monotonic() + 30.0
+    (handoff, _reader, _counts, owner,
+     peer) = _handoff_search(
+        tmp_path, monkeypatch, fx, "policy-op-ready-neg", end=end)
+    pool = psl.ServingOperationSlots(total=2, per_principal=1)
+    seams = _seams(tmp_path, monkeypatch, fx, pool)
+    admitted_calls = []
+
+    def stubbed_admitted(admission, request_id, **kwargs):
+        admitted_calls.append((admission, request_id, kwargs))
+        return psrt.OnlineSearchRouteResult(
+            REQUEST_ID, psrt.STATUS_SUCCESS, b'{"results":[]}')
+
+    monkeypatch.setattr(
+        psrt, "_execute_admitted_online_search_route_admitted",
+        stubbed_admitted)
+    try:
+        epoch = control.get("policy_epoch", 1)
+        selection = _connected_selection(
+            fx["final1"], epoch,
+            **control.get("selection_overrides", {}))
+        if control.get("snapshot_absent"):
+            snapshot = None
+        else:
+            snapshot = _connected_snapshot(
+                control.get("snapshot_id", fx["final1"]), epoch)
+        gateway = _connected_gateway(epoch)
+        profile = _connected_profile(epoch)
+        expected = (_OTHER_FINAL
+                    if control.get("mismatched") else fx["final1"])
+        out = _call_connected(
+            fx, handoff, request_id=REQUEST_ID, end=end, slots=pool,
+            expected_snapshot_id=expected,
+            selection=selection, snapshot=snapshot,
+            gateway=gateway, profile=profile, fallback=None)
+        assert type(out) is not psrt.OnlineSearchRouteResult
+        assert out == prw.RouteRefusalWire(
+            503, "profile-unavailable", "serving profile unavailable",
+            REQUEST_ID, None)
+        # Zero slot or query work: the gate released the fixed
+        # unavailable response before the slot cut.
+        assert admitted_calls == []
+        assert seams["recheck_calls"] == []
+        assert seams["preps"] == []
+        assert seams["evidence_calls"] == []
+        assert seams["encodes"] == []
+        assert seams["loads"] == []
+        assert seams["dispatch_ends"] == []
+        assert seams["collaborator"].starts == []
+        assert seams["transport"].results(OWNER) == {}
+        assert seams["closes"] == []
+        assert pool._active == 0
+        assert pool._principals == {}
+        # No additional policy capture or reread at the
+        # readiness boundary: the exact admitted read's own one
+        # capture and one selected reread remain the only reads.
+        assert _counts == {
+            "capture": 1,
+            "read_selection": 1,
+            "admit": 1,
+            "match": 1,
+            "match_operations": [SEARCH_OPERATIONS],
+        }
+        assert not fx["reached"]
+    finally:
+        owner.close()
+        peer.close()
+        seams["client"].close()
+        seams["transport"].close()
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["overbody-prefix", "short-prefix-with-suffix"],
+)
+def test_connected_serving_search_input_refusals_precede_readiness(
+        search_owner_world, tmp_path, monkeypatch,  # noqa: F811
+        case):
+    """The malformed accepted body or changed bound handoff - the
+    over-body consumed prefix count and the shorter consumed
+    prefix carrying a retained nonempty suffix - keeps the current
+    input refusal before any readiness decision, slot or query
+    work: the combined readiness projection is never invoked and
+    the capacity stays recovered."""
+    fx = search_owner_world
+    end = time.monotonic() + 30.0
+    (handoff, _reader, counts,
+     body_length) = _input_handoff_base(
+        tmp_path, monkeypatch, fx, "policy-op-ready-in-neg-" + case,
+        end=end)
+    if case == "overbody-prefix":
+        handoff = dataclasses.replace(
+            handoff, consumed_prefix_bytes=body_length + 1)
+    else:
+        handoff = dataclasses.replace(
+            handoff,
+            consumed_prefix_bytes=handoff.consumed_prefix_bytes - 1)
+    pool = psl.ServingOperationSlots(total=2, per_principal=1)
+    seams = _seams(tmp_path, monkeypatch, fx, pool)
+    readiness_calls = []
+    real_readiness = psst.project_readiness
+
+    def counting_readiness(selection, **kwargs):
+        readiness_calls.append(1)
+        return real_readiness(selection, **kwargs)
+
+    monkeypatch.setattr(psst, "project_readiness", counting_readiness)
+    try:
+        baseline = dict(counts)
+        out = _call_connected(
+            fx, handoff, request_id=REQUEST_ID, end=end, slots=pool,
+            expected_snapshot_id=fx["final1"],
+            selection=_connected_selection(fx["final1"], 1),
+            snapshot=_connected_snapshot(fx["final1"], 1),
+            gateway=_connected_gateway(1),
+            profile=_connected_profile(1), fallback=None)
+        assert type(out) is not psrt.OnlineSearchRouteResult
+        assert out == prw.RouteRefusalWire(
+            500, "route-internal", "internal route failure",
+            REQUEST_ID, None)
+        # The input refusal precedes the readiness decision: no
+        # projection, no slot work, no policy read after the
+        # admitted handoff.
+        assert readiness_calls == []
+        assert counts == baseline
+        assert seams["recheck_calls"] == []
+        assert seams["preps"] == []
+        assert seams["evidence_calls"] == []
+        assert seams["encodes"] == []
+        assert seams["loads"] == []
+        assert seams["dispatch_ends"] == []
+        assert seams["collaborator"].starts == []
+        assert seams["transport"].results(OWNER) == {}
+        assert seams["closes"] == []
+        assert pool._active == 0
+        assert not fx["reached"]
+    finally:
+        seams["client"].close()
+        seams["transport"].close()
+
+
+@pytest.mark.parametrize(
+    "status",
+    [psst.READINESS_READY, psst.READINESS_UNAVAILABLE],
+    ids=["ready-crossing", "unavailable-crossing"],
+)
+def test_connected_serving_search_crossing_after_projection_keeps_the_owner_deadline_refusal(
+        search_owner_world, tmp_path, monkeypatch,  # noqa: F811
+        status):
+    """The definite crossing of the same original end after the
+    readiness evaluation is fully complete keeps the owner's
+    definite deadline projection for every outcome - the exact
+    ready value and the unavailable value alike: no slot, query or
+    admitted-search work after the gate, with the capacity
+    recovered."""
+    fx = search_owner_world
+    end = time.monotonic() + 30.0
+    (handoff, _reader, _counts, owner,
+     peer) = _handoff_search(
+        tmp_path, monkeypatch, fx, "policy-op-ready-cross", end=end)
+    pool = psl.ServingOperationSlots(total=2, per_principal=1)
+    seams = _seams(tmp_path, monkeypatch, fx, pool)
+    admitted_calls = []
+
+    def stubbed_admitted(admission, request_id, **kwargs):
+        admitted_calls.append((admission, request_id, kwargs))
+        return psrt.OnlineSearchRouteResult(
+            REQUEST_ID, psrt.STATUS_SUCCESS, b'{"results":[]}')
+
+    monkeypatch.setattr(
+        psrt, "_execute_admitted_online_search_route_admitted",
+        stubbed_admitted)
+    real_monotonic = time.monotonic
+    offset = {"shift": 0.0}
+
+    def fake_monotonic():
+        return real_monotonic() + offset["shift"]
+
+    def crossing_projection(*args, **kwargs):
+        # The deterministic crossing: the readiness evaluation
+        # completes and releases its exact bounded value after
+        # the original end has definitely passed.
+        offset["shift"] = end - real_monotonic() + 0.25
+        return psst.ReadinessOutcome(status)
+
+    monkeypatch.setattr(time, "monotonic", fake_monotonic)
+    monkeypatch.setattr(psst, "project_readiness",
+                        crossing_projection)
+    try:
+        out = _call_connected(
+            fx, handoff, request_id=REQUEST_ID, end=end, slots=pool,
+            expected_snapshot_id=fx["final1"],
+            selection=_connected_selection(fx["final1"], 1),
+            snapshot=_connected_snapshot(fx["final1"], 1),
+            gateway=_connected_gateway(1),
+            profile=_connected_profile(1), fallback=None)
+        assert type(out) is not psrt.OnlineSearchRouteResult
+        assert out == prw.RouteRefusalWire(
+            504, "deadline-exceeded", "deadline exceeded",
+            REQUEST_ID, None)
+        # The definite crossing keeps the owner's definite
+        # deadline projection for every outcome: no slot, query or
+        # admitted-search work after the gate.
+        assert admitted_calls == []
+        assert seams["recheck_calls"] == []
+        assert seams["preps"] == []
+        assert seams["encodes"] == []
+        assert seams["loads"] == []
+        assert seams["dispatch_ends"] == []
+        assert seams["closes"] == []
+        assert pool._active == 0
+        assert pool._principals == {}
+        assert not fx["reached"]
+    finally:
+        owner.close()
+        peer.close()
+        seams["client"].close()
+        seams["transport"].close()
+
+
+def test_connected_serving_search_foreign_snapshot_identity_refused_before_comparison(
+        search_owner_world, tmp_path, monkeypatch):  # noqa: F811
+    """The retained selected snapshot identity is admitted as the
+    exact built-in string before the comparison against the
+    trusted expected search snapshot identity: a nominal selection
+    carrying a foreign snapshot identity member keeps the exact
+    fixed profile-unavailable application response with zero
+    comparison observations and zero slot or query work - the
+    admitted search entry is never called, the capacity stays
+    recovered and no additional policy capture or reread occurs at
+    the readiness boundary."""
+    fx = search_owner_world
+    end = time.monotonic() + 30.0
+    (handoff, _reader, counts, owner,
+     peer) = _handoff_search(
+        tmp_path, monkeypatch, fx, "policy-op-ready-foreign-id",
+        end=end)
+    pool = psl.ServingOperationSlots(total=2, per_principal=1)
+    seams = _seams(tmp_path, monkeypatch, fx, pool)
+    admitted_calls = []
+
+    def stubbed_admitted(admission, request_id, **kwargs):
+        admitted_calls.append((admission, request_id, kwargs))
+        return psrt.OnlineSearchRouteResult(
+            REQUEST_ID, psrt.STATUS_SUCCESS, b'{"results":[]}')
+
+    monkeypatch.setattr(
+        psrt, "_execute_admitted_online_search_route_admitted",
+        stubbed_admitted)
+    slot_calls = []
+    real_admit = psl.admit_serving_operation
+
+    def counting_admit(admission, slots):
+        slot_calls.append((admission, slots))
+        return real_admit(admission, slots)
+
+    monkeypatch.setattr(psl, "admit_serving_operation",
+                        counting_admit)
+    try:
+        observations = []
+
+        class ForeignSnapshotIdentity:
+            def __eq__(self, value):
+                observations.append("compared")
+                return False
+
+        selection = _connected_selection(fx["final1"], 1)
+        object.__setattr__(selection, "snapshot_id",
+                           ForeignSnapshotIdentity())
+        out = _call_connected(
+            fx, handoff, request_id=REQUEST_ID, end=end, slots=pool,
+            expected_snapshot_id=fx["final1"],
+            selection=selection,
+            snapshot=_connected_snapshot(fx["final1"], 1),
+            gateway=_connected_gateway(1),
+            profile=_connected_profile(1), fallback=None)
+        assert type(out) is not psrt.OnlineSearchRouteResult
+        assert out == prw.RouteRefusalWire(
+            503, "profile-unavailable", "serving profile unavailable",
+            REQUEST_ID, None)
+        # The foreign identity member is never compared: the exact
+        # built-in string admission keeps the fixed unavailable
+        # response before the expected identity comparison, with
+        # zero slot or query work.
+        assert observations == []
+        assert slot_calls == []
+        assert admitted_calls == []
+        assert seams["recheck_calls"] == []
+        assert seams["preps"] == []
+        assert seams["evidence_calls"] == []
+        assert seams["encodes"] == []
+        assert seams["loads"] == []
+        assert seams["dispatch_ends"] == []
+        assert seams["collaborator"].starts == []
+        assert seams["transport"].results(OWNER) == {}
+        assert seams["closes"] == []
+        assert pool._active == 0
+        assert pool._principals == {}
+        # No additional policy capture or reread at the
+        # readiness boundary: the exact admitted read's own one
+        # capture and one selected reread remain the only reads.
+        assert counts == {
+            "capture": 1,
+            "read_selection": 1,
+            "admit": 1,
+            "match": 1,
+            "match_operations": [SEARCH_OPERATIONS],
+        }
+        assert not fx["reached"]
+    finally:
+        owner.close()
+        peer.close()
+        seams["client"].close()
+        seams["transport"].close()
+
+
+def test_connected_serving_search_readiness_interruption_preserves_identity_and_clears_the_gate(
+        search_owner_world, tmp_path, monkeypatch):  # noqa: F811
+    """The non-Exception interruption of the one readiness
+    projection propagates by identity with zero later slot or
+    query work: the admitted search entry is never called, the
+    capacity stays recovered, and the two surviving product
+    frames of the bounded gate callback and the gate body keep
+    no bound observation argument, held record, outcome or
+    extracted status reference on the exit."""
+    fx = search_owner_world
+    end = time.monotonic() + 30.0
+    (handoff, _reader, _counts, owner,
+     peer) = _handoff_search(
+        tmp_path, monkeypatch, fx, "policy-op-ready-interrupt",
+        end=end)
+    pool = psl.ServingOperationSlots(total=2, per_principal=1)
+    seams = _seams(tmp_path, monkeypatch, fx, pool)
+    admitted_calls = []
+
+    def stubbed_admitted(admission, request_id, **kwargs):
+        admitted_calls.append((admission, request_id, kwargs))
+        return psrt.OnlineSearchRouteResult(
+            REQUEST_ID, psrt.STATUS_SUCCESS, b'{"results":[]}')
+
+    monkeypatch.setattr(
+        psrt, "_execute_admitted_online_search_route_admitted",
+        stubbed_admitted)
+    slot_calls = []
+    real_admit = psl.admit_serving_operation
+
+    def counting_admit(admission, slots):
+        slot_calls.append((admission, slots))
+        return real_admit(admission, slots)
+
+    monkeypatch.setattr(psl, "admit_serving_operation",
+                        counting_admit)
+    primary = KeyboardInterrupt(
+        "synthetic readiness interruption")
+
+    def interrupted_projection(*args, **kwargs):
+        raise primary
+
+    monkeypatch.setattr(psst, "project_readiness",
+                        interrupted_projection)
+    try:
+        with pytest.raises(KeyboardInterrupt) as caught:
+            _call_connected(
+                fx, handoff, request_id=REQUEST_ID, end=end,
+                slots=pool, expected_snapshot_id=fx["final1"],
+                selection=_connected_selection(fx["final1"], 1),
+                snapshot=_connected_snapshot(fx["final1"], 1),
+                gateway=_connected_gateway(1),
+                profile=_connected_profile(1), fallback=None)
+        assert caught.value is primary
+        # Zero slot or query work after the interrupted gate: the
+        # slot cut never runs and the admitted search entry is
+        # never called.
+        assert slot_calls == []
+        assert admitted_calls == []
+        assert seams["recheck_calls"] == []
+        assert seams["preps"] == []
+        assert seams["evidence_calls"] == []
+        assert seams["encodes"] == []
+        assert seams["loads"] == []
+        assert seams["dispatch_ends"] == []
+        assert seams["closes"] == []
+        assert pool._active == 0
+        assert pool._principals == {}
+        # The bounded gate callback's own frame and the gate
+        # body's own frame both survive in the interruption
+        # traceback with every bound observation argument, held
+        # record, outcome and extracted status reference cleared
+        # on the exit.
+        gate_frames = [
+            frame for frame in _module_frames(primary)
+            if frame.f_code.co_name in (
+                "gate", "_connected_search_readiness_gate"
+            )
+        ]
+        assert len(gate_frames) == 2
+        for frame in gate_frames:
+            for name in (
+                    "record", "selection_record", "outcome",
+                    "status", "selection", "snapshot",
+                    "gateway", "profile", "fallback"):
+                assert frame.f_locals.get(name, None) is None
+        assert not fx["reached"]
+    finally:
+        owner.close()
+        peer.close()
+        seams["client"].close()
+        seams["transport"].close()
+
+
+def test_connected_serving_search_late_cutoff_interruption_clears_the_extracted_status(
+        search_owner_world, tmp_path, monkeypatch):  # noqa: F811
+    """The non-Exception interruption of the bounded cutoff
+    observation after the one readiness projection has released
+    an exact nominal outcome carrying a synthetic
+    non-authoritative status member propagates by identity with
+    zero later slot or query work: the admitted search entry is
+    never called, the capacity stays recovered, and the two
+    surviving product frames of the bounded gate callback and
+    the gate body keep no bound observation argument, held
+    record, outcome or extracted status reference on the exit."""
+    fx = search_owner_world
+    end = time.monotonic() + 30.0
+    (handoff, _reader, _counts, owner,
+     peer) = _handoff_search(
+        tmp_path, monkeypatch, fx, "policy-op-ready-late-cutoff",
+        end=end)
+    pool = psl.ServingOperationSlots(total=2, per_principal=1)
+    seams = _seams(tmp_path, monkeypatch, fx, pool)
+    admitted_calls = []
+
+    def stubbed_admitted(admission, request_id, **kwargs):
+        admitted_calls.append((admission, request_id, kwargs))
+        return psrt.OnlineSearchRouteResult(
+            REQUEST_ID, psrt.STATUS_SUCCESS, b'{"results":[]}')
+
+    monkeypatch.setattr(
+        psrt, "_execute_admitted_online_search_route_admitted",
+        stubbed_admitted)
+    slot_calls = []
+    real_admit = psl.admit_serving_operation
+
+    def counting_admit(admission, slots):
+        slot_calls.append((admission, slots))
+        return real_admit(admission, slots)
+
+    monkeypatch.setattr(psl, "admit_serving_operation",
+                        counting_admit)
+    primary = KeyboardInterrupt(
+        "synthetic cutoff observation interruption")
+    marker = object()
+    returned = []
+
+    def observes_incomplete_status(selection, **kwargs):
+        outcome = psst.ReadinessOutcome(psst.READINESS_READY)
+        object.__setattr__(outcome, "status", marker)
+        returned.append(True)
+        return outcome
+
+    real_monotonic = time.monotonic
+
+    def cutoff_monotonic():
+        # The deterministic late interruption: the first cutoff
+        # observation after the projection release reports the
+        # synthetic interruption.
+        if returned:
+            returned.clear()
+            raise primary
+        return real_monotonic()
+
+    monkeypatch.setattr(psst, "project_readiness",
+                        observes_incomplete_status)
+    monkeypatch.setattr(pss, "time",
+                        SimpleNamespace(monotonic=cutoff_monotonic))
+    try:
+        with pytest.raises(KeyboardInterrupt) as caught:
+            _call_connected(
+                fx, handoff, request_id=REQUEST_ID, end=end,
+                slots=pool, expected_snapshot_id=fx["final1"],
+                selection=_connected_selection(fx["final1"], 1),
+                snapshot=_connected_snapshot(fx["final1"], 1),
+                gateway=_connected_gateway(1),
+                profile=_connected_profile(1), fallback=None)
+        assert caught.value is primary
+        # Zero slot or query work after the interrupted cutoff
+        # observation: the slot cut never runs and the admitted
+        # search entry is never called.
+        assert slot_calls == []
+        assert admitted_calls == []
+        assert seams["recheck_calls"] == []
+        assert seams["preps"] == []
+        assert seams["evidence_calls"] == []
+        assert seams["encodes"] == []
+        assert seams["loads"] == []
+        assert seams["dispatch_ends"] == []
+        assert seams["closes"] == []
+        assert pool._active == 0
+        assert pool._principals == {}
+        # The bounded gate callback's own frame and the gate
+        # body's own frame both survive in the interruption
+        # traceback with every bound observation argument, held
+        # record, outcome and extracted status reference cleared
+        # on the exit.
+        gate_frames = [
+            frame for frame in _module_frames(primary)
+            if frame.f_code.co_name in (
+                "gate", "_connected_search_readiness_gate"
+            )
+        ]
+        assert len(gate_frames) == 2
+        for frame in gate_frames:
+            for name in (
+                    "record", "selection_record", "outcome",
+                    "status", "selection", "snapshot",
+                    "gateway", "profile", "fallback"):
+                assert frame.f_locals.get(name, None) is None
         assert not fx["reached"]
     finally:
         owner.close()

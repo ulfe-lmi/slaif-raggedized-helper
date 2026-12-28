@@ -1,4 +1,4 @@
-"""Bounded private encoder declaration and manifest loading for the named evaluator.
+"""Bounded private encoder declaration and manifest loading.
 
 This module is under construction and does not expose a product interface.
 
@@ -8,8 +8,13 @@ encoder path authority - and the caller's one original exact finite
 float monotonic end, and returns one closed immutable
 :class:`EncoderInput` binding the exact admitted
 :class:`private_evaluate_encoder_declaration.EncoderDeclaration` and
-the held raw embedding manifest bytes.  One operation, one encoder
-declaration and one manifest.  The genuine bounded reader
+the held raw embedding manifest bytes.  ``load_approved`` takes the
+already-approved encoder declaration reference (one exact str path)
+and the caller's one original exact finite float monotonic end, and
+runs the identical shared bounded body over that reference for the
+private serving caller; it carries no named declaration authority of
+its own.  One operation, one encoder declaration and one manifest.
+The genuine bounded reader
 (``private_evaluate_input_file.read``) acquires the encoder declaration
 and the manifest bytes in that order under the identical original end;
 the genuine pure encoder declaration parser runs exactly once over the
@@ -73,7 +78,7 @@ from . import private_evaluate_declaration as declaration
 from . import private_evaluate_encoder_declaration as encoder_declaration
 from . import private_evaluate_input_file as input_file
 
-__all__ = ("EncoderInput", "EncoderInputLoadingError", "load")
+__all__ = ("EncoderInput", "EncoderInputLoadingError", "load", "load_approved")
 
 _MESSAGE = "private named evaluation encoder input loading refused"
 _MAX_REMAINING = 30.0
@@ -149,46 +154,38 @@ def _load_declaration(declaration_raw):
     return encoder_record
 
 
-def load(named_declaration, end):
-    """Load the actual encoder declaration and raw manifest through this owner.
+def _load_body(encoder, end):
+    """The shared bounded declaration and manifest load body.
 
-    The exact named declaration type and the one original exact
-    finite float monotonic end are validated before any file work.
-    The genuine bounded reader acquires the encoder declaration bytes
-    under the identical original end over the sole named encoder path,
-    the genuine pure encoder declaration parser runs exactly once, and
-    the genuine bounded manifest read uses the sole exact
-    ``embedding_manifest`` kind over the admitted manifest path under
-    the same original end.  The identical original end is observed
-    after the actual declaration read and release, after the actual
-    parse, and after the actual manifest read and known release, before
-    any result.  No runtime access, staging, child work, semantic
-    manifest admission, plan or pin selection or external result work
-    happens here.  Every ordinary refusal normalizes to the one fixed
-    content-free refusal with explicit cause and context suppression;
-    ``BaseException`` subclasses keep their actual first interruption
-    identity unchanged; the failure paths release this layer's own
-    retained raw values and partially assembled result from the
-    loader-owned retained frames.
+    The body runs under the caller's already-admitted identical
+    original end: the genuine bounded reader acquires the encoder
+    declaration bytes over the exact approved encoder reference, the
+    genuine pure encoder declaration parser runs exactly once, and the
+    genuine bounded manifest read uses the sole exact
+    ``embedding_manifest`` kind over the admitted manifest path, all
+    under the same original end.  The identical original end is
+    observed after the actual declaration read and release, after the
+    actual parse, and after the actual manifest read and known release,
+    before any result.  No runtime access, staging, child work,
+    semantic manifest admission, plan or pin selection or external
+    result work happens here.  Every ordinary refusal normalizes to
+    the one fixed content-free refusal with explicit cause and context
+    suppression; ``BaseException`` subclasses keep their actual first
+    interruption identity unchanged; the failure paths release this
+    layer's own retained raw values and partially assembled result
+    from the loader-owned retained frames.
     """
-    if type(named_declaration) is not declaration.NamedDeclaration:
-        raise EncoderInputLoadingError() from None
     declaration_raw = None
     encoder_record = None
     manifest = None
     result = None
     error = None
     try:
-        # The first actual clock observation runs inside the fixed
-        # named refusal boundary, before any file work.
-        _load_end(end)
         # Phase 1: the genuine bounded encoder declaration read under
         # the identical original end; the same end is observed after
         # the actual bounded and release-complete read, before the
         # actual declaration parser work.
-        declaration_raw = input_file.read(
-            "encoder_declaration", named_declaration.encoder, end
-        )
+        declaration_raw = input_file.read("encoder_declaration", encoder, end)
         _load_end(end)
         encoder_record = _load_declaration(declaration_raw)
         # The identical original end is observed after the actual
@@ -220,4 +217,79 @@ def load(named_declaration, end):
         error = None
         raise EncoderInputLoadingError() from None
     # The actual first interruption keeps its identity unchanged.
+    raise error
+
+
+def load(named_declaration, end):
+    """Load the actual encoder declaration and raw manifest through this owner.
+
+    The exact named declaration type is validated before any file
+    work, the original exact finite float end is admitted within the
+    existing shared 30-second ceiling before the declaration member is
+    observed, and the shared bounded body then runs over the sole
+    named encoder path: the genuine bounded reader acquires the
+    encoder declaration bytes under the identical original end, the
+    genuine pure encoder declaration parser runs exactly once, and the
+    genuine bounded manifest read uses the sole exact
+    ``embedding_manifest`` kind over the admitted manifest path under
+    the same original end.  The identical original end is observed
+    after the actual declaration read and release, after the actual
+    parse, and after the actual manifest read and known release,
+    before any result.  No runtime access, staging, child work,
+    semantic manifest admission, plan or pin selection or external
+    result work happens here.  Every ordinary refusal normalizes to
+    the one fixed content-free refusal with explicit cause and context
+    suppression; ``BaseException`` subclasses keep their actual first
+    interruption identity unchanged; the failure paths release this
+    layer's own retained raw values and partially assembled result
+    from the loader-owned retained frames.
+    """
+    if type(named_declaration) is not declaration.NamedDeclaration:
+        raise EncoderInputLoadingError() from None
+    encoder = None
+    error = None
+    try:
+        _load_end(end)
+        encoder = named_declaration.encoder
+        return _load_body(encoder, end)
+    except BaseException as exc:
+        error = exc
+    encoder = None
+    if isinstance(error, Exception):
+        error = None
+        raise EncoderInputLoadingError() from None
+    raise error
+
+
+def load_approved(encoder_declaration, end):
+    """Load the actual encoder declaration and raw manifest for the
+    already-approved encoder declaration reference.
+
+    The private serving caller carries the already-approved encoder
+    declaration reference (one exact str path) through the owned
+    no-write load: the original exact finite float monotonic end is
+    admitted within the existing shared 30-second ceiling before any
+    file work with the initial end observation inside the fixed
+    ordinary refusal boundary, and the shared bounded body then runs
+    exactly once over that reference under the same original end, with
+    the genuine bounded reader, the genuine pure encoder declaration
+    parser and the identical original end observations unchanged.  It performs no runtime access, no
+    staging, no child work, no semantic manifest admission, no plan or
+    pin selection and no external result work; the later genuine
+    manifest semantic admission keeps its existing owner.  Every
+    ordinary refusal normalizes to the one fixed content-free refusal
+    with explicit cause and context suppression; ``BaseException``
+    subclasses keep their actual first interruption identity unchanged;
+    the failure paths release this layer's own retained raw values and
+    partially assembled result from the loader-owned retained frames.
+    """
+    error = None
+    try:
+        _load_end(end)
+        return _load_body(encoder_declaration, end)
+    except BaseException as exc:
+        error = exc
+    if isinstance(error, Exception):
+        error = None
+        raise EncoderInputLoadingError() from None
     raise error

@@ -21,6 +21,27 @@ extra result stage occur at this boundary - the ordinary owned
 search, the one existing strict staging and the ordinary terminal
 current-policy observation are the only work.
 
+The normal connected path adds the bounded readiness decision at
+the pre-slot boundary over the retained admitted policy
+publication epoch, the trusted expected search snapshot identity
+and the separately trusted serving observations, projected
+through the existing combined readiness projection with no
+additional policy capture or reread at this boundary: the
+decision is required even when a trusted observation is absent,
+the refused or unavailable readiness keeps the exact fixed
+profile-unavailable application response with zero slot or query
+work, the malformed already-bound retained selection keeps the
+existing input refusal, and the definite crossing of the same
+original end after the readiness evaluation is fully complete
+keeps the owner's definite deadline projection for every
+outcome.  The exact current exported function and its signature
+are preserved for direct trusted search calls, the private
+connected entry shares this entry's existing body and always
+evaluates the readiness decision before the slot, and the
+trusted observation references clear from the connected entry's
+own frame on all exits with a non-Exception interruption
+propagating by identity.
+
 The input boundary precedes the slot cut: the exact accepted input
 form (the exact successful serving request handoff type or the exact
 accepted serving input handoff type, both carrying the genuine
@@ -105,8 +126,11 @@ from . import private_online_search_route as psrt
 from . import private_online_serving_input as psi
 from . import private_online_serving_request_handoff as hsrf
 from . import private_online_serving_slots as psl
+from . import private_online_serving_status as pss
 from . import private_policy_request as ppr
+from . import raw_snapshot_query as query
 from .citation_registry import MAX_REQUEST_ID
+from .policy_selection import PolicySelection
 from .private_policy_request import _MAX_DEADLINE_MS
 
 __all__ = [
@@ -130,6 +154,121 @@ def _live_binding_held(admission, route, request, operation, record,
         and admission.end == end
         and record._end == end
     )
+
+
+def _connected_search_readiness_gate(record, request_id, end,
+                                     expected_snapshot_id,
+                                     selection, snapshot, gateway,
+                                     profile, fallback):
+    # The combined readiness decision of the connected search
+    # arm at the owner's pre-slot boundary, over the retained
+    # admitted policy publication epoch, the trusted expected
+    # search snapshot identity and the separately trusted
+    # serving observations.  The bound policy record's retained
+    # selected policy selection is re-admitted with the exact
+    # nominal type and the exact nominal
+    # selected-publication generation shape before the
+    # publication epoch is read: a malformed already-bound
+    # retained selection keeps the existing input refusal.  The
+    # server's ordinary online selection, the exact expected
+    # search snapshot identity and the combined readiness
+    # projection over the one fixed-end policy observation
+    # decide the release: the exact nominal readiness result
+    # type is checked before any status observation - a foreign
+    # readiness-shaped result keeps the fixed unavailable
+    # response without a property read - and the exact built-in
+    # string equal in value to the reviewed ready constant is
+    # required before release.  The refused or unavailable
+    # readiness - the well-formed unavailable projection, the
+    # missing or malformed trusted readiness, the partially
+    # initialized trusted observation, the mode outside the
+    # ordinary online mode and the incomplete nominal readiness
+    # result - keeps the exact fixed profile-unavailable
+    # application response with zero slot or query work, and the
+    # definite crossing of the same original end after the
+    # readiness evaluation is fully complete keeps the owner's
+    # definite deadline projection for every outcome, with no
+    # cause, context or diagnostic escaping the gate.
+    selection_record = None
+    generation = None
+    outcome = None
+    result = None
+    status = None
+    try:
+        try:
+            selection_record = getattr(record, "selection", None)
+            if type(selection_record) is not PolicySelection:
+                raise pra.OnlineRouteRefused(pra._REFUSED)
+            generation = getattr(selection_record, "generation", None)
+            if type(generation) is not int or generation < 1:
+                raise pra.OnlineRouteRefused(pra._REFUSED)
+        except AttributeError:
+            # An unobserved bound-record member keeps the existing
+            # input refusal.
+            raise pra.OnlineRouteRefused(pra._REFUSED)
+        ready = False
+        try:
+            if (type(selection) is pss.ServingStatusSelection
+                    and type(selection.serving_mode) is str
+                    and selection.serving_mode == pss.SERVING_MODE_ONLINE
+                    and type(expected_snapshot_id) is str
+                    and type(selection.snapshot_id) is str
+                    and expected_snapshot_id ==
+                    selection.snapshot_id):
+                outcome = pss.project_readiness(
+                    selection, snapshot=snapshot,
+                    policy=pss.PolicyObservation(generation, True),
+                    gateway=gateway, profile=profile,
+                    fallback=fallback)
+                # The exact nominal readiness result before
+                # any member is observed: a foreign
+                # readiness-shaped result keeps the fixed
+                # unavailable response without a property
+                # read.  The status is captured once after the
+                # exact nominal outcome check and compared
+                # against the reviewed ready constant.
+                if type(outcome) is pss.ReadinessOutcome:
+                    status = outcome.status
+                    ready = type(status) is str \
+                        and status == pss.READINESS_READY
+        except Exception:
+            # A missing or malformed trusted readiness
+            # observation, a partially initialized trusted
+            # observation, or an incomplete projection: the
+            # fixed unavailable application response, no
+            # observation detail.
+            ready = False
+        # The same original end, checked immediately before
+        # the release, after the readiness evaluation is fully
+        # complete: the definite crossing keeps the owner's
+        # definite deadline projection for every outcome.
+        if time.monotonic() >= end:
+            raise pra.OnlineRouteRefused(pooa._DEADLINE_EXPIRED)
+        if not ready:
+            result = prw.make_profile_unavailable_refusal(request_id)
+        return result
+    finally:
+        # The gate's own trusted observation references keep
+        # their bounded lifetime inside this frame: every held
+        # reference, including the extracted status member,
+        # clears on every exit, whether the non-Exception
+        # interruption survives in the traceback from the
+        # projection or from the cutoff observation, with zero
+        # later slot or query work.
+        selection = None
+        snapshot = None
+        gateway = None
+        profile = None
+        fallback = None
+        record = None
+        expected_snapshot_id = None
+        selection_record = None
+        generation = None
+        outcome = None
+        result = None
+        status = None
+        request_id = None
+        end = None
 
 
 def execute_serving_search_operation(
@@ -183,6 +322,83 @@ def execute_serving_search_operation(
     owner's own frame on all exits, and no request content, policy
     material, identity or slot state appears in any outward value.
     """
+    try:
+        return _execute_search_operation_body(
+            handoff, request_id, end=end, slots=slots,
+            originals=originals, derived=derived,
+            store_root=store_root, encoder=encoder,
+            composition=composition,
+            expected_snapshot_id=expected_snapshot_id,
+            expected_generation=expected_generation,
+            owners=owners, grants=grants,
+            restrictions=restrictions, template_id=template_id,
+            policy=policy,
+            policy_observation=policy_observation,
+            default_result_count=default_result_count,
+            max_result_count=max_result_count,
+            byte_ceiling=byte_ceiling)
+    finally:
+        # The exported entry's own frame can survive in an
+        # interruption traceback like the body's: its trusted
+        # parameter aliases are cleared on every exit, so no
+        # request content, policy material, identity or slot
+        # state remains in this frame's locals.
+        handoff = None
+        request_id = None
+        end = None
+        slots = None
+        originals = None
+        derived = None
+        store_root = None
+        encoder = None
+        composition = None
+        expected_snapshot_id = None
+        expected_generation = None
+        owners = None
+        grants = None
+        restrictions = None
+        template_id = None
+        policy = None
+        policy_observation = None
+        default_result_count = None
+        max_result_count = None
+        byte_ceiling = None
+
+
+def _execute_search_operation_body(
+    handoff, request_id, *, end, slots,
+    originals, derived, store_root, encoder,
+    composition, expected_snapshot_id, expected_generation,
+    owners, grants, restrictions, template_id, policy,
+    policy_observation, default_result_count, max_result_count,
+    byte_ceiling,
+    readiness_gate=None,
+):
+    """The shared private serving search operation body.
+
+    The exact current composed behavior of the exported entry
+    over the trusted serving inputs: the input boundary
+    precedes the slot cut, the original binding is captured
+    before acquisition, the reviewed slot admission decides
+    under the same original end, the already admitted search
+    entry runs the very same nominal OnlineRouteAdmission and
+    typed request through the normal owned search, the one
+    existing strict staging and the ordinary terminal
+    current-policy observation, and the final strict clock check
+    after the actual owned cleanup withholds the successful
+    bytes on an expiry during the cleanup.  The bounded
+    readiness decision, supplied only by the private connected
+    entry, is evaluated after the input boundary and the
+    original binding capture and before the slot cut: its exact
+    profile-unavailable wire refusal skips the slot and the
+    owned search with no second stage at this boundary, and its
+    definite deadline refusal and input refusal project through
+    the existing shared mapper with the same fixed wire values.
+    A ready connected operation binds a prepared retained rerank
+    runtime under the owned slot and the same original end. The
+    direct trusted caller and connected callers supplying an
+    existing request composition pass it through unchanged.
+    """
     result = None
     refusal = None
     slot = None
@@ -197,6 +413,7 @@ def execute_serving_search_operation(
     bound_request = None
     bound_operation = None
     bound_record = None
+    gate_refusal = None
     try:
         try:
             # The input boundary precedes the slot cut: the exact
@@ -336,67 +553,96 @@ def execute_serving_search_operation(
             bound_record = record
             request_identity = request_id
             bound_end = end
-            # The reviewed slot cut over the captured envelope and
-            # the operator-configured pool under the same original
-            # end: the actual owned slot, or the fixed
-            # content-free slot outcome.
-            token = psl.admit_serving_operation(admission, slots)
-            if type(token) is not psl.ServingOperationSlot:
-                # The actual slot refusal: projected by the existing
-                # refusal mapper to the existing 429, 504 or fixed
-                # safe refusal, with no query work.
-                refusal = token
-            else:
-                slot = token
-                # The acquisition and the execution share the one
-                # original monotonic end: the strict end and the
-                # captured live bindings reconfirmed across the
-                # slot cut, so a definite observed expiry or a
-                # changed binding fails before the owned search.
-                if not time.monotonic() < end:
-                    raise pra.OnlineRouteRefused(pooa._DEADLINE_EXPIRED)
-                if not _live_binding_held(
-                        admission, bound_route, bound_request,
-                        bound_operation, bound_record,
-                        request_identity, bound_end):
-                    # A binding that drifted across the slot cut:
-                    # the existing fixed safe refusal, never the
-                    # replacement value.
+            # The bounded connected readiness decision at the
+            # pre-slot boundary: the exact profile-unavailable
+            # wire refusal skips the slot and the owned search,
+            # and the foreign or changed gate release keeps the
+            # existing fixed safe refusal.
+            if readiness_gate is not None:
+                gate_refusal = readiness_gate(
+                    bound_record, request_identity, bound_end,
+                    expected_snapshot_id)
+                if type(gate_refusal) is prw.RouteRefusalWire:
+                    result = gate_refusal
+                elif gate_refusal is not None:
                     raise pra.OnlineRouteRefused(pra._REFUSED)
-                # The already admitted search entry with the very
-                # same nominal OnlineRouteAdmission and typed
-                # request: the normal owned search, the one
-                # existing strict staging and the ordinary terminal
-                # current-policy observation, the only work after
-                # the ownership cut.
-                result = psrt._execute_admitted_online_search_route_admitted(
-                    admission, request_id, end=end,
-                    max_result_count=max_result_count,
-                    originals=originals,
-                    derived=derived,
-                    store_root=store_root,
-                    encoder=encoder,
-                    composition=composition,
-                    expected_snapshot_id=expected_snapshot_id,
-                    expected_generation=expected_generation,
-                    owners=owners,
-                    grants=grants,
-                    restrictions=restrictions,
-                    template_id=template_id,
-                    policy=policy,
-                    policy_observation=policy_observation,
-                    default_result_count=default_result_count,
-                    byte_ceiling=byte_ceiling,
-                )
-                # The captured live bindings reconfirmed before the
-                # usable return: a changed live binding keeps the
-                # existing fixed safe refusal and withholds the
-                # successful bytes.
-                if not _live_binding_held(
-                        admission, bound_route, bound_request,
-                        bound_operation, bound_record,
-                        request_identity, bound_end):
-                    raise pra.OnlineRouteRefused(pra._REFUSED)
+            if result is None:
+                # The reviewed slot cut over the captured envelope and
+                # the operator-configured pool under the same original
+                # end: the actual owned slot, or the fixed
+                # content-free slot outcome.
+                token = psl.admit_serving_operation(admission, slots)
+                if type(token) is not psl.ServingOperationSlot:
+                    # The actual slot refusal: projected by the existing
+                    # refusal mapper to the existing 429, 504 or fixed
+                    # safe refusal, with no query work.
+                    refusal = token
+                else:
+                    slot = token
+                    # The acquisition and the execution share the one
+                    # original monotonic end: the strict end and the
+                    # captured live bindings reconfirmed across the
+                    # slot cut, so a definite observed expiry or a
+                    # changed binding fails before the owned search.
+                    if not time.monotonic() < end:
+                        raise pra.OnlineRouteRefused(pooa._DEADLINE_EXPIRED)
+                    if not _live_binding_held(
+                            admission, bound_route, bound_request,
+                            bound_operation, bound_record,
+                            request_identity, bound_end):
+                        # A binding that drifted across the slot cut:
+                        # the existing fixed safe refusal, never the
+                        # replacement value.
+                        raise pra.OnlineRouteRefused(pra._REFUSED)
+                    if (readiness_gate is not None
+                            and type(composition) is query.RetainedRerankRuntime):
+                        try:
+                            composition = query._bind_retained_rerank_composition(
+                                composition, request_identity, bound_end)
+                        except query.PinnedQueryError:
+                            composition = None
+                        if not time.monotonic() < bound_end:
+                            raise pra.OnlineRouteRefused(pooa._DEADLINE_EXPIRED)
+                        if type(composition) is not query.RetainedRerankComposition:
+                            raise pra.OnlineRouteRefused("route")
+                        if not _live_binding_held(
+                                admission, bound_route, bound_request,
+                                bound_operation, bound_record,
+                                request_identity, bound_end):
+                            raise pra.OnlineRouteRefused(pra._REFUSED)
+                    # The already admitted search entry with the very
+                    # same nominal OnlineRouteAdmission and typed
+                    # request: the normal owned search, the one
+                    # existing strict staging and the ordinary terminal
+                    # current-policy observation.
+                    result = psrt._execute_admitted_online_search_route_admitted(
+                        admission, request_id, end=end,
+                        max_result_count=max_result_count,
+                        originals=originals,
+                        derived=derived,
+                        store_root=store_root,
+                        encoder=encoder,
+                        composition=composition,
+                        expected_snapshot_id=expected_snapshot_id,
+                        expected_generation=expected_generation,
+                        owners=owners,
+                        grants=grants,
+                        restrictions=restrictions,
+                        template_id=template_id,
+                        policy=policy,
+                        policy_observation=policy_observation,
+                        default_result_count=default_result_count,
+                        byte_ceiling=byte_ceiling,
+                    )
+                    # The captured live bindings reconfirmed before the
+                    # usable return: a changed live binding keeps the
+                    # existing fixed safe refusal and withholds the
+                    # successful bytes.
+                    if not _live_binding_held(
+                            admission, bound_route, bound_request,
+                            bound_operation, bound_record,
+                            request_identity, bound_end):
+                        raise pra.OnlineRouteRefused(pra._REFUSED)
         except pra.OnlineRouteRefused as exc:
             # The existing attributable route refusal with its
             # fixed cause: the shared mapper projects it to its
@@ -444,6 +690,8 @@ def execute_serving_search_operation(
         bound_request = None
         bound_operation = None
         bound_record = None
+        gate_refusal = None
+        readiness_gate = None
         originals = None
         derived = None
         store_root = None
@@ -468,4 +716,98 @@ def execute_serving_search_operation(
             and not time.monotonic() < end):
         return prw.project_route_refusal(
             pra.OnlineRouteRefused(pooa._DEADLINE_EXPIRED), request_id)
+    return result
+
+
+def _execute_connected_serving_search_operation(
+    handoff, request_id, *, end, slots,
+    originals, derived, store_root, encoder,
+    composition, expected_snapshot_id, expected_generation,
+    owners, grants, restrictions, template_id, policy,
+    policy_observation, default_result_count, max_result_count,
+    byte_ceiling, selection, snapshot, gateway, profile,
+    fallback,
+):
+    """The private connected serving search operation entry.
+
+    The exact current exported behavior with the bounded
+    readiness decision bound at the owner's pre-slot boundary:
+    the connection's existing trusted serving observations -
+    the server's ordinary online selection, the snapshot,
+    gateway and profile observations and the configured
+    fallback - decide the combined readiness over the retained
+    admitted policy publication epoch, the trusted expected
+    search snapshot identity and the one fixed-end policy
+    observation through the shared body before the slot cut,
+    with the exact fixed profile-unavailable application
+    response on the refused or unavailable readiness and zero
+    slot or query work.  The trusted observation references
+    clear from this entry's own frame and the bounded gate
+    callback's own bound observation arguments clear from the
+    callback's own frame on all exits, and a non-Exception
+    interruption propagates by identity.
+    """
+    result = None
+    gate = None
+    try:
+        def gate(record, request_identity, bound_end,
+                 expected_snapshot_id):
+            try:
+                return _connected_search_readiness_gate(
+                    record, request_identity, bound_end,
+                    expected_snapshot_id, selection, snapshot,
+                    gateway, profile, fallback)
+            finally:
+                # The bounded gate callback's own bound
+                # observation arguments keep their bounded
+                # lifetime inside this frame: every held
+                # argument clears on every exit, including the
+                # non-Exception interruption that survives in
+                # the traceback with zero later slot or query
+                # work.
+                record = None
+                request_identity = None
+                bound_end = None
+                expected_snapshot_id = None
+
+        result = _execute_search_operation_body(
+            handoff, request_id, end=end, slots=slots,
+            originals=originals, derived=derived,
+            store_root=store_root, encoder=encoder,
+            composition=composition,
+            expected_snapshot_id=expected_snapshot_id,
+            expected_generation=expected_generation,
+            owners=owners, grants=grants,
+            restrictions=restrictions, template_id=template_id,
+            policy=policy,
+            policy_observation=policy_observation,
+            default_result_count=default_result_count,
+            max_result_count=max_result_count,
+            byte_ceiling=byte_ceiling,
+            readiness_gate=gate)
+    finally:
+        gate = None
+        handoff = None
+        selection = None
+        snapshot = None
+        gateway = None
+        profile = None
+        fallback = None
+        expected_snapshot_id = None
+        expected_generation = None
+        originals = None
+        derived = None
+        store_root = None
+        encoder = None
+        composition = None
+        owners = None
+        grants = None
+        restrictions = None
+        template_id = None
+        policy = None
+        policy_observation = None
+        default_result_count = None
+        max_result_count = None
+        byte_ceiling = None
+        slots = None
     return result

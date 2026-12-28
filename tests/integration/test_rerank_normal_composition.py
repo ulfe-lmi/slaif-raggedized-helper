@@ -650,6 +650,64 @@ def test_setup_rejects_mismatched_client_or_profile_before_exposure(tmp_path, mo
         client.close()
         transport.close()
 
+    # The missing or malformed request identity refuses ahead of any
+    # qualification or relative worker observation: the exact string
+    # admission stays the first direct setup gate, with zero profile
+    # and zero worker observations for either refusal.
+    collaborator, transport, client = open_transport(
+        tmp_path, "private-identity", MODEL_FP)
+    try:
+        config_value, manifest, worker, scope, facts = _profile_inputs(tokenizer_fp)
+        assess_calls = []
+        readiness_calls = []
+        real_assess = rro.assess_profile_readiness
+
+        def recording_assess(*args, **kwargs):
+            assess_calls.append(1)
+            return real_assess(*args, **kwargs)
+
+        monkeypatch.setattr(rro, "assess_profile_readiness", recording_assess)
+        real_readiness = client.readiness
+
+        def recording_readiness():
+            readiness_calls.append(1)
+            return real_readiness()
+
+        monkeypatch.setattr(client, "readiness", recording_readiness)
+        for request_id in (None, "", "x" * 129, 5, b"req"):
+            with pytest.raises(q.PinnedQueryError) as error:
+                q.prepare_retained_rerank_composition(
+                    client, config_value, manifest, worker,
+                    expected_epoch=profile_test.WORKER_EPOCH,
+                    gate_evidence=facts, serving_scope=scope,
+                    definition=definition, runtime=runtime,
+                    limit=LIMIT, request_id=request_id)
+            assert str(error.value) == "pinned query refused"
+        assert assess_calls == []
+        assert readiness_calls == []
+        assert collaborator.starts == []
+        assert transport.results(OWNER) == {}
+        # The positive path retains the trusted relative preparation:
+        # one actual relative readiness observation, and the fixed-end
+        # readiness method is never used by the direct setup.
+        def refused_fixed_readiness(*args, **kwargs):
+            raise AssertionError("fixed-end readiness in direct setup")
+
+        monkeypatch.setattr(rlt.RerankLocalClient, "_readiness_fixed_end",
+                            refused_fixed_readiness)
+        composition = q.prepare_retained_rerank_composition(
+            client, config_value, manifest, worker,
+            expected_epoch=profile_test.WORKER_EPOCH,
+            gate_evidence=facts, serving_scope=scope,
+            definition=definition, runtime=runtime, limit=LIMIT,
+            request_id=REQUEST_ID)
+        assert readiness_calls == [1]
+        assert composition.worker.status == "warmed"
+        assert composition.request_id == REQUEST_ID
+    finally:
+        client.close()
+        transport.close()
+
 
 def test_correlated_typed_refusal_yields_the_authorized_rrf_only_stage(dual, tmp_path, monkeypatch):  # noqa: F811
     (d, root, owner, encoder, held, reached, outcome) = _fixture(
@@ -1095,3 +1153,393 @@ def test_fixed_end_retains_the_typed_scope_unavailable_outcome(
         if owner.state != "CLOSED":
             owner.close()
         encoder.close()
+
+
+def test_runtime_binding_yields_distinct_nominal_compositions_over_the_real_private_socket(
+        dual, tmp_path, monkeypatch):  # noqa: F811
+    (d, root, owner, encoder, held, reached, outcome) = _fixture(
+        dual, tmp_path, monkeypatch)
+    try:
+        runtime, definition = pair_test.native_fixture(tmp_path)
+        tokenizer_fp = "sha256:" + pair_test.expected_fingerprint(definition)
+        pdir = tmp_path / "private"
+        pdir.mkdir(mode=0o700)
+        os.chmod(pdir, 0o700)
+        holder = {}
+        collaborator = transport_test.ControlledCollaborator(holder)
+        transport = rlt.RerankLocalTransport(
+            pdir, UID, collaborator, model_fingerprint=MODEL_FP,
+            tokenizer_fingerprint=tokenizer_fp, clock=time.monotonic)
+        transport.open()
+        holder["transport"] = transport
+        client = rlt.RerankLocalClient(
+            pdir, expected_model_fingerprint=MODEL_FP,
+            expected_tokenizer_fingerprint=tokenizer_fp, deadline_seconds=15.0)
+        try:
+            assert transport.warm() is True
+            # The warmed observation is taken once, under the
+            # original startup end, through the client's fixed-end
+            # readiness method.
+            readiness_ends = []
+            real_fixed_readiness = rlt.RerankLocalClient._readiness_fixed_end
+
+            def recording_fixed_readiness(self, operation_end):
+                readiness_ends.append(operation_end)
+                return real_fixed_readiness(self, operation_end)
+
+            monkeypatch.setattr(rlt.RerankLocalClient, "_readiness_fixed_end",
+                                recording_fixed_readiness)
+            startup_end = time.monotonic() + 30.0
+            config_value, manifest, worker, scope, facts = _profile_inputs(
+                tokenizer_fp)
+            runtime_value = q._prepare_retained_rerank_runtime(
+                client, config_value, manifest, worker, end=startup_end,
+                expected_epoch=profile_test.WORKER_EPOCH,
+                gate_evidence=facts, serving_scope=scope,
+                definition=definition, runtime=runtime, limit=LIMIT)
+            # The validated runtime facts: the enabled profile
+            # contract, the warmed observation on the bound client,
+            # and the wire identity block tied to the verified
+            # artifact and the exact native definition; no request
+            # identity is held.
+            assert type(runtime_value) is q.RetainedRerankRuntime
+            assert [f.name for f in dataclasses.fields(runtime_value)] == [
+                "definition", "runtime", "limit", "model_fingerprint",
+                "artifact_sha256", "client", "profile", "worker",
+                "policy"]
+            assert readiness_ends == [startup_end]
+            assert runtime_value.model_fingerprint == MODEL_FP
+            assert runtime_value.artifact_sha256 == profile_test.SYNTHETIC_ARTIFACT
+            assert runtime_value.worker.status == "warmed"
+            assert runtime_value.worker.model_fingerprint == MODEL_FP
+            assert runtime_value.worker.tokenizer_fingerprint == tokenizer_fp
+            assert runtime_value.profile.selection.status == \
+                rro.SELECTION_SELECTED
+            assert runtime_value.profile.readiness.status == rro.READINESS_READY
+            assert runtime_value.client is client
+            # Two distinct request bindings share the same verified
+            # runtime facts but yield distinct exact nominal
+            # compositions, with zero socket or model work and no
+            # repeated setup observation.  The serial execution
+            # establishes each request's original end at its own
+            # binding and runs that request through the real
+            # fixed-end query and worker exchange before starting
+            # the next.
+            proj = outcome.projection
+            dispatch_ends = []
+            real_rerank = rlt.RerankLocalClient.rerank
+
+            def recording_rerank(self, request, operation_end=None):
+                dispatch_ends.append(operation_end)
+                return real_rerank(self, request, operation_end)
+
+            monkeypatch.setattr(rlt.RerankLocalClient, "rerank",
+                                recording_rerank)
+            end_a = time.monotonic() + 30.0
+            binding_a = q._bind_retained_rerank_composition(
+                runtime_value, REQUEST_ID + "-bind-a", end_a)
+            assert type(binding_a) is q.RetainedRerankComposition
+            assert binding_a.request_id == REQUEST_ID + "-bind-a"
+            assert binding_a.definition is runtime_value.definition
+            assert binding_a.runtime is runtime_value.runtime
+            assert binding_a.client is client
+            assert binding_a.profile is runtime_value.profile
+            assert binding_a.worker is runtime_value.worker
+            # The binding performs zero socket or model work and no
+            # setup observation is repeated.
+            assert readiness_ends == [startup_end]
+            assert collaborator.starts == []
+            assert transport.live_operations() == ()
+            provider_a = projection_test._provider(
+                [projection_test._authority()])
+            result_a = q._search_retained_rerank_data_fixed_end(
+                d["store"], d["derived"], str(root), owner, encoder,
+                DOC, provider_a, end=end_a, dense_k=1, lexical_k=1,
+                pair_cap=2, composition=binding_a)
+            assert type(result_a) is q.RetainedRerankCompositionResult
+            assert provider_a.boundaries == [
+                "before_encode",
+                "before_encode",
+                "before_retrieval",
+                "before_pair_exposure",
+                "before_dispatch",
+                "before_return",
+            ]
+            assert type(result_a.stage) is ordering.OrderedRerankResult
+            assert result_a.stage.kind == ordering.KIND_RERANKED
+            assert [(row.hit.ordinal, row.rerank_score)
+                    for row in result_a.stage.hits] == [(1, 0.5), (0, 0.25)]
+            assert result_a.stage.model_fingerprint == MODEL_FP
+            end_b = time.monotonic() + 30.0
+            binding_b = q._bind_retained_rerank_composition(
+                runtime_value, REQUEST_ID + "-bind-b", end_b)
+            assert type(binding_b) is q.RetainedRerankComposition
+            assert binding_b.request_id == REQUEST_ID + "-bind-b"
+            assert binding_b.definition is runtime_value.definition
+            assert binding_b.client is client
+            assert binding_b.profile is runtime_value.profile
+            assert binding_b.worker is runtime_value.worker
+            assert end_b > end_a
+            assert dataclasses.replace(
+                binding_a, request_id=REQUEST_ID + "-bind-b") == binding_b
+            # The second binding also performs zero socket or model
+            # work: only the first request's exchange has completed.
+            assert readiness_ends == [startup_end]
+            assert len(collaborator.starts) == 1
+            assert transport.live_operations() == ()
+            provider_b = projection_test._provider(
+                [projection_test._authority()])
+            result_b = q._search_retained_rerank_data_fixed_end(
+                d["store"], d["derived"], str(root), owner, encoder,
+                DOC, provider_b, end=end_b, dense_k=1, lexical_k=1,
+                pair_cap=2, composition=binding_b)
+            assert type(result_b) is q.RetainedRerankCompositionResult
+            assert provider_b.boundaries == [
+                "before_encode",
+                "before_encode",
+                "before_retrieval",
+                "before_pair_exposure",
+                "before_dispatch",
+                "before_return",
+            ]
+            assert type(result_b.stage) is ordering.OrderedRerankResult
+            assert result_b.stage.kind == ordering.KIND_RERANKED
+            assert [(row.hit.ordinal, row.rerank_score)
+                    for row in result_b.stage.hits] == [(1, 0.5), (0, 0.25)]
+            assert result_b.stage.model_fingerprint == MODEL_FP
+            # The unchanged operation end passes from the binding
+            # through the fixed-end cursor to the actual worker
+            # exchange: the distinct per-operation ends arrive
+            # unchanged in dispatch order.
+            assert dispatch_ends == [end_a, end_b]
+            # Where the fixture owns the worker request and response,
+            # both retain the corresponding identity per binding.
+            assert len(collaborator.starts) == 2
+            for start, suffix in zip(collaborator.starts, ("a", "b")):
+                rid = REQUEST_ID + "-bind-" + suffix
+                pids = [pair_test.expected_pair_id(rid, proj, c)
+                        for c in proj.candidates]
+                assert [pair.pair_id for pair in start.wire.pairs] == pids
+                assert [pair.query for pair in start.wire.pairs] == [DOC, DOC]
+            pids_a = [pair_test.expected_pair_id(
+                REQUEST_ID + "-bind-a", proj, c) for c in proj.candidates]
+            pids_b = [pair_test.expected_pair_id(
+                REQUEST_ID + "-bind-b", proj, c) for c in proj.candidates]
+            assert transport.results(OWNER) == {
+                REQUEST_ID + "-bind-a": {
+                    "scores": {pids_a[0]: 0.25, pids_a[1]: 0.5},
+                    "queue_seconds": 0.001,
+                    "compute_seconds": 0.002,
+                },
+                REQUEST_ID + "-bind-b": {
+                    "scores": {pids_b[0]: 0.25, pids_b[1]: 0.5},
+                    "queue_seconds": 0.001,
+                    "compute_seconds": 0.002,
+                },
+            }
+            # The setup observation stays the single startup
+            # observation, the runtime facts stay unchanged, and the
+            # held pin stays intact through the private effects.
+            assert readiness_ends == [startup_end]
+            # The later rebinding under the same identity at its own
+            # fresh original end yields the same exact nominal
+            # composition, with no dependence on the earlier
+            # operations' windows.
+            end_c = time.monotonic() + 30.0
+            assert q._bind_retained_rerank_composition(
+                runtime_value, REQUEST_ID + "-bind-a", end_c) == binding_a
+            assert owner.check() == held
+        finally:
+            client.close()
+            transport.close()
+        owner.close()
+        assert owner.state == "CLOSED"
+        assert not reached
+    finally:
+        if owner.state != "CLOSED":
+            owner.close()
+        encoder.close()
+
+
+def test_runtime_binding_refusals_reach_zero_worker_dispatch(tmp_path, monkeypatch):
+    runtime, definition = pair_test.native_fixture(tmp_path)
+    tokenizer_fp = "sha256:" + pair_test.expected_fingerprint(definition)
+    (troot, collaborator, transport, client,
+     composition) = _transport_setup(tmp_path, definition, runtime)
+    try:
+        config_value, manifest, worker, scope, facts = _profile_inputs(
+            tokenizer_fp)
+        startup_end = time.monotonic() + 30.0
+        # The qualified warmed observation is taken once under the
+        # original startup end before any refusal is reached.
+        runtime_value = q._prepare_retained_rerank_runtime(
+            client, config_value, manifest, worker, end=startup_end,
+            expected_epoch=profile_test.WORKER_EPOCH,
+            gate_evidence=facts, serving_scope=scope,
+            definition=definition, runtime=runtime, limit=LIMIT)
+        assert type(runtime_value) is q.RetainedRerankRuntime
+        profile_before = runtime_value.profile
+        worker_before = runtime_value.worker
+        # The startup end kept through the release of the complete
+        # prepared runtime: after the actual warmed observation, the
+        # crossed original startup end withholds the prepared runtime.
+        real_monotonic = time.monotonic
+
+        class _StartupClock:
+            # The real clock plus the advance applied by the armed
+            # genuine readiness return: the bounded late-work
+            # observation after the actual warmed observation.
+            advance = 0.0
+
+            def monotonic(self):
+                return real_monotonic() + self.advance
+
+        startup_clock = _StartupClock()
+        monkeypatch.setattr(time, "monotonic", startup_clock.monotonic)
+        real_fixed_readiness = rlt.RerankLocalClient._readiness_fixed_end
+
+        def armed_fixed_readiness(self, operation_end):
+            observation = real_fixed_readiness(self, operation_end)
+            # The genuine warmed observation completed; the identical
+            # original startup end now observes crossed time before
+            # the release check.
+            startup_clock.advance = 31.0
+            return observation
+
+        monkeypatch.setattr(rlt.RerankLocalClient, "_readiness_fixed_end",
+                            armed_fixed_readiness)
+        crossing_end = real_monotonic() + 30.0
+        with pytest.raises(q.PinnedQueryError) as error:
+            q._prepare_retained_rerank_runtime(
+                client, config_value, manifest, worker, end=crossing_end,
+                expected_epoch=profile_test.WORKER_EPOCH,
+                gate_evidence=facts, serving_scope=scope,
+                definition=definition, runtime=runtime, limit=LIMIT)
+        assert str(error.value) == "pinned query refused"
+        startup_clock.advance = 0.0
+        monkeypatch.setattr(rlt.RerankLocalClient, "_readiness_fixed_end",
+                            real_fixed_readiness)
+        # Any further private socket activity is refused if reached:
+        # the refusals below complete before any observation or
+        # dispatch.
+        def refused(*args, **kwargs):
+            raise AssertionError("private socket activity")
+
+        monkeypatch.setattr(rlt.RerankLocalClient, "rerank", refused)
+        monkeypatch.setattr(rlt.RerankLocalClient, "readiness", refused)
+        monkeypatch.setattr(rlt.RerankLocalClient, "_readiness_fixed_end",
+                            refused)
+        end_cases = {
+            "past": time.monotonic() - 1.0,
+            "now": time.monotonic(),
+            "over_ceiling": time.monotonic() + 120000 / 1000.0 + 1.0,
+            "string": "10.0",
+            "bool": True,
+            "int": 10,
+            "infinite": float("inf"),
+            "nan": float("nan"),
+            "none": None,
+        }
+        # A malformed or spent startup end refuses before the
+        # readiness observation is taken.
+        for _label, value in end_cases.items():
+            with pytest.raises(q.PinnedQueryError) as error:
+                q._prepare_retained_rerank_runtime(
+                    client, config_value, manifest, worker, end=value,
+                    expected_epoch=profile_test.WORKER_EPOCH,
+                    gate_evidence=facts, serving_scope=scope,
+                    definition=definition, runtime=runtime, limit=LIMIT)
+            assert str(error.value) == "pinned query refused"
+        # Unavailable or inconsistent qualified facts refuse at the
+        # binding with zero socket or model work.
+        unready_report = rro.assess_profile_readiness(
+            profile_test.load_example_config(),
+            profile_test.qualified_manifest(),
+            profile_test.worker(
+                warmed=False, observed_definition=tokenizer_fp),
+            expected_epoch=profile_test.WORKER_EPOCH,
+            gate_evidence=facts, serving_scope=scope)
+        assert unready_report.readiness.status == rro.READINESS_UNREADY
+        other_model = rlt.RerankReadiness(
+            "warmed", "sha256:" + "e" * 64, tokenizer_fp)
+        other_tokenizer = rlt.RerankReadiness(
+            "warmed", MODEL_FP, "sha256:" + "f" * 64)
+        not_warmed = rlt.RerankReadiness("running", MODEL_FP, tokenizer_fp)
+        fact_cases = [
+            dataclasses.replace(runtime_value, profile=unready_report),
+            dataclasses.replace(runtime_value, worker=not_warmed),
+            dataclasses.replace(runtime_value, worker=other_model),
+            dataclasses.replace(runtime_value, worker=other_tokenizer),
+            dataclasses.replace(
+                runtime_value, model_fingerprint="sha256:" + "e" * 64),
+        ]
+        for value in fact_cases:
+            with pytest.raises(q.PinnedQueryError) as error:
+                q._bind_retained_rerank_composition(
+                    value, REQUEST_ID, startup_end)
+            assert str(error.value) == "pinned query refused"
+        # The exact nominal replacement with an inconsistent limit
+        # refuses before the operation binding is released: the bound
+        # runtime limit is admitted with the same exact positive
+        # integer rule used during preparation.
+        for limit_value in (0, -3, True, "500", 2.5):
+            with pytest.raises(q.PinnedQueryError) as error:
+                q._bind_retained_rerank_composition(
+                    dataclasses.replace(runtime_value, limit=limit_value),
+                    REQUEST_ID, startup_end)
+            assert str(error.value) == "pinned query refused"
+        # Foreign runtime results refuse.
+        for value in (composition, None, "runtime"):
+            with pytest.raises(q.PinnedQueryError) as error:
+                q._bind_retained_rerank_composition(
+                    value, REQUEST_ID, startup_end)
+            assert str(error.value) == "pinned query refused"
+        # Malformed request identities refuse.
+        for value in ("", "x" * 129, 5, None, b"req"):
+            with pytest.raises(q.PinnedQueryError) as error:
+                q._bind_retained_rerank_composition(
+                    runtime_value, value, startup_end)
+            assert str(error.value) == "pinned query refused"
+        # An invalid or elapsed operation end refuses at the
+        # binding.
+        for _label, value in end_cases.items():
+            with pytest.raises(q.PinnedQueryError) as error:
+                q._bind_retained_rerank_composition(
+                    runtime_value, REQUEST_ID, value)
+            assert str(error.value) == "pinned query refused"
+        # The operation end kept through the release of the complete
+        # per-request binding: after the complete construction, the
+        # crossed original operation end withholds the binding with
+        # zero socket or model work.
+        binding_base = real_monotonic()
+        binding_crossed = {"crossed": False}
+
+        def entry_then_crossed_monotonic():
+            if not binding_crossed["crossed"]:
+                binding_crossed["crossed"] = True
+                return binding_base
+            return binding_base + 31.0
+
+        monkeypatch.setattr(time, "monotonic", entry_then_crossed_monotonic)
+        with pytest.raises(q.PinnedQueryError) as error:
+            q._bind_retained_rerank_composition(
+                runtime_value, REQUEST_ID, binding_base + 30.0)
+        assert str(error.value) == "pinned query refused"
+        monkeypatch.setattr(time, "monotonic", real_monotonic)
+        # Zero worker dispatch, and the prepared runtime facts and
+        # the startup ownership stay unaltered by every refused
+        # binding.
+        assert collaborator.starts == []
+        assert transport.live_operations() == ()
+        assert transport.results(OWNER) == {}
+        assert runtime_value.client is client
+        assert runtime_value.profile is profile_before
+        assert runtime_value.worker is worker_before
+        # The binding under the same identity and end yields the
+        # existing nominal per-request composition: it equals the
+        # composition from the existing direct preparation.
+        assert q._bind_retained_rerank_composition(
+            runtime_value, REQUEST_ID, startup_end) == composition
+    finally:
+        client.close()
+        transport.close()
