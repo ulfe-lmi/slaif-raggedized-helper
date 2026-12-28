@@ -540,6 +540,98 @@ class ModelLockRef(BaseModel):
     path: str = Field(min_length=1, max_length=1024)
 
 
+class PrivateListenerConfig(BaseModel):
+    """One opt-in private serving listener on the local IPv4 loopback.
+
+    Absent (None at the top level) means no serving listener is selected.
+    Present, the operator declares exactly the local address, the exact
+    integer port and the finite bounded backlog - nothing else
+    (``extra='forbid'``).  The initial local address is the literal
+    127.0.0.1 only: a hostname or any other address is refused, so the
+    listener starts private with no public exposure (architecture A13.1);
+    the limits are explicit finite values (A19.5/A20.3).
+    The address is the exact string primitive of that literal: a
+    hostname, any other address or a foreign primitive (bytes, number,
+    sequence) is refused at the typed admission, and the generated
+    schema carries the finite const, not a general string.
+
+    The port is an exact integer in 0..65535; port zero requests an
+    operating-system-selected test port.  The backlog is a documented
+    finite positive integer bounded at 128 for this first private
+    listener.  Validation is pure - no socket operation, no name
+    resolution - and every error message is a bounded fixed template
+    without any supplied value.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    host: Literal["127.0.0.1"]
+    port: int = Field(ge=0, le=65535)
+    backlog: int = Field(ge=1, le=128)
+
+    @field_validator("port", mode="before")
+    @classmethod
+    def _check_port_exact(cls, value: object) -> object:
+        if type(value) is not int:
+            raise ValueError("listener port must be an exact integer")
+        return value
+
+    @field_validator("backlog", mode="before")
+    @classmethod
+    def _check_backlog_exact(cls, value: object) -> object:
+        if type(value) is not int:
+            raise ValueError("listener backlog must be an exact integer")
+        return value
+
+
+class ServingProcessConfig(BaseModel):
+    """Finite operator timing declaration for the private serving
+    process.
+
+    Absent (None at the top level) means no process timing
+    selection.  Present, the operator declares exactly the two
+    independent numeric seconds values - nothing else
+    (``extra='forbid'``): ``accept_wait_seconds`` the finite
+    listener wait duration of the private serving process and
+    ``operation_duration_seconds`` the finite accepted operation
+    duration, both exact finite positive floats (architecture
+    A13.1, A16.4, A19.4-A19.5 and A20.1-A20.3).  A JSON integer or
+    decimal represents seconds; a boolean, number-like string,
+    nonfinite value, zero or negative number is refused at the
+    typed admission, and the generated schema carries the finite
+    positive float, not a general number.  The block is a finite
+    typed declaration separate from the listener shape: validation
+    is pure - no socket operation, no request processing, no
+    external resource resolution - and every error message is a
+    bounded fixed template without any supplied value.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    # The explicit exclusiveMinimum keeps the positive bound visible
+    # in the generated schema; the shared constraint stays the
+    # finite validation of record.
+    accept_wait_seconds: PositiveFiniteFloat = Field(
+        json_schema_extra={"exclusiveMinimum": 0})
+    operation_duration_seconds: PositiveFiniteFloat = Field(
+        json_schema_extra={"exclusiveMinimum": 0})
+
+    @field_validator("accept_wait_seconds", "operation_duration_seconds",
+                     mode="before")
+    @classmethod
+    def _check_seconds_exact(cls, value: object) -> object:
+        # bool is an int subtype that pydantic lax mode would
+        # otherwise coerce to 1.0, and a number-like string is not
+        # a declared seconds value: only the exact float or integer
+        # primitives are admitted, with the int-to-float coercion
+        # and every numeric check staying in the shared constraint.
+        if isinstance(value, bool) or type(value) not in (int, float):
+            raise ValueError(
+                "serving process seconds must be an exact float or integer"
+            )
+        return value
+
+
 class RaggedizedConfig(BaseModel):
     """Top-level strict configuration loaded by ``raggedized doctor``."""
 
@@ -550,6 +642,8 @@ class RaggedizedConfig(BaseModel):
     profiles: list[ProfileConfig] = Field(default_factory=list)
     embedding: EmbeddingPolicy = Field(default_factory=EmbeddingPolicy)
     direct_generation: DirectGenerationConfig = Field(default_factory=DirectGenerationConfig)
+    serving_listener: PrivateListenerConfig | None = None
+    serving_process: ServingProcessConfig | None = None
     secrets: dict[str, SecretRef] = Field(default_factory=dict)
     model_locks: list[ModelLockRef] = Field(default_factory=list)
 

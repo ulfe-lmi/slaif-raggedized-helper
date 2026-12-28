@@ -394,6 +394,36 @@
       "title": "ModelLockRef",
       "type": "object"
     },
+    "PrivateListenerConfig": {
+      "additionalProperties": false,
+      "description": "One opt-in private serving listener on the local IPv4 loopback.\n\nAbsent (None at the top level) means no serving listener is selected.\nPresent, the operator declares exactly the local address, the exact\ninteger port and the finite bounded backlog - nothing else\n(``extra='forbid'``).  The initial local address is the literal\n127.0.0.1 only: a hostname or any other address is refused, so the\nlistener starts private with no public exposure (architecture A13.1);\nthe limits are explicit finite values (A19.5/A20.3).\nThe address is the exact string primitive of that literal: a\nhostname, any other address or a foreign primitive (bytes, number,\nsequence) is refused at the typed admission, and the generated\nschema carries the finite const, not a general string.\n\nThe port is an exact integer in 0..65535; port zero requests an\noperating-system-selected test port.  The backlog is a documented\nfinite positive integer bounded at 128 for this first private\nlistener.  Validation is pure - no socket operation, no name\nresolution - and every error message is a bounded fixed template\nwithout any supplied value.",
+      "properties": {
+        "backlog": {
+          "maximum": 128,
+          "minimum": 1,
+          "title": "Backlog",
+          "type": "integer"
+        },
+        "host": {
+          "const": "127.0.0.1",
+          "title": "Host",
+          "type": "string"
+        },
+        "port": {
+          "maximum": 65535,
+          "minimum": 0,
+          "title": "Port",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "host",
+        "port",
+        "backlog"
+      ],
+      "title": "PrivateListenerConfig",
+      "type": "object"
+    },
     "ProfileConfig": {
       "additionalProperties": false,
       "description": "One named serving profile with an explicit purpose/device/dtype shape.",
@@ -534,6 +564,28 @@
       ],
       "title": "SecretRef",
       "type": "object"
+    },
+    "ServingProcessConfig": {
+      "additionalProperties": false,
+      "description": "Finite operator timing declaration for the private serving\nprocess.\n\nAbsent (None at the top level) means no process timing\nselection.  Present, the operator declares exactly the two\nindependent numeric seconds values - nothing else\n(``extra='forbid'``): ``accept_wait_seconds`` the finite\nlistener wait duration of the private serving process and\n``operation_duration_seconds`` the finite accepted operation\nduration, both exact finite positive floats (architecture\nA13.1, A16.4, A19.4-A19.5 and A20.1-A20.3).  A JSON integer or\ndecimal represents seconds; a boolean, number-like string,\nnonfinite value, zero or negative number is refused at the\ntyped admission, and the generated schema carries the finite\npositive float, not a general number.  The block is a finite\ntyped declaration separate from the listener shape: validation\nis pure - no socket operation, no request processing, no\nexternal resource resolution - and every error message is a\nbounded fixed template without any supplied value.",
+      "properties": {
+        "accept_wait_seconds": {
+          "exclusiveMinimum": 0,
+          "title": "Accept Wait Seconds",
+          "type": "number"
+        },
+        "operation_duration_seconds": {
+          "exclusiveMinimum": 0,
+          "title": "Operation Duration Seconds",
+          "type": "number"
+        }
+      },
+      "required": [
+        "accept_wait_seconds",
+        "operation_duration_seconds"
+      ],
+      "title": "ServingProcessConfig",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -574,6 +626,28 @@
       },
       "title": "Secrets",
       "type": "object"
+    },
+    "serving_listener": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PrivateListenerConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "serving_process": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ServingProcessConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     }
   },
   "required": [
