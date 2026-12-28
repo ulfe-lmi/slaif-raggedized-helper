@@ -357,11 +357,13 @@ def _bound_live_references(
     that route admission with the trusted route's exact required
     operations, the nominal bound policy record bound to that exact
     operation, the route's own original exact server request
-    identity, and the same original absolute end held by the
-    enclosing serving owner - which the policy record's own stored
-    end must equal.  A detached, swapped, drifted or mismatched
-    reference - including a malformed or substituted route request,
-    or a record whose stored end is no longer the original end -
+    identity admitted by its exact primitive shape before the
+    comparison with the captured identity, and the same original
+    absolute end held by the enclosing serving owner - which the
+    policy record's own stored end must equal.  A detached,
+    swapped, drifted or mismatched reference - including a
+    malformed or substituted route request, or a record whose
+    stored end is no longer the original end -
     refuses the whole guarded registration at the join, with no
     registry wait and no reader call, and without latching the
     record."""
@@ -378,6 +380,8 @@ def _bound_live_references(
         == ROUTE_OPERATIONS[OnlineRoute.ANSWER]
         and type(request_id) is str
         and 1 <= len(request_id) <= cr.MAX_REQUEST_ID
+        and type(route.request_id) is str
+        and 1 <= len(route.request_id) <= cr.MAX_REQUEST_ID
         and request_id == route.request_id
         and type(route.end) is float
         and route.end == end

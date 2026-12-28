@@ -42,6 +42,26 @@ trusted configured-input failure to the fixed server-side
 result, and its stream, envelope and generic refused causes to
 the bounded generic server-side result, without disclosing any
 declared or configured value, collected byte or stream detail.
+The reviewed serving input refusal maps its finite
+content-free causes to the established wire values: the shared
+envelope and body-read causes reuse the canonical rows,
+including the configured body cap to the fixed server-side
+result, the declared body excess to the same 413 value, the
+definite short read of the admitted declaration to the distinct
+finite 400 body-incomplete value, the unmatched route to the one
+non-disclosing 404 value and the definite expiry against the
+one original end to the same 504 value; the bounded
+authentication-field and supplied-byte conversion refusals use
+the existing generic 401 row without disclosing supplied byte,
+policy or identity detail; the fixed malformed, incomplete or
+over-cap request-head observations share one owned 400 row with
+the stable request-invalid message; the trusted configuration
+faults keep the fixed server-side result and the trusted request
+identity fault keeps the existing request-identity row; and the
+stream, read and inconsistent phase ownership faults, including
+the mismatched trusted body-handoff result, keep the bounded
+generic server-side result, without disclosing any collected
+head byte, parsed field, supplied byte or stream detail.
 The other ordinary route failures emit the bounded generic 500
 result: the policy owner's one generic policy refusal stays a
 fixed generic server-side response, and the trusted
@@ -62,15 +82,35 @@ exception text, no private source identity, no caller field name
 and no backend detail enter the wire value, and the request ID is
 bounded exactly as the trusted owners bound it.
 This slice extends the projection through the reviewed HTTP envelope
-refusal, serving slot outcome and fixed body read refusal owners; it
-introduces no dispatcher consumption, no queue management, no
-response bodies for successful routes, no service startup and no
-external exposure.  Baseline NOT_RUN.
+refusal, serving slot outcome, fixed body read refusal and serving
+input owners, and connects the reviewed finite refusal wire value
+to the exact complete JSON document bytes for the normal serving
+owner.  The new
+bounded document operation consumes the exact projected refusal
+value or its existing fixed inability-to-project result, the
+matching server request identity and the trusted byte cap, and
+produces only the exact complete bounded JSON bytes with the
+existing HTTP status, or a fixed content-free refusal.  The complete
+ordered document carries code, message and request_id, with the
+established field only when the exact finite row defines it; the
+HTTP status stays the projected status and has no separate body
+field.  The projection's complete finite status, code, message and
+field associations are the sole admission source, the nominal
+value's observable primitive fields and the matching bounded server
+identity are bound before serialization, and the exact encoded byte
+count, including multibyte request identifiers, is checked against
+the trusted cap before the bytes release.  The normal serving owner
+stages those bytes under the existing original cutoff.  The step
+reuses the bounded standard JSON serialization, introduces no new
+outgoing response schema, no dispatcher consumption, no queue
+management, no response bodies for successful routes, no service
+startup and no external exposure.  Baseline NOT_RUN.
 DHA NONE.
 """
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 
 from . import citation_registry as cr
@@ -80,6 +120,7 @@ from . import private_online_http_envelope as phe
 from . import private_online_operation_admission as pooa
 from . import private_online_request as por
 from . import private_online_route_admission as pra
+from . import private_online_serving_input as psin
 from . import private_online_serving_slots as psl
 from . import private_online_source_read as psr
 
@@ -237,6 +278,82 @@ _BODY_READ_WIRES = {
 _MISSING_FIELD = object()
 
 
+# The one fixed 400 request-invalid row shared by the fixed
+# malformed, incomplete or over-cap request-head observations
+# of the reviewed serving input owner: one finite HTTP status,
+# one stable code and one fixed safe message.
+_HEAD_INVALID_WIRE = (400, "request-invalid", "request invalid")
+
+
+# The fixed content-free wire per reviewed serving input
+# refusal cause: one finite HTTP status, one stable code and one
+# fixed safe message, reusing the established wire values where
+# the cause is the same architecture condition.  The canonical
+# envelope and body-read rows serve the shared causes (the
+# configured body cap, the declared body excess, the definite
+# short read, the definite original deadline, the body framing
+# and transport method or target shape causes, and the stream,
+# read, envelope and generic faults), the bounded
+# authentication-field and supplied-byte conversion refusals
+# keep the existing generic 401 row, the fixed malformed,
+# incomplete or over-cap request-head observations share the
+# one owned 400 row, the trusted configuration faults keep the
+# fixed server-side result, the trusted request identity fault
+# keeps the existing request-identity row, and the inconsistent
+# phase ownership faults, including the mismatched trusted
+# body-handoff result, keep the bounded generic server-side
+# result.
+_INPUT_WIRES = {
+    # The canonical envelope rows for the shared causes:
+    "body-length-exceeds-cap": _ENVELOPE_WIRES["body-length-exceeds-cap"],
+    "body-ceiling": _ENVELOPE_WIRES["body-ceiling"],
+    "body-framing-missing": _ENVELOPE_WIRES["body-framing-missing"],
+    "body-framing-ambiguous": _ENVELOPE_WIRES["body-framing-ambiguous"],
+    "unexpected-body": _ENVELOPE_WIRES["unexpected-body"],
+    "unknown-method": _ENVELOPE_WIRES["unknown-method"],
+    "method-not-allowed": _ENVELOPE_WIRES["method-not-allowed"],
+    "malformed-target": _ENVELOPE_WIRES["malformed-target"],
+    "unknown-route": _ENVELOPE_WIRES["unknown-route"],
+    # The canonical body-read rows for the shared causes:
+    "short-read": _BODY_READ_WIRES["short-read"],
+    "stream": _BODY_READ_WIRES["stream"],
+    "ceiling": _BODY_READ_WIRES["ceiling"],
+    "read-refused": _BODY_READ_WIRES["read-refused"],
+    "refused": _BODY_READ_WIRES["refused"],
+    "envelope": _BODY_READ_WIRES["envelope"],
+    # The definite expiry against the one original end:
+    pooa._DEADLINE_EXPIRED: _ROUTE_WIRES[pooa._DEADLINE_EXPIRED],
+    # The bounded authentication-field and supplied-byte
+    # conversion refusals: the existing generic 401 row, without
+    # disclosing supplied byte, policy or identity detail.
+    "scheme": _ROUTE_WIRES[pooa._UNAUTHENTICATED],
+    "supplied-value": _ROUTE_WIRES[pooa._UNAUTHENTICATED],
+    # The fixed malformed, incomplete or over-cap
+    # request-head observations share the one owned 400 row with
+    # the stable request-invalid message:
+    "head-incomplete": _HEAD_INVALID_WIRE,
+    "head-oversized": _HEAD_INVALID_WIRE,
+    "request-line": _HEAD_INVALID_WIRE,
+    "field-syntax": _HEAD_INVALID_WIRE,
+    "transfer-framing": _HEAD_INVALID_WIRE,
+    "continuation": _HEAD_INVALID_WIRE,
+    "authorization": _HEAD_INVALID_WIRE,
+    # The trusted configured-input failure: a fixed server-side
+    # response, which the request cannot correct.
+    "bound": _ROUTE_WIRES["config"],
+    # The trusted request identity fault: the existing
+    # request-identity row.
+    "request-id": _ROUTE_WIRES["request-id"],
+    # The inconsistent phase ownership faults, including the
+    # mismatched trusted body-handoff result: the bounded
+    # generic server-side result.
+    "result": _ROUTE_WIRES["route"],
+    "identity-mismatch": _ROUTE_WIRES["route"],
+    "end-mismatch": _ROUTE_WIRES["route"],
+    "route-mismatch": _ROUTE_WIRES["route"],
+}
+
+
 @dataclass(frozen=True, slots=True)
 class RouteRefusalWire:
     """The finite content-free wire refusal value: one finite HTTP
@@ -262,6 +379,45 @@ class RefusalToProject:
 
     kind: str
     reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class RefusalDocument:
+    """The exact complete bounded JSON document bytes with the
+    existing projected HTTP status.  The complete ordered document
+    carries code, message and request_id, with the established field
+    only when the exact finite row defines it; the HTTP status stays
+    the projected status and has no separate body field.  No raw
+    exception text, private source identity, caller field name or
+    backend detail enters the bytes."""
+
+    status: int
+    body: bytes
+
+
+# The exact complete document row per finite wire value: the
+# (status, code, message) triple to its established field
+# association, built once from the current projection tables and the
+# special exact rows.  The projection's complete finite status, code,
+# message and field associations are the sole admission source for
+# the document step: the 422 shape rows keep the exact allowlisted
+# field their cause establishes (the closed body-shape row keeps
+# none), and every other row carries no field.
+_DOCUMENT_ROWS = {}
+
+for _reason, _entry in _ROUTE_WIRES.items():
+    _DOCUMENT_ROWS[_entry] = _SHAPE_FIELDS.get(_reason)
+for _table in (_ENVELOPE_WIRES, _SLOT_WIRES, _BODY_READ_WIRES,
+               _INPUT_WIRES):
+    for _entry in _table.values():
+        _DOCUMENT_ROWS[_entry] = None
+# The special exact rows: the one private-resource unavailable 404
+# (the envelope unknown-route value) and the established typed
+# provider failure 502, both field-free.
+_DOCUMENT_ROWS[(404, "source-unavailable", "resource unavailable")] = (
+    None)
+_DOCUMENT_ROWS[(502, "provider-failure",
+                "downstream service unavailable")] = None
 
 
 def _admit_request_id(request_id):
@@ -351,6 +507,22 @@ def _project_body_read(outcome, request_id):
     return RouteRefusalWire(status, code, message, request_id, None)
 
 
+def _project_serving_input(outcome, request_id):
+    """One fixed content-free wire value per reviewed serving
+    input refusal cause.  The nominal outcome's bounded cause is
+    checked for presence, then re-admitted by exact type and
+    owner-vocabulary membership before any comparison or lookup,
+    so an incomplete, changed, inconsistent or malformed typed
+    value releases no private value and no ordinary exception; no
+    serving input wire value carries a field."""
+    reason = getattr(outcome, "reason", _MISSING_FIELD)
+    if (reason is _MISSING_FIELD or type(reason) is not str
+            or reason not in psin.SERVING_INPUT_REASONS):
+        return RefusalToProject(KIND_REFUSED, REASON_UNKNOWN)
+    status, code, message = _INPUT_WIRES[reason]
+    return RouteRefusalWire(status, code, message, request_id, None)
+
+
 def project_route_refusal(outcome, request_id):
     """Project one owned typed failure outcome into the private
     content-free route refusal wire value for the exact trusted
@@ -362,10 +534,10 @@ def project_route_refusal(outcome, request_id):
     projected as a failure, the route success envelope releases no
     wire value, and a foreign, ambiguous or unbounded value
     releases nothing.  The reviewed envelope refusal,
-    serving slot outcome and fixed body read refusal owners are
-    re-admitted field for field before any comparison or lookup,
-    exactly as the existing route, source span and provider
-    outcomes are.
+    serving slot outcome, fixed body read refusal and serving
+    input owners are re-admitted field for field before any
+    comparison or lookup, exactly as the existing route, source
+    span and provider outcomes are.
     """
     if not _admit_request_id(request_id):
         return RefusalToProject(KIND_REFUSED, REASON_REQUEST_ID)
@@ -419,4 +591,89 @@ def project_route_refusal(outcome, request_id):
         # nominal cause re-admitted before any comparison or
         # lookup.
         return _project_body_read(outcome, request_id)
+    if type(outcome) is psin.ServingInputRefused:
+        # The reviewed serving input refusal: one fixed
+        # content-free wire value per established cause, the
+        # nominal cause re-admitted before any comparison or
+        # lookup.
+        return _project_serving_input(outcome, request_id)
     return RefusalToProject(KIND_REFUSED, REASON_UNKNOWN)
+
+
+def render_refusal_document(value, request_id, body_cap_bytes):
+    """Render one projected refusal wire value into the exact
+    complete bounded JSON document bytes with the existing HTTP
+    status for the normal serving owner.
+
+    ``value`` is the exact projected refusal value or the existing
+    fixed inability-to-project result, ``request_id`` the matching
+    server request identity and ``body_cap_bytes`` the trusted byte
+    cap, all received explicitly.  Returns the bounded
+    :class:`RefusalDocument` - the exact complete UTF-8 JSON bytes
+    of the complete ordered document (code, message and
+    request_id, with the established field only when the exact
+    finite row defines it) and the projected HTTP status with no
+    separate body field - or the fixed content-free refusal.  The
+    projection's complete finite status, code, message and field
+    associations are the sole admission source; the nominal value's
+    observable primitive fields and the matching bounded server
+    identity are bound before serialization; and the exact encoded
+    byte count, including multibyte request identifiers, is checked
+    against the trusted cap before the bytes release.  A foreign,
+    incomplete, changed or inconsistent value, a mismatched row or
+    field association, a mismatched or unbounded request identity,
+    an unbounded cap or an over-cap document releases no bytes and
+    no ordinary exception; the normal serving owner stages the
+    released bytes under the existing original cutoff.
+    """
+    if type(body_cap_bytes) is not int or body_cap_bytes < 1:
+        return RefusalToProject(KIND_REFUSED, REASON_UNKNOWN)
+    if not _admit_request_id(request_id):
+        return RefusalToProject(KIND_REFUSED, REASON_REQUEST_ID)
+    if type(value) is RefusalToProject:
+        # The existing fixed inability-to-project result: a
+        # synthetic projection failure carries no usable bytes.
+        return RefusalToProject(KIND_REFUSED, REASON_UNKNOWN)
+    if type(value) is not RouteRefusalWire:
+        return RefusalToProject(KIND_REFUSED, REASON_UNKNOWN)
+    status = getattr(value, "status", _MISSING_FIELD)
+    code = getattr(value, "code", _MISSING_FIELD)
+    message = getattr(value, "message", _MISSING_FIELD)
+    bound_id = getattr(value, "request_id", _MISSING_FIELD)
+    field = getattr(value, "field", _MISSING_FIELD)
+    if (status is _MISSING_FIELD or code is _MISSING_FIELD
+            or message is _MISSING_FIELD or bound_id is _MISSING_FIELD
+            or field is _MISSING_FIELD):
+        # An incomplete nominal value: no slot is missing on the
+        # exact type, so any absence releases nothing.
+        return RefusalToProject(KIND_REFUSED, REASON_UNKNOWN)
+    if (type(status) is not int or type(code) is not str
+            or type(message) is not str or type(bound_id) is not str
+            or (field is not None and type(field) is not str)):
+        return RefusalToProject(KIND_REFUSED, REASON_UNKNOWN)
+    if (status, code, message) not in _DOCUMENT_ROWS:
+        # A mismatched row: no established finite wire value
+        # releases document bytes.
+        return RefusalToProject(KIND_REFUSED, REASON_UNKNOWN)
+    if field != _DOCUMENT_ROWS[(status, code, message)]:
+        # An inconsistent optional field: the row's established
+        # field association is the sole field source.
+        return RefusalToProject(KIND_REFUSED, REASON_UNKNOWN)
+    if not _admit_request_id(bound_id):
+        return RefusalToProject(KIND_REFUSED, REASON_REQUEST_ID)
+    if bound_id != request_id:
+        # A mismatched server request identity: the bound identity
+        # must match the wire value's exactly.
+        return RefusalToProject(KIND_REFUSED, REASON_REQUEST_ID)
+    document = {"code": code, "message": message, "request_id": bound_id}
+    if field is not None:
+        document["field"] = field
+    body = json.dumps(
+        document, ensure_ascii=False, separators=(",", ":")).encode(
+            "utf-8", errors="strict")
+    if len(body) > body_cap_bytes:
+        # The over-cap document: the exact encoded byte count,
+        # including multibyte request identifiers, stays with the
+        # trusted cap.
+        return RefusalToProject(KIND_REFUSED, REASON_UNKNOWN)
+    return RefusalDocument(status, body)
