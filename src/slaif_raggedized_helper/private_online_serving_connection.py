@@ -582,8 +582,16 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
                 request_id,
                 prw.RouteRefusalWire(*_IMAGE_ROW, request_id, None),
                 end=end, body_ceiling_bytes=body_cap_bytes)
-        # The two owned status routes: the existing status stage
-        # is the output of the status owner, delivered without
+        # The two owned status routes: the direct status entry
+        # keeps the health route and every readiness request with
+        # the supplied startup pair, and the exact readiness
+        # request with the exactly absent startup pair - the
+        # trusted startup selection and the snapshot both absent,
+        # as forwarded by the configured entry after a crossed or
+        # spent startup end - takes the distinct private connected
+        # status entry over the same admitted status and
+        # policy-observation body.  In both the existing status
+        # stage is the output of the status owner, delivered without
         # another stage call.  The readiness policy input is this
         # entry's own trusted reader slot, handed off for every
         # admitted status request: the exact trusted policy capture
@@ -591,8 +599,16 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
         # reviewed current policy observation owner under the same
         # admitted original end, and an absent or invalid reader
         # keeping the route's fixed unavailable handling with the
-        # policy input absent.
-        return psst.serve_status_route(
+        # policy input absent.  The exactly absent readiness pair
+        # keeps the route's existing plain status 503 over the
+        # existing unavailable status body after that one
+        # observation, with zero readiness projection.
+        if (route is hpe.HTTPRouteKind.READINESS
+                and selection is None and snapshot is None):
+            status_entry = psst.serve_connected_status_route
+        else:
+            status_entry = psst.serve_status_route
+        return status_entry(
             handoff, end=end, body_cap_bytes=body_cap_bytes,
             selection=selection, snapshot=snapshot,
             policy=(reader if type(reader) is ppc.PolicyCaptureReader

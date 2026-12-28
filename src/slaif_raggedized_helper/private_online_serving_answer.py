@@ -92,16 +92,20 @@ limits.  Baseline NOT_RUN.  DHA NONE.
 
 from __future__ import annotations
 
+import time
+
 from . import private_online_answer_route as par
 from . import private_online_http_body_read as hbr
 from . import private_online_http_envelope as hpe
 from . import private_online_operation_admission as pooa
+from . import private_online_refusal_wire as prw
 from . import private_online_request as por
 from . import private_online_request_body as rob
 from . import private_online_route_admission as pra
 from . import private_online_serving_input as sio
 from . import private_online_serving_slots as sots
 from . import private_policy_request as ppr
+from . import raw_snapshot_query as query
 
 __all__ = [
     "execute_online_serving_answer",
@@ -234,7 +238,8 @@ def execute_online_serving_answer(
     ready serving resources the already-admitted answer entry
     requires: the approved loaded original and derived stores and
     root, the expected selected pointer identity and generation, the
-    exact opened resident encoder, the prepared bound composition,
+    exact opened resident encoder, the prepared rerank runtime or
+    borrowed request composition,
     the evidence budgets, the verified gateway consumer with its
     bounded deadline and output reserve, the reviewed contextual
     builder's exact checked support references and the trusted
@@ -243,9 +248,11 @@ def execute_online_serving_answer(
     admitted envelope, the handoff's server request identity and the
     same original end feed the already-admitted entry, the existing
     slot owner observes the same bindings and owns the capacity
-    decision, and the deliverable is the complete existing answered
-    or insufficient result, the entry's existing fixed content-free
-    wire row, or the existing finite refusal of the owning phase.
+    decision. The prepared runtime is bound to the request inside
+    that slot, under the same end. The deliverable is the complete
+    existing answered or insufficient result, the entry's existing
+    fixed content-free wire row, or the existing finite refusal
+    of the owning phase.
     """
     admission = None
     route = request = operation = record = None
@@ -288,29 +295,44 @@ def execute_online_serving_answer(
             # cut's slot released below and no answer work.
             raise sio.ServingInputRefused(sio._REFUSED)
         else:
-            # The already-admitted guarded answer entry over the
-            # exact admitted envelope, the handoff's server request
-            # identity and the same original end: the complete
-            # existing answered or insufficient result, or the
-            # entry's existing fixed content-free wire row.
-            result = par._execute_admitted_online_answer_route_admitted(
-                admission, request_id, end=bound_end,
-                originals=originals, derived=derived,
-                store_root=store_root,
-                encoder=encoder, composition=composition,
-                expected_snapshot_id=expected_snapshot_id,
-                expected_generation=expected_generation,
-                owners=owners,
-                grants=grants, restrictions=restrictions,
-                template_id=template_id, policy=policy,
-                policy_observation=policy_observation, count=count,
-                budget=budget, count_sequence=count_sequence,
-                generator=generator, output_reserve=output_reserve,
-                deadline_seconds=deadline_seconds,
-                support_plan=support_plan,
-                annotation_owner=annotation_owner,
-                address_owner=address_owner,
-                byte_ceiling=byte_ceiling)
+            if type(composition) is query.RetainedRerankRuntime:
+                if not time.monotonic() < bound_end:
+                    raise pra.OnlineRouteRefused(pooa._DEADLINE_EXPIRED)
+                try:
+                    composition = query._bind_retained_rerank_composition(
+                        composition, request_id, bound_end)
+                except query.PinnedQueryError:
+                    composition = None
+                if not time.monotonic() < bound_end:
+                    raise pra.OnlineRouteRefused(pooa._DEADLINE_EXPIRED)
+                if type(composition) is not query.RetainedRerankComposition:
+                    result = prw.project_route_refusal(
+                        pra.OnlineRouteRefused(par._GENERIC_ROUTE), request_id)
+                elif not sots._live_binding_held(
+                        admission, route, request, operation, record,
+                        request_id, bound_end):
+                    raise sio.ServingInputRefused(sio._REFUSED)
+            if result is None:
+                # The guarded answer entry uses the admitted envelope,
+                # server request identity and original end.
+                result = par._execute_admitted_online_answer_route_admitted(
+                    admission, request_id, end=bound_end,
+                    originals=originals, derived=derived,
+                    store_root=store_root,
+                    encoder=encoder, composition=composition,
+                    expected_snapshot_id=expected_snapshot_id,
+                    expected_generation=expected_generation,
+                    owners=owners,
+                    grants=grants, restrictions=restrictions,
+                    template_id=template_id, policy=policy,
+                    policy_observation=policy_observation, count=count,
+                    budget=budget, count_sequence=count_sequence,
+                    generator=generator, output_reserve=output_reserve,
+                    deadline_seconds=deadline_seconds,
+                    support_plan=support_plan,
+                    annotation_owner=annotation_owner,
+                    address_owner=address_owner,
+                    byte_ceiling=byte_ceiling)
     except BaseException as exc:
         # The operation's primary, recorded within its own
         # exception boundary: an exception already in flight on

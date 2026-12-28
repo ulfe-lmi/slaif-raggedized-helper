@@ -586,6 +586,40 @@
       ],
       "title": "ServingProcessConfig",
       "type": "object"
+    },
+    "ServingStoreRootsConfig": {
+      "additionalProperties": false,
+      "description": "Operator-declared roots for original, derived and snapshot data.\n\nEach role holds an absolute POSIX path below the filesystem root.\nPaths use at most 4096 UTF-8 bytes and 64 components, with at most\n255 UTF-8 bytes per component. Empty or dot components and control\ncharacters are refused. Admission checks spelling only. Namespace\nand mount approval belong to the owning runtime.",
+      "properties": {
+        "derived": {
+          "maxLength": 4096,
+          "minLength": 2,
+          "pattern": "^/",
+          "title": "Derived",
+          "type": "string"
+        },
+        "originals": {
+          "maxLength": 4096,
+          "minLength": 2,
+          "pattern": "^/",
+          "title": "Originals",
+          "type": "string"
+        },
+        "snapshots": {
+          "maxLength": 4096,
+          "minLength": 2,
+          "pattern": "^/",
+          "title": "Snapshots",
+          "type": "string"
+        }
+      },
+      "required": [
+        "originals",
+        "derived",
+        "snapshots"
+      ],
+      "title": "ServingStoreRootsConfig",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -642,6 +676,17 @@
       "anyOf": [
         {
           "$ref": "#/$defs/ServingProcessConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "serving_store_roots": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ServingStoreRootsConfig"
         },
         {
           "type": "null"

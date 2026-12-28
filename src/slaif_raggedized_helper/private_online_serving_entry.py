@@ -120,9 +120,19 @@ import time
 from dataclasses import dataclass
 
 from . import config as cfg
+from . import native_tokenizers as native
+from . import private_online_serving_encoder as pse
+from . import private_online_serving_gateway as psg
 from . import private_online_serving_policy_observation as psop
 from . import private_online_serving_process as proc
+from . import private_online_serving_startup_store_lease as startup_lease
 from . import private_online_serving_status as pss
+from . import private_online_serving_stores as stores
+from . import raw_snapshot_query as rsq
+from . import rerank_local_transport as rlt
+from . import rerank_profile_readiness as rpr
+from .private_policy_capture import _root_path_ok
+from .schema import ModelManifest, QualificationRecord
 
 __all__ = (
     "ENTRY_OUTCOME_KINDS",
@@ -131,6 +141,9 @@ __all__ = (
     "REASON_CONFIG",
     "PrivateServingEntryOutcome",
     "PrivateServingStartupSelection",
+    "PrivateServingStartupGateway",
+    "PrivateServingStartupRerank",
+    "PrivateServingStartupResources",
     "serve_private_serving_entry",
 )
 
@@ -196,6 +209,46 @@ class PrivateServingStartupSelection:
         return "PrivateServingStartupSelection(<redacted>)"
 
 
+@dataclass(frozen=True, slots=True, repr=False)
+class PrivateServingStartupGateway:
+    """Trusted Gateway owner inputs for the selected startup route."""
+
+    current: psg.ServingGatewayEvidence | None = None
+    budget: psg.ServingGatewayBudget | None = None
+    api_key: str | None = None
+
+    def __repr__(self) -> str:
+        return "PrivateServingStartupGateway(<redacted>)"
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class PrivateServingStartupRerank:
+    """Trusted inputs for the once-only retained rerank preparation."""
+
+    client: rlt.RerankLocalClient
+    manifest: ModelManifest
+    worker: rpr.WorkerObservation | None
+    gate_evidence: dict[str, QualificationRecord]
+    serving_scope: rpr.TrustedServingScope | None
+    definition: native.Definition
+    runtime: native.Runtime
+    limit: int
+
+    def __repr__(self) -> str:
+        return "PrivateServingStartupRerank(<redacted>)"
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class PrivateServingStartupResources:
+    """Caller-held owners for configured startup and resident serving."""
+
+    resident: pse.ServingResidentEncoder
+    pair: stores.ExistingStorePair
+
+    def __repr__(self) -> str:
+        return "PrivateServingStartupResources(<redacted>)"
+
+
 # The nominal input field bounds: the configured profile
 # name bound and the existing canonical scope bounds of the
 # status admission.
@@ -237,6 +290,69 @@ def _admit_startup_selection(startup):
     return True
 
 
+def _admit_startup_gateway(startup):
+    try:
+        return (
+            type(startup) is PrivateServingStartupGateway
+            and type(getattr(startup, "current", _MISSING))
+            in (type(None), psg.ServingGatewayEvidence)
+            and type(getattr(startup, "budget", _MISSING))
+            in (type(None), psg.ServingGatewayBudget)
+            and type(getattr(startup, "api_key", _MISSING)) in (type(None), str)
+        )
+    finally:
+        startup = None
+
+
+def _admit_startup_rerank(startup):
+    try:
+        return (
+            type(startup) is PrivateServingStartupRerank
+            and type(getattr(startup, "client", _MISSING)) is rlt.RerankLocalClient
+            and type(getattr(startup, "manifest", _MISSING)) is ModelManifest
+            and type(getattr(startup, "worker", _MISSING)) in (type(None), rpr.WorkerObservation)
+            and type(getattr(startup, "gate_evidence", _MISSING)) is dict
+            and type(getattr(startup, "serving_scope", _MISSING))
+            in (type(None), rpr.TrustedServingScope)
+            and type(getattr(startup, "definition", _MISSING)) is native.Definition
+            and type(getattr(startup, "runtime", _MISSING)) is native.Runtime
+            and type(getattr(startup, "limit", _MISSING)) is int
+            and startup.limit > 0
+        )
+    finally:
+        startup = None
+
+
+def _admit_startup_resources(startup, roots, store_root, end):
+    try:
+        if type(startup) is not PrivateServingStartupResources:
+            return False
+        resident = getattr(startup, "resident", _MISSING)
+        pair = getattr(startup, "pair", _MISSING)
+        if (
+            type(resident) is not pse.ServingResidentEncoder
+            or type(pair) is not stores.ExistingStorePair
+            or getattr(resident, "end", _MISSING) is not end
+            or getattr(pair, "end", _MISSING) is not end
+            or getattr(resident, "_claimed", _MISSING) is not False
+            or getattr(pair, "_claimed", _MISSING) is not False
+            or getattr(resident, "encoder", _MISSING) is not None
+            or getattr(pair, "original", _MISSING) is not None
+            or getattr(pair, "derived", _MISSING) is not None
+            or not _root_path_ok(getattr(resident, "encoder_declaration", _MISSING))
+            or type(roots) is not cfg.ServingStoreRootsConfig
+            or type(store_root) is not str
+        ):
+            return False
+        for role in ("originals", "derived", "snapshots"):
+            cfg.ServingStoreRootsConfig._check_path(getattr(roots, role, _MISSING))
+        return roots.snapshots == store_root
+    except ValueError:
+        return False
+    finally:
+        startup = resident = pair = roots = None
+
+
 def serve_private_serving_entry(
     config_path, *, stop_requested,
     head_bound_bytes, read_bound_bytes, body_ceiling_bytes,
@@ -251,7 +367,7 @@ def serve_private_serving_entry(
     revision_bindings, reader,
     runtime=None, selection=None, snapshot=None, status_policy=None,
     gateway=None, profile=None, fallback=None,
-    startup_selection=None,
+    startup_selection=None, startup_gateway=None, startup_rerank=None, startup_resources=None,
 ) -> proc.PrivateServingProcessOutcome | PrivateServingEntryOutcome:
     """Load the approved configuration and serve through the process.
 
@@ -292,136 +408,266 @@ def serve_private_serving_entry(
     independently supplied actual gateway and worker
     profile observations and the existing per-request
     policy reader reach the process unchanged, and the
-    borrowed stores and encoder stay caller-owned.
+    borrowed stores and encoder stay caller-owned. The optional
+    startup Gateway form requires a startup selection and empty
+    generator and Gateway inputs. The reviewed owner prepares
+    both from the declared configured route under the original
+    startup end. A late preparation withholds both values and the
+    startup selection and snapshot. An in-time preparation
+    refusal keeps the fixed configuration result before bind.
+    The optional startup rerank form requires a startup selection
+    and empty composition and profile inputs. The retained runtime
+    owner prepares the request-neutral composition under the same
+    startup end. An in-time refusal leaves this pair absent. A late
+    rerank preparation withholds the startup selection and snapshot
+    and both opted-in pairs.
+    The optional startup resource form requires an empty borrowed
+    encoder slot. Its caller-held owners share the original startup
+    end and use the exact configured roots. The temporary store
+    lease releases before selection. The acquired encoder stays
+    open through the process and is released after shutdown. The
+    caller retains the owners for any supported pending close.
     """
+    acquired_resident = startup_encoder = startup_roots = None
+    outcome = None
     try:
-        config = cfg.load_config(config_path)
-    except (cfg.ConfigLoadError, UnicodeDecodeError):
-        # The normal loader's fixed typed load error and the
-        # malformed byte decoding fault, both admitted at the
-        # entry boundary only: the missing or unreadable file,
-        # the malformed JSON, the failed strict validation or
-        # the malformed file bytes keeps the one fixed
-        # content-free configuration refusal with no raw file
-        # byte, path or load error text retained.
-        return PrivateServingEntryOutcome(KIND_REFUSED, REASON_CONFIG)
-    if type(config) is not cfg.RaggedizedConfig:
-        # The exact top-level model is re-admitted before any
-        # value is read: a foreign top-level configuration
-        # object keeps the one fixed content-free configuration
-        # refusal before process bootstrap.
-        return PrivateServingEntryOutcome(KIND_REFUSED, REASON_CONFIG)
-    listener = config.serving_listener
-    process = config.serving_process
-    if (listener is None
-            or type(listener) is not cfg.PrivateListenerConfig
-            or process is None
-            or type(process) is not cfg.ServingProcessConfig):
-        # Both nominal private serving blocks are required where
-        # present and re-admitted as the exact typed models
-        # before any value is read: the absent or foreign
-        # private listener block or the absent or foreign
-        # serving process block keeps the one fixed content-free
-        # configuration refusal before process bootstrap.
-        return PrivateServingEntryOutcome(KIND_REFUSED, REASON_CONFIG)
-    # The exact typed configuration values, the trusted stop
-    # state and the already acquired route resources reach the
-    # reviewed process unchanged: the process re-admits every
-    # field before any socket work and keeps its own bounded
-    # account.
-    derived_selection = selection
-    derived_snapshot = snapshot
-    if startup_selection is not None:
-        # The optional trusted startup selection input: the
-        # exact immutable nominal form is re-admitted before
-        # any value is read, so a malformed or partial
-        # nominal input and a foreign input keep the one
-        # fixed content-free configuration refusal before
-        # startup observation and process bootstrap.
-        if not _admit_startup_selection(startup_selection):
-            return PrivateServingEntryOutcome(
-                KIND_REFUSED, REASON_CONFIG)
-        # The startup input derives the selection and
-        # snapshot pair itself: a separately supplied
-        # selection, snapshot or fallback observation
-        # conflicts with the derived pair and keeps the same
-        # fixed refusal before any startup observation or
-        # process bootstrap.
-        if (selection is not None or snapshot is not None
-                or fallback is not None):
-            return PrivateServingEntryOutcome(
-                KIND_REFUSED, REASON_CONFIG)
-        # The reviewed startup observation under the exact
-        # startup end, over the already present trusted
-        # policy reader, the borrowed selected snapshot, the
-        # source stores and the opened CPU encoder.
-        snapshot_observation = psop.observe_startup_snapshot_policy(
-            reader, expected_snapshot_id, expected_generation,
-            originals, derived, store_root, encoder,
-            owners=owners, grants=grants,
-            restrictions=restrictions,
-            template_id=template_id, policy=policy,
-            runtime=runtime,
-            policy_observation=policy_observation,
-            end=startup_selection.startup_end)
-        derived_selection = None
-        derived_snapshot = None
-        if type(snapshot_observation) is pss.SnapshotObservation:
-            # The reviewed configured selection over the same
-            # already loaded configuration and the exact
-            # observation; its fixed refusal keeps the
-            # derived pair absent.
+        try:
+            config = cfg.load_config(config_path)
+        except (cfg.ConfigLoadError, UnicodeDecodeError):
+            # The normal loader's fixed typed load error and the
+            # malformed byte decoding fault, both admitted at the
+            # entry boundary only: the missing or unreadable file,
+            # the malformed JSON, the failed strict validation or
+            # the malformed file bytes keeps the one fixed
+            # content-free configuration refusal with no raw file
+            # byte, path or load error text retained.
+            return PrivateServingEntryOutcome(KIND_REFUSED, REASON_CONFIG)
+        if type(config) is not cfg.RaggedizedConfig:
+            # The exact top-level model is re-admitted before any
+            # value is read: a foreign top-level configuration
+            # object keeps the one fixed content-free configuration
+            # refusal before process bootstrap.
+            return PrivateServingEntryOutcome(KIND_REFUSED, REASON_CONFIG)
+        listener = config.serving_listener
+        process = config.serving_process
+        if (listener is None
+                or type(listener) is not cfg.PrivateListenerConfig
+                or process is None
+                or type(process) is not cfg.ServingProcessConfig):
+            # Both nominal private serving blocks are required where
+            # present and re-admitted as the exact typed models
+            # before any value is read: the absent or foreign
+            # private listener block or the absent or foreign
+            # serving process block keeps the one fixed content-free
+            # configuration refusal before process bootstrap.
+            return PrivateServingEntryOutcome(KIND_REFUSED, REASON_CONFIG)
+        # The exact typed configuration values, the trusted stop
+        # state and the already acquired route resources reach the
+        # reviewed process unchanged: the process re-admits every
+        # field before any socket work and keeps its own bounded
+        # account.
+        if startup_gateway is not None and (
+            startup_selection is None or generator is not None or gateway is not None
+            or not _admit_startup_gateway(startup_gateway)
+        ):
+            return PrivateServingEntryOutcome(KIND_REFUSED, REASON_CONFIG)
+        if startup_rerank is not None and (
+            startup_selection is None or composition is not None or profile is not None
+            or not _admit_startup_rerank(startup_rerank)
+        ):
+            return PrivateServingEntryOutcome(KIND_REFUSED, REASON_CONFIG)
+        if startup_resources is not None and (startup_selection is None or encoder is not None):
+            return PrivateServingEntryOutcome(KIND_REFUSED, REASON_CONFIG)
+        derived_selection = selection
+        derived_snapshot = snapshot
+        if startup_selection is not None:
+            # The optional trusted startup selection input: the
+            # exact immutable nominal form is re-admitted before
+            # any value is read, so a malformed or partial
+            # nominal input and a foreign input keep the one
+            # fixed content-free configuration refusal before
+            # startup observation and process bootstrap.
+            if not _admit_startup_selection(startup_selection):
+                return PrivateServingEntryOutcome(
+                    KIND_REFUSED, REASON_CONFIG)
+            # The startup input derives the selection and
+            # snapshot pair itself: a separately supplied
+            # selection, snapshot or fallback observation
+            # conflicts with the derived pair and keeps the same
+            # fixed refusal before any startup observation or
+            # process bootstrap.
+            if (selection is not None or snapshot is not None
+                    or fallback is not None):
+                return PrivateServingEntryOutcome(
+                    KIND_REFUSED, REASON_CONFIG)
+            if startup_resources is None:
+                # The existing borrowed startup observation.
+                snapshot_observation = psop.observe_startup_snapshot_policy(
+                    reader, expected_snapshot_id, expected_generation,
+                    originals, derived, store_root, encoder,
+                    owners=owners, grants=grants, restrictions=restrictions,
+                    template_id=template_id, policy=policy, runtime=runtime,
+                    policy_observation=policy_observation, end=startup_selection.startup_end)
+            else:
+                startup_roots = getattr(config, "serving_store_roots", None)
+                if not _admit_startup_resources(
+                    startup_resources, startup_roots, store_root, startup_selection.startup_end
+                ):
+                    return PrivateServingEntryOutcome(KIND_REFUSED, REASON_CONFIG)
+                snapshot_observation = None
+                if time.monotonic() < startup_selection.startup_end:
+                    try:
+                        acquired_resident = startup_resources.resident.acquire()
+                    except pse.ServingResidentEncoderError:
+                        # The lower owner owns acquisition rollback and any pending close.
+                        pass
+                if acquired_resident is not None:
+                    startup_encoder = acquired_resident.encoder
+                    if time.monotonic() < startup_selection.startup_end:
+                        try:
+                            snapshot_observation = startup_lease.lease_startup_observation(
+                                startup_resources.pair,
+                                startup_roots.originals, startup_roots.derived,
+                                reader, expected_snapshot_id, expected_generation,
+                                startup_roots.snapshots, startup_encoder,
+                                owners=owners, grants=grants, restrictions=restrictions,
+                                template_id=template_id, policy=policy, runtime=runtime,
+                                policy_observation=policy_observation)
+                        except stores.StorePairError:
+                            # The temporary owner retains any pending close for its caller.
+                            pass
+            derived_selection = None
+            derived_snapshot = None
+            if type(snapshot_observation) is pss.SnapshotObservation:
+                # The reviewed configured selection over the same
+                # already loaded configuration and the exact
+                # observation; its fixed refusal keeps the
+                # derived pair absent.
+                try:
+                    derived_selection, declared_route = (
+                        pss.configured_online_selection(
+                            config, snapshot_observation,
+                            startup_selection.rerank_profile,
+                            startup_selection.query_profile,
+                            code_scope=startup_selection.code_scope,
+                            model_scope=startup_selection.model_scope,
+                            runtime_scope=startup_selection.runtime_scope))
+                except pss.ServingStatusError:
+                    snapshot_observation = None
+                # The original startup end crossed after the
+                # selection and before the derived pair is
+                # forwarded, so the deterministic crossing keeps
+                # the derived selection and snapshot observation
+                # absent.
+                if time.monotonic() >= startup_selection.startup_end:
+                    derived_selection = None
+                    snapshot_observation = None
+                if startup_gateway is not None and derived_selection is not None:
+                    try:
+                        prepared_gateway = psg.prepare_serving_gateway(
+                            config.generator, derived_selection, declared_route,
+                            end=startup_selection.startup_end,
+                            budget=startup_gateway.budget,
+                            current=startup_gateway.current,
+                            api_key=startup_gateway.api_key)
+                    except psg.ServingGatewayPreparationError:
+                        prepared_gateway = None
+                    if time.monotonic() >= startup_selection.startup_end:
+                        prepared_gateway = None
+                        derived_selection = None
+                        snapshot_observation = None
+                    elif type(prepared_gateway) is not psg.PreparedServingGateway:
+                        outcome = PrivateServingEntryOutcome(KIND_REFUSED, REASON_CONFIG)
+                        derived_selection = snapshot_observation = None
+                    else:
+                        generator = prepared_gateway.generator
+                        gateway = prepared_gateway.observation
+                if startup_rerank is not None and derived_selection is not None:
+                    try:
+                        prepared_rerank = rsq._prepare_retained_rerank_runtime(
+                            startup_rerank.client, config, startup_rerank.manifest,
+                            startup_rerank.worker, end=startup_selection.startup_end,
+                            expected_epoch=derived_selection.policy_epoch,
+                            gate_evidence=startup_rerank.gate_evidence,
+                            serving_scope=startup_rerank.serving_scope,
+                            definition=startup_rerank.definition, runtime=startup_rerank.runtime,
+                            limit=startup_rerank.limit,
+                            rerank_profile=derived_selection.rerank_profile.name,
+                            query_profile=derived_selection.query_profile.name)
+                    except rsq.PinnedQueryError:
+                        prepared_rerank = None
+                    if type(prepared_rerank) is rsq.RetainedRerankRuntime:
+                        composition = prepared_rerank
+                        profile = pss.ProfileObservation(
+                            prepared_rerank.profile, derived_selection.policy_epoch)
+                    if time.monotonic() >= startup_selection.startup_end:
+                        prepared_rerank = composition = profile = None
+                        derived_selection = snapshot_observation = None
+                        if startup_gateway is not None:
+                            prepared_gateway = generator = gateway = None
+                derived_snapshot = snapshot_observation
+        if outcome is None:
+            outcome = proc.serve_private_serving_process(
+                listener.host, listener.port, listener.backlog,
+                accept_wait_seconds=process.accept_wait_seconds,
+                operation_duration_seconds=process.operation_duration_seconds,
+                stop_requested=stop_requested,
+                head_bound_bytes=head_bound_bytes,
+                read_bound_bytes=read_bound_bytes,
+                body_ceiling_bytes=body_ceiling_bytes,
+                body_cap_bytes=body_cap_bytes,
+                send_chunk_bytes=send_chunk_bytes,
+                max_result_count=max_result_count,
+                supported_retrieval_modes=supported_retrieval_modes,
+                supported_response_languages=supported_response_languages,
+                slots=slots, originals=originals, derived=derived,
+                store_root=startup_roots.snapshots if startup_roots is not None else store_root,
+                encoder=encoder if startup_resources is None else startup_encoder,
+                composition=composition,
+                expected_snapshot_id=expected_snapshot_id,
+                expected_generation=expected_generation,
+                owners=owners, grants=grants, restrictions=restrictions,
+                template_id=template_id, policy=policy,
+                policy_observation=policy_observation,
+                default_result_count=default_result_count,
+                count=count, budget=budget,
+                count_sequence=count_sequence,
+                generator=generator, output_reserve=output_reserve,
+                deadline_seconds=deadline_seconds,
+                support_plan=support_plan,
+                annotation_owner=annotation_owner,
+                address_owner=address_owner, byte_ceiling=byte_ceiling,
+                revision_bindings=revision_bindings, reader=reader,
+                runtime=runtime, selection=derived_selection,
+                snapshot=derived_snapshot,
+                status_policy=status_policy,
+                gateway=gateway, profile=profile, fallback=fallback)
+    except BaseException as failure:
+        if acquired_resident is not None:
             try:
-                derived_selection, _ = (
-                    pss.configured_online_selection(
-                        config, snapshot_observation,
-                        startup_selection.rerank_profile,
-                        startup_selection.query_profile,
-                        code_scope=startup_selection.code_scope,
-                        model_scope=startup_selection.model_scope,
-                        runtime_scope=startup_selection.runtime_scope))
-            except pss.ServingStatusError:
-                snapshot_observation = None
-            # The original startup end crossed after the
-            # selection and before the derived pair is
-            # forwarded, so the deterministic crossing keeps
-            # the derived selection and snapshot observation
-            # absent.
-            if time.monotonic() >= startup_selection.startup_end:
-                derived_selection = None
-                snapshot_observation = None
-            derived_snapshot = snapshot_observation
-    return proc.serve_private_serving_process(
-        listener.host, listener.port, listener.backlog,
-        accept_wait_seconds=process.accept_wait_seconds,
-        operation_duration_seconds=process.operation_duration_seconds,
-        stop_requested=stop_requested,
-        head_bound_bytes=head_bound_bytes,
-        read_bound_bytes=read_bound_bytes,
-        body_ceiling_bytes=body_ceiling_bytes,
-        body_cap_bytes=body_cap_bytes,
-        send_chunk_bytes=send_chunk_bytes,
-        max_result_count=max_result_count,
-        supported_retrieval_modes=supported_retrieval_modes,
-        supported_response_languages=supported_response_languages,
-        slots=slots, originals=originals, derived=derived,
-        store_root=store_root, encoder=encoder,
-        composition=composition,
-        expected_snapshot_id=expected_snapshot_id,
-        expected_generation=expected_generation,
-        owners=owners, grants=grants, restrictions=restrictions,
-        template_id=template_id, policy=policy,
-        policy_observation=policy_observation,
-        default_result_count=default_result_count,
-        count=count, budget=budget,
-        count_sequence=count_sequence,
-        generator=generator, output_reserve=output_reserve,
-        deadline_seconds=deadline_seconds,
-        support_plan=support_plan,
-        annotation_owner=annotation_owner,
-        address_owner=address_owner, byte_ceiling=byte_ceiling,
-        revision_bindings=revision_bindings, reader=reader,
-        runtime=runtime, selection=derived_selection,
-        snapshot=derived_snapshot,
-        status_policy=status_policy,
-        gateway=gateway, profile=profile, fallback=fallback)
+                acquired_resident.release()
+            except BaseException as cleanup:
+                if isinstance(failure, Exception) and not isinstance(cleanup, Exception):
+                    raise
+        raise
+    else:
+        if acquired_resident is not None:
+            try:
+                acquired_resident.release()
+            except pse.ServingResidentEncoderError:
+                if (type(outcome) is proc.PrivateServingProcessOutcome
+                        and outcome.kind == proc.KIND_STOPPED):
+                    outcome = proc.PrivateServingProcessOutcome(
+                        proc.KIND_REFUSED, proc.REASON_RUNTIME)
+        return outcome
+    finally:
+        startup_resources = acquired_resident = startup_encoder = startup_roots = None
+        startup_gateway = None
+        startup_rerank = None
+        declared_route = None
+        prepared_gateway = None
+        prepared_rerank = None
+        generator = None
+        gateway = None
+        composition = None
+        profile = None

@@ -84,13 +84,20 @@ Safety structure:
    policy input of the projection, whose fixed observation refusal
    keeps the policy input absent, and whose missing or foreign
    observation result keeps the fixed combination refusal before any
-   projection - and only then projects the existing trusted
-   observations through the reviewed projection; each owned status
-   route requires its own exact projection outcome kind and its
-   observable bounded status field before staging, and every
-   malformed observation or outcome, and the liveness projector's
-   typed setup error, keep one fixed content-free setup refusal
-   before any stage work;
+   projection - on the distinct private connected entry of the
+   normal serving connection the exactly absent startup pair, the
+   trusted startup selection and the snapshot both absent as
+   forwarded by the configured entry after a crossed or spent
+   startup end, keeps the existing plain status 503 with the
+   existing unavailable status body after that observation step,
+   with zero readiness projection, while the direct status entry
+   keeps the direct setup fault for an absent selection - and only
+   then projects the existing trusted observations through the
+   reviewed projection; each owned status route requires its own
+   exact projection outcome kind and its observable bounded status
+   field before staging, and every malformed observation or outcome,
+   and the liveness projector's typed setup error, keep one fixed
+   content-free setup refusal before any stage work;
 6. the one nominal status-to-body pair (200 with the alive or ready
    token, 503 with the unavailable token) is handed to the existing
    exact stage, which owns the cap, the body admission, the head
@@ -243,26 +250,33 @@ def _admit_status_end(handoff, end):
 
 
 def _project(handoff, end, selection, snapshot, policy, gateway, profile,
-             fallback):
-    # The one bounded projection, only after every binding above: the
-    # health route takes the live-process observation with no
-    # serving input and zero readiness work, and the readiness route
-    # first resolves the trusted status-policy slot: the exact
-    # trusted policy observation passes through unchanged for the
-    # direct projection interface, and the serving owners' trusted
-    # policy capture reader is observed once by the reviewed current
-    # policy observation owner under the same admitted original end,
-    # whose exact observed policy is the sole policy input of the
-    # projection, whose fixed observation refusal keeps the policy
-    # input absent, and whose missing or foreign observation result
-    # keeps the fixed combination refusal before any projection.
-    # Only then the readiness route projects the existing trusted
-    # observations through the reviewed projection.  Each owned
-    # status route requires its own exact projection outcome kind and
-    # its observable bounded status field before staging, and every
-    # malformed observation or outcome, and the liveness projector's
-    # typed setup error, keep one fixed content-free setup refusal
-    # before any stage work.
+             fallback, *, connected):
+    # The one bounded projection shared by the direct status entry
+    # and the private connected status entry, only after every
+    # binding above: the health route takes the live-process
+    # observation with no serving input and zero readiness work, and
+    # the readiness route first resolves the trusted status-policy
+    # slot: the exact trusted policy observation passes through
+    # unchanged for the direct projection interface, and the serving
+    # owners' trusted policy capture reader is observed once by the
+    # reviewed current policy observation owner under the same
+    # admitted original end, whose exact observed policy is the sole
+    # policy input of the projection, whose fixed observation
+    # refusal keeps the policy input absent, and whose missing or
+    # foreign observation result keeps the fixed combination refusal
+    # before any projection.  On the connected entry the exactly
+    # absent startup pair - the trusted startup selection and the
+    # snapshot both absent - keeps the existing plain status 503
+    # with the existing unavailable status body after that
+    # observation step, with zero readiness projection, while the
+    # direct entry keeps the direct setup fault for an absent
+    # selection.  Only then the readiness route projects the
+    # existing trusted observations through the reviewed projection.
+    # Each owned status route requires its own exact projection
+    # outcome kind and its observable bounded status field before
+    # staging, and every malformed observation or outcome, and the
+    # liveness projector's typed setup error, keep one fixed
+    # content-free setup refusal before any stage work.
     if handoff.envelope.route is hpe.HTTPRouteKind.HEALTH:
         try:
             outcome = ss.project_liveness()
@@ -291,6 +305,13 @@ def _project(handoff, end, selection, snapshot, policy, gateway, profile,
             # A missing or foreign observation result: one fixed
             # content-free setup refusal before any projection.
             return _refused(hpr.REASON_COMBINATION)
+    if connected and selection is None and snapshot is None:
+        # The exactly absent startup pair forwarded by the
+        # configured entry after a crossed or spent startup end,
+        # after the observation step above: the existing plain
+        # status 503 with the existing unavailable status body,
+        # with zero readiness projection.
+        return _STATUS_SERVICE_UNAVAILABLE, ss.READINESS_UNAVAILABLE
     try:
         outcome = ss.project_readiness(selection, snapshot=snapshot,
                                        policy=policy, gateway=gateway,
@@ -337,6 +358,20 @@ def serve_status_route(handoff, *, end, body_cap_bytes,
     status body within the cap - or the established fixed
     content-free staging refusal, with no partial staged result.
     """
+    return _serve_status(handoff, end=end, body_cap_bytes=body_cap_bytes,
+                         selection=selection, snapshot=snapshot,
+                         policy=policy, gateway=gateway,
+                         profile=profile, fallback=fallback,
+                         connected=False)
+
+
+def _serve_status(handoff, *, end, body_cap_bytes, selection, snapshot,
+                  policy, gateway, profile, fallback, connected):
+    # The one admitted status body shared by the two entries: the
+    # handoff and the matching original end are bound before any
+    # projection, the shared projection runs, and the complete
+    # nominal staged response or the fixed content-free staging
+    # refusal is returned unchanged.
     refused = _admit_status_handoff(handoff)
     if refused is not None:
         return refused
@@ -344,9 +379,37 @@ def serve_status_route(handoff, *, end, body_cap_bytes,
     if refused is not None:
         return refused
     projected = _project(handoff, end, selection, snapshot, policy,
-                         gateway, profile, fallback)
+                         gateway, profile, fallback, connected=connected)
     if type(projected) is not tuple:
         return projected
     status, body = projected
     return hpr.stage_http_response(status, hpr.CONTENT_STATUS, body,
                                    end=end, body_cap_bytes=body_cap_bytes)
+
+
+def serve_connected_status_route(handoff, *, end, body_cap_bytes,
+                                 selection=None, snapshot=None,
+                                 policy=None, gateway=None,
+                                 profile=None, fallback=None):
+    """The distinct private connected entry of the normal serving
+    connection over the same admitted status body as the direct
+    status entry: the same handoff, end and body-cap admission, the
+    same health route and the same trusted status-policy
+    observation step under the admitted original end.  The normal
+    serving connection reserves this entry for the exact readiness
+    request with the exactly absent startup pair, while the health
+    route and every supplied readiness request keep the direct
+    status entry.  On the readiness route the exactly absent
+    startup pair - the trusted startup selection and the snapshot
+    both absent, as forwarded by the configured entry after a
+    crossed or spent startup end - stages the existing plain status
+    503 with the existing unavailable status body after that
+    observation step, with zero readiness projection.  Returns the
+    complete nominal staged response or the established fixed
+    content-free staging refusal, with no partial staged result.
+    """
+    return _serve_status(handoff, end=end, body_cap_bytes=body_cap_bytes,
+                         selection=selection, snapshot=snapshot,
+                         policy=policy, gateway=gateway,
+                         profile=profile, fallback=fallback,
+                         connected=True)

@@ -61,6 +61,9 @@ from slaif_raggedized_helper import private_online_operation_admission as pooa
 from slaif_raggedized_helper import private_online_route_admission as pra
 from slaif_raggedized_helper import private_online_serving_input as sio
 from slaif_raggedized_helper import private_online_serving_request_handoff as hsrf
+from slaif_raggedized_helper import (
+    private_online_serving_policy_observation as psop
+)
 from slaif_raggedized_helper import private_online_serving_status as pss
 from slaif_raggedized_helper import private_online_serving_status_route as ssr
 from slaif_raggedized_helper import rerank_profile_readiness as rpr
@@ -263,6 +266,18 @@ def _call(handoff, *, end=None, cap=CAP, **observations):
               if name in observations}
     return ssr.serve_status_route(handoff, end=end, body_cap_bytes=cap,
                                   **kwargs)
+
+
+def _call_connected(handoff, *, end=None, cap=CAP, **observations):
+    # The same call over the distinct private connected entry.
+    if end is None:
+        end = handoff.end
+    kwargs = {name: observations[name]
+              for name in ("selection", "snapshot", "policy", "gateway",
+                           "profile", "fallback")
+              if name in observations}
+    return ssr.serve_connected_status_route(
+        handoff, end=end, body_cap_bytes=cap, **kwargs)
 
 
 def _counts():
@@ -643,6 +658,204 @@ def test_readiness_stages_the_exact_unavailable_token_for_absent_controls(
     assert counts["liveness"] == 0
 
 
+def test_absent_startup_pair_stages_the_exact_unavailable_status(
+        monkeypatch):
+    # The exactly absent startup pair - the trusted startup
+    # selection and the snapshot both absent - stages the existing
+    # plain status 503 with the existing unavailable status body on
+    # the distinct private connected entry, with zero readiness
+    # projection and the one stage call carrying the same trusted
+    # end unchanged.
+    counts = _counts()
+    _install_spies(monkeypatch, counts)
+    handoff = _handoff(hpe.HTTPRouteKind.READINESS)
+    result = _call_connected(handoff)
+    assert type(result) is hpr.HTTPResponseStaged
+    assert result.kind == hpr.KIND_STAGED
+    assert result.status == 503
+    assert result.body == b"unavailable"
+    assert result.head == _head_bytes(503, "unavailable")
+    assert counts["readiness"] == 0
+    assert counts["liveness"] == 0
+    assert counts["stage"] == 1
+    args, kwargs = counts["stage_calls"][0]
+    assert args[0] == 503
+    assert args[1] == hpr.CONTENT_STATUS
+    assert args[2] == "unavailable"
+    assert kwargs["end"] is handoff.end
+    assert kwargs["body_cap_bytes"] == CAP
+    # The explicit absent selection keeps the same exact pair
+    # shape.
+    handoff_b = _handoff(hpe.HTTPRouteKind.READINESS)
+    result_b = _call_connected(handoff_b, selection=None)
+    assert result_b.status == 503
+    assert result_b.body == b"unavailable"
+    assert result_b.head == _head_bytes(503, "unavailable")
+    assert counts["readiness"] == 0
+    assert counts["stage"] == 2
+
+
+def test_absent_startup_pair_observes_the_reader_once_before_the_stage(
+        tmp_path, monkeypatch):
+    # The trusted reader on the status-policy slot is observed once
+    # under the admitted original end before the exactly absent
+    # startup pair stages the existing unavailable status on the
+    # distinct private connected entry: the exact observed policy
+    # never enters the fixed 503 body, and the readiness projection
+    # stays zero.
+    root = _make_root(tmp_path / "policy")
+    reader = _reader(root)
+    obs_calls = []
+    real = psop.observe_current_serving_policy
+
+    def observation_spy(*args, **kwargs):
+        result = real(*args, **kwargs)
+        obs_calls.append((args, kwargs, result))
+        return result
+
+    monkeypatch.setattr(psop, "observe_current_serving_policy",
+                        observation_spy)
+    counts = _counts()
+    _install_spies(monkeypatch, counts)
+    handoff = _handoff(hpe.HTTPRouteKind.READINESS)
+    result = _call_connected(handoff, policy=reader)
+    assert type(result) is hpr.HTTPResponseStaged
+    assert result.status == 503
+    assert result.body == b"unavailable"
+    assert result.head == _head_bytes(503, "unavailable")
+    assert len(obs_calls) == 1
+    oargs, okwargs, oresult = obs_calls[0]
+    assert oargs[0] is reader
+    assert okwargs["end"] is handoff.end
+    assert type(oresult) is pss.PolicyObservation
+    assert counts["readiness"] == 0
+    assert counts["liveness"] == 0
+    assert counts["stage"] == 1
+
+
+def _malformed_root(directory):
+    # The selection pointer names a wire file the trusted root does
+    # not carry: the in-time typed observation refusal.
+    root = _make_root(directory)
+    selection = root / _SELECTION
+    selection.unlink()
+    payload = _payload()
+    _write_private(selection,
+                   _render_selection(1, len(payload), "0" * 64))
+    return root
+
+
+def test_absent_startup_pair_after_the_typed_refusal_keeps_the_stage(
+        tmp_path, monkeypatch):
+    # The in-time typed observation refusal keeps the policy input
+    # absent, and the exactly absent startup pair still stages the
+    # existing unavailable status after that observation step, with
+    # zero readiness projection.
+    root = _malformed_root(tmp_path / "policy")
+    reader = _reader(root)
+    obs_calls = []
+    real = psop.observe_current_serving_policy
+
+    def observation_spy(*args, **kwargs):
+        result = real(*args, **kwargs)
+        obs_calls.append((args, kwargs, result))
+        return result
+
+    monkeypatch.setattr(psop, "observe_current_serving_policy",
+                        observation_spy)
+    counts = _counts()
+    _install_spies(monkeypatch, counts)
+    handoff = _handoff(hpe.HTTPRouteKind.READINESS)
+    result = _call_connected(handoff, policy=reader)
+    assert type(result) is hpr.HTTPResponseStaged
+    assert result.status == 503
+    assert result.body == b"unavailable"
+    assert result.head == _head_bytes(503, "unavailable")
+    assert len(obs_calls) == 1
+    oargs, okwargs, oresult = obs_calls[0]
+    assert oargs[0] is reader
+    assert okwargs["end"] is handoff.end
+    assert type(oresult) is psop.PrivatePolicyObservationRefusal
+    assert (oresult.kind, oresult.reason) == (
+        psop.KIND_REFUSED, psop.REASON_OBSERVATION)
+    assert counts["readiness"] == 0
+    assert counts["stage"] == 1
+
+
+def test_absent_startup_pair_with_a_foreign_observer_result_keeps_the_refusal(
+        tmp_path, monkeypatch):
+    # A missing or foreign observation result keeps the existing
+    # fixed combination setup refusal before any stage work, with
+    # the exactly absent startup pair reaching no projection.
+    root = _make_root(tmp_path / "policy")
+    reader = _reader(root)
+    obs_calls = []
+    monkeypatch.setattr(
+        psop, "observe_current_serving_policy",
+        lambda observed_reader, **kwargs:
+        obs_calls.append((observed_reader, kwargs))
+        or SimpleNamespace(policy_epoch=EPOCH, ready=True))
+    counts = _counts()
+    _install_spies(monkeypatch, counts)
+    handoff = _handoff(hpe.HTTPRouteKind.READINESS)
+    result = _call(handoff, policy=reader)
+    _assert_refused(result, hpr.REASON_COMBINATION)
+    assert len(obs_calls) == 1
+    assert obs_calls[0][0] is reader
+    assert obs_calls[0][1]["end"] is handoff.end
+    monkeypatch.setattr(
+        psop, "observe_current_serving_policy",
+        lambda observed_reader, **kwargs:
+        obs_calls.append((observed_reader, kwargs)) or None)
+    result_b = _call(handoff, policy=reader)
+    _assert_refused(result_b, hpr.REASON_COMBINATION)
+    assert len(obs_calls) == 2
+    assert counts["readiness"] == 0
+    assert counts["liveness"] == 0
+    assert counts["stage"] == 0
+
+
+def test_partial_startup_pairs_keep_the_established_paths(monkeypatch):
+    # A supplied selection with the absent snapshot keeps the
+    # existing projection over the observed facts, and an absent
+    # selection with a supplied snapshot keeps the fixed setup
+    # refusal of the reviewed projection on both entries.
+    counts = _counts()
+    _install_spies(monkeypatch, counts)
+    handoff = _handoff(hpe.HTTPRouteKind.READINESS)
+    result = _call(handoff, selection=_bare_selection())
+    assert type(result) is hpr.HTTPResponseStaged
+    assert result.status == 503
+    assert result.body == b"unavailable"
+    assert result.head == _head_bytes(503, "unavailable")
+    assert counts["readiness"] == 1
+    handoff_b = _handoff(hpe.HTTPRouteKind.READINESS)
+    result_b = _call(handoff_b, snapshot=_snapshot())
+    _assert_refused(result_b, hpr.REASON_COMBINATION)
+    assert counts["readiness"] == 2
+    assert counts["stage"] == 1
+
+
+def test_absent_startup_pair_body_keeps_the_stage_cap_bound(monkeypatch):
+    # The stage owns the cap over the exactly absent startup pair
+    # on the distinct private connected entry: a cap below the exact
+    # eleven-byte token length keeps the fixed cap refusal, and a
+    # cap at its length stages the complete nominal result.
+    counts = _counts()
+    _install_spies(monkeypatch, counts)
+    handoff = _handoff(hpe.HTTPRouteKind.READINESS)
+    result = _call_connected(handoff, cap=10)
+    _assert_refused(result, hpr.REASON_CAP)
+    assert counts["readiness"] == 0
+    assert counts["stage"] == 1
+    handoff_b = _handoff(hpe.HTTPRouteKind.READINESS)
+    result_b = _call_connected(handoff_b, cap=11)
+    assert type(result_b) is hpr.HTTPResponseStaged
+    assert result_b.status == 503
+    assert result_b.body == b"unavailable"
+    assert counts["stage"] == 2
+
+
 # ------------------------------------------------------------ setup faults
 
 
@@ -669,6 +882,28 @@ def test_setup_faults_keep_the_fixed_content_free_refusal(kwargs, monkeypatch):
         result = _call(handoff)
     else:
         result = _call(handoff, **kwargs)
+    _assert_refused(result, hpr.REASON_COMBINATION)
+    assert counts["readiness"] == 1
+    assert counts["liveness"] == 0
+    assert counts["stage"] == 0
+
+
+@pytest.mark.parametrize("handoff_factory", (_handoff, _input_handoff))
+@pytest.mark.parametrize("explicit_absence", (False, True))
+def test_direct_status_keeps_absent_selection_refusal(
+        handoff_factory, explicit_absence, monkeypatch):
+    # The direct status entry keeps the exact base behavior across
+    # both nominal handoff shapes: the omitted or explicitly absent
+    # startup pair is the direct setup fault with the fixed
+    # combination refusal, the readiness projection asked once and
+    # zero stage work - the exactly absent startup pair 503 belongs
+    # to the distinct private connected entry only.
+    counts = _counts()
+    _install_spies(monkeypatch, counts)
+    accepted = handoff_factory(hpe.HTTPRouteKind.READINESS)
+    observations = {"selection": None, "snapshot": None} if explicit_absence else {}
+    result = ssr.serve_status_route(accepted, end=accepted.end,
+                                    body_cap_bytes=CAP, **observations)
     _assert_refused(result, hpr.REASON_COMBINATION)
     assert counts["readiness"] == 1
     assert counts["liveness"] == 0

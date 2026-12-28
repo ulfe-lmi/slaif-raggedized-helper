@@ -127,7 +127,9 @@ from . import private_online_serving_input as psi
 from . import private_online_serving_request_handoff as hsrf
 from . import private_online_serving_slots as psl
 from . import private_online_serving_status as pss
+from . import private_online_serving_stores as stores
 from . import private_policy_request as ppr
+from . import raw_snapshot_publication as publication
 from . import raw_snapshot_query as query
 from .citation_registry import MAX_REQUEST_ID
 from .policy_selection import PolicySelection
@@ -373,6 +375,7 @@ def _execute_search_operation_body(
     policy_observation, default_result_count, max_result_count,
     byte_ceiling,
     readiness_gate=None,
+    store_pair=None, original_root=None, derived_root=None,
 ):
     """The shared private serving search operation body.
 
@@ -398,6 +401,10 @@ def _execute_search_operation_body(
     runtime under the owned slot and the same original end. The
     direct trusted caller and connected callers supplying an
     existing request composition pass it through unchanged.
+    A connected caller may supply an unused store pair under the
+    same original end and two approved roots. The search borrows
+    the opened handles through route cleanup and releases the
+    pair before releasing its slot.
     """
     result = None
     refusal = None
@@ -414,6 +421,11 @@ def _execute_search_operation_body(
     bound_operation = None
     bound_record = None
     gate_refusal = None
+    use_owned_stores = (
+        store_pair is not None or original_root is not None or derived_root is not None
+    )
+    pair_acquired = False
+    primary = pair_fault = slot_fault = None
     try:
         try:
             # The input boundary precedes the slot cut: the exact
@@ -610,6 +622,37 @@ def _execute_search_operation_body(
                                 bound_operation, bound_record,
                                 request_identity, bound_end):
                             raise pra.OnlineRouteRefused(pra._REFUSED)
+                    if use_owned_stores:
+                        if (originals is not None or derived is not None
+                                or type(store_pair) is not stores.ExistingStorePair
+                                or store_pair.end is not bound_end
+                                or store_pair._claimed is not False
+                                or store_pair.original is not None
+                                or store_pair.derived is not None):
+                            raise pra.OnlineRouteRefused("route")
+                        publication._path_check(original_root)
+                        publication._path_check(derived_root)
+                        if original_root.count("/") > 64 or derived_root.count("/") > 64:
+                            raise pra.OnlineRouteRefused("route")
+                        try:
+                            store_pair.acquire(original_root, derived_root)
+                        except stores.StorePairError:
+                            # The pair owns its partial-open rollback and
+                            # retains any known pending handle for its caller.
+                            pass
+                        else:
+                            pair_acquired = True
+                        if not time.monotonic() < bound_end:
+                            raise pra.OnlineRouteRefused(pooa._DEADLINE_EXPIRED)
+                        if not pair_acquired:
+                            raise pra.OnlineRouteRefused("route")
+                        if not psl._live_binding_held(
+                                admission, bound_route, bound_request,
+                                bound_operation, bound_record,
+                                request_identity, bound_end):
+                            raise pra.OnlineRouteRefused(pra._REFUSED)
+                        originals = store_pair.original
+                        derived = store_pair.derived
                     # The already admitted search entry with the very
                     # same nominal OnlineRouteAdmission and typed
                     # request: the normal owned search, the one
@@ -660,11 +703,14 @@ def _execute_search_operation_body(
             # retained.
             refusal = pra.OnlineRouteRefused("route")
         # Project the attributable refusal through the already
-        # established shared mapper; a non-Exception BaseException
-        # has already propagated by identity through the outer span.
+        # established shared mapper.
         if refusal is not None:
             result = prw.project_route_refusal(refusal, request_id)
             refusal = None
+    except BaseException as exc:
+        if not use_owned_stores:
+            raise
+        primary = exc
     finally:
         # The actual owned cleanup: the exact slot is released
         # exactly once after cleanup, including an exceptional exit,
@@ -675,40 +721,64 @@ def _execute_search_operation_body(
         # changing the fixed content-free wire values or the identity
         # propagation of a non-Exception BaseException, where this
         # frame can survive in the traceback.
-        if slot is not None:
-            slot.release()
-        handoff = None
-        envelope = None
-        admission = None
-        record = None
-        consumed = None
-        unconsumed = None
-        slot = None
-        request_identity = None
-        bound_end = None
-        bound_route = None
-        bound_request = None
-        bound_operation = None
-        bound_record = None
-        gate_refusal = None
-        readiness_gate = None
-        originals = None
-        derived = None
-        store_root = None
-        encoder = None
-        composition = None
-        expected_snapshot_id = None
-        expected_generation = None
-        owners = None
-        grants = None
-        restrictions = None
-        template_id = None
-        policy = None
-        policy_observation = None
-        default_result_count = None
-        max_result_count = None
-        byte_ceiling = None
-        slots = None
+        if pair_acquired:
+            try:
+                store_pair.release()
+            except BaseException as exc:
+                pair_fault = exc
+        try:
+            if slot is not None:
+                slot.release()
+        except BaseException as exc:
+            if not use_owned_stores:
+                raise
+            slot_fault = exc
+        finally:
+            handoff = None
+            envelope = None
+            admission = None
+            record = None
+            consumed = None
+            unconsumed = None
+            slot = None
+            token = None
+            request_identity = None
+            bound_end = None
+            bound_route = None
+            bound_request = None
+            bound_operation = None
+            bound_record = None
+            gate_refusal = None
+            readiness_gate = None
+            originals = None
+            derived = None
+            store_pair = None
+            original_root = None
+            derived_root = None
+            store_root = None
+            encoder = None
+            composition = None
+            expected_snapshot_id = None
+            expected_generation = None
+            owners = None
+            grants = None
+            restrictions = None
+            template_id = None
+            policy = None
+            policy_observation = None
+            default_result_count = None
+            max_result_count = None
+            byte_ceiling = None
+            slots = None
+    # The scoped pair's first interruption takes precedence over
+    # ordinary faults from the work and independent cleanup.
+    fault = stores._first_fault(primary, pair_fault, slot_fault) if use_owned_stores else None
+    if fault is not None:
+        result = None
+        if not isinstance(fault, Exception):
+            raise fault
+        cause = "route" if time.monotonic() < end else pooa._DEADLINE_EXPIRED
+        return prw.project_route_refusal(pra.OnlineRouteRefused(cause), request_id)
     # The final strict clock check after the actual owned cleanup:
     # a definite observed expiry during the cleanup withholds the
     # successful bytes and keeps the existing 504.
@@ -721,12 +791,12 @@ def _execute_search_operation_body(
 
 def _execute_connected_serving_search_operation(
     handoff, request_id, *, end, slots,
-    originals, derived, store_root, encoder,
+    originals=None, derived=None, store_root, encoder,
     composition, expected_snapshot_id, expected_generation,
     owners, grants, restrictions, template_id, policy,
     policy_observation, default_result_count, max_result_count,
     byte_ceiling, selection, snapshot, gateway, profile,
-    fallback,
+    fallback, store_pair=None, original_root=None, derived_root=None,
 ):
     """The private connected serving search operation entry.
 
@@ -745,7 +815,9 @@ def _execute_connected_serving_search_operation(
     clear from this entry's own frame and the bounded gate
     callback's own bound observation arguments clear from the
     callback's own frame on all exits, and a non-Exception
-    interruption propagates by identity.
+    interruption propagates by identity. The optional caller-held
+    store pair and its two approved roots supply the operation
+    handles. The publication root remains the trusted snapshot root.
     """
     result = None
     gate = None
@@ -784,7 +856,8 @@ def _execute_connected_serving_search_operation(
             default_result_count=default_result_count,
             max_result_count=max_result_count,
             byte_ceiling=byte_ceiling,
-            readiness_gate=gate)
+            readiness_gate=gate, store_pair=store_pair,
+            original_root=original_root, derived_root=derived_root)
     finally:
         gate = None
         handoff = None
@@ -797,6 +870,9 @@ def _execute_connected_serving_search_operation(
         expected_generation = None
         originals = None
         derived = None
+        store_pair = None
+        original_root = None
+        derived_root = None
         store_root = None
         encoder = None
         composition = None
