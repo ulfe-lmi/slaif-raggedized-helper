@@ -49,7 +49,7 @@ import json
 import os
 import sys
 import time
-from dataclasses import replace
+from dataclasses import FrozenInstanceError, fields, replace
 from pathlib import Path
 
 import pytest
@@ -103,11 +103,14 @@ from slaif_raggedized_helper import (  # noqa: E402
     query_embedding as q,
 )
 from slaif_raggedized_helper import (  # noqa: E402
+    raw_snapshot_membership as membership,
     raw_snapshot_selection as selection,
+    schema,
 )
 
 VALID_ID = "sha256:" + "e" * 64
 OTHER_ID = "sha256:" + "f" * 64
+SOURCE_VIEW = selection.observe_selected_enriched_startup_source_view
 
 
 def _observed(identity):
@@ -121,11 +124,14 @@ def _observed(identity):
     )
 
 
-def _observe(w, snapshot_id, generation, end=None, encoder=None):
+def _observe(
+    w, snapshot_id, generation, end=None, encoder=None,
+    *, observer=selection.observe_selected_enriched_startup,
+):
     if end is None:
         end = time.monotonic() + 30.0
     d = w["d"]
-    return selection.observe_selected_enriched_startup(
+    return observer(
         end,
         snapshot_id,
         generation,
@@ -199,10 +205,13 @@ def _light_world(tmp_path, monkeypatch):
     return dict(encoder=encoder, root=root, checked=checked, loads=loads)
 
 
-def _light_observe(w, snapshot_id, generation, end=None, encoder=None):
+def _light_observe(
+    w, snapshot_id, generation, end=None, encoder=None,
+    *, observer=selection.observe_selected_enriched_startup,
+):
     if end is None:
         end = time.monotonic() + 30.0
-    return selection.observe_selected_enriched_startup(
+    return observer(
         end,
         snapshot_id,
         generation,
@@ -416,8 +425,13 @@ def test_wrong_encoder_declaration_refused_and_owner_available(
         encoder2.close()
 
 
-def test_selection_change_at_final_observation_refused(
-        startup_selected_world, monkeypatch):
+def test_selection_change_at_final_observation_refused(startup_selected_world, monkeypatch):
+    _selection_change_at_final_observation_refused(startup_selected_world, monkeypatch)
+
+
+def _selection_change_at_final_observation_refused(
+    startup_selected_world, monkeypatch, observer=selection.observe_selected_enriched_startup,
+):
     # The actual selection that crosses the final observation after
     # the encoder confirmation is refused by the exact pointer
     # recheck, and the real selection is kept for the re-read.
@@ -436,7 +450,7 @@ def test_selection_change_at_final_observation_refused(
 
     monkeypatch.setattr(w["encoder"], "_check_startup_identity", check_then_change)
     with pytest.raises(selection.SelectionError):
-        _observe(w, w["final_id"], 1)
+        _observe(w, w["final_id"], 1, observer=observer)
     assert checked == [1]
     assert loads == [1]
     assert encoded == []
@@ -477,8 +491,13 @@ def test_ordinary_metadata_failure_refused_and_evidence_preserved(
     assert encoded == [1]
 
 
-def test_ownership_cleanup_refusal_kept_and_pending(
-        startup_selected_world, monkeypatch):
+def test_ownership_cleanup_refusal_kept_and_pending(startup_selected_world, monkeypatch):
+    _ownership_cleanup_refusal_kept_and_pending(startup_selected_world, monkeypatch)
+
+
+def _ownership_cleanup_refusal_kept_and_pending(
+    startup_selected_world, monkeypatch, observer=selection.observe_selected_enriched_startup,
+):
     # The ordinary close fault armed after the actual encoder check
     # keeps the truthfully unknown close: the observation refuses
     # with the fixed refusal, the operation stays pending for its
@@ -497,7 +516,8 @@ def test_ownership_cleanup_refusal_kept_and_pending(
         except OSError:
             target = None
         if target in targets:
-            self.fds.remove(fd)
+            # The fault reports an uncertain result after the actual test fd closes.
+            real_close(self, fd)
             self.unknown.add(fd)
             raise OSError("controlled close refusal")
         return real_close(self, fd)
@@ -511,7 +531,7 @@ def test_ownership_cleanup_refusal_kept_and_pending(
     monkeypatch.setattr(w["encoder"], "_check_startup_identity", check_then_arm)
     before = len(selection._pending)
     with pytest.raises(selection.SelectionError):
-        _observe(w, w["final_id"], 1)
+        _observe(w, w["final_id"], 1, observer=observer)
     assert checked == [1]
     assert loads == [1]
     assert encoded == []
@@ -529,6 +549,7 @@ def test_ownership_cleanup_refusal_kept_and_pending(
     # pointer residue.
     assert (w["root"] / "current.json").read_bytes() == w["pointer"]
     assert not list(w["root"].glob(".selection-*"))
+    assert w["encoder"]._state == "open"
 
 
 def test_final_clock_crossing_refuses_the_identity(
@@ -566,8 +587,13 @@ def test_final_clock_crossing_refuses_the_identity(
     assert type(confirmed) is q.QueryIdentityConfirmed
 
 
-def test_interrupt_identity_preserved_and_root_untouched(
-        startup_selected_world, monkeypatch):
+def test_interrupt_identity_preserved_and_root_untouched(startup_selected_world, monkeypatch):
+    _interrupt_identity_preserved_and_root_untouched(startup_selected_world, monkeypatch)
+
+
+def _interrupt_identity_preserved_and_root_untouched(
+    startup_selected_world, monkeypatch, observer=selection.observe_selected_enriched_startup,
+):
     # The original non-Exception interruption raised at the encoder
     # check passes through with its identity preserved, no pending
     # operation and the private root untouched.
@@ -588,7 +614,7 @@ def test_interrupt_identity_preserved_and_root_untouched(
     before = len(selection._pending)
     before_tree = tree(w["root"])
     with pytest.raises(type(interrupt)) as exc:
-        _observe(w, w["final_id"], 1)
+        _observe(w, w["final_id"], 1, observer=observer)
     assert exc.value is interrupt
     assert loads == [1]
     assert encoded == []
@@ -597,6 +623,7 @@ def test_interrupt_identity_preserved_and_root_untouched(
     assert len(selection._pending) == before
     assert (w["root"] / "current.json").read_bytes() == w["pointer"]
     assert tree(w["root"]) == before_tree
+    assert w["encoder"]._state == "open"
 
 
 def test_absent_pointer_refused_before_load(tmp_path, monkeypatch):
@@ -636,25 +663,37 @@ def test_raw_family_pointer_refused_before_load(tmp_path, monkeypatch):
 
 
 def test_changed_pointer_refused_before_load(tmp_path, monkeypatch):
+    _changed_pointer_refused_before_load(tmp_path, monkeypatch)
+
+
+def _changed_pointer_refused_before_load(
+    tmp_path, monkeypatch, observer=selection.observe_selected_enriched_startup,
+):
     # The current pointer of the exact family but a different
     # snapshot identity refuses the expectation comparison before
     # any load and any encoder check.
     w = _light_world(tmp_path, monkeypatch)
     _write_pointer(w["root"], selection._encode_enriched(1, OTHER_ID))
     with pytest.raises(selection.SelectionError):
-        _light_observe(w, VALID_ID, 1)
+        _light_observe(w, VALID_ID, 1, observer=observer)
     assert w["loads"] == []
     assert w["checked"] == []
 
 
 def test_wrong_generation_refused_before_load(tmp_path, monkeypatch):
+    _wrong_generation_refused_before_load(tmp_path, monkeypatch)
+
+
+def _wrong_generation_refused_before_load(
+    tmp_path, monkeypatch, observer=selection.observe_selected_enriched_startup,
+):
     # The current pointer of the exact family and identity at a
     # different generation refuses the expectation comparison before
     # any load and any encoder check.
     w = _light_world(tmp_path, monkeypatch)
     _write_pointer(w["root"], selection._encode_enriched(2, VALID_ID))
     with pytest.raises(selection.SelectionError):
-        _light_observe(w, VALID_ID, 1)
+        _light_observe(w, VALID_ID, 1, observer=observer)
     assert w["loads"] == []
     assert w["checked"] == []
 
@@ -716,3 +755,183 @@ def test_foreign_encoder_refused_before_work(tmp_path, monkeypatch):
         _light_observe(w, VALID_ID, 1, encoder="not-an-encoder")
     assert w["loads"] == []
     assert w["checked"] == []
+
+
+def test_source_view_projects_the_complete_actual_selected_membership(
+    startup_selected_world, monkeypatch,
+):
+    w = startup_selected_world
+    staged = w["staged"]
+    core = json.loads(staged.core_bytes)
+    entries = json.loads(dict(staged.files)[core["membership_path"]])["entries"]
+    expected = tuple(
+        (entry["revision_id"], schema.fingerprint({
+            "kind": "embedding-source-scope-v1", "scope": entry["scope"],
+        })[7:])
+        for entry in entries
+    )
+    assert len({revision_id for revision_id, _ in expected}) == 3
+    assert any(not entry["ordinals"] for entry in entries)
+    active = tuple(core["sources"]["active_revisions"])
+    assert tuple(revision_id for revision_id, _ in expected) == active
+    assert expected == tuple(sorted(expected))
+    before = tree(w["root"])
+    encoded = _count_encode(monkeypatch)
+    loads = []
+    checks = []
+    real_load = selection._Operation.load
+    real_check = w["encoder"]._check_startup_identity
+
+    def observe_load(op, originals, derived, pointer):
+        loads.append((op.end, originals, derived, pointer.pointer_bytes))
+        return real_load(op, originals, derived, pointer)
+
+    def observe_identity(end, observed):
+        checks.append((end, observed))
+        return real_check(end, observed)
+
+    monkeypatch.setattr(selection._Operation, "load", observe_load)
+    monkeypatch.setattr(w["encoder"], "_check_startup_identity", observe_identity)
+    end = time.monotonic() + 30.0
+    result = _observe(w, w["final_id"], 1, end=end,
+                      observer=SOURCE_VIEW)
+    assert type(result) is selection.StartupSelectionSourceView
+    result_fields = tuple(field.name for field in fields(result))
+    assert result_fields == ("snapshot_id", "generation", "revisions")
+    assert (result.snapshot_id, result.generation, result.revisions) == (w["final_id"], 1, expected)
+    assert type(result.revisions) is tuple
+    assert all(type(pair) is tuple and all(type(value) is str for value in pair)
+               for pair in result.revisions)
+    with pytest.raises(FrozenInstanceError):
+        result.generation = 2
+    (load_end, originals, derived, pointer_bytes), = loads
+    (identity_end, observed_identity), = checks
+    assert load_end is identity_end is end
+    assert originals is w["d"]["store"] and derived is w["d"]["derived"]
+    assert pointer_bytes == w["pointer"] and observed_identity == _observed(w["identity"])
+    assert encoded == []
+    assert tree(w["root"]) == before
+
+    # The caller still owns the same usable store handles and resident encoder.
+    revision, original_bytes = originals.read_verified(expected[0][0], max_bytes=2_000_000)
+    assert revision.revision_id == expected[0][0] and len(original_bytes) == revision.source.size
+    bundle_id = entries[0]["bundle_container_id"]
+    assert hashlib.sha256(derived.load(bundle_id).manifest).hexdigest() == bundle_id
+    query = w["encoder"].encode_query(TEXT)
+    assert type(query) is q.QueryEmbedding
+    assert query.payload_sha256 == w["identity"]["query"].payload_sha256
+    assert w["encoder"]._state == "open" and encoded == [1]
+
+
+def test_source_view_final_cutoff_after_cleanup_withholds_roster(
+    startup_selected_world, monkeypatch,
+):
+    w = startup_selected_world
+    before = tree(w["root"])
+    clock = FixedClock()
+    clock._now = FIXED_CLOCK_START
+    monkeypatch.setattr(time, "monotonic", clock)
+    end = FIXED_CLOCK_START + 20.0
+    cleanups = []
+    staged = []
+    loads = _count_loads(monkeypatch)
+    real_cleanup = selection._Operation.cleanup
+    real_view = selection.StartupSelectionSourceView
+
+    def observe_view(snapshot_id, generation, revisions):
+        result = real_view(snapshot_id, generation, revisions)
+        staged.append(result)
+        return result
+
+    def cleanup_then_cross(op):
+        outcome = real_cleanup(op)
+        held_fds = (tuple(op.owner.fds), tuple(op.owner.unknown))
+        cleanups.append((op.end, outcome, *held_fds, tuple(staged)))
+        clock.advance(20.0)
+        return outcome
+
+    monkeypatch.setattr(selection, "StartupSelectionSourceView", observe_view)
+    monkeypatch.setattr(selection._Operation, "cleanup", cleanup_then_cross)
+    with pytest.raises(selection.SelectionError, match="^snapshot selection refused$"):
+        _observe(w, w["final_id"], 1, end=end,
+                 observer=SOURCE_VIEW)
+    assert loads == [1]
+    view, = staged
+    assert type(view) is real_view and len(view.revisions) == 3
+    assert (view.snapshot_id, view.generation) == (w["final_id"], 1)
+    assert cleanups == [(end, None, (), (), (view,))]
+    assert cleanups[0][0] is end and time.monotonic() == end
+    assert tree(w["root"]) == before and w["encoder"]._state == "open"
+
+
+@pytest.fixture
+def bounded_source_membership():
+    # The pure projection control supplies exact nominal records. The actual
+    # selection witness above supplies the independently verified membership.
+    entries = tuple(
+        membership.Entry(
+            f"sha256:{index:064x}", VALID_ID, "a" * 64, "b" * 64, "c" * 64,
+            f"{127 - index:064x}", OTHER_ID, b"", (),
+        )
+        for index in range(128)
+    )
+    return membership.EnrichedMembership(b"", "d" * 64, "e" * 64, 0, entries, (), ())
+
+
+def test_roster_projection_keeps_all_entries_at_existing_bound(bounded_source_membership):
+    result = selection._startup_source_revisions(bounded_source_membership)
+    assert result == tuple((f"sha256:{index:064x}", f"{127 - index:064x}") for index in range(128))
+    assert selection._startup_source_revisions(replace(bounded_source_membership, entries=())) == ()
+
+
+@pytest.mark.parametrize("case", ("over-bound", "changed-order", "repeated", "digest-shape"))
+def test_roster_projection_refuses_outside_verified_membership_contract(
+    bounded_source_membership, case,
+):
+    entries = bounded_source_membership.entries
+    if case == "over-bound":
+        entries += (replace(entries[-1], revision_id=f"sha256:{128:064x}"),)
+    elif case == "changed-order":
+        entries = (entries[1], entries[0], *entries[2:])
+    elif case == "repeated":
+        entries = (*entries[:-1], entries[-2])
+    else:
+        entries = (*entries[:-1], replace(entries[-1], source_scope_sha256="g" * 64))
+    with pytest.raises(ValueError):
+        selection._startup_source_revisions(replace(bounded_source_membership, entries=entries))
+
+
+def test_source_view_selection_change_at_final_observation_refused(
+    startup_selected_world, monkeypatch,
+):
+    _selection_change_at_final_observation_refused(
+        startup_selected_world, monkeypatch, observer=SOURCE_VIEW,
+    )
+
+
+def test_source_view_ownership_cleanup_refusal_kept_and_pending(
+    startup_selected_world, monkeypatch,
+):
+    _ownership_cleanup_refusal_kept_and_pending(
+        startup_selected_world, monkeypatch, observer=SOURCE_VIEW,
+    )
+
+
+def test_source_view_interrupt_identity_preserved_and_root_untouched(
+    startup_selected_world, monkeypatch,
+):
+    _interrupt_identity_preserved_and_root_untouched(
+        startup_selected_world, monkeypatch, observer=SOURCE_VIEW,
+    )
+
+
+def test_source_view_changed_pointer_refused_before_load(
+    tmp_path, monkeypatch,
+):
+    _changed_pointer_refused_before_load(tmp_path, monkeypatch, observer=SOURCE_VIEW)
+
+
+def test_source_view_wrong_generation_refused_before_load(
+    tmp_path, monkeypatch,
+):
+    _wrong_generation_refused_before_load(tmp_path, monkeypatch, observer=SOURCE_VIEW)

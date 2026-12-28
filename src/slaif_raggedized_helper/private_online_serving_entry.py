@@ -121,6 +121,7 @@ from dataclasses import dataclass
 
 from . import config as cfg
 from . import native_tokenizers as native
+from . import private_online_revision_binding as bindings
 from . import private_online_serving_encoder as pse
 from . import private_online_serving_gateway as psg
 from . import private_online_serving_policy_observation as psop
@@ -128,6 +129,7 @@ from . import private_online_serving_process as proc
 from . import private_online_serving_startup_store_lease as startup_lease
 from . import private_online_serving_status as pss
 from . import private_online_serving_stores as stores
+from . import private_online_source_address as osa
 from . import raw_snapshot_query as rsq
 from . import rerank_local_transport as rlt
 from . import rerank_profile_readiness as rpr
@@ -249,6 +251,18 @@ class PrivateServingStartupResources:
         return "PrivateServingStartupResources(<redacted>)"
 
 
+@dataclass(frozen=True, slots=True, repr=False)
+class PrivateServingStartupSourceViews:
+    """The configured resource owners with a trusted source batch and registry budget."""
+
+    resources: PrivateServingStartupResources
+    aggregate_read_cap: int
+    address_capacity: int
+
+    def __repr__(self) -> str:
+        return "PrivateServingStartupSourceViews(<redacted>)"
+
+
 # The nominal input field bounds: the configured profile
 # name bound and the existing canonical scope bounds of the
 # status admission.
@@ -256,6 +270,8 @@ _NAME_MAX = 128
 _CODE_SCOPE_MAX = 128
 _MODEL_SCOPE_MAX = 256
 _RUNTIME_SCOPE_MAX = 256
+# The existing selected snapshot row ceiling also bounds one process registry.
+_SOURCE_ADDRESS_CAPACITY_MAX = 4096
 _MISSING = object()
 
 
@@ -426,9 +442,13 @@ def serve_private_serving_entry(
     end and use the exact configured roots. The temporary store
     lease releases before selection. The acquired encoder stays
     open through the process and is released after shutdown. The
-    caller retains the owners for any supported pending close.
+    caller retains the owners for any supported pending close. The closed
+    source-view form in the same slot adds the bounded revision-binding
+    lease and one process address owner, with both supplied source slots
+    empty.
     """
     acquired_resident = startup_encoder = startup_roots = None
+    startup_source_views = source_binding_result = startup_address_owner = None
     outcome = None
     try:
         try:
@@ -476,6 +496,21 @@ def serve_private_serving_entry(
             or not _admit_startup_rerank(startup_rerank)
         ):
             return PrivateServingEntryOutcome(KIND_REFUSED, REASON_CONFIG)
+        if type(startup_resources) is PrivateServingStartupSourceViews:
+            startup_source_views = startup_resources
+            startup_resources = getattr(startup_source_views, "resources", _MISSING)
+            address_capacity = getattr(startup_source_views, "address_capacity", _MISSING)
+            if (
+                type(startup_resources) is not PrivateServingStartupResources
+                or address_owner is not None
+                or revision_bindings is not None
+                or type(address_capacity) is not int
+                or not 1 <= address_capacity <= _SOURCE_ADDRESS_CAPACITY_MAX
+                or not bindings._valid_aggregate_read_cap(
+                    getattr(startup_source_views, "aggregate_read_cap", _MISSING),
+                )
+            ):
+                return PrivateServingEntryOutcome(KIND_REFUSED, REASON_CONFIG)
         if startup_resources is not None and (startup_selection is None or encoder is not None):
             return PrivateServingEntryOutcome(KIND_REFUSED, REASON_CONFIG)
         derived_selection = selection
@@ -525,14 +560,39 @@ def serve_private_serving_entry(
                     startup_encoder = acquired_resident.encoder
                     if time.monotonic() < startup_selection.startup_end:
                         try:
-                            snapshot_observation = startup_lease.lease_startup_observation(
-                                startup_resources.pair,
-                                startup_roots.originals, startup_roots.derived,
-                                reader, expected_snapshot_id, expected_generation,
-                                startup_roots.snapshots, startup_encoder,
-                                owners=owners, grants=grants, restrictions=restrictions,
-                                template_id=template_id, policy=policy, runtime=runtime,
-                                policy_observation=policy_observation)
+                            if startup_source_views is None:
+                                snapshot_observation = startup_lease.lease_startup_observation(
+                                    startup_resources.pair,
+                                    startup_roots.originals, startup_roots.derived,
+                                    reader, expected_snapshot_id, expected_generation,
+                                    startup_roots.snapshots, startup_encoder,
+                                    owners=owners, grants=grants, restrictions=restrictions,
+                                    template_id=template_id, policy=policy, runtime=runtime,
+                                    policy_observation=policy_observation)
+                            else:
+                                source_binding_result = (
+                                    startup_lease._lease_startup_source_bindings(
+                                        startup_resources.pair,
+                                        startup_roots.originals, startup_roots.derived,
+                                        reader, expected_snapshot_id, expected_generation,
+                                        startup_roots.snapshots, startup_encoder,
+                                        options=startup_lease._StartupSourceBindingOptions(
+                                            startup_source_views.aggregate_read_cap),
+                                        owners=owners, grants=grants, restrictions=restrictions,
+                                        template_id=template_id, policy=policy, runtime=runtime,
+                                        policy_observation=policy_observation)
+                                )
+                                if (
+                                    type(source_binding_result) is psop._StartupSourceBindingResult
+                                    and type(getattr(source_binding_result, "snapshot", None))
+                                    is pss.SnapshotObservation
+                                    and type(getattr(
+                                        source_binding_result, "revision_bindings", None
+                                    )) is dict
+                                ):
+                                    snapshot_observation = source_binding_result.snapshot
+                                else:
+                                    source_binding_result = None
                         except stores.StorePairError:
                             # The temporary owner retains any pending close for its caller.
                             pass
@@ -607,6 +667,17 @@ def serve_private_serving_entry(
                             prepared_gateway = generator = gateway = None
                 derived_snapshot = snapshot_observation
         if outcome is None:
+            if source_binding_result is not None:
+                if time.monotonic() < startup_selection.startup_end:
+                    startup_address_owner = osa.SourceAddressOwner(address_capacity)
+                if (
+                    startup_address_owner is not None
+                    and time.monotonic() < startup_selection.startup_end
+                ):
+                    revision_bindings = source_binding_result.revision_bindings
+                    address_owner = startup_address_owner
+                else:
+                    derived_selection = derived_snapshot = None
             outcome = proc.serve_private_serving_process(
                 listener.host, listener.port, listener.backlog,
                 accept_wait_seconds=process.accept_wait_seconds,
@@ -662,6 +733,8 @@ def serve_private_serving_entry(
         return outcome
     finally:
         startup_resources = acquired_resident = startup_encoder = startup_roots = None
+        startup_source_views = source_binding_result = startup_address_owner = None
+        address_owner = revision_bindings = None
         startup_gateway = None
         startup_rerank = None
         declared_route = None

@@ -31,6 +31,7 @@ package or weights.  Baseline NOT_RUN. DHA NONE.
 """
 
 import inspect
+import json
 import sys
 import time
 from pathlib import Path
@@ -80,6 +81,11 @@ from test_private_online_startup_snapshot_policy import (  # noqa: E402
     GENERATION,
     _PAYLOAD,
     _OTHER,
+    _SELECTION,
+    _digest,
+    _render_selection,
+    _replace_private,
+    _write_pointer,
     _assert_refused,
     _count_encode,
     _count_encoder_checks,
@@ -91,6 +97,9 @@ from test_private_online_startup_snapshot_policy import (  # noqa: E402
 
 from slaif_raggedized_helper import (  # noqa: E402
     derived_store,
+    private_online_revision_binding as bindings,
+    provenance_records,
+    raw_snapshot_selection as rss,
 )
 from slaif_raggedized_helper import (  # noqa: E402
     private_online_serving_encoder as enc_owner,
@@ -117,6 +126,7 @@ from slaif_raggedized_helper import (  # noqa: E402
     query_embedding as q,
 )
 from slaif_raggedized_helper.source_admission import (  # noqa: E402
+    MAX_ORIGINAL,
     OriginalStore,
 )
 
@@ -242,6 +252,8 @@ def lease_world(dual, tmp_path, monkeypatch):  # noqa: F811
             root=root,
             final_id=final_id,
             pointer=first.pointer.pointer_bytes,
+            staged=staged,
+            rowless_id=rev_e.revision_id,
             enc_path=w["enc_path"],
             original_root=str(d["store_root"]),
             derived_root=str(d["derived_root"]),
@@ -1137,3 +1149,408 @@ def test_final_clock_interruption_preserves_identity_with_cleared_inputs(
     inputs = traceback.tb_frame.f_locals
     assert inputs["pair"] is inputs["original_root"] is None
     assert inputs["derived_root"] is None
+
+
+def _source_batch_lease(w, pair, encoder, reader, cap):
+    return lease_mod._lease_startup_source_bindings(
+        pair, w["original_root"], w["derived_root"], reader, w["final_id"], 1,
+        str(w["root"]), encoder, options=lease_mod._StartupSourceBindingOptions(cap),
+        owners=_owners(w["d"]), grants=GRANTS_OK, restrictions=None,
+        template_id=TEMPLATE_ID, policy=v2.POLICY, policy_observation=lambda: v2.POLICY,
+    )
+
+
+def test_source_batch_lease_verifies_releases_and_confirms_in_order(
+    lease_world, tmp_path, monkeypatch,
+):
+    w = lease_world
+    staged = w["staged"]
+    core = json.loads(staged.core_bytes)
+    entries = json.loads(dict(staged.files)[core["membership_path"]])["entries"]
+    revision_ids = tuple(entry["revision_id"] for entry in entries)
+    assert tuple(core["sources"]["active_revisions"]) == revision_ids
+    assert any(
+        entry["revision_id"] == w["rowless_id"] and not entry["ordinals"] for entry in entries
+    )
+    originals = w["d"]["store"]
+    descriptors = {
+        revision_id: originals.read_verified(revision_id, max_bytes=MAX_ORIGINAL)[0]
+        for revision_id in revision_ids
+    }
+    total = sum(revision.source.size for revision in descriptors.values())
+    expected_caps = []
+    remaining = total
+    for revision_id, revision in descriptors.items():
+        expected_caps.append((revision_id, remaining))
+        remaining -= revision.source.size
+    root = _make_root(tmp_path / "policy-root", GENERATION, _PAYLOAD)
+    reader = ppc.PolicyCaptureReader(str(root))
+    end = time.monotonic() + 28.0
+    pair = pair_owner.ExistingStorePair(end)
+    owner = enc_owner.ServingResidentEncoder(str(w["enc_path"]), end)
+    events, read_caps, held_ends = [], [], []
+    stores_seen = {}
+    original_opens, derived_opens = _spy_existing_opens(monkeypatch, stores_seen)
+    _record_closes(monkeypatch, stores_seen, events)
+    state = _spy_reader(
+        reader, capture_action=lambda _: events.append("capture"),
+        read_action=lambda _: events.append("policy"),
+    )
+    real_load = rss._Operation.load
+    real_pointer = rss._confirm_selected_enriched_startup_pointer
+    real_prepare = bindings._prepare_held_revision_bindings
+    real_verified = OriginalStore.read_verified
+    real_finish = obs._finish_startup_source_bindings
+    encoded = _count_encode(monkeypatch)
+    before = tree(w["root"])
+    measuring_batch = False
+
+    def load(operation, original, derived, pointer):
+        events.append("load")
+        held_ends.append(operation.end)
+        assert original is pair.original and derived is pair.derived
+        return real_load(operation, original, derived, pointer)
+
+    def verified(original, revision_id, *, max_bytes):
+        if measuring_batch:
+            assert original is pair.original
+            read_caps.append((revision_id, max_bytes))
+        return real_verified(original, revision_id, max_bytes=max_bytes)
+
+    def prepare(original, view, expected_snapshot_id, expected_generation, **kwargs):
+        nonlocal measuring_batch
+        events.append("batch")
+        held_ends.append(kwargs["end"])
+        measuring_batch = True
+        try:
+            return real_prepare(original, view, expected_snapshot_id, expected_generation, **kwargs)
+        finally:
+            measuring_batch = False
+
+    def confirm(original_end, snapshot_id, generation, store_root):
+        events.append("pointer")
+        held_ends.append(original_end)
+        assert pair.original._closed and pair.derived._closed
+        return real_pointer(original_end, snapshot_id, generation, store_root)
+
+    def finish(*args):
+        result = real_finish(*args)
+        events.append("constructed")
+        return result
+
+    def clock():
+        events.append("cutoff")
+        return time.monotonic()
+
+    monkeypatch.setattr(rss._Operation, "load", load)
+    monkeypatch.setattr(OriginalStore, "read_verified", verified)
+    monkeypatch.setattr(bindings, "_prepare_held_revision_bindings", prepare)
+    monkeypatch.setattr(rss, "_confirm_selected_enriched_startup_pointer", confirm)
+    monkeypatch.setattr(obs, "_finish_startup_source_bindings", finish)
+    monkeypatch.setattr(lease_mod, "time", SimpleNamespace(monotonic=clock))
+    try:
+        owner.acquire()
+        checked = _count_encoder_checks(monkeypatch, owner.encoder)
+        result = _source_batch_lease(w, pair, owner.encoder, reader, total)
+        assert type(result) is obs._StartupSourceBindingResult
+        assert result.snapshot == pss.SnapshotObservation(w["final_id"], GENERATION, True)
+        assert type(result.revision_bindings) is dict
+        assert tuple(result.revision_bindings) == revision_ids
+        for revision_id, binding in result.revision_bindings.items():
+            revision = descriptors[revision_id]
+            assert type(binding) is bindings.RevisionBinding and binding.revision == revision
+            assert (binding.scope,) == provenance_records.catalog((revision,))
+            assert type(binding).__slots__ == ("revision", "scope")
+        assert read_caps == expected_caps
+        assert original_opens == [(w["original_root"], end)]
+        assert derived_opens == [(w["derived_root"], end)]
+        assert len(state["capture"]) == len(state["read"]) == 1
+        assert checked == [end] and checked[0] is end and encoded == []
+        assert len(held_ends) == 3 and all(observed is end for observed in held_ends)
+        assert events == ["capture", "load", "batch", "derived", "original", "cutoff",
+                          "pointer", "policy", "constructed", "cutoff"]
+        assert tree(w["root"]) == before
+        assert pair.original._owner.fds == pair.derived._owner.fds == set()
+        assert owner.encoder._state == "open"
+    finally:
+        owner.release()
+
+
+@pytest.mark.parametrize(
+    "case", ("held-pointer", "released-pointer", "policy", "cutoff", "bad-pointer",
+             "last-scope", "exhausted-aggregate"),
+)
+def test_source_batch_lease_withholds_unusable_stage_or_terminal_result(
+    lease_world, tmp_path, monkeypatch, case,
+):
+    w = lease_world
+    root = _make_root(tmp_path / "policy-root", GENERATION, _PAYLOAD)
+    reader = ppc.PolicyCaptureReader(str(root))
+    state = _spy_reader(reader)
+    end = time.monotonic() + 28.0
+    owner = enc_owner.ServingResidentEncoder(str(w["enc_path"]), end)
+    pair = pair_owner.ExistingStorePair(end)
+    real_stage = obs._stage_startup_source_bindings
+    real_finish = obs._finish_startup_source_bindings
+    real_release = pair.release
+    real_pointer = rss._confirm_selected_enriched_startup_pointer
+    real_view = rss.observe_selected_enriched_startup_source_view
+    stages, confirmations, finished = [], [], []
+    loads = _count_loads(monkeypatch)
+
+    def move_pointer():
+        wire = (rss._encode(2, w["final_id"]) if case == "bad-pointer"
+                else rss._encode_enriched(2, w["final_id"]))
+        _write_pointer(w["root"], wire)
+
+    def source_view(*args, **kwargs):
+        view = real_view(*args, **kwargs)
+        if case != "last-scope":
+            return view
+        revision_id, digest = view.revisions[-1]
+        wrong = ("1" if digest.startswith("0") else "0") + digest[1:]
+        return rss.StartupSelectionSourceView(
+            view.snapshot_id, view.generation, (*view.revisions[:-1], (revision_id, wrong)),
+        )
+
+    def stage(*args, **kwargs):
+        result = real_stage(*args, **kwargs)
+        stages.append(result)
+        if case == "held-pointer":
+            move_pointer()
+        return result
+
+    def release():
+        real_release()
+        if case in ("released-pointer", "bad-pointer"):
+            move_pointer()
+        if case == "policy":
+            _replace_private(root / _SELECTION,
+                             _render_selection(GENERATION, len(_OTHER), _digest(_OTHER)))
+
+    def confirm(original_end, *args):
+        confirmations.append(original_end)
+        assert pair.original._closed and pair.derived._closed
+        return real_pointer(original_end, *args)
+
+    def finish(*args):
+        result = real_finish(*args)
+        finished.append(result)
+        return result
+
+    def clock():
+        return end if case == "cutoff" and finished else time.monotonic()
+
+    monkeypatch.setattr(rss, "observe_selected_enriched_startup_source_view", source_view)
+    monkeypatch.setattr(obs, "_stage_startup_source_bindings", stage)
+    monkeypatch.setattr(obs, "_finish_startup_source_bindings", finish)
+    monkeypatch.setattr(pair, "release", release)
+    monkeypatch.setattr(rss, "_confirm_selected_enriched_startup_pointer", confirm)
+    monkeypatch.setattr(lease_mod, "time", SimpleNamespace(monotonic=clock))
+    try:
+        owner.acquire()
+        cap = 0 if case == "exhausted-aggregate" else MAX_ORIGINAL
+        _assert_refused(_source_batch_lease(w, pair, owner.encoder, reader, cap))
+        (prepared,) = stages
+        assert pair.original._closed and pair.derived._closed
+        assert loads == [1] and len(state["capture"]) == 1
+        if case in ("last-scope", "exhausted-aggregate"):
+            _assert_refused(prepared)
+            assert confirmations == finished == state["read"] == []
+            return
+        assert type(prepared) is obs._StartupSourceBindingStage
+        assert len(prepared.revision_bindings) == 3
+        assert confirmations == [end] and confirmations[0] is end
+        assert len(state["read"]) == int(case in ("policy", "cutoff"))
+        if case == "cutoff":
+            assert type(finished[0]) is obs._StartupSourceBindingResult
+            assert finished[0].revision_bindings is prepared.revision_bindings
+        else:
+            _assert_refused(finished[0])
+    finally:
+        owner.release()
+
+
+def _light_source_lease(pair, original, derived, options):
+    return lease_mod._lease_startup_source_bindings(
+        pair, original, derived, None, "fixture-snapshot", 1, None, None,
+        options=options, owners=None, grants=None, restrictions=None,
+        template_id=None, policy=None,
+    )
+
+
+@pytest.mark.parametrize("cap", (True, -1, 128 * MAX_ORIGINAL + 1, 1.0, None))
+def test_source_batch_lease_refuses_invalid_budget_before_acquisition(cap):
+    pair = pair_owner.ExistingStorePair(time.monotonic() + 5.0)
+    options = lease_mod._StartupSourceBindingOptions(cap)
+    _assert_refused(_light_source_lease(pair, None, None, options))
+    assert pair._claimed is False and pair.original is pair.derived is None
+
+
+def test_source_batch_lease_refuses_foreign_and_incomplete_option_before_acquisition():
+    pair = pair_owner.ExistingStorePair(time.monotonic() + 5.0)
+    for options in (None, SimpleNamespace(aggregate_read_cap=0),
+                    object.__new__(lease_mod._StartupSourceBindingOptions)):
+        _assert_refused(_light_source_lease(pair, None, None, options))
+        assert pair._claimed is False and pair.original is pair.derived is None
+
+
+def test_source_batch_partial_acquisition_leaves_rollback_to_the_pair(tmp_path, monkeypatch):
+    original, _, derived, _ = build_existing_pair(tmp_path)
+    pair = pair_owner.ExistingStorePair(time.monotonic() + 10.0)
+    captures, closes = {}, []
+    _spy_existing_opens(monkeypatch, captures)
+    _record_closes(monkeypatch, captures, closes)
+
+    def refused_open(cls, root, *, end):
+        raise derived_store.StoreError("bounded startup acquisition refusal")
+
+    def unreached(*args, **kwargs):
+        pytest.fail("the separate lease phases must not run after an acquisition refusal")
+
+    monkeypatch.setattr(derived_store.Store, "_open_existing", classmethod(refused_open))
+    monkeypatch.setattr(pair, "release", unreached)
+    monkeypatch.setattr(obs, "_stage_startup_source_bindings", unreached)
+    monkeypatch.setattr(obs, "_finish_startup_source_bindings", unreached)
+    with pytest.raises(pair_owner.StorePairError, match=FIXED):
+        _light_source_lease(pair, original, derived, lease_mod._StartupSourceBindingOptions(0))
+    assert closes == ["original"]
+    assert pair.original is captures["original"] and pair.original._closed
+    assert pair.derived is None
+
+
+@pytest.mark.parametrize("case", ("known-open", "earlier-refusal", "interruption"))
+def test_source_batch_pending_close_keeps_first_outcome_and_caller_retry(
+    tmp_path, monkeypatch, case,
+):
+    original, _, derived, _ = build_existing_pair(tmp_path)
+    pair = pair_owner.ExistingStorePair(time.monotonic() + 10.0)
+    captures, closes = {}, []
+    _spy_existing_opens(monkeypatch, captures)
+    _record_closes(monkeypatch, captures, closes)
+    interruption = _Interrupt("bounded held-stage interruption")
+    refusal = obs._refused()
+
+    def hold_close(*args, **kwargs):
+        assert pair.derived._read_guard.acquire(blocking=False)
+        if case == "interruption":
+            raise interruption
+        if case == "earlier-refusal":
+            return refusal
+        return obs._StartupSourceBindingStage("fixture-snapshot", 1, None, {})
+
+    def no_terminal(*args, **kwargs):
+        pytest.fail("terminal observations require a clean pair release")
+
+    monkeypatch.setattr(obs, "_stage_startup_source_bindings", hold_close)
+    monkeypatch.setattr(obs, "_finish_startup_source_bindings", no_terminal)
+    options = lease_mod._StartupSourceBindingOptions(0)
+    try:
+        if case == "interruption":
+            with pytest.raises(_Interrupt) as caught:
+                _light_source_lease(pair, original, derived, options)
+            assert caught.value is interruption
+            frames = {}
+            trace = caught.value.__traceback__
+            while trace is not None:
+                frames[trace.tb_frame.f_code.co_name] = trace.tb_frame.f_locals
+                trace = trace.tb_next
+            scoped = (
+                "pair", "original_root", "derived_root", "reader", "encoder", "options", "stage",
+            )
+            inputs = frames["_lease_startup_source_bindings"]
+            assert all(inputs[name] is None for name in scoped)
+            assert frames["_release_pair"]["pair"] is None
+        elif case == "earlier-refusal":
+            assert _light_source_lease(pair, original, derived, options) is refusal
+        else:
+            with pytest.raises(pair_owner.StorePairError, match=FIXED):
+                _light_source_lease(pair, original, derived, options)
+    finally:
+        if pair.derived is not None and pair.derived._read_guard.locked():
+            pair.derived._read_guard.release()
+    assert closes == ["derived", "original"]
+    assert pair.original._closed and pair.original._owner.fds == set()
+    assert pair.derived is captures["derived"] and not pair.derived._closed
+    assert pair.derived._owner.fds
+    pair.release()
+    assert pair.derived._closed and pair.derived._owner.fds == pair.derived._owner.unknown == set()
+
+
+def test_source_batch_numeric_close_uncertainty_remains_owned(tmp_path, monkeypatch):
+    original, _, derived, _ = build_existing_pair(tmp_path)
+    pair = pair_owner.ExistingStorePair(time.monotonic() + 10.0)
+    uncertain = []
+    real_close = rss.reader._Owner.close
+
+    def bounded_close(owner, fd):
+        real_close(owner, fd)
+        if pair.derived is not None and owner is pair.derived._owner and not uncertain:
+            # This controlled close completes and reports an uncertain result.
+            uncertain.append(fd)
+            owner.unknown.add(fd)
+            raise OSError("bounded numeric-close observation")
+
+    def staged(*args, **kwargs):
+        monkeypatch.setattr(rss.reader._Owner, "close", bounded_close)
+        return obs._StartupSourceBindingStage("fixture-snapshot", 1, None, {})
+
+    def no_terminal(*args, **kwargs):
+        pytest.fail("an uncertain numeric close must not reach terminal work")
+
+    monkeypatch.setattr(obs, "_stage_startup_source_bindings", staged)
+    monkeypatch.setattr(obs, "_finish_startup_source_bindings", no_terminal)
+    with pytest.raises(pair_owner.StorePairError, match=FIXED):
+        _light_source_lease(pair, original, derived, lease_mod._StartupSourceBindingOptions(0))
+    fd, = uncertain
+    assert pair.original._closed and pair.original._owner.unknown == set()
+    assert pair.derived._closed and pair.derived._pending
+    assert pair.derived._owner.fds == set() and pair.derived._owner.unknown == {fd}
+    with pytest.raises(pair_owner.StorePairError, match=FIXED):
+        pair.release()
+    assert uncertain == [fd] and pair.derived._owner.unknown == {fd}
+
+
+@pytest.mark.parametrize("phase", ("before-confirmation", "after-result"))
+@pytest.mark.parametrize("failure", ("ordinary", "interruption"))
+def test_source_batch_terminal_clock_fault_keeps_the_owned_outcome(
+    tmp_path, monkeypatch, phase, failure,
+):
+    original, _, derived, _ = build_existing_pair(tmp_path)
+    end = time.monotonic() + 10.0
+    pair = pair_owner.ExistingStorePair(end)
+    interruption = _Interrupt("bounded terminal clock interruption")
+    finished = []
+
+    def staged(*args, **kwargs):
+        return obs._StartupSourceBindingStage("fixture-snapshot", 1, None, {})
+
+    def finish(*args):
+        snapshot = pss.SnapshotObservation("fixture", 1, True)
+        finished.append(obs._StartupSourceBindingResult(snapshot, {}))
+        return finished[-1]
+
+    def clock():
+        assert pair.original._closed and pair.derived._closed
+        if phase == "before-confirmation" or finished:
+            if failure == "ordinary":
+                raise OSError("bounded terminal clock fault")
+            raise interruption
+        return time.monotonic()
+
+    monkeypatch.setattr(obs, "_stage_startup_source_bindings", staged)
+    monkeypatch.setattr(obs, "_finish_startup_source_bindings", finish)
+    monkeypatch.setattr(lease_mod, "time", SimpleNamespace(monotonic=clock))
+    options = lease_mod._StartupSourceBindingOptions(0)
+    if failure == "ordinary":
+        _assert_refused(_light_source_lease(pair, original, derived, options))
+    else:
+        with pytest.raises(_Interrupt) as caught:
+            _light_source_lease(pair, original, derived, options)
+        assert caught.value is interruption
+        frame = caught.value.__traceback__
+        while frame.tb_frame.f_code.co_name != "_lease_startup_source_bindings":
+            frame = frame.tb_next
+        scoped = ("pair", "original_root", "derived_root", "reader", "stage", "result", "end")
+        assert all(frame.tb_frame.f_locals[name] is None for name in scoped)
+    assert len(finished) == int(phase == "after-result")

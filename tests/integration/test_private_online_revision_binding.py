@@ -648,3 +648,154 @@ def test_preparation_interruption_and_cleanup_fault(tmp_path, monkeypatch):
         )
     _fixed_refusal(excinfo)
     assert counts["open"] == counts_before + 2
+
+
+@pytest.fixture
+def held_binding_world(tmp_path):
+    input_root = tmp_path / "input"
+    input_root.mkdir()
+    root = tmp_path / "store"
+    builder = OriginalStore(root)
+    revisions = []
+    try:
+        for index, body in enumerate((DATA, b"other approved original", b"")):
+            name = f"src-{index}"
+            (input_root / name).write_bytes(body)
+            revisions.append(builder.admit(input_root, _source(
+                body, logical_id=name, relative_path=name,
+            )))
+    finally:
+        builder.close()
+    end = time.monotonic() + 20.0
+    held = OriginalStore._open_existing(str(root), end=end)
+    try:
+        yield held, end, tuple(sorted(revisions, key=lambda revision: revision.revision_id))
+    finally:
+        held.close()
+
+
+def _view_for(revisions):
+    roster = []
+    for revision in revisions:
+        scope, = pr.catalog((revision,))
+        scope_digest = fingerprint({
+            "kind": "embedding-source-scope-v1", "scope": scope.model_dump(mode="json"),
+        })[7:]
+        roster.append((revision.revision_id, scope_digest))
+    return prv.selection.StartupSelectionSourceView("sha256:" + "a" * 64, 1, tuple(roster))
+
+
+def _held_batch(held, view, end, cap):
+    return prv._prepare_held_revision_bindings(
+        held, view, "sha256:" + "a" * 64, 1, aggregate_read_cap=cap, end=end,
+    )
+
+
+def test_held_batch_uses_exact_aggregate_body_budget_and_keeps_caller_store(
+    held_binding_world, monkeypatch,
+):
+    held, end, revisions = held_binding_world
+    view = _view_for(revisions)
+    counts = _counts()
+    _install_counting(monkeypatch, counts)
+    total = sum(revision.source.size for revision in revisions)
+    prepared = _held_batch(held, view, end, total)
+    assert type(prepared) is dict
+    assert list(prepared) == [revision.revision_id for revision in revisions]
+    remaining = total
+    expected_caps = []
+    for revision in revisions:
+        binding = prepared[revision.revision_id]
+        assert type(binding) is prv.RevisionBinding
+        assert binding.revision == revision
+        assert (binding.scope,) == pr.catalog((revision,))
+        expected_caps.append((revision.revision_id, remaining))
+        remaining -= revision.source.size
+    assert remaining == 0 and counts["read_args"] == expected_caps
+    assert counts["open"] == 0 and held._closed is False and held._end is end
+
+    empty, = (revision for revision in revisions if revision.source.size == 0)
+    empty_map = _held_batch(held, _view_for((empty,)), end, 0)
+    assert empty_map[empty.revision_id].revision == empty
+    assert counts["read_args"][-1] == (empty.revision_id, 0)
+
+
+def test_held_batch_withholds_map_on_one_byte_over_or_last_scope_mismatch(
+    held_binding_world, monkeypatch,
+):
+    held, end, revisions = held_binding_world
+    nonempty = tuple(revision for revision in revisions if revision.source.size)
+    view = _view_for(nonempty)
+    total = sum(revision.source.size for revision in nonempty)
+    counts = _counts()
+    _install_counting(monkeypatch, counts)
+    with pytest.raises(AdmissionError) as error:
+        _held_batch(held, view, end, total - 1)
+    _fixed_refusal(error)
+    assert counts["read_args"] == [
+        (nonempty[0].revision_id, total - 1),
+        (nonempty[1].revision_id, nonempty[1].source.size - 1),
+    ]
+    last_id, digest = view.revisions[-1]
+    mismatched = ("1" if digest.startswith("0") else "0") + digest[1:]
+    view = dataclasses.replace(view, revisions=(*view.revisions[:-1], (last_id, mismatched)))
+    with pytest.raises(AdmissionError) as error:
+        _held_batch(held, view, end, total)
+    _fixed_refusal(error)
+    assert counts["read_digests"][-2:] == [revision.blob for revision in nonempty]
+    assert counts["read_args"][-1] == (last_id, nonempty[1].source.size)
+    assert held._closed is False
+
+
+@pytest.mark.parametrize(
+    "case", ("foreign", "snapshot", "generation", "order", "shape", "overflow"),
+)
+def test_held_batch_refuses_foreign_roster_before_original_reads(
+    held_binding_world, monkeypatch, case,
+):
+    held, end, revisions = held_binding_world
+    view = _view_for(revisions)
+    if case == "foreign":
+        view = view.revisions
+    elif case == "snapshot":
+        view = dataclasses.replace(view, snapshot_id="sha256:" + "b" * 64)
+    elif case == "generation":
+        view = dataclasses.replace(view, generation=True)
+    elif case == "order":
+        view = dataclasses.replace(view, revisions=tuple(reversed(view.revisions)))
+    elif case == "shape":
+        view = dataclasses.replace(view, revisions=([*view.revisions[0]],))
+    else:
+        view = dataclasses.replace(view, revisions=view.revisions * 43)
+    counts = _counts()
+    _install_counting(monkeypatch, counts)
+    with pytest.raises(AdmissionError) as error:
+        _held_batch(held, view, end, MAX_ORIGINAL)
+    _fixed_refusal(error)
+    assert counts["read_args"] == [] and held._closed is False
+
+
+def test_held_batch_interrupted_scope_catalog_clears_read_frame(held_binding_world, monkeypatch):
+    held, end, revisions = held_binding_world
+    view = _view_for(revisions)
+    interrupt = KeyboardInterrupt()
+    real_catalog = prv.catalog
+
+    def interrupted_catalog(group):
+        if group[0].revision_id == revisions[-1].revision_id:
+            raise interrupt
+        return real_catalog(group)
+
+    monkeypatch.setattr(prv, "catalog", interrupted_catalog)
+    with pytest.raises(KeyboardInterrupt) as error:
+        _held_batch(held, view, end, MAX_ORIGINAL)
+    assert error.value is interrupt and held._closed is False
+    traceback = error.value.__traceback__
+    frames = {}
+    while traceback is not None:
+        frames[traceback.tb_frame.f_code.co_name] = traceback.tb_frame.f_locals
+        traceback = traceback.tb_next
+    for name in ("originals", "view", "bindings", "binding", "row"):
+        assert frames["_prepare_held_revision_bindings"][name] is None
+    for name in ("originals", "verified", "binding", "revision"):
+        assert frames["_read_held_binding"][name] is None
