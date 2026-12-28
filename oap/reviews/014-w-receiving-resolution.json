@@ -1,0 +1,59 @@
+{
+  "at": "2026-12-28T12:22:55.165802+00:00",
+  "identifier": "014-w",
+  "pr": 16,
+  "base": "3d85f4c4b63d8b1cf7be309954673d1f0da23e0f",
+  "main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "report_commit": "0d6c07b73d36cb83c03540236edd48b651f187a9",
+  "implementation": "987b82f86d87b0fb4689944ba262c13dade54b87",
+  "product_tree": "f10fe50652a1b8d62c7eb8192c8027c8175d6a71",
+  "decision": "CLOSED_EXACT_014_W_RECEIVING_CONTINUATION",
+  "gate": "FULL_REQUIRED_HOSTED_VERIFICATION_SUCCEEDED_ON_EXACT_HEAD",
+  "exact_report_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-w-canonical-report-identity.json",
+    "bytes": 3465,
+    "sha256": "c70192cfac3a0d393e3cbb41f31827af3d0c31596bbabcec72cbec6b3d56fd53"
+  },
+  "independent_local_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-w-independent-exact-implementation-tests.json",
+    "bytes": 3291,
+    "sha256": "1f3b3b1ba5630e7b885436786049948e442f20bb16fc544ba1126a0f4732af49"
+  },
+  "hosted_run": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52273210590-attempt-2/run.json",
+    "bytes": 13964,
+    "sha256": "faa68e612e839e70ef307dab001f07c2d5e11efc36aeda9b244d7f1865c023e6"
+  },
+  "hosted_proof": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52273210590-attempt-2/exact-required-proof.json",
+    "bytes": 1339,
+    "sha256": "99a1adfbad7525069a7ba25d3e92625bfa6bbf4b0cb6f8d473601bc7ba141490"
+  },
+  "exact_unit_proof": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52273210590-attempt-2/exact-unit-proof.json",
+    "bytes": 3461,
+    "sha256": "c32870145d43d376dbb68650f9157ac9038e66a5b523a9c9b6ae88f471666e48"
+  },
+  "required_job_execution_binding": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52273210590-attempt-2/required-job-execution-binding.json",
+    "bytes": 4660,
+    "sha256": "725624fe8099ee00d2b12afd023fd0bbb8d32ce7c78b7b9826116b00e0d0fa22"
+  },
+  "hosted_checkout_and_integration": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52273210590-attempt-2/checkout-and-integration-reconciliation.json",
+    "bytes": 3588,
+    "sha256": "8e9a6beb329805f6e3c9080c67a5ef2e7330e41bc4643c71a7012c043efd2d22"
+  },
+  "previous_resolution": {
+    "path": "workorders/014-v-receiving-resolution.json",
+    "bytes": 2761,
+    "sha256": "54d24f6c64f9ab9f39b086dd0cc7a63a85b0c631aad768fefd294faa541433c4"
+  },
+  "reviewed_product_tree": "01a3ab82e7fce5538b85534055f13cb24dfa741f",
+  "strongest_remaining_reason": "Normal configured operation resource supply and the installed serving entry remain open. Live qualification remains open.",
+  "rationale": "The runtime owner transfer preserves typed store custody, the original cutoff, connected search and the declared model resource boundaries. Independent synthetic checks and both complete hosted suites passed for the exact development head.",
+  "qualification": "SOFTWARE_FIXTURES_ONLY",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE",
+  "next_round": "014-x"
+}
