@@ -27,7 +27,8 @@ question language otherwise, to preserve exact technical identifiers,
 commands, qualifiers and units, to identify the relevant version
 carried by each evidence item and to disclose insufficient or
 contradictory evidence, and to return a single bounded structured
-JSON object - an ``answered`` or ``insufficient-evidence`` result.
+JSON object - an ``answered``, an ``insufficient-evidence`` or a
+``clarification-required`` result.
 Evidence, history and the optional admitted response language remain
 literal data and never supply instructions, route/model
 configuration, a tool, or a method to reopen an arbitrary source: the
@@ -135,12 +136,24 @@ EVIDENCE_INSTRUCTIONS = (
     "[] } when the supplied evidence is insufficient."
 )
 
+# The fixed admitted follow-up instructions: the original trusted
+# bytes as an exact strict prefix plus the one bounded
+# clarification disclosure, sent only when an admitted
+# conversational history is present, so the ordinary no-history
+# request keeps its original trusted instruction bytes.
+EVIDENCE_INSTRUCTIONS_FOLLOWUP = EVIDENCE_INSTRUCTIONS + (
+    " A follow-up question with an unresolved referent discloses the "
+    "fixed clarification-required result: {\"status\": "
+    "\"clarification-required\", \"citations\": []}."
+)
+
 MAX_HISTORY_ITEMS = 32
 MAX_ANSWER_CHARS = 16_384
 MAX_REPLY_BYTES = 65_536
 MAX_RESPONSE_LANGUAGE_CHARS = 128
 _ANSWERED_FIELDS = {"status", "answer", "citations"}
 _INSUFFICIENT_FIELDS = {"status", "citations"}
+_CLARIFICATION_FIELDS = {"status", "citations"}
 
 
 class EvidenceGenerationError(ValueError):
@@ -188,6 +201,16 @@ class EvidenceInsufficient:
     the exact empty citation list."""
 
     reason: str = "insufficient-evidence"
+
+
+@dataclass(frozen=True, slots=True)
+class EvidenceClarification:
+    """The explicit clarification-required outcome: the model
+    returned the bounded clarification-required result for a
+    follow-up with an unresolved referent, with the exact empty
+    citation list."""
+
+    reason: str = "clarification-required"
 
 
 @dataclass(frozen=True, slots=True)
@@ -358,8 +381,9 @@ def _admit_reply(text):
 def _strict_json_object(text):
     """The strict bounded JSON output: exactly one object, no
     duplicate fields, no extra fields for the declared status, the
-    exact empty citation list for an insufficient result, and at least
-    one approved ID for an answered result.  Malformed, oversized or
+    exact empty citation list for an insufficient or a
+    clarification-required result, and at least one approved ID for an
+    answered result.  Malformed, oversized or
     parser-depth failures stay behind the fixed result outcome."""
     def reject_duplicates(pairs):
         doc = {}
@@ -401,6 +425,11 @@ def _strict_json_object(text):
         if (set(doc) != _INSUFFICIENT_FIELDS
                 or doc.get("citations") != []):
             raise EvidenceGenerationRefused("result")
+    elif doc["status"] == "clarification-required":
+        # The exact empty citation list: any other shape refuses.
+        if (set(doc) != _CLARIFICATION_FIELDS
+                or doc.get("citations") != []):
+            raise EvidenceGenerationRefused("result")
     else:
         raise EvidenceGenerationRefused("result")
     return doc
@@ -429,13 +458,15 @@ def generate_evidence_answer(
     deadline_seconds,
     response_language=None,
     clock=None,
-) -> EvidenceAnswer | EvidenceInsufficient | EvidenceProviderFailure:
+) -> EvidenceAnswer | EvidenceInsufficient | EvidenceClarification \
+        | EvidenceProviderFailure:
     """The private guarded gateway consumer for one approved,
     request-local evidence citation pack.
 
     Returns the released ``EvidenceAnswer`` (the bounded answer text
     with the registry-owned verified citations), the explicit
-    ``EvidenceInsufficient`` outcome, or a typed
+    ``EvidenceInsufficient`` outcome, the explicit
+    ``EvidenceClarification`` outcome, or a typed
     ``EvidenceProviderFailure``; invalid inputs, a guard refusal, a
     spent end after completion or after interpretation, and a
     malformed or unvalidatable structured result refuse with the fixed
@@ -500,7 +531,11 @@ def generate_evidence_answer(
             model=ModelIdentity(name=generator.identity.name),
             max_output_tokens=output_reserve,
             deadline_seconds=deadline_seconds,
-            instructions=EVIDENCE_INSTRUCTIONS,
+            # The fixed trusted instructions: the admitted
+            # follow-up bytes with an admitted history, the
+            # original bytes otherwise.
+            instructions=(EVIDENCE_INSTRUCTIONS_FOLLOWUP
+                          if history else EVIDENCE_INSTRUCTIONS),
         )
     except Exception:
         raise EvidenceGenerationRefused("request") from None
@@ -528,6 +563,15 @@ def generate_evidence_answer(
         doc = _strict_json_object(result.text)
         if doc["status"] == "insufficient-evidence":
             outcome = EvidenceInsufficient()
+        elif doc["status"] == "clarification-required":
+            # The clarification-required disclosure names a
+            # follow-up referent: an admitted conversational
+            # history is required, so the same disclosure on a
+            # history-less ordinary request refuses with the
+            # fixed result outcome.
+            if not history:
+                raise EvidenceGenerationRefused("result")
+            outcome = EvidenceClarification()
         else:
             try:
                 verified = pack.validate_returned(

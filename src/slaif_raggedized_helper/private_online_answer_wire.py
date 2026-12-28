@@ -91,12 +91,14 @@ REASON_CEILING = "answer ceiling refused"
 # The fixed 16.3 successful status labels.
 STATUS_ANSWERED = "answered"
 STATUS_INSUFFICIENT = "insufficient_evidence"
+STATUS_CLARIFICATION = "clarification_required"
 
 # The fixed observed insufficient-evidence reasons of the reviewed
-# pack owner and guarded consumer.
+# pack owner and guarded consumer, plus the fixed outward limitation
+# label of the bounded clarification-required outcome.
 _INSUFFICIENT_REASONS = frozenset({
     "span insufficient", "ceiling exceeded", "bound insufficient",
-    "insufficient-evidence",
+    "insufficient-evidence", "unresolved_referent",
 })
 
 # The established fixed stage label and degradation reason
@@ -369,11 +371,14 @@ def _preflight(candidate, byte_ceiling):
         )
     else:
         reason = candidate.reason
+        status = (STATUS_CLARIFICATION
+                  if reason == ar.CLARIFICATION_LIMITATION
+                  else STATUS_INSUFFICIENT)
         size = (
             _TOP_FLOOR
             + (2 + len(candidate.request_id))
             + (2 + len(candidate.snapshot_id))
-            + (2 + len(STATUS_INSUFFICIENT))
+            + (2 + len(status))
             + 4
             + 2
             + 4
@@ -443,10 +448,13 @@ def _payload(candidate):
             "timings_ms": _timings_absent(),
         }
     reason = candidate.reason
+    status = (STATUS_CLARIFICATION
+              if reason == ar.CLARIFICATION_LIMITATION
+              else STATUS_INSUFFICIENT)
     return {
         "request_id": candidate.request_id,
         "snapshot_id": candidate.snapshot_id,
-        "status": STATUS_INSUFFICIENT,
+        "status": status,
         "answer": None,
         "citations": [],
         "retrieval_mode": None,

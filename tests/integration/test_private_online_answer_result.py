@@ -114,7 +114,10 @@ def test_answered_projection(retained_proof_world, server):  # noqa: F811
     expected_request = GeneratorRequest(
         request_id=request_id, purpose=GeneratorPurpose.ANSWER, items=items,
         model=ModelIdentity(name=MODEL), max_output_tokens=RESERVE,
-        deadline_seconds=DEADLINE, instructions=generation.EVIDENCE_INSTRUCTIONS,
+        deadline_seconds=DEADLINE,
+        # The fixed non-empty HISTORY of this fixture selects the
+        # admitted follow-up trusted instruction bytes.
+        instructions=generation.EVIDENCE_INSTRUCTIONS_FOLLOWUP,
     )
     response = json.dumps(dict(
         status="answered", answer="synthetic answer", citations=["E1"]))

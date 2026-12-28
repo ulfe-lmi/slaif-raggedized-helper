@@ -46,12 +46,13 @@ inner floor and the owner lock's finite remaining budget, and the
 fixed end is confirmed again before the response and entries are
 published, while the genuine policy selection reader keeps its no
 registry access and the finite lock order.  For the distinct
-insufficient result, the complete distinct staged wire shape is
-released with no new addresses under the same original policy and
-cutoff at the release decision.  The exact server request identity
-and the exact original end supplied by the trusted server are the
-original expected values, bound to the trusted caller arguments as
-ordered: the factory envelope and the exact factory-produced
+insufficient or bounded clarification-required result, the complete
+distinct staged wire shape is released with no new addresses under
+the same original policy and cutoff at the release decision.  The
+exact server request identity and the exact original end supplied by
+the trusted server are the original expected values, bound to the
+trusted caller arguments as ordered: the factory envelope and the
+exact factory-produced
 nominal answer admission with its original route, exact request
 object, operation and policy record are checked against those
 exact supplied values before the
@@ -216,14 +217,51 @@ def _staged_answer_citation_ids(staged, byte_ceiling, request_identity,
     return tuple(citation_ids)
 
 
+def _fixed_no_answer_limitations(document, expected_status):
+    """The fixed no-answer limitation value bound to the
+    candidate's own distinct status: the bounded clarification
+    result carries exactly its fixed outward limitation label, and
+    the distinct insufficient result carries no limitation or
+    exactly one fixed observed insufficient reason from the
+    strict answer wire, never the clarification label."""
+    limitations = document.get("limitations")
+    if expected_status == paw.STATUS_CLARIFICATION:
+        return limitations == [ar.CLARIFICATION_LIMITATION]
+    return (limitations == []
+            or (type(limitations) is list and len(limitations) == 1
+                and type(limitations[0]) is str
+                and limitations[0] in paw._INSUFFICIENT_REASONS
+                and limitations[0] != ar.CLARIFICATION_LIMITATION))
+
+
+def _exact_document_fields(pairs):
+    """The strict terminal document occurrences: the complete fixed
+    no-answer document admits exactly one occurrence of each field,
+    so a repeated field refuses with the safe generic refusal
+    instead of releasing the collapsed document."""
+    keys = tuple(key for key, _value in pairs)
+    if len(keys) != len(set(keys)):
+        raise ValueError("repeated field")
+    return dict(pairs)
+
+
 def _terminal_release(admission, staged, byte_ceiling,
                       request_identity, end, bound_request,
-                      bound_operation, bound_record, bound_route):
+                      bound_operation, bound_record, bound_route,
+                      expected_snapshot_id, expected_status):
     """The terminal release of the distinct insufficient result,
     immediately before the usable return: the complete staged result
     is validated - the complete bytes within the trusted ceiling,
-    the matching original server request identity and the distinct
-    successful no-answer shape - and then the same current admitted
+    the matching original server request identity, the trusted
+    held snapshot identity, the exact fixed top-level field set
+    with exactly one occurrence of each field and the complete
+    fixed no-answer document values, the
+    candidate's own distinct successful no-answer status (the
+    insufficient or the bounded clarification status) with its
+    fixed limitation value, the null answer, the empty citations
+    and retrieval mode, the null degradation flag and the fixed
+    explicit-absence usage and timings objects - and
+    then the same current admitted
     authority and original end are observed one last time, so the
     release decision uses the same original policy and cutoff.  The
     exact server request identity, the exact original end and the
@@ -277,10 +315,16 @@ def _terminal_release(admission, staged, byte_ceiling,
         raise pra.OnlineRouteRefused(pooa._DEADLINE_EXPIRED)
     # The complete result is staged and validated before the final
     # release observation: the complete bytes within the trusted
-    # ceiling, the matching server request identity and the
-    # distinct successful no-answer shape, so the released result
-    # carries the correct identity and nothing beyond the complete
-    # document.
+    # ceiling, the matching server request identity, the trusted
+    # held snapshot identity, the exact fixed top-level field set
+    # and the complete fixed no-answer document values, the
+    # candidate's own distinct successful no-answer status (the
+    # insufficient or the bounded clarification status) with its
+    # fixed limitation value, the null answer, the empty citations
+    # and retrieval mode, the null degradation flag and the fixed
+    # explicit-absence usage and timings objects, so the released
+    # result carries the correct identity and nothing beyond the
+    # complete document.
     if (type(staged) is not paw.AnswerWireStaged
             or type(staged.kind) is not str
             or staged.kind != paw.KIND_STAGED
@@ -288,15 +332,28 @@ def _terminal_release(admission, staged, byte_ceiling,
             or not 1 <= len(staged.payload) <= byte_ceiling):
         raise pra.OnlineRouteRefused(_GENERIC_ROUTE)
     try:
-        document = json.loads(staged.payload)
+        # Exactly one occurrence of each field: a repeated field
+        # collapses under the ordinary decode and refuses here
+        # before the final policy observation and release.
+        document = json.loads(
+            staged.payload, object_pairs_hook=_exact_document_fields)
     except ValueError:
         document = None
     if (type(document) is not dict
+            or set(document) != set(paw._TOP_KEYS)
             or type(document.get("request_id")) is not str
             or document["request_id"] != request_identity
-            or document.get("status") != paw.STATUS_INSUFFICIENT
+            or type(document.get("snapshot_id")) is not str
+            or document["snapshot_id"] != expected_snapshot_id
+            or document.get("status") != expected_status
             or document.get("answer") is not None
-            or document.get("citations") != []):
+            or document.get("citations") != []
+            or document.get("retrieval_mode") is not None
+            or document.get("degraded") is not None
+            or document.get("usage") != paw._usage_absent()
+            or document.get("timings_ms") != paw._timings_absent()
+            or not _fixed_no_answer_limitations(
+                document, expected_status)):
         raise pra.OnlineRouteRefused(_GENERIC_ROUTE)
     result = OnlineAnswerRouteResult(
         request_id=request_identity,
@@ -603,7 +660,11 @@ def _release_admitted_online_answer(
                 result = _terminal_release(
                     admission, staged, byte_ceiling,
                     request_identity, bound_end, bound_request,
-                    bound_operation, bound_record, bound_route)
+                    bound_operation, bound_record, bound_route,
+                    expected_snapshot_id,
+                    paw.STATUS_CLARIFICATION
+                    if handoff.reason == ar.CLARIFICATION_LIMITATION
+                    else paw.STATUS_INSUFFICIENT)
         elif type(handoff) is ar.ProviderFailureCandidate:
             # The established typed provider failure keeps its
             # fixed refusal projection, mapped only from its

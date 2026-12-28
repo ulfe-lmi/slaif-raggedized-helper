@@ -174,7 +174,11 @@ def _rendered_request(question, history, ex_tail, ex_full,
         model=ModelIdentity(name=MODEL),
         max_output_tokens=RESERVE,
         deadline_seconds=DEADLINE,
-        instructions=pegen.EVIDENCE_INSTRUCTIONS,
+        # The trusted instruction bytes follow the consumer's own
+        # selection: the admitted follow-up bytes with history,
+        # the original bytes otherwise.
+        instructions=(pegen.EVIDENCE_INSTRUCTIONS_FOLLOWUP
+                      if history else pegen.EVIDENCE_INSTRUCTIONS),
     ), evidence
 
 
@@ -306,7 +310,8 @@ def test_answered_releases_exact_registry_records_and_single_dispatch(
     # the exact question, history and ordered original evidence text
     # with the allocated IDs.
     assert doc["max_output_tokens"] == RESERVE
-    assert doc["instructions"] == pegen.EVIDENCE_INSTRUCTIONS
+    assert doc["instructions"] == (
+        pegen.EVIDENCE_INSTRUCTIONS_FOLLOWUP)
     content = doc["input"][0]["content"]
     _, evidence = _rendered_request(QUESTION, HISTORY, ex_tail, ex_full)
     assert [part["text"] for part in content] == [
@@ -414,7 +419,8 @@ def test_explicit_response_language_payload_assembly(
     assert srv.count(RESPONSES_PATH) == 1
     assert srv.requests[0].body == expected
     doc = json.loads(srv.requests[0].body)
-    assert doc["instructions"] == pegen.EVIDENCE_INSTRUCTIONS
+    assert doc["instructions"] == (
+        pegen.EVIDENCE_INSTRUCTIONS_FOLLOWUP)
     assert [part["text"] for part in doc["input"][0]["content"]] == [
         QUESTION,
         "[history:user] First tell me the general rule.",
