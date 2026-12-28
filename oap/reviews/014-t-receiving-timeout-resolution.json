@@ -1,0 +1,56 @@
+{
+  "at": "2026-12-28T07:08:49.941312+00:00",
+  "identifier": "014-t",
+  "pr": 16,
+  "base": "e2a1ad38f2674730f418634491e02f0f21e820e3",
+  "main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "report_commit": "815c2e41ecc797318c09e36f50b59f27fa174668",
+  "implementation": "b8aad613e88aad0615f7094143199d5e49afa2ec",
+  "decision": "CLOSED_EXACT_014_T_HOSTED_TIMEOUT_FOR_BOUNDED_REMEDIATION",
+  "gate": "REQUIRED_HOSTED_VERIFICATION_INCOMPLETE_AT_65_MINUTE_LIMIT",
+  "exact_report_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-t-canonical-report-identity.json",
+    "bytes": 3434,
+    "sha256": "2e4bdcf3bae94ff309c4b5cf97817fb957ab05ec1edad5491c460ce52ce08582"
+  },
+  "hosted_run": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52235995924-attempt-1-nonpass/run.json",
+    "bytes": 13883,
+    "sha256": "e023f9e0ee117b15d904b4a77c587755fec68a013e365db12a2c3a7f48fa5b2e"
+  },
+  "hosted_jobs": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52235995924-attempt-1-nonpass/jobs.json",
+    "bytes": 18047,
+    "sha256": "1f4ebaa072119dc0553e4e9ed15fe11ef7507323d10d9a9f7f0dc453d233f0cc"
+  },
+  "hosted_analysis": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52235995924-attempt-1-nonpass/nonpass-analysis.json",
+    "bytes": 2532,
+    "sha256": "99dcf6d9193fb2f94d6e2f647d82a93a99b03e85a6cebe3ab67a47f8b96a5dbb"
+  },
+  "exact_unit_proof": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52235995924-attempt-1-nonpass/exact-unit-proof.json",
+    "bytes": 3477,
+    "sha256": "0b9f5c3be8362e656274c54dcf0d490358a0f57d89ad99b667970a123db4595a"
+  },
+  "hosted_timeout_annotation": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52235995924-attempt-1-nonpass/product-314-annotations.json",
+    "bytes": 637,
+    "sha256": "6ff8853ec5a4c82a7979b6e1435ec96c1521840fcf44bee3b5b431016b459f2e"
+  },
+  "checkout": {
+    "path": "audit/contextualization-order-preparation/Root-014-t-exact-hosted-checkout-commit.json",
+    "bytes": 2739,
+    "sha256": "a745d13878c7395327a3be1dbb07f04a613dda36a59b64defac4db3827e94026"
+  },
+  "workflow": {
+    "path": ".github/workflows/oap.yml",
+    "prior_product_job_minutes": 65,
+    "successor_product_job_minutes": 90
+  },
+  "rationale": "Python 3.12 completed all 2,679 integration tests. Python 3.14 completed both ordered unit groups and 2,592 integration passes. GitHub cancelled that job at the 65-minute limit. The bounded 90-minute product-job allowance covers the measured tail and provides margin for observed runner variation and the reviewed follow-up. Every existing command, required check and fixture stays in the hosted gate.",
+  "qualification": "SOFTWARE_FIXTURES_ONLY",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE",
+  "next_round": "014-u"
+}
