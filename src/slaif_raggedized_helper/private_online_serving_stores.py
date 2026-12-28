@@ -25,17 +25,42 @@ non-Exception interruption.  Ordinary outward errors keep the one fixed
 content-free result, and the first actual interruption keeps its
 identity.  The owner creates nothing and holds no hidden descriptor of
 its own.
+
+The second private owner is the one redacted caller-retained custody
+slot of the private connected search leaf: the trusted caller creates
+the custody before execution and supplies it with the exact typed
+serving-store roots at the leaf.  One bounded nonblocking reservation
+serializes the custody object across a request and its cleanup and one
+quiescent caller-owned retry.  ``reserve`` is taken only when no
+retained pending custody is attached and no competing call or
+reentrant claim holds the reservation, with no wait and no second
+attachment.  The leaf constructs one fresh empty pair under its exact
+captured operation end and ``attach``es it to this custody before the
+first typed open; the holder keeps that exact pair across every
+exception.  ``settle`` reconciles the exact attached pair from the
+actual attached-store states after the leaf's attempted cleanup,
+detaches a confirmed clean pair, and releases the reservation on every
+exit.  A confirmed clean pair clears the custody slot, while a pending
+or uncertain attached pair remains reachable from this exact caller
+object for the one explicit quiescent retry, which takes the same
+reservation, invokes the attached pair's one existing independent
+release, and frees only the same held pair on a confirmed clean
+result.  A non-Exception interruption inside that retry keeps its
+identity, and the reservation still releases.  The custody owns no
+background work, creates nothing and holds no hidden descriptor of its
+own.
 """
 
 from __future__ import annotations
 
 import math
+import threading
 import time
 
 from .derived_store import Store as _DerivedStore
 from .source_admission import OriginalStore as _OriginalStore
 
-__all__ = ["ExistingStorePair", "StorePairError"]
+__all__ = ["ExistingStorePair", "SearchStoreCustody", "StorePairError"]
 
 _REFUSAL = "existing store pair unavailable"
 _CEILING = 30.0
@@ -170,3 +195,121 @@ class ExistingStorePair:
         if not _end_held(end):
             return _first_fault(StorePairError(_REFUSAL), self._release_fault())
         return None
+
+
+class SearchStoreCustody:
+    """One redacted caller-retained custody slot for one search store pair.
+
+    The trusted caller creates the custody before execution and
+    supplies it with the exact typed serving-store roots at the
+    private connected search leaf.  ``reserve`` takes the one bounded
+    nonblocking reservation that serializes the custody object across
+    a request and its cleanup and one quiescent caller-owned retry:
+    the nonblocking acquisition runs first, and a retained pending
+    custody, an active competing call or a reentrant claim is refused
+    before changing any state, with no wait and no second attachment.
+    Both the retained-pair and cleared-slot refusals decide under the
+    acquired reservation, an acquired refusal releasing it exactly
+    once, and the successful reserve hands the held reservation to the
+    existing settle path.  ``attach`` binds the one fresh empty pair the
+    leaf constructed under its exact captured operation end while the
+    reservation is held.  ``settle`` reconciles the exact attached
+    pair from the actual attached-store states after the leaf's
+    attempted cleanup, detaches a confirmed clean pair, and releases
+    the reservation on every exit.  A pending or uncertain attached
+    pair stays reachable from this exact caller object, and the one
+    explicit quiescent ``retry_release`` invokes the attached pair's
+    one existing independent release, freeing only the same held pair
+    on a confirmed clean result while keeping a latched uncertain
+    lower close attached.  A non-Exception interruption inside the
+    retry keeps its identity, and the reservation still releases.
+    The custody owns no background work, creates nothing and holds no
+    hidden descriptor of its own.
+    """
+
+    def __init__(self):
+        self.pair = None
+        self._reservation = threading.Lock()
+
+    def reserve(self) -> None:
+        """Take the one bounded nonblocking reservation.
+
+        The nonblocking acquisition runs first, and a retained pending
+        custody, an active competing call or a reentrant claim is
+        refused before changing any state, with no wait and no second
+        attachment.  The retained pair is observed at acquisition: the
+        acquired refusal releases the reservation exactly once, and the
+        successful reserve hands the held reservation to the existing
+        settle path.
+        """
+        if not self._reservation.acquire(blocking=False):
+            raise StorePairError(_REFUSAL)
+        if self.pair is not None:
+            # A pair retained at acquisition: the fixed refusal, with
+            # the reservation released exactly once.
+            self._reservation.release()
+            raise StorePairError(_REFUSAL)
+
+    def attach(self, pair) -> None:
+        """Bind the one fresh empty pair constructed under the leaf's
+        exact captured operation end.  The caller holds the
+        reservation."""
+        self.pair = pair
+
+    def settle(self) -> None:
+        """Reconcile the exact attached pair from the actual
+        attached-store states after the leaf's attempted cleanup,
+        detach a confirmed clean pair, and release the reservation on
+        every exit.  A pending or uncertain pair stays attached and
+        reachable.
+        """
+        try:
+            pair = self.pair
+            clean = False
+            if pair is not None:
+                try:
+                    clean = self._confirmed_clean(pair)
+                except Exception:
+                    # An ordinary reconciliation fault keeps the
+                    # attached pair reachable; no state changes.
+                    clean = False
+            if clean:
+                self.pair = None
+        finally:
+            self._reservation.release()
+
+    def retry_release(self) -> None:
+        """Invoke the attached pair's one existing independent release
+        under the same nonblocking reservation, after the operation is
+        quiescent.  The nonblocking acquisition runs first, and a slot
+        cleared at acquisition is refused with the same fixed
+        content-free refusal and no release call.  A confirmed clean
+        result frees only the same held pair; a pending or uncertain
+        result stays attached and reachable, and a non-Exception
+        interruption inside the release keeps its identity with the
+        reservation still released exactly once.
+        """
+        if not self._reservation.acquire(blocking=False):
+            raise StorePairError(_REFUSAL)
+        try:
+            pair = self.pair
+            if pair is None:
+                # The slot was cleared at acquisition: the same fixed
+                # refusal, with no release call.
+                raise StorePairError(_REFUSAL)
+            pair.release()
+            if self._confirmed_clean(pair):
+                self.pair = None
+        finally:
+            self._reservation.release()
+
+    @staticmethod
+    def _confirmed_clean(pair) -> bool:
+        """Report whether every attached handle closed cleanly with no
+        pending or uncertain lower close."""
+        for store in (pair.original, pair.derived):
+            if store is None:
+                continue
+            if not store._closed or store._pending:
+                return False
+        return True

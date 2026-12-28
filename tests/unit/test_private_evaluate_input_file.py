@@ -22,15 +22,22 @@ diagnostic, and no retained helper frame keeps an owned bytes reference,
 so no confidential input value reaches any test report or operator error.
 """
 
+import json
 import os
 import time
+from types import SimpleNamespace
 
 import pytest
 
 from slaif_raggedized_helper import private_evaluate_input_file as mod
+from slaif_raggedized_helper import private_online_serving_operator_input as serving
 from slaif_raggedized_helper import raw_snapshot_directory as directory
+from test_private_online_serving_operator_input import (
+    declaration as serving_declaration,  # noqa: F401
+)
 
 _MESSAGE = "private named evaluate input file refused"
+_SERVING_MESSAGE = "private serving declaration file refused"
 _CAPS = (("declaration", 65536), ("plan", 8388608), ("dataset", 16777216),
          ("encoder_declaration", 65536), ("embedding_manifest", 262144))
 
@@ -62,7 +69,7 @@ def _retained_payload_refs(error):
     tb = error.__traceback__
     while tb is not None:
         frame = tb.tb_frame
-        if frame.f_code.co_filename.endswith("private_evaluate_input_file.py"):
+        if frame.f_globals.get("__name__") == mod.__name__:
             for name, value in frame.f_locals.items():
                 if type(value) is bytes:
                     found.append((frame.f_code.co_name, name))
@@ -557,3 +564,185 @@ def test_bounded_refusal_proves_zero_work_and_late_gates(tmp_path, monkeypatch):
         assert _retained_payload_refs(caught3[0]) == []
     clock.terminal_target = None
     clock.terminal_fault = None
+
+
+@pytest.fixture
+def serving_file(tmp_path, serving_declaration):  # noqa: F811
+    parent = tmp_path / "approved-serving"
+    parent.mkdir(mode=0o700)
+    return parent / "operator.json", json.dumps(serving_declaration).encode("utf-8")
+
+
+def _observe_serving_read(monkeypatch):
+    observed = SimpleNamespace(owners=[], opens=[], closes=[], reads=[], ends=[])
+    real_owner = mod._Owner
+    real_open = os.open
+    real_read = os.read
+    real_close = os.close
+    real_tick = mod._tick
+    leaves = []
+
+    def owner():
+        value = real_owner()
+        observed.owners.append(value)
+        return value
+
+    def opened(name, flags, *args, **kwargs):
+        fd = real_open(name, flags, *args, **kwargs)
+        observed.opens.append(fd)
+        if _is_file_open(flags):
+            leaves.append(fd)
+        return fd
+
+    def read(fd, size):
+        payload = real_read(fd, size)
+        if fd in leaves:
+            observed.reads.append((size, len(payload)))
+        return payload
+
+    def close(fd):
+        real_close(fd)
+        observed.closes.append(fd)
+
+    def tick(end):
+        observed.ends.append(end)
+        real_tick(end)
+
+    monkeypatch.setattr(mod, "_Owner", owner)
+    monkeypatch.setattr(os, "open", opened)
+    monkeypatch.setattr(os, "read", read)
+    monkeypatch.setattr(os, "close", close)
+    monkeypatch.setattr(mod, "_tick", tick)
+    observed.leaves = leaves
+    return observed
+
+
+def _assert_serving_release(observed, end, *, leaf_opens):
+    assert len(observed.owners) == 1
+    assert len(observed.leaves) == leaf_opens
+    assert sorted(observed.opens) == sorted(observed.closes)
+    assert not observed.owners[0].fds and not observed.owners[0].unknown
+    assert all(seen is end for seen in observed.ends)
+
+
+def _assert_serving_refusal(error):
+    assert type(error) is mod.ServingDeclarationFileError
+    assert str(error) == _SERVING_MESSAGE
+    assert error.__cause__ is error.__context__ is None
+    assert _retained_payload_refs(error) == []
+
+
+@pytest.mark.parametrize("mode, exact_cap", [(0o600, False), (0o400, True)])
+def test_serving_declaration_read_returns_exact_admissible_bytes(
+    serving_file, monkeypatch, mode, exact_cap
+):
+    leaf, raw = serving_file
+    if exact_cap:
+        raw = raw.ljust(16_384)
+    leaf.write_bytes(raw)
+    leaf.chmod(mode)
+    observed = _observe_serving_read(monkeypatch)
+    end = time.monotonic() + 10.0
+
+    returned = mod.read_serving_declaration(str(leaf), end)
+
+    assert type(returned) is bytes and returned == raw
+    assert type(serving.admit(returned)) is serving.OperatorInput
+    assert observed.reads == [(len(raw), len(raw)), (1, 0)]
+    assert observed.ends
+    _assert_serving_release(observed, end, leaf_opens=1)
+
+
+@pytest.mark.parametrize("control", ["empty", "over-cap", "other-mode", "unseen-kind"])
+def test_serving_file_admission_refuses_before_a_leaf_open(
+    serving_file, monkeypatch, control
+):
+    leaf, raw = serving_file
+    payload = {"empty": b"", "over-cap": raw.ljust(16_385)}.get(control, raw)
+    leaf.write_bytes(payload)
+    leaf.chmod(0o644 if control == "other-mode" else 0o600)
+    observed = _observe_serving_read(monkeypatch)
+    end = time.monotonic() + 10.0
+
+    if control == "unseen-kind":
+        with pytest.raises(mod.InputFileError, match=f"^{_MESSAGE}$"):
+            mod.read("serving_declaration", str(leaf), end)
+        assert observed.opens == observed.reads == []
+        return
+    with pytest.raises(mod.ServingDeclarationFileError) as caught:
+        mod.read_serving_declaration(str(leaf), end)
+    _assert_serving_refusal(caught.value)
+    assert observed.reads == []
+    _assert_serving_release(observed, end, leaf_opens=0)
+
+
+def test_serving_declaration_linked_identity_change_refuses_after_the_read(
+    serving_file, monkeypatch
+):
+    leaf, raw = serving_file
+    replacement = leaf.with_name("second-operator.json")
+    for path in (leaf, replacement):
+        path.write_bytes(raw)
+        path.chmod(0o600)
+    observed = _observe_serving_read(monkeypatch)
+    end = time.monotonic() + 10.0
+    real_stat = os.stat
+    linked_inodes = []
+
+    def linked(name, *args, **kwargs):
+        is_leaf_probe = name == leaf.name and kwargs.get("follow_symlinks") is False
+        if is_leaf_probe and linked_inodes:
+            os.replace(replacement, leaf)
+        found = real_stat(name, *args, **kwargs)
+        if is_leaf_probe:
+            linked_inodes.append((found.st_dev, found.st_ino))
+        return found
+
+    monkeypatch.setattr(os, "stat", linked)
+    with pytest.raises(mod.ServingDeclarationFileError) as caught:
+        mod.read_serving_declaration(str(leaf), end)
+    _assert_serving_refusal(caught.value)
+    assert len(linked_inodes) == 2 and linked_inodes[0] != linked_inodes[1]
+    assert observed.reads == [(len(raw), len(raw)), (1, 0)]
+    _assert_serving_release(observed, end, leaf_opens=1)
+
+
+@pytest.mark.parametrize("case", ["cutoff", "ordinary-fault", "interruption"])
+def test_serving_declaration_terminal_observation_preserves_cleanup(
+    serving_file, monkeypatch, case
+):
+    leaf, raw = serving_file
+    leaf.write_bytes(raw)
+    leaf.chmod(0o600)
+    observed = _observe_serving_read(monkeypatch)
+    end = time.monotonic() + 10.0
+    terminal = []
+    fault = {
+        "cutoff": None,
+        "ordinary-fault": OSError("synthetic private clock detail"),
+        "interruption": KeyboardInterrupt("synthetic terminal interruption"),
+    }[case]
+
+    def monotonic():
+        if observed.leaves and len(observed.closes) == len(observed.opens):
+            terminal.append(end)
+            assert not observed.owners[0].fds and not observed.owners[0].unknown
+            if fault is not None:
+                raise fault
+            return end
+        return time.monotonic()
+
+    monkeypatch.setattr(mod, "time", SimpleNamespace(monotonic=monotonic))
+    expected_error = (
+        KeyboardInterrupt if case == "interruption" else mod.ServingDeclarationFileError
+    )
+    with pytest.raises(expected_error) as caught:
+        mod.read_serving_declaration(str(leaf), end)
+    if case == "interruption":
+        assert caught.value is fault
+        assert _retained_payload_refs(caught.value) == []
+    else:
+        _assert_serving_refusal(caught.value)
+    assert len(terminal) == 1 and terminal[0] is end
+    assert observed.reads == [(len(raw), len(raw)), (1, 0)]
+    _assert_serving_release(observed, end, leaf_opens=1)
