@@ -87,6 +87,8 @@ admission and later citation reopening.
 """
 from __future__ import annotations
 
+import json
+import math
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -95,6 +97,7 @@ from . import enriched_snapshot_partitions as esp
 from . import evidence_citation_pack as ecp
 from . import evidence_original_support as eos
 from . import evidence_pack_budget as ebp
+from . import private_online_serving_owner_inventory as serving_inventory
 from . import private_ranked_originals as projo
 from . import provenance_records as p
 from . import raw_snapshot_catalog as catalog
@@ -136,6 +139,8 @@ INSUFF_CEILING = projo.INSUFF_CEILING
 INSUFF_EVIDENCE = "insufficient-evidence"
 SUPPORT_UNKNOWN = "source support unknown"
 
+_MAX_SUPPORT_CONTRIBUTORS = 128
+
 _BUDGET_REASONS = {
     "budget": REASON_BUDGET,
     "groups": REASON_GROUPS,
@@ -146,7 +151,7 @@ _BUDGET_REASONS = {
 
 @dataclass(frozen=True, slots=True, repr=False)
 class RequestBoundSupport:
-    """Private nominations from one exact manually pinned enriched catalog."""
+    """Private nominations bound to one exact retained enriched catalog."""
 
     snapshot_id: str
     generation: int
@@ -244,6 +249,17 @@ def _digest_identity(value, prefix=""):
     return type(value) is str and re.fullmatch(prefix + r"[0-9a-f]{64}", value) is not None
 
 
+def _support_owner_matches(owner, chunk_id):
+    return (
+        type(owner) is esp.OwnerDeclaration
+        and type(owner.chunk_id) is str and owner.chunk_id == chunk_id
+        and type(owner.journal_root) is type(Path())
+        and type(owner.plan_bytes) is bytes
+        and 1 <= len(owner.plan_bytes) <= esp._PLAN_BYTES
+        and type(owner.builder) is eos.ParentRequestBuilder
+    )
+
+
 def _admit_request_bound_support(support, end):
     """Admit the finite pinned inventory before reading the selected row."""
     try:
@@ -271,13 +287,8 @@ def _admit_request_bound_support(support, end):
                 or not _digest_identity(declaration.chunk_id, "sha256:")
                 or not _digest_identity(declaration.representation_id)
                 or not _digest_identity(declaration.scope_sha256)
-                or type(owner) is not esp.OwnerDeclaration
-                or type(owner.chunk_id) is not str or owner.chunk_id != declaration.chunk_id
-                or type(owner.journal_root) is not type(Path())
-                or type(owner.plan_bytes) is not bytes
-                or not 1 <= len(owner.plan_bytes) <= esp._PLAN_BYTES
-                or type(owner.builder) is not eos.ParentRequestBuilder
-                or type(neighbors) is not tuple or len(neighbors) > 128
+                or not _support_owner_matches(owner, declaration.chunk_id)
+                or type(neighbors) is not tuple or len(neighbors) > _MAX_SUPPORT_CONTRIBUTORS
                 or any(type(value) is not int or not 0 <= value < 4096 or value == ordinal
                        for value in neighbors)
                 or len(set(neighbors)) != len(neighbors)
@@ -288,6 +299,72 @@ def _admit_request_bound_support(support, end):
             by_ordinal[ordinal] = declaration
         return by_ordinal
     except AttributeError:
+        return None
+
+
+def _admit_serving_support_owners(inventory, end):
+    """Index only the bounded independently approved owner declarations."""
+    try:
+        if (
+            not _digest_identity(inventory.snapshot_id, "sha256:")
+            or type(inventory.generation) is not int
+            or not 1 <= inventory.generation <= selection_owner._MAX_GENERATION
+            or type(inventory.end) is not float or not math.isfinite(inventory.end)
+            or type(inventory.owners) is not tuple
+            or not 1 <= len(inventory.owners) <= serving_inventory._MAX_ROWS
+        ):
+            return None
+        by_chunk = {}
+        for owner in inventory.owners:
+            if not projo._admit_end(end) or type(owner) is not esp.OwnerDeclaration:
+                return None
+            chunk_id = owner.chunk_id
+            if (
+                not _digest_identity(chunk_id, "sha256:")
+                or chunk_id in by_chunk
+                or not _support_owner_matches(owner, chunk_id)
+            ):
+                return None
+            by_chunk[chunk_id] = owner
+        return by_chunk
+    except AttributeError:
+        return None
+
+
+def _original_group(row, declaration):
+    return (declaration["bundle_container_id"], declaration["revision_id"],
+            declaration["extraction_id"], row.scope_bytes)
+
+
+def _bind_serving_support(owners, pointer, source, hit, scope_sha256, end):
+    """Nominate exact retained rows for the already bound first hit."""
+    if len(owners) != len(source.rows):
+        return None
+    remaining = set(owners)
+    try:
+        target = source.rows[hit.ordinal]
+        group = _original_group(target, json.loads(target.declaration_bytes))
+        contributors = []
+        for ordinal, row in enumerate(source.rows):
+            if not projo._admit_end(end):
+                return None
+            declaration = json.loads(row.declaration_bytes)
+            if type(declaration["ordinal"]) is not int or declaration["ordinal"] != ordinal:
+                return None
+            remaining.remove(declaration["chunk_id"])
+            if ordinal != hit.ordinal and _original_group(row, declaration) == group:
+                if len(contributors) == _MAX_SUPPORT_CONTRIBUTORS:
+                    return None
+                contributors.append(ordinal)
+        declaration = eos.PinnedSupportDeclaration(
+            hit.ordinal, hit.revision_id, hit.chunk_id, hit.representation_id,
+            scope_sha256, owners[hit.chunk_id], tuple(contributors),
+        )
+        support = RequestBoundSupport(
+            pointer.snapshot_id, pointer.generation, source.catalog_id, (declaration,),
+        )
+        return _admit_request_bound_support(support, end)
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
         return None
 
 
@@ -307,7 +384,7 @@ def _admit_support(support_plan, annotation_owner, template_id, policy,
     declaration and trusted annotation configuration, mirroring the
     support owner's own shape admission; verification against the
     retained contributors remains the support owner's."""
-    if type(support_plan) is RequestBoundSupport:
+    if type(support_plan) in (RequestBoundSupport, serving_inventory.ServingOwnerInventory):
         return (
             annotation_owner is None
             and warning is None
@@ -425,8 +502,9 @@ def project_normal_evidence_pack(
     capacity and the trusted count operation over the complete exact
     ordered candidate evidence sequence.  When the original support for
     the primary excerpt is required, ``support_plan`` carries either an
-    exact private pinned inventory for the first bound selected hit or
-    the existing accepted support reference, explicit neighbor chunks and links
+    exact private pinned inventory, the approved serving owner inventory for
+    the first bound selected hit, or the existing accepted support reference,
+    explicit neighbor chunks and links
     and the bounded explicit expansion reason, and ``annotation_owner``
     with ``template_id``/``policy``/``policy_observation``/``runtime``
     the verified COMPLETE contextualization owner declaration and the
@@ -458,9 +536,14 @@ def project_normal_evidence_pack(
     if not projo._admit_end(end):
         return _refused(REASON_END)
 
-    request_bound = type(support_plan) is RequestBoundSupport
-    declared_rows = None
-    if request_bound:
+    inventory_backed = type(support_plan) is serving_inventory.ServingOwnerInventory
+    request_bound = type(support_plan) is RequestBoundSupport or inventory_backed
+    declared_rows = approved_owners = None
+    if inventory_backed:
+        approved_owners = _admit_serving_support_owners(support_plan, end)
+        if approved_owners is None:
+            return _refused(REASON_SUPPORT)
+    elif request_bound:
         declared_rows = _admit_request_bound_support(support_plan, end)
         if declared_rows is None:
             return _refused(REASON_SUPPORT)
@@ -511,7 +594,7 @@ def project_normal_evidence_pack(
     if request_bound and (
         support_plan.snapshot_id != captured.pointer.snapshot_id
         or support_plan.generation != captured.pointer.generation
-        or support_plan.catalog_id != source.catalog_id
+        or (not inventory_backed and support_plan.catalog_id != source.catalog_id)
     ):
         return _refused(REASON_SUPPORT)
     blocks_by_id = {}
@@ -573,6 +656,13 @@ def project_normal_evidence_pack(
             # fragment carries the typed source-support-unknown
             # outcome with no returned evidence.
             if request_bound:
+                if inventory_backed:
+                    declared_rows = _bind_serving_support(
+                        approved_owners, captured.pointer, source, hit,
+                        scope_sha256, end,
+                    )
+                    if declared_rows is None:
+                        return _refused(REASON_SUPPORT)
                 declaration = declared_rows.get(hit.ordinal)
                 if declaration is None:
                     return _refused(REASON_SUPPORT)

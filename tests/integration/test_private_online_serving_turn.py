@@ -707,7 +707,7 @@ def test_public_api_surface():
         turn.REASON_ACCEPT_REFUSED)
     signature = inspect.signature(turn.serve_private_serving_turn)
     params = list(signature.parameters)
-    assert len(params) == 47
+    assert len(params) == 49
     assert params[0] == "listener"
     assert (signature.parameters["listener"].kind
             is inspect.Parameter.POSITIONAL_OR_KEYWORD)
@@ -717,6 +717,9 @@ def test_public_api_surface():
         assert (signature.parameters[name].kind
                 is inspect.Parameter.KEYWORD_ONLY)
     assert signature.parameters["store_custody"].default is None
+    assert list(signature.parameters)[-2:] == ["answer_store_custody", "span_store_custody"]
+    assert signature.parameters["answer_store_custody"].default is None
+    assert signature.parameters["span_store_custody"].default is None
     assert signature.parameters["store_roots"].default is None
     connection = conn.OnlineServingConnectionOutcome(
         conn.KIND_COMPLETE, None)
@@ -1372,6 +1375,8 @@ def test_custody_pair_forwards_to_the_connected_entry(monkeypatch, form):
     # over the real loopback listener and the existing response
     # bytes.
     custody = stores.SearchStoreCustody() if form == "paired" else None
+    answer_custody = stores.AnswerStoreCustody() if form == "paired" else None
+    span_custody = stores.RetainedSpanStoreCustody() if form == "paired" else None
     roots = None
     if form == "paired":
         roots = cfg.ServingStoreRootsConfig(
@@ -1387,11 +1392,14 @@ def test_custody_pair_forwards_to_the_connected_entry(monkeypatch, form):
     calls = []
     _connection_spy(monkeypatch, calls)
     outcome = _turn(wrapper, _end(), 1.0,
-                    store_custody=custody, store_roots=roots)
+                    store_custody=custody, store_roots=roots,
+                    answer_store_custody=answer_custody, span_store_custody=span_custody)
     assert outcome.kind == turn.KIND_SERVED
     assert outcome.connection.kind == conn.KIND_COMPLETE
     assert len(calls) == 1
     assert calls[0][1]["store_custody"] is custody
+    assert calls[0][1]["answer_store_custody"] is answer_custody
+    assert calls[0][1]["span_store_custody"] is span_custody
     assert calls[0][1]["store_roots"] is roots
     wire = _head_bytes(200, hpr.CONTENT_STATUS, 5) + b"alive"
     assert _read_all(client) == wire
@@ -1406,6 +1414,8 @@ def test_custody_interruption_clears_the_turn_references(monkeypatch):
     # custody references cleared from the turn frame and the
     # listener kept caller-owned.
     custody = stores.SearchStoreCustody()
+    answer_custody = stores.AnswerStoreCustody()
+    span_custody = stores.RetainedSpanStoreCustody()
     roots = cfg.ServingStoreRootsConfig(
         originals="/turn-custody-i-o",
         derived="/turn-custody-i-d",
@@ -1428,10 +1438,13 @@ def test_custody_interruption_clears_the_turn_references(monkeypatch):
     closes = _counting_close(monkeypatch)
     with pytest.raises(KeyboardInterrupt) as caught:
         _turn(wrapper, _end(), 1.0,
-              store_custody=custody, store_roots=roots)
+              store_custody=custody, store_roots=roots,
+              answer_store_custody=answer_custody, span_store_custody=span_custody)
     assert caught.value is interrupt
     assert len(calls) == 1
     assert calls[0][1]["store_custody"] is custody
+    assert calls[0][1]["answer_store_custody"] is answer_custody
+    assert calls[0][1]["span_store_custody"] is span_custody
     assert calls[0][1]["store_roots"] is roots
     assert closes["close"] == 1
     frames = []
@@ -1443,8 +1456,10 @@ def test_custody_interruption_clears_the_turn_references(monkeypatch):
         traceback = traceback.tb_next
     assert len(frames) == 1
     assert frames[0].f_locals["store_custody"] is None
+    assert frames[0].f_locals["answer_store_custody"] is None
+    assert frames[0].f_locals["span_store_custody"] is None
     assert frames[0].f_locals["store_roots"] is None
-    assert all(value is not custody
+    assert all(value is not custody and value is not answer_custody and value is not span_custody
                for value in frames[0].f_locals.values())
     assert wrapper.fileno() >= 0
     client.close()

@@ -644,7 +644,7 @@ def test_public_api_surface():
     assert entry.ENTRY_REFUSAL_REASONS == (entry.REASON_CONFIG,)
     signature = inspect.signature(entry.serve_private_serving_entry)
     params = list(signature.parameters)
-    assert len(params) == 49
+    assert len(params) == 51
     assert params[0] == "config_path"
     assert (signature.parameters["config_path"].kind
             is inspect.Parameter.POSITIONAL_OR_KEYWORD)
@@ -652,10 +652,13 @@ def test_public_api_surface():
     for name in params[1:]:
         assert (signature.parameters[name].kind
                 is inspect.Parameter.KEYWORD_ONLY)
-    assert params[-5:] == [
+    assert params[-7:] == [
         "startup_selection", "startup_gateway", "startup_rerank",
-        "startup_resources", "store_custody"]
+        "startup_resources", "store_custody", "answer_store_custody", "span_store_custody"]
     assert signature.parameters["store_custody"].default is None
+    assert list(signature.parameters)[-2:] == ["answer_store_custody", "span_store_custody"]
+    assert signature.parameters["answer_store_custody"].default is None
+    assert signature.parameters["span_store_custody"].default is None
     assert signature.parameters["startup_gateway"].default is None
     assert signature.parameters["startup_rerank"].default is None
     assert signature.parameters["startup_resources"].default is None
@@ -3424,10 +3427,14 @@ def test_search_custody_interruption_clears_the_entry_references(
 
     monkeypatch.setattr(cfg, "load_config", load)
     custody = stores.SearchStoreCustody()
+    answer_custody = stores.AnswerStoreCustody()
+    span_custody = stores.RetainedSpanStoreCustody()
     interrupt = KeyboardInterrupt("entry-custody-interruption")
 
     def process(*args, **kwargs):
         assert kwargs["store_custody"] is custody
+        assert kwargs["answer_store_custody"] is answer_custody
+        assert kwargs["span_store_custody"] is span_custody
         assert kwargs["store_roots"] is loaded[0].serving_store_roots
         raise interrupt
 
@@ -3436,7 +3443,8 @@ def test_search_custody_interruption_clears_the_entry_references(
     with pytest.raises(KeyboardInterrupt) as caught:
         _entry(str(fixture), _StopState(),
                store_root="/custody-interrupt-snap",
-               store_custody=custody)
+               store_custody=custody, answer_store_custody=answer_custody,
+               span_store_custody=span_custody)
     assert caught.value is interrupt
     assert closes["close"] == 0
     frames = []
@@ -3448,8 +3456,10 @@ def test_search_custody_interruption_clears_the_entry_references(
         traceback = traceback.tb_next
     assert len(frames) == 1
     assert frames[0].f_locals["store_custody"] is None
-    assert frames[0].f_locals["search_roots"] is None
-    assert all(value is not custody
+    assert frames[0].f_locals["store_roots"] is None
+    assert frames[0].f_locals["answer_store_custody"] is None
+    assert frames[0].f_locals["span_store_custody"] is None
+    assert all(value is not custody and value is not answer_custody and value is not span_custody
                for value in frames[0].f_locals.values())
 
 

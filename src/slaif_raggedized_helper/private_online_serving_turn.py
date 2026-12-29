@@ -178,7 +178,8 @@ def serve_private_serving_turn(
     revision_bindings, reader,
     runtime=None, selection=None, snapshot=None, status_policy=None,
     gateway=None, profile=None, fallback=None,
-    store_custody=None, store_roots=None,
+    store_custody=None, store_roots=None, answer_store_custody=None,
+    span_store_custody=None,
 ) -> PrivateServingTurnOutcome:
     """Serve one private listener turn under one trusted accept end.
 
@@ -203,17 +204,14 @@ def serve_private_serving_turn(
     identity after the one owned cleanup that is owed.  Returns the
     one bounded redacted account: the served peer carrying the
     redacted connection account, or the refused turn with one fixed
-    content-free cause and zero connected operations.  The optional
-    paired caller-held custody and its exact typed serving-store
-    roots forward unchanged to the connected entry, whose
-    configured search branch alone uses them; the absent form
-    keeps the existing borrowed call shape, and the new custody
-    references clear from this frame through failure and
-    interruption.
+    content-free cause and zero connected operations.
+    The independent search, answer and span holders and their typed
+    serving-store roots forward unchanged. Their references clear from
+    this frame through failure and interruption.
     """
     fault = _admit_duration(operation_duration_seconds)
     if fault is not None:
-        store_custody = store_roots = None
+        store_custody = store_roots = answer_store_custody = span_store_custody = None
         return PrivateServingTurnOutcome(KIND_REFUSED, fault, None)
     try:
         accept = pol.accept_private_peer(listener, accept_end)
@@ -225,13 +223,13 @@ def serve_private_serving_turn(
         # timeout state.
         # The new custody references clear from this frame on this
         # failure exit.
-        store_custody = store_roots = None
+        store_custody = store_roots = answer_store_custody = span_store_custody = None
         return PrivateServingTurnOutcome(KIND_REFUSED, REASON_ACCEPT_REFUSED, None)
     except BaseException:
         # The non-Exception interruption of the accept keeps its
         # identity across this span: the new custody references
         # clear from this frame on that exit too.
-        store_custody = store_roots = None
+        store_custody = store_roots = answer_store_custody = span_store_custody = None
         raise
     if accept.outcome == pol.PEER_ACCEPT_TIMEOUT:
         # The fixed timeout result, admitted by value with no
@@ -255,7 +253,7 @@ def serve_private_serving_turn(
         # context.
         # The new custody references clear from this frame on this
         # failure exit.
-        store_custody = store_roots = None
+        store_custody = store_roots = answer_store_custody = span_store_custody = None
         _rollback_peer_once(peer, failure)
         return PrivateServingTurnOutcome(
             KIND_REFUSED, REASON_ACCEPT_REFUSED, None)
@@ -264,7 +262,7 @@ def serve_private_serving_turn(
         # connected owner takes ownership: the one owned close keeps
         # the in-flight interruption identity, and the new custody
         # references clear from this frame on that exit too.
-        store_custody = store_roots = None
+        store_custody = store_roots = answer_store_custody = span_store_custody = None
         _rollback_peer_once(peer, failure)
         raise
     try:
@@ -295,11 +293,13 @@ def serve_private_serving_turn(
             runtime=runtime, selection=selection, snapshot=snapshot,
             status_policy=status_policy, gateway=gateway, profile=profile,
             fallback=fallback,
-            store_custody=store_custody, store_roots=store_roots)
+            store_custody=store_custody, store_roots=store_roots,
+            answer_store_custody=answer_store_custody,
+            span_store_custody=span_store_custody)
     finally:
         # The new custody references clear from this frame on
         # every exit of the connected owner span: the served
         # return, the ordinary phase fault and the in-flight
         # interruption that keeps its identity.
-        store_custody = store_roots = None
+        store_custody = store_roots = answer_store_custody = span_store_custody = None
     return PrivateServingTurnOutcome(KIND_SERVED, None, connection)

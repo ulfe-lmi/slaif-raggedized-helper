@@ -492,7 +492,7 @@ def test_public_api_surface():
         proc.REASON_STARTUP, proc.REASON_RUNTIME)
     signature = inspect.signature(proc.serve_private_serving_process)
     params = list(signature.parameters)
-    assert len(params) == 50
+    assert len(params) == 52
     assert params[0] == "host"
     assert params[1] == "port"
     assert params[2] == "backlog"
@@ -506,6 +506,9 @@ def test_public_api_surface():
         assert (signature.parameters[name].kind
                 is inspect.Parameter.KEYWORD_ONLY)
     assert signature.parameters["store_custody"].default is None
+    assert list(signature.parameters)[-2:] == ["answer_store_custody", "span_store_custody"]
+    assert signature.parameters["answer_store_custody"].default is None
+    assert signature.parameters["span_store_custody"].default is None
     assert signature.parameters["store_roots"].default is None
     stopped = proc.PrivateServingProcessOutcome(proc.KIND_STOPPED, None)
     refused = proc.PrivateServingProcessOutcome(
@@ -1141,6 +1144,8 @@ def test_custody_pair_forwards_to_the_turn_unchanged(monkeypatch, form):
     # served health turn and the trusted stop after it, with the
     # existing listener close.
     custody = stores.SearchStoreCustody() if form == "paired" else None
+    answer_custody = stores.AnswerStoreCustody() if form == "paired" else None
+    span_custody = stores.RetainedSpanStoreCustody() if form == "paired" else None
     roots = None
     if form == "paired":
         roots = cfg.ServingStoreRootsConfig(
@@ -1170,10 +1175,13 @@ def test_custody_pair_forwards_to_the_turn_unchanged(monkeypatch, form):
         selection=selection, snapshot=facts["snapshot"],
         status_policy=facts["policy"], gateway=facts["gateway"],
         profile=facts["profile"],
-        store_custody=custody, store_roots=roots)
+        store_custody=custody, store_roots=roots,
+        answer_store_custody=answer_custody, span_store_custody=span_custody)
     assert outcome.kind == proc.KIND_STOPPED
     assert len(turn_calls) == 1
     assert turn_calls[0][1]["store_custody"] is custody
+    assert turn_calls[0][1]["answer_store_custody"] is answer_custody
+    assert turn_calls[0][1]["span_store_custody"] is span_custody
     assert turn_calls[0][1]["store_roots"] is roots
     wire = _head_bytes(200, hpr.CONTENT_STATUS, 5) + b"alive"
     assert _read_all(client) == wire
@@ -1190,6 +1198,8 @@ def test_custody_interruption_clears_the_process_references(monkeypatch):
     # the process's owned listener close with the new custody
     # references cleared from the process frame.
     custody = stores.SearchStoreCustody()
+    answer_custody = stores.AnswerStoreCustody()
+    span_custody = stores.RetainedSpanStoreCustody()
     roots = cfg.ServingStoreRootsConfig(
         originals="/process-custody-i-o",
         derived="/process-custody-i-d",
@@ -1207,6 +1217,8 @@ def test_custody_interruption_clears_the_process_references(monkeypatch):
         nonlocal turn_calls
         turn_calls += 1
         assert kwargs["store_custody"] is custody
+        assert kwargs["answer_store_custody"] is answer_custody
+        assert kwargs["span_store_custody"] is span_custody
         assert kwargs["store_roots"] is roots
         if turn_calls == 1:
             return real_turn(listener, **kwargs)
@@ -1227,7 +1239,8 @@ def test_custody_interruption_clears_the_process_references(monkeypatch):
             selection=selection, snapshot=facts["snapshot"],
             status_policy=facts["policy"], gateway=facts["gateway"],
             profile=facts["profile"],
-            store_custody=custody, store_roots=roots)
+            store_custody=custody, store_roots=roots,
+            answer_store_custody=answer_custody, span_store_custody=span_custody)
     assert caught.value is interrupt
     assert turn_calls == 2
     assert closes["close"] == 2  # peer one by the existing owner, the listener
@@ -1241,8 +1254,10 @@ def test_custody_interruption_clears_the_process_references(monkeypatch):
         traceback = traceback.tb_next
     assert len(frames) == 1
     assert frames[0].f_locals["store_custody"] is None
+    assert frames[0].f_locals["answer_store_custody"] is None
+    assert frames[0].f_locals["span_store_custody"] is None
     assert frames[0].f_locals["store_roots"] is None
-    assert all(value is not custody
+    assert all(value is not custody and value is not answer_custody and value is not span_custody
                for value in frames[0].f_locals.values())
     client_one.close()
     client_two.close()

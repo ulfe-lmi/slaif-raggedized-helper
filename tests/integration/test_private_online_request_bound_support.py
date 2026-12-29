@@ -10,23 +10,37 @@ from types import SimpleNamespace
 
 import pytest
 import test_private_online_answer_route as answer_fixture
+import test_private_online_serving_answer as serving_answer_fixture
 import test_private_online_serving_connection as connection_fixture
+import test_private_online_serving_job_batch_file as batch_fixture
 import test_private_online_serving_published_source_journey as journey
+from test_contextualization_command_input import (
+    _declaration_bytes, _declaration_doc, _write_private,
+)
 from test_evidence_original_support import support_world  # noqa: F401
 from test_parent_request_seam_composition import (
     GRANTS_OK, TEMPLATE_ID, build_store, make_builder,
 )
 from test_private_evidence_retained_fixture import retained_proof_world  # noqa: F401
+from test_private_online_serving_operator_input import app_data  # noqa: F401
+from test_private_online_serving_operator_input import (  # noqa: F401
+    declaration as operator_declaration,
+)
+from test_private_online_serving_operator_resources import _write_files
 from test_rerank_normal_composition import OWNER, _profile_inputs, _transport_setup
 
 from slaif_raggedized_helper import (
     citation_registry,
     context_worker,
     evidence_original_support as support,
+    ingestion_store,
     private_evidence_pack as packs,
     private_online_answer_owner as answer_owner,
     private_online_answer_wire as answer_wire,
     private_online_evidence_authority as authority,
+    private_online_serving_job_batch_file as batch_file,
+    private_online_serving_job_inputs as job_inputs,
+    private_online_serving_operator_resources as operator_resources,
     private_online_serving_slots as serving_slots,
     private_online_source_address as addresses,
     raw_snapshot_pin as pin,
@@ -528,3 +542,302 @@ def test_private_support_option_is_bounded_before_ranked_projection(tmp_path, ca
         return
     end = time.monotonic() + 2.0
     assert packs._admit_request_bound_support(options, end) is None
+
+
+
+def _approved_job_inputs(root, world, approved_bundles):
+    root.mkdir(mode=0o700)
+    references = []
+    for name in ("b3", "a", "b0"):
+        owner = world["owners_by_name"][name]
+        target = world[f"chunk_{name}"]
+        bundle = approved_bundles[target.revision_id]
+        plan = json.loads(owner.plan_bytes)
+        folder = root / name
+        plan_path = _write_private(folder, "plan.json", owner.plan_bytes)
+        legacy = root / f"legacy-{name}"
+        doc = _declaration_doc(
+            config=str(legacy / "config.json"),
+            paths=dict(original=str(legacy / "original"), bundle=str(legacy / "bundle"),
+                       output=str(legacy / "output"), journal=str(owner.journal_root),
+                       plan=plan_path),
+            bundle=bundle, parent_view=plan["parent_view_fingerprint"],
+            target=target.chunk_id, policy=answer_fixture.v2.POLICY,
+            grants=GRANTS_OK.model_dump(mode="json"),
+        )
+        path = _write_private(folder, "declaration.json", _declaration_bytes(doc))
+        stat = owner.journal_root.stat()
+        references.append(job_inputs.ApprovedServingJobInput(
+            path, context_worker.jobs.make_spec(owner.plan_bytes).job_id, target.chunk_id,
+            bundle, sha256(owner.plan_bytes).hexdigest(), owner.builder._model,
+            owner.builder._sampling.max_output_tokens, str(owner.journal_root),
+            (stat.st_dev, stat.st_ino),
+        ))
+    return tuple(references)
+
+
+@pytest.fixture
+def checked_support(request, monkeypatch, tmp_path, operator_declaration, app_data):  # noqa: F811
+    approved_bundles = {}
+    real_publish = ingestion_store.publish
+
+    def approve_fixture_bundle(originals, derived, metadata, members):
+        bundle = real_publish(originals, derived, metadata, members)
+        approved_bundles[json.loads(metadata)["revision_id"]] = bundle
+        return bundle
+
+    # The fixture producer supplies the bundle identities before retained startup.
+    with monkeypatch.context() as producer:
+        producer.setattr(ingestion_store, "publish", approve_fixture_bundle)
+        fixture = request.getfixturevalue("guarded_support")
+    world = fixture.world
+    assert set(approved_bundles) == {world["rev_a"].revision_id, world["rev_b"].revision_id}
+    references = _approved_job_inputs(tmp_path / "approved-jobs", world, approved_bundles)
+    batch_bytes = batch_fixture._wire(batch_fixture._document(references))
+    batch_path = batch_fixture._leaf(tmp_path, batch_bytes)
+    approved_digest = sha256(batch_bytes).hexdigest()
+    snapshot_id = fixture.fixture["final"]
+    generation = fixture.fixture["held"].pointer.generation
+    operator_declaration.update(
+        policy_root=str(fixture.root), expected_snapshot_id=snapshot_id,
+        expected_generation=generation,
+    )
+    app_data["serving_store_roots"] = dict(
+        originals=str(world["store_root"]), derived=str(world["derived_root"]),
+        snapshots=str(fixture.fixture["root"]),
+    )
+    paths = _write_files(tmp_path / "approved-serving", operator_declaration, app_data)
+    preparation_end = time.monotonic() + 10.0
+    resources = operator_resources.prepare_serving_operator_resources(
+        *paths, startup_end=preparation_end,
+    )
+    approved = batch_file.read_approved_serving_job_batch(
+        batch_path, approved_digest, preparation_end,
+    )
+    assert approved == references and resources.prepared.startup_end is preparation_end
+    inventory = job_inputs.prepare_serving_job_inventory(
+        resources.prepared, approved, grants=GRANTS_OK, restrictions=None,
+        template_id=TEMPLATE_ID, policy=answer_fixture.v2.POLICY, runtime=None,
+    )
+    assert inventory.end is preparation_end
+    assert (inventory.snapshot_id, inventory.generation) == (snapshot_id, generation)
+    assert tuple(owner.chunk_id for owner in inventory.owners) == tuple(
+        row.chunk_id for row in references
+    )
+    fixture.slots = resources.slots
+    fixture.dependencies.update(reader=resources.reader, slots=resources.slots,
+                                owners=inventory.owners, support_plan=inventory)
+    fixture.inventory = inventory
+    job_files = tuple(
+        leaf for row in approved for leaf in (
+            Path(row.declaration_path), Path(row.declaration_path).with_name("plan.json"),
+        )
+    )
+    fixture.sources = (Path(batch_path), *(Path(path) for path in paths), *job_files)
+    fixture.batch_digest = approved_digest
+    return fixture
+
+
+def test_connected_checked_inventory_uses_current_first_hit_and_request_end(
+    checked_support, monkeypatch,
+):
+    fixture = checked_support
+    inventory = fixture.inventory
+    prototypes = _annotation_inventory({"owners": inventory.owners})
+    durable_before = _durable_annotation_files(prototypes)
+    assert len(durable_before) == 3
+    checked_before = {path: path.read_bytes() for path in fixture.sources}
+    assert sha256(checked_before[fixture.sources[0]]).hexdigest() == fixture.batch_digest
+    observed = _guarded_observations(monkeypatch, fixture)
+    real_bind = packs._bind_serving_support
+    binds = []
+
+    def bind(owners, pointer, source, hit, scope_sha256, end):
+        admission, pin_owner, _ = observed.queries[-1]
+        assert pointer is pin_owner.value.pointer and end is admission.end
+        assert (pointer.snapshot_id, pointer.generation) == (
+            inventory.snapshot_id, inventory.generation,
+        )
+        assert source.catalog_id == fixture.fixture["catalog_id"]
+        result = real_bind(owners, pointer, source, hit, scope_sha256, end)
+        row, = result.values()
+        assert owners[hit.chunk_id] is row.annotation_owner
+        assert row.annotation_owner is next(
+            approval for approval in inventory.owners if approval.chunk_id == hit.chunk_id
+        )
+        assert (row.ordinal, row.revision_id, row.chunk_id, row.representation_id,
+                row.scope_sha256) == (hit.ordinal, hit.revision_id, hit.chunk_id,
+                                      hit.representation_id, scope_sha256)
+        binds.append((row, end))
+        return result
+
+    monkeypatch.setattr(packs, "_bind_serving_support", bind)
+    remaining = inventory.end - time.monotonic()
+    if remaining > 0:
+        time.sleep(remaining)
+    assert inventory.end <= time.monotonic()
+
+    _prefer_fixture_document(fixture.collaborator, fixture.transport, "Data Titre")
+    status, body, first_end = _exchange(fixture, "checked-support-a")
+    assert status == 200 and body["status"] == "answered"
+    first, cutoff = binds[0]
+    assert cutoff is first_end and first_end > inventory.end
+    assert first.chunk_id == fixture.world["chunk_a"].chunk_id
+    assert first.contributor_ordinals == ()
+    assert len(observed.complete) == len(observed.builders) == len(observed.registrations) == 1
+    assert len(observed.scopes) == 1 and observed.scopes[0].end is first_end
+    assert observed.builders[0][0] is first.annotation_owner.builder
+    pack, registration, name = observed.registrations[0]
+    assert name == "checked-support-a"
+    excerpt, = pack.excerpts
+    block = fixture.world["data_block"]
+    original = block.text.encode()
+    assert excerpt.excerpt_bytes == original and original in fixture.world["raw_a"]
+    assert (excerpt.block_id, excerpt.anchor) == (block.block_id, block.anchor)
+    assert _rendered_evidence(fixture.gateway) == f'Evidence:\n[E1] version "1" {block.text}'
+    citation, = body["citations"]
+    address, = registration.bindings
+    assert citation["document_revision"] == fixture.world["rev_a"].revision_id
+    assert citation["source_path"] == citation_registry.source_path(address.selector)
+    assert observed.events == ["verified", "pin-closed", "registered", "slot-released"]
+
+    _prefer_fixture_document(fixture.collaborator, fixture.transport, "Café Titre")
+    status, body, second_end = _exchange(fixture, "checked-support-b")
+    assert status == 200 and body["status"] == "insufficient_evidence"
+    assert body["limitations"] == [packs.INSUFF_SPAN] and body["citations"] == []
+    second, cutoff = binds[1]
+    assert cutoff is second_end and first_end < second_end
+    assert second.chunk_id != first.chunk_id and len(second.contributor_ordinals) == 1
+    assert second.contributor_ordinals[0] != second.ordinal
+    assert len(observed.complete) == len(observed.builders) == len(observed.scopes) == 2
+    assert observed.scopes[1].end is second_end
+    pairs = zip((first, second), observed.complete, strict=True)
+    for row, (journal, plan, job, chunk, member) in pairs:
+        reference = fixture.fixture["held"].data.membership.references[row.ordinal]
+        assert journal is row.annotation_owner.journal_root
+        assert plan is row.annotation_owner.plan_bytes
+        assert chunk == row.chunk_id and (job, sha256(plan).hexdigest(), member) == (
+            reference.job_id, reference.plan_sha256, reference.member_sha256,
+        )
+    assert observed.events[-3:] == ["verified", "pin-closed", "slot-released"]
+    assert len(observed.registrations) == fixture.gateway.count(answer_fixture.RESPONSES_PATH) == 1
+    assert fixture.registry.remaining == 2 and inventory.end < time.monotonic()
+    assert _durable_annotation_files(prototypes) == durable_before
+    assert all(all(vars(owner.builder)[key] is value for key, value in before.items())
+               for owner, before, _, _ in prototypes)
+    assert {path: path.read_bytes() for path in fixture.sources} == checked_before
+
+
+@pytest.mark.parametrize("case", (
+    "wrong-snapshot", "foreign-tuple", "partial-inventory", "uninitialized-end",
+    "mixed-owner", "duplicate-owner", "different-job", "foreign-policy", "wrong-member",
+    "over-limit-nomination",
+))
+def test_connected_checked_inventory_refusals_precede_release(checked_support, monkeypatch, case):
+    fixture = checked_support
+    inventory = fixture.inventory
+    observed = _guarded_observations(monkeypatch, fixture)
+    overrides = {}
+    target_title = "Data Titre"
+    if case == "wrong-snapshot":
+        overrides["support_plan"] = replace(inventory, snapshot_id="sha256:" + "a" * 64)
+    elif case == "foreign-tuple":
+        equal_owners = tuple(owner for owner in inventory.owners)
+        assert equal_owners == inventory.owners and equal_owners is not inventory.owners
+        overrides["owners"] = equal_owners
+    elif case == "partial-inventory":
+        incomplete = replace(inventory, owners=inventory.owners[:-1])
+        overrides.update(support_plan=incomplete, owners=incomplete.owners)
+    elif case == "uninitialized-end":
+        incomplete = replace(inventory)
+        object.__delattr__(incomplete, "end")
+        overrides["support_plan"] = incomplete
+    elif case == "mixed-owner":
+        overrides["annotation_owner"] = inventory.owners[0]
+    elif case in ("duplicate-owner", "different-job"):
+        first, second, third = inventory.owners
+        other = (first if case == "duplicate-owner"
+                 else replace(second, journal_root=first.journal_root, plan_bytes=first.plan_bytes))
+        mismatched = replace(inventory, owners=(first, other, third))
+        overrides.update(support_plan=mismatched, owners=mismatched.owners)
+    elif case == "foreign-policy":
+        overrides["policy"] = "sha256:" + "a" * 64
+    elif case == "wrong-member":
+        real_parse = support.membership._parse_enriched
+        ordinal = fixture.fixture["rows"]["a"]["ordinal"]
+
+        def observe_other_member(data):
+            value = real_parse(data)
+            reference = value.references[ordinal]
+            changed = replace(reference, member_sha256="a" * 64)
+            assert changed.member_sha256 != reference.member_sha256
+            return replace(value, references=tuple(
+                changed if ref is reference else ref for ref in value.references
+            ))
+
+        monkeypatch.setattr(support, "membership",
+                            SimpleNamespace(_parse_enriched=observe_other_member))
+    else:
+        # The bounded limit control has one genuinely eligible contributor.
+        target_title = "Café Titre"
+        monkeypatch.setattr(packs, "_MAX_SUPPORT_CONTRIBUTORS", 0)
+
+    def no_stage(*args, **kwargs):
+        pytest.fail("the bounded inventory refusal reached strict answer staging")
+
+    monkeypatch.setattr(answer_wire, "stage_answer_response_wire", no_stage)
+    _prefer_fixture_document(fixture.collaborator, fixture.transport, target_title)
+    status, body, _ = _exchange(fixture, f"checked-{case}", **overrides)
+    assert status == 500
+    assert (body["code"], body["message"]) == ("route-internal", "internal route failure")
+    assert observed.events[-1] == "slot-released"
+    if case == "wrong-member":
+        assert len(observed.complete) == len(observed.builders) == 1
+    else:
+        assert observed.complete == observed.builders == []
+    if case == "over-limit-nomination":
+        assert len(observed.queries) == 1
+        _, _, result = observed.queries[0]
+        assert result.stage.hits[0].hit.chunk_id in (
+            fixture.world["chunk_b0"].chunk_id, fixture.world["chunk_b3"].chunk_id,
+        )
+    elif case != "wrong-member":
+        assert observed.queries == []
+    assert observed.registrations == [] and fixture.registry.remaining == 3
+    assert fixture.gateway.count(answer_fixture.RESPONSES_PATH) == 0
+
+
+@pytest.mark.parametrize("case", ("unready", "full-slot"))
+def test_connected_checked_inventory_preserves_earlier_route_refusals(
+    checked_support, monkeypatch, case,
+):
+    fixture = checked_support
+    dependencies = fixture.dependencies | {
+        "support_plan": replace(fixture.inventory, snapshot_id="sha256:" + "a" * 64),
+    }
+
+    def no_owner(*args, **kwargs):
+        pytest.fail("the earlier route refusal reached the admitted answer owner")
+
+    monkeypatch.setattr(answer_owner, "_execute_admitted_online_answer_owner", no_owner)
+    with ExitStack() as cleanup:
+        if case == "unready":
+            dependencies["snapshot"] = None
+            expected = (503, "profile-unavailable")
+        else:
+            owner, peer, handoff, _ = serving_answer_fixture._owned_answer_input(
+                dependencies["reader"], time.monotonic() + 28.0,
+            )
+            cleanup.enter_context(owner)
+            cleanup.enter_context(peer)
+            slot = serving_slots.admit_serving_operation(handoff.route_admission, fixture.slots)
+            assert type(slot) is serving_slots.ServingOperationSlot
+            cleanup.callback(slot.release)
+            monkeypatch.setitem(connection_fixture._PHRASES, 429, "Too Many Requests")
+            expected = (429, "capacity-exhausted")
+        status, body, _ = journey._exchange(_question(), f"checked-{case}", dependencies)
+        assert (status, body["code"]) == expected
+
+    assert fixture.slots._active == fixture.slots._answer_active == 0
+    assert fixture.registry.remaining == 3 and fixture.transport.live_operations() == ()
+    assert fixture.gateway.count(answer_fixture.RESPONSES_PATH) == 0

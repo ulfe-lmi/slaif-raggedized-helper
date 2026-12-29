@@ -211,7 +211,8 @@ def serve_private_serving_process(
     revision_bindings, reader,
     runtime=None, selection=None, snapshot=None, status_policy=None,
     gateway=None, profile=None, fallback=None,
-    store_custody=None, store_roots=None,
+    store_custody=None, store_roots=None, answer_store_custody=None,
+    span_store_custody=None,
 ) -> PrivateServingProcessOutcome:
     """Serve serial private listener turns until the trusted stop.
 
@@ -240,17 +241,14 @@ def serve_private_serving_process(
     owned close.  Returns the one bounded redacted account: the
     stopped class, or the refused process with one fixed
     content-free cause.
-    The optional paired caller-held custody and its exact typed
-    serving-store roots forward unchanged to the turn and only the
-    connection's configured search branch uses them; the absent
-    form keeps the existing borrowed call shape, and the new
-    custody references clear from this frame through failure and
-    interruption.
+    The independent search, answer and span holders and their typed
+    serving-store roots forward unchanged. Their references clear from
+    this frame through failure and interruption.
     """
     fault = _admit_setup(host, port, backlog, accept_wait_seconds,
                          operation_duration_seconds, stop_requested)
     if fault is not None:
-        store_custody = store_roots = None
+        store_custody = store_roots = answer_store_custody = span_store_custody = None
         return PrivateServingProcessOutcome(KIND_REFUSED, fault)
     try:
         listener = pol.bootstrap_private_listener(host, port, backlog)
@@ -262,13 +260,13 @@ def serve_private_serving_process(
         # live listener to close and no wait opened.
         # The new custody references clear from this frame on
         # this failure exit.
-        store_custody = store_roots = None
+        store_custody = store_roots = answer_store_custody = span_store_custody = None
         return PrivateServingProcessOutcome(KIND_REFUSED, REASON_STARTUP)
     except BaseException:
         # The non-Exception interruption of the bootstrap keeps
         # its identity across this span: the new custody
         # references clear from this frame on that exit too.
-        store_custody = store_roots = None
+        store_custody = store_roots = answer_store_custody = span_store_custody = None
         raise
     failed_turn = False
     try:
@@ -307,7 +305,9 @@ def serve_private_serving_process(
                 runtime=runtime, selection=selection,
                 snapshot=snapshot, status_policy=status_policy,
                 gateway=gateway, profile=profile, fallback=fallback,
-                store_custody=store_custody, store_roots=store_roots)
+                store_custody=store_custody, store_roots=store_roots,
+                answer_store_custody=answer_store_custody,
+                span_store_custody=span_store_custody)
             if type(result) is not turn.PrivateServingTurnOutcome \
                     or (result.kind == turn.KIND_REFUSED
                         and result.reason != turn.REASON_NO_PEER):
@@ -337,7 +337,7 @@ def serve_private_serving_process(
         # fault, the failed turn account, the trusted stop and
         # the in-flight non-Exception interruption all exit
         # through this one owned span.
-        store_custody = store_roots = None
+        store_custody = store_roots = answer_store_custody = span_store_custody = None
     _close_listener_once(listener, None)
     if failed_turn:
         return PrivateServingProcessOutcome(KIND_REFUSED, REASON_RUNTIME)

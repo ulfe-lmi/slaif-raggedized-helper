@@ -102,6 +102,7 @@ from . import private_policy_request as policy_request
 from . import raw_snapshot_pin as pin
 from . import raw_snapshot_query as query
 from . import source_admission
+from .private_online_serving_owner_inventory import ServingOwnerInventory
 
 _ERROR_MESSAGE = "private online answer owner refused"
 
@@ -381,6 +382,20 @@ def _execute(
     _check(type(end) is float and math.isfinite(end))
     _check(end == record._end)
     _check(0 < end - time.monotonic() <= 120000 / 1000.0)
+
+    if type(support_plan) is ServingOwnerInventory:
+        # The same approved tuple feeds the pin and the support pack.
+        _check(
+            type(support_plan.owners) is tuple
+            and support_plan.owners is owners
+            and type(support_plan.snapshot_id) is str
+            and support_plan.snapshot_id == expected_snapshot_id
+            and type(support_plan.generation) is int
+            and support_plan.generation == expected_generation
+            and type(support_plan.end) is float
+            and math.isfinite(support_plan.end)
+            and annotation_owner is None
+        )
 
     # The one guarded enriched pin start, owned by this owner and
     # covered by its own context from the start: the exact selected
