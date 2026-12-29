@@ -106,6 +106,7 @@ from slaif_raggedized_helper import private_online_serving_slots as sots
 from slaif_raggedized_helper import private_online_serving_source_span as pssp
 from slaif_raggedized_helper import private_online_serving_status as pss
 from slaif_raggedized_helper import private_online_serving_status_route as ssr
+from slaif_raggedized_helper import private_online_serving_stores as stores
 from slaif_raggedized_helper import private_online_source_route as psrc
 from slaif_raggedized_helper import rerank_profile_readiness as rpr
 from slaif_raggedized_helper import source_admission as sa
@@ -882,13 +883,15 @@ def test_public_api_surface():
     assert conn.CONNECTION_REASONS[0] == conn.REASON_OUTCOME
     signature = inspect.signature(conn.serve_online_serving_connection)
     params = list(signature.parameters)
-    assert len(params) == 45
+    assert len(params) == 47
     assert params[0] == "stream"
     assert (signature.parameters["stream"].kind
             is inspect.Parameter.POSITIONAL_OR_KEYWORD)
     for name in params[1:]:
         assert (signature.parameters[name].kind
                 is inspect.Parameter.KEYWORD_ONLY)
+    assert signature.parameters["store_custody"].default is None
+    assert signature.parameters["store_roots"].default is None
     complete = conn.OnlineServingConnectionOutcome(conn.KIND_COMPLETE,
                                                    None)
     withheld = conn.OnlineServingConnectionOutcome(
@@ -2366,4 +2369,72 @@ def test_close_interruption_never_replaces_the_primary(monkeypatch):
     with pytest.raises(KeyboardInterrupt) as retained:
         _call(owner, end)
     assert retained.value is primary
+    assert closes["close"] == 1
+
+
+# ------------------------------------------------------------------ custody
+
+
+@pytest.mark.parametrize("form", ["paired", "absent"])
+def test_search_custody_form_reaches_the_leaf_on_the_search_branch(
+        monkeypatch, form):
+    # The configured search branch hands the paired caller-held
+    # custody form to the reviewed search leaf with the borrowed
+    # search handles replaced by the absent form, and the absent
+    # form keeps the existing borrowed call shape with the
+    # borrowed handles forwarded by identity: the synthetic exact
+    # search dispatch over the private connected entry with the
+    # same caller-owned end and operator slots.
+    owner, peer = _pair()
+    owner.settimeout(1.25)
+    end = _end()
+    handoff = _search_handoff(end)
+    slots = sots.ServingOperationSlots(2, 1)
+    payload = b'{"results":[]}'
+    result = psr.OnlineSearchRouteResult(REQUEST_ID, psr.STATUS_SUCCESS,
+                                         payload)
+    selection = _selection()
+    snapshot = _snapshot_observation()
+    gateway = _ready_gateway()
+    profile = _ready_profile()
+    custody = stores.SearchStoreCustody() if form == "paired" else None
+    roots = None
+    if form == "paired":
+        roots = cfg.ServingStoreRootsConfig(
+            originals="/conn-custody-o", derived="/conn-custody-d",
+            snapshots="/conn-custody-snap")
+    borrowed_originals = object()
+    borrowed_derived = object()
+    calls = []
+    monkeypatch.setattr(
+        pssr, "_execute_connected_serving_search_operation",
+        lambda *args, **kwargs: calls.append((args, kwargs)) or result)
+    _stub_input(monkeypatch, handoff)
+    stage_calls = []
+    _stage_spy(monkeypatch, stage_calls)
+    closes = _counting_close(monkeypatch)
+    outcome = _call(
+        owner, end, slots=slots, expected_snapshot_id=SNAPSHOT_ID,
+        originals=borrowed_originals, derived=borrowed_derived,
+        store_root="/conn-custody-snap",
+        selection=selection, snapshot=snapshot, gateway=gateway,
+        profile=profile, store_custody=custody, store_roots=roots)
+    assert outcome.kind == conn.KIND_COMPLETE
+    assert len(calls) == 1
+    args, kwargs = calls[0]
+    assert args[0] is handoff
+    assert args[1] == REQUEST_ID
+    assert kwargs["end"] is end
+    assert kwargs["slots"] is slots
+    assert kwargs["store_custody"] is custody
+    assert kwargs["store_roots"] is roots
+    assert kwargs["store_root"] == "/conn-custody-snap"
+    if form == "paired":
+        assert kwargs["originals"] is None
+        assert kwargs["derived"] is None
+    else:
+        assert kwargs["originals"] is borrowed_originals
+        assert kwargs["derived"] is borrowed_derived
+    assert len(stage_calls) == 1
+    _assert_witness_wire(peer, payload)
     assert closes["close"] == 1

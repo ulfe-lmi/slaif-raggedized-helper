@@ -315,6 +315,7 @@ def read_online_serving_source_span_owned_pair(
     store_root, reader,
     *, request_id, byte_ceiling, end, owners, grants, restrictions,
     template_id, policy, runtime=None, policy_observation=None,
+    store_custody=None,
 ):
     """Connect one genuine body-free retained-span serving input
     to the private owned-pair composition of the existing
@@ -326,7 +327,8 @@ def read_online_serving_source_span_owned_pair(
     retained-span route kind, ``address_owner`` the explicitly
     constructed runtime owner of the bounded server-owned address
     registry, ``store_pair`` the exact empty caller-held
-    single-use ``ExistingStorePair`` owner held before setup,
+    single-use ``ExistingStorePair`` owner held before setup, or
+    ``None`` with an exact caller-held ``RetainedSpanStoreCustody``,
     ``original_root`` and ``derived_root`` the approved original
     and derived store roots distinct from the retained
     publication root, ``store_root`` the configured root,
@@ -392,7 +394,7 @@ def read_online_serving_source_span_owned_pair(
             end=end, owners=owners, grants=grants,
             restrictions=restrictions, template_id=template_id,
             policy=policy, runtime=runtime,
-            policy_observation=policy_observation,
+            policy_observation=policy_observation, store_custody=store_custody,
         )
         return result
     finally:
@@ -408,3 +410,4 @@ def read_online_serving_source_span_owned_pair(
         span_id = None
         supplied = None
         result = None
+        store_pair = store_custody = original_root = derived_root = store_root = None

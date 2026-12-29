@@ -416,7 +416,7 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
               support_plan, annotation_owner, address_owner,
               byte_ceiling, reader, revision_bindings, runtime,
               selection, snapshot, status_policy, gateway, profile,
-              fallback):
+              fallback, store_custody, store_roots):
     # The exact nominal handoff re-admitted before any comparison:
     # the exact accepted input handoff type, the exact admitted
     # envelope with its fixed route enum, and the same exact
@@ -465,7 +465,8 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
             # common response stage.
             result = pssr._execute_connected_serving_search_operation(
                 handoff, request_id, end=end, slots=slots,
-                originals=originals, derived=derived,
+                originals=None if store_custody is not None else originals,
+                derived=None if store_custody is not None else derived,
                 store_root=store_root, encoder=encoder,
                 composition=composition,
                 expected_snapshot_id=expected_snapshot_id,
@@ -479,7 +480,8 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
                 byte_ceiling=byte_ceiling,
                 selection=selection, snapshot=snapshot,
                 gateway=gateway, profile=profile,
-                fallback=fallback)
+                fallback=fallback,
+                store_custody=store_custody, store_roots=store_roots)
             return psrv.stage_serving_route_response(
                 request_id, result, end=end,
                 body_ceiling_bytes=body_cap_bytes)
@@ -618,6 +620,8 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
         handoff = None
         envelope = None
         result = None
+        store_custody = None
+        store_roots = None
 
 
 def serve_online_serving_connection(
@@ -634,6 +638,7 @@ def serve_online_serving_connection(
     address_owner, byte_ceiling, revision_bindings, reader,
     runtime=None, selection=None, snapshot=None,
     status_policy=None, gateway=None, profile=None, fallback=None,
+    store_custody=None, store_roots=None,
 ):
     """Serve one already accepted private connected stream under
     one trusted operation end, closing it exactly once.
@@ -666,6 +671,16 @@ def serve_online_serving_connection(
     bytes were staged or written - and the accepted stream is
     closed exactly once across every exit, including on a
     non-Exception interruption, which propagates by identity.
+    The optional paired caller-held custody and its exact typed
+    serving-store roots are passed to the reviewed search leaf
+    only on the configured search branch, where the borrowed
+    search handles are replaced by the absent form and the
+    per-request reservation, typed opens, normal closes and
+    pending-pair reconciliation stay with that leaf; the other
+    routes keep their existing inputs unchanged, the absent
+    form keeps the existing borrowed call shape, and the new
+    custody references clear from these frames through failure
+    and interruption.
     """
     if type(stream) is not socket.socket:
         # A foreign stream is never owned by this entry: the fixed
@@ -725,7 +740,8 @@ def serve_online_serving_connection(
                 reader=reader, revision_bindings=revision_bindings,
                 runtime=runtime, selection=selection,
                 snapshot=snapshot, status_policy=status_policy,
-                gateway=gateway, profile=profile, fallback=fallback)
+                gateway=gateway, profile=profile, fallback=fallback,
+                store_custody=store_custody, store_roots=store_roots)
         except (psin.ServingInputRefused, pra.OnlineRouteRefused) \
                 as refusal:
             # The existing typed refusal of any phase - the input
@@ -776,6 +792,8 @@ def serve_online_serving_connection(
         handoff = None
         staged = None
         delivered = None
+        store_custody = None
+        store_roots = None
         try:
             stream.close()
         except OSError:

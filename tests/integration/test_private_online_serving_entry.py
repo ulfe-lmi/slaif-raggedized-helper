@@ -644,7 +644,7 @@ def test_public_api_surface():
     assert entry.ENTRY_REFUSAL_REASONS == (entry.REASON_CONFIG,)
     signature = inspect.signature(entry.serve_private_serving_entry)
     params = list(signature.parameters)
-    assert len(params) == 48
+    assert len(params) == 49
     assert params[0] == "config_path"
     assert (signature.parameters["config_path"].kind
             is inspect.Parameter.POSITIONAL_OR_KEYWORD)
@@ -652,8 +652,10 @@ def test_public_api_surface():
     for name in params[1:]:
         assert (signature.parameters[name].kind
                 is inspect.Parameter.KEYWORD_ONLY)
-    assert params[-4:] == [
-        "startup_selection", "startup_gateway", "startup_rerank", "startup_resources"]
+    assert params[-5:] == [
+        "startup_selection", "startup_gateway", "startup_rerank",
+        "startup_resources", "store_custody"]
+    assert signature.parameters["store_custody"].default is None
     assert signature.parameters["startup_gateway"].default is None
     assert signature.parameters["startup_rerank"].default is None
     assert signature.parameters["startup_resources"].default is None
@@ -3302,3 +3304,265 @@ def test_owned_startup_resident_preserves_cleanup_phase_and_identity(
         resident = resources.resident.encoder
         if resident is not None and resident._state == "open":
             real_close(resident)
+
+
+# ------------------------------------------------------------------ custody
+
+
+@pytest.mark.parametrize("case", [
+    "foreign-custody",
+    "absent-roots",
+    "conflicting-snapshot",
+    "partial-custody",
+])
+def test_search_custody_setup_refusals_precede_process_bootstrap(
+        monkeypatch, tmp_path, case):
+    # The optional caller-held search store custody form: the
+    # exact custodian and the exact configured serving-store roots
+    # of the one already loaded configuration are re-admitted
+    # before any value is read, so a foreign custodian, an absent
+    # configured roots block, an uninitialized exact-type
+    # custodian and a configured snapshot identity conflicting
+    # with the trusted snapshot root each keep the fixed
+    # content-free configuration refusal before process
+    # bootstrap, with one load, zero process calls and zero
+    # closes.
+    payload = _fixture_payload()
+    if case == "conflicting-snapshot":
+        payload["serving_store_roots"] = {
+            "originals": "/custody-refusal-o",
+            "derived": "/custody-refusal-d",
+            "snapshots": "/custody-refusal-snap/nested",
+        }
+    if case == "partial-custody":
+        payload["serving_store_roots"] = {
+            "originals": "/custody-refusal-o",
+            "derived": "/custody-refusal-d",
+            "snapshots": "/custody-refusal-snap",
+        }
+    fixture = _write_fixture(tmp_path, "entry-custody-refusal.json",
+                             payload)
+    custody = stores.SearchStoreCustody()
+    if case == "foreign-custody":
+        custody = object()
+    elif case == "partial-custody":
+        custody = object.__new__(stores.SearchStoreCustody)
+    load_calls = []
+    _load_spy(monkeypatch, load_calls)
+    process_calls = []
+    _process_spy(monkeypatch, process_calls)
+    turn_calls = []
+    _turn_spy(monkeypatch, turn_calls)
+    closes = _counting_close(monkeypatch)
+    outcome = _entry(str(fixture), _StopState(),
+                     store_root="/custody-refusal-snap",
+                     store_custody=custody)
+    _fixed_refusal(outcome, str(fixture))
+    assert load_calls == [str(fixture)]
+    assert process_calls == []
+    assert turn_calls == []
+    assert closes["close"] == 0
+
+
+def test_absent_custody_keeps_the_borrowed_form_on_the_retained_path(
+        monkeypatch, tmp_path):
+    # With the optional custodian absent, the configured
+    # serving-store roots stay with the configuration: the
+    # retained borrowed path reaches the process with both new
+    # forwarding forms absent, and the trusted stop before the
+    # first wait keeps the existing stopped account with one
+    # owned listener close.
+    payload = _fixture_payload()
+    payload["serving_store_roots"] = {
+        "originals": "/custody-absent-o",
+        "derived": "/custody-absent-d",
+        "snapshots": "/custody-absent-snap",
+    }
+    fixture = _write_fixture(tmp_path, "entry-custody-absent.json",
+                             payload)
+    process_calls = []
+    _process_spy(monkeypatch, process_calls)
+    closes = _counting_close(monkeypatch)
+    stop = _StopState(requested=True)
+    outcome = _entry(str(fixture), stop,
+                     store_root="/custody-absent-snap")
+    assert len(process_calls) == 1
+    args, kwargs, forwarded = process_calls[0]
+    assert kwargs["store_custody"] is None
+    assert kwargs["store_roots"] is None
+    assert kwargs["store_root"] == "/custody-absent-snap"
+    assert outcome is forwarded
+    assert type(outcome) is proc.PrivateServingProcessOutcome
+    assert (outcome.kind, outcome.reason) == (proc.KIND_STOPPED, None)
+    assert stop.observations == 1
+    assert closes["close"] == 1
+
+
+def test_search_custody_interruption_clears_the_entry_references(
+        monkeypatch, tmp_path):
+    # The non-Exception interruption of the process under the
+    # paired custody form: the entry re-admitted the exact
+    # custodian and the exact configured roots of the one loaded
+    # configuration into the process, and the interruption
+    # preserves its identity across the entry boundary with the
+    # new custody references cleared from the entry frame.
+    payload = _fixture_payload()
+    payload["serving_store_roots"] = {
+        "originals": "/custody-interrupt-o",
+        "derived": "/custody-interrupt-d",
+        "snapshots": "/custody-interrupt-snap",
+    }
+    fixture = _write_fixture(tmp_path, "entry-custody-interrupt.json",
+                             payload)
+    loaded = []
+    real_load = cfg.load_config
+
+    def load(path):
+        value = real_load(path)
+        loaded.append(value)
+        return value
+
+    monkeypatch.setattr(cfg, "load_config", load)
+    custody = stores.SearchStoreCustody()
+    interrupt = KeyboardInterrupt("entry-custody-interruption")
+
+    def process(*args, **kwargs):
+        assert kwargs["store_custody"] is custody
+        assert kwargs["store_roots"] is loaded[0].serving_store_roots
+        raise interrupt
+
+    monkeypatch.setattr(proc, "serve_private_serving_process", process)
+    closes = _counting_close(monkeypatch)
+    with pytest.raises(KeyboardInterrupt) as caught:
+        _entry(str(fixture), _StopState(),
+               store_root="/custody-interrupt-snap",
+               store_custody=custody)
+    assert caught.value is interrupt
+    assert closes["close"] == 0
+    frames = []
+    traceback = caught.value.__traceback__
+    while traceback is not None:
+        frame = traceback.tb_frame
+        if frame.f_globals.get("__name__") == entry.__name__:
+            frames.append(frame)
+        traceback = traceback.tb_next
+    assert len(frames) == 1
+    assert frames[0].f_locals["store_custody"] is None
+    assert frames[0].f_locals["search_roots"] is None
+    assert all(value is not custody
+               for value in frames[0].f_locals.values())
+
+
+@pytest.mark.parametrize("case", [
+    "foreign", "partial", "foreign-roots", "partial-roots",
+    "foreign-reservation", "eligible",
+])
+def test_search_custody_admission_precedes_owned_startup_work(
+        monkeypatch, tmp_path, case):
+    # The optional caller-held search store custody form: setup
+    # admission nominally precedes any field read and any startup
+    # observation, resident or lease acquisition and listener
+    # work, so a foreign custodian, an uninitialized exact-type
+    # custodian, a foreign or partial configured roots block and a
+    # custodian with a foreign reservation each keep the fixed
+    # content-free configuration refusal under the eligible
+    # resource-armed owned startup form, with one load, zero
+    # resident, lease or listener work and zero process or turn
+    # calls, while the eligible custodian reaches the resident
+    # acquisition witness of that same owned startup.
+    payload = _fixture_payload()
+    roots = {
+        "originals": str(tmp_path / "custody-owned-o"),
+        "derived": str(tmp_path / "custody-owned-d"),
+        "snapshots": str(tmp_path / "custody-owned-snap"),
+    }
+    payload["serving_store_roots"] = roots
+    fixture = _write_fixture(tmp_path, "entry-custody-owned.json",
+                             payload)
+    end = time.monotonic() + 15.0
+    resources = _startup_resource_form(tmp_path / "synthetic-encoder.json",
+                                       end)
+    custody = stores.SearchStoreCustody()
+    if case == "foreign":
+        custody = object()
+    elif case == "partial":
+        custody = object.__new__(stores.SearchStoreCustody)
+    elif case == "foreign-reservation":
+        custody._reservation = object()
+    resident_calls = []
+    startup_calls = []
+    bootstrap_calls = []
+    load_calls = []
+    process_calls = []
+    turn_calls = []
+    if case in ("foreign-roots", "partial-roots"):
+        real_load = cfg.load_config
+
+        def load(config_path):
+            config = real_load(config_path)
+            load_calls.append(config_path)
+            if case == "foreign-roots":
+                return config.model_copy(
+                    update={"serving_store_roots": object()})
+            partial = cfg.ServingStoreRootsConfig.model_construct(
+                originals=roots["originals"])
+            return config.model_copy(
+                update={"serving_store_roots": partial})
+
+        monkeypatch.setattr(cfg, "load_config", load)
+    else:
+        _load_spy(monkeypatch, load_calls)
+    _process_spy(monkeypatch, process_calls)
+    _turn_spy(monkeypatch, turn_calls)
+    closes = _counting_close(monkeypatch)
+    reached = AssertionError("synthetic startup acquisition witness")
+
+    def acquire(owner):
+        resident_calls.append(owner)
+        raise reached
+
+    def pair_acquire(owner):
+        startup_calls.append(owner)
+        pytest.fail("custody admission reached the pair acquisition")
+
+    def lease(*args, **kwargs):
+        startup_calls.append((args, kwargs))
+        pytest.fail("custody admission reached the startup lease")
+
+    def bootstrap(host, port, backlog):
+        bootstrap_calls.append((host, port, backlog))
+        pytest.fail("custody admission reached the listener work")
+
+    monkeypatch.setattr(pse.ServingResidentEncoder, "acquire", acquire)
+    monkeypatch.setattr(stores.ExistingStorePair, "acquire", pair_acquire)
+    monkeypatch.setattr(startup_lease, "lease_startup_observation", lease)
+    monkeypatch.setattr(pol, "bootstrap_private_listener", bootstrap)
+    if case == "eligible":
+        with pytest.raises(AssertionError) as caught:
+            _entry(str(fixture), _StopState(),
+                   startup_selection=_startup(startup_end=end),
+                   startup_resources=resources,
+                   store_root=roots["snapshots"],
+                   store_custody=custody)
+        assert caught.value is reached
+        assert resident_calls == [resources.resident]
+        assert resources.resident.encoder is None
+        assert resources.pair.original is None
+        assert resources.pair.derived is None
+        return
+    outcome = _entry(str(fixture), _StopState(),
+                     startup_selection=_startup(startup_end=end),
+                     startup_resources=resources,
+                     store_root=roots["snapshots"],
+                     store_custody=custody)
+    _fixed_refusal(outcome, str(fixture))
+    assert load_calls == [str(fixture)]
+    assert resident_calls == []
+    assert startup_calls == []
+    assert bootstrap_calls == []
+    assert process_calls == []
+    assert turn_calls == []
+    assert closes["close"] == 0
+    assert resources.resident.encoder is None
+    assert resources.pair.original is None
+    assert resources.pair.derived is None

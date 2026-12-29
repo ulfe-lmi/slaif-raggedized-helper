@@ -273,6 +273,10 @@ _RUNTIME_SCOPE_MAX = 256
 # The existing selected snapshot row ceiling also bounds one process registry.
 _SOURCE_ADDRESS_CAPACITY_MAX = 4096
 _MISSING = object()
+# The exact initialized reservation shape of the reviewed
+# custody owner, derived from one nominal instance so this
+# entry keeps no foreign machinery of its own.
+_LOCK_TYPE = type(stores.SearchStoreCustody()._reservation)
 
 
 def _admit_startup_selection(startup):
@@ -369,6 +373,46 @@ def _admit_startup_resources(startup, roots, store_root, end):
         startup = resident = pair = roots = None
 
 
+def _admit_search_custody(custody, roots, store_root):
+    # The exact caller-retained custody owner and the exact nominal
+    # typed serving-store roots block of the one already loaded
+    # configuration re-admitted before any value is read: the exact
+    # classes, the initialized nominal owner state - the exact
+    # pair slot absent or one existing store pair and the exact
+    # initialized reservation lock - the three
+    # configured role spellings admitted by the existing config
+    # model check and the trusted snapshot root equal to the
+    # supplied effective snapshot root the process would receive.
+    # A foreign or partial form, an uninitialized exact-type
+    # custodian with an absent or foreign reservation and a
+    # mismatched snapshot root keep the one fixed content-free
+    # configuration refusal before any startup observation,
+    # resident or lease acquisition and listener work; a pending
+    # or reserved valid custodian stays with the reviewed search
+    # leaf, whose bounded runtime account owns that state, its
+    # ordering and its retry.
+    try:
+        if (
+            type(custody) is not stores.SearchStoreCustody
+            or type(roots) is not cfg.ServingStoreRootsConfig
+            or type(store_root) is not str
+        ):
+            return False
+        pair = getattr(custody, "pair", _MISSING)
+        if (pair is not None
+                and type(pair) is not stores.ExistingStorePair):
+            return False
+        if type(getattr(custody, "_reservation", _MISSING)) is not _LOCK_TYPE:
+            return False
+        for role in ("originals", "derived", "snapshots"):
+            cfg.ServingStoreRootsConfig._check_path(getattr(roots, role, _MISSING))
+        return roots.snapshots == store_root
+    except ValueError:
+        return False
+    finally:
+        custody = roots = None
+
+
 def serve_private_serving_entry(
     config_path, *, stop_requested,
     head_bound_bytes, read_bound_bytes, body_ceiling_bytes,
@@ -384,6 +428,7 @@ def serve_private_serving_entry(
     runtime=None, selection=None, snapshot=None, status_policy=None,
     gateway=None, profile=None, fallback=None,
     startup_selection=None, startup_gateway=None, startup_rerank=None, startup_resources=None,
+    store_custody=None,
 ) -> proc.PrivateServingProcessOutcome | PrivateServingEntryOutcome:
     """Load the approved configuration and serve through the process.
 
@@ -446,8 +491,32 @@ def serve_private_serving_entry(
     source-view form in the same slot adds the bounded revision-binding
     lease and one process address owner, with both supplied source slots
     empty.
+    The optional caller-held search store custody form requires the
+    exact configured serving-store roots of the same already loaded
+    configuration, whose exact snapshots string must equal the
+    same effective trusted snapshot root the process receives.
+    The nominal admission reads no field before its exact type
+    checks, runs before any startup observation, resident or lease
+    acquisition and listener work, and a foreign or partial
+    custody or roots form, an uninitialized exact-type custodian
+    with an absent or foreign reservation and a conflicting
+    configured snapshot identity keep the one fixed content-free
+    configuration refusal with zero startup or listener work.
+    The custodian and its exact typed roots reach
+    the process only as the paired optional forwarding form; the
+    process, turn and connection keep the existing borrowed call
+    shape when the option is absent, and only the connection's
+    configured search branch hands the paired form to the reviewed
+    search leaf, where the per-request reservation, the typed
+    opens, the normal closes and the exact
+    pending-pair reconciliation stay with that leaf.  The tested
+    enclosing frames clear the new custody references through
+    failure and interruption, and the caller retains the same
+    custodian through the complete process run and any later
+    explicit quiescent retry.
     """
     acquired_resident = startup_encoder = startup_roots = None
+    search_roots = None
     startup_source_views = source_binding_result = startup_address_owner = None
     outcome = None
     try:
@@ -513,6 +582,30 @@ def serve_private_serving_entry(
                 return PrivateServingEntryOutcome(KIND_REFUSED, REASON_CONFIG)
         if startup_resources is not None and (startup_selection is None or encoder is not None):
             return PrivateServingEntryOutcome(KIND_REFUSED, REASON_CONFIG)
+        search_roots = getattr(config, "serving_store_roots", None)
+        if store_custody is not None:
+            # The optional caller-held search store custody: the
+            # exact custodian and the exact configured roots of
+            # the one already loaded configuration are
+            # nominally re-admitted before any field is read,
+            # under the supplied effective trusted snapshot root
+            # the process would receive - the supplied store root
+            # in the borrowed form and the same bound root in the
+            # owned startup form, whose existing admission
+            # already binds the configured snapshots role to it -
+            # ahead of any startup observation, resident or lease
+            # acquisition and listener work, so a foreign or
+            # partial custody or roots form, an uninitialized
+            # exact-type custodian and a conflicting configured
+            # snapshot identity keep the one fixed content-free
+            # configuration refusal with zero startup or listener
+            # work.
+            if not _admit_search_custody(
+                    store_custody, search_roots, store_root):
+                return PrivateServingEntryOutcome(
+                    KIND_REFUSED, REASON_CONFIG)
+        else:
+            search_roots = None
         derived_selection = selection
         derived_snapshot = snapshot
         if startup_selection is not None:
@@ -712,7 +805,8 @@ def serve_private_serving_entry(
                 runtime=runtime, selection=derived_selection,
                 snapshot=derived_snapshot,
                 status_policy=status_policy,
-                gateway=gateway, profile=profile, fallback=fallback)
+                gateway=gateway, profile=profile, fallback=fallback,
+                store_custody=store_custody, store_roots=search_roots)
     except BaseException as failure:
         if acquired_resident is not None:
             try:
@@ -744,3 +838,5 @@ def serve_private_serving_entry(
         gateway = None
         composition = None
         profile = None
+        store_custody = None
+        search_roots = None

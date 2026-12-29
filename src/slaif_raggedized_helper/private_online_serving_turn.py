@@ -178,6 +178,7 @@ def serve_private_serving_turn(
     revision_bindings, reader,
     runtime=None, selection=None, snapshot=None, status_policy=None,
     gateway=None, profile=None, fallback=None,
+    store_custody=None, store_roots=None,
 ) -> PrivateServingTurnOutcome:
     """Serve one private listener turn under one trusted accept end.
 
@@ -202,10 +203,17 @@ def serve_private_serving_turn(
     identity after the one owned cleanup that is owed.  Returns the
     one bounded redacted account: the served peer carrying the
     redacted connection account, or the refused turn with one fixed
-    content-free cause and zero connected operations.
+    content-free cause and zero connected operations.  The optional
+    paired caller-held custody and its exact typed serving-store
+    roots forward unchanged to the connected entry, whose
+    configured search branch alone uses them; the absent form
+    keeps the existing borrowed call shape, and the new custody
+    references clear from this frame through failure and
+    interruption.
     """
     fault = _admit_duration(operation_duration_seconds)
     if fault is not None:
+        store_custody = store_roots = None
         return PrivateServingTurnOutcome(KIND_REFUSED, fault, None)
     try:
         accept = pol.accept_private_peer(listener, accept_end)
@@ -215,7 +223,16 @@ def serve_private_serving_turn(
         # once where one was taken, no connected operation runs and
         # the listener stays caller-owned with its exact original
         # timeout state.
+        # The new custody references clear from this frame on this
+        # failure exit.
+        store_custody = store_roots = None
         return PrivateServingTurnOutcome(KIND_REFUSED, REASON_ACCEPT_REFUSED, None)
+    except BaseException:
+        # The non-Exception interruption of the accept keeps its
+        # identity across this span: the new custody references
+        # clear from this frame on that exit too.
+        store_custody = store_roots = None
+        raise
     if accept.outcome == pol.PEER_ACCEPT_TIMEOUT:
         # The fixed timeout result, admitted by value with no
         # peer: zero connected
@@ -236,40 +253,53 @@ def serve_private_serving_turn(
         # peer: the turn closes it exactly once and keeps the one
         # fixed content-free refusal with no field, value or fault
         # context.
+        # The new custody references clear from this frame on this
+        # failure exit.
+        store_custody = store_roots = None
         _rollback_peer_once(peer, failure)
         return PrivateServingTurnOutcome(
             KIND_REFUSED, REASON_ACCEPT_REFUSED, None)
     except BaseException as failure:
         # The provisional peer stays locally owned until the
         # connected owner takes ownership: the one owned close keeps
-        # the in-flight interruption identity.
+        # the in-flight interruption identity, and the new custody
+        # references clear from this frame on that exit too.
+        store_custody = store_roots = None
         _rollback_peer_once(peer, failure)
         raise
-    connection = conn.serve_online_serving_connection(
-        peer, end=operation_end, request_id=request_id,
-        head_bound_bytes=head_bound_bytes,
-        read_bound_bytes=read_bound_bytes,
-        body_ceiling_bytes=body_ceiling_bytes,
-        body_cap_bytes=body_cap_bytes,
-        send_chunk_bytes=send_chunk_bytes,
-        max_result_count=max_result_count,
-        supported_retrieval_modes=supported_retrieval_modes,
-        supported_response_languages=supported_response_languages,
-        slots=slots, originals=originals, derived=derived,
-        store_root=store_root, encoder=encoder, composition=composition,
-        expected_snapshot_id=expected_snapshot_id,
-        expected_generation=expected_generation,
-        owners=owners, grants=grants, restrictions=restrictions,
-        template_id=template_id, policy=policy,
-        policy_observation=policy_observation,
-        default_result_count=default_result_count,
-        count=count, budget=budget, count_sequence=count_sequence,
-        generator=generator, output_reserve=output_reserve,
-        deadline_seconds=deadline_seconds, support_plan=support_plan,
-        annotation_owner=annotation_owner,
-        address_owner=address_owner, byte_ceiling=byte_ceiling,
-        revision_bindings=revision_bindings, reader=reader,
-        runtime=runtime, selection=selection, snapshot=snapshot,
-        status_policy=status_policy, gateway=gateway, profile=profile,
-        fallback=fallback)
+    try:
+        connection = conn.serve_online_serving_connection(
+            peer, end=operation_end, request_id=request_id,
+            head_bound_bytes=head_bound_bytes,
+            read_bound_bytes=read_bound_bytes,
+            body_ceiling_bytes=body_ceiling_bytes,
+            body_cap_bytes=body_cap_bytes,
+            send_chunk_bytes=send_chunk_bytes,
+            max_result_count=max_result_count,
+            supported_retrieval_modes=supported_retrieval_modes,
+            supported_response_languages=supported_response_languages,
+            slots=slots, originals=originals, derived=derived,
+            store_root=store_root, encoder=encoder, composition=composition,
+            expected_snapshot_id=expected_snapshot_id,
+            expected_generation=expected_generation,
+            owners=owners, grants=grants, restrictions=restrictions,
+            template_id=template_id, policy=policy,
+            policy_observation=policy_observation,
+            default_result_count=default_result_count,
+            count=count, budget=budget, count_sequence=count_sequence,
+            generator=generator, output_reserve=output_reserve,
+            deadline_seconds=deadline_seconds, support_plan=support_plan,
+            annotation_owner=annotation_owner,
+            address_owner=address_owner, byte_ceiling=byte_ceiling,
+            revision_bindings=revision_bindings, reader=reader,
+            runtime=runtime, selection=selection, snapshot=snapshot,
+            status_policy=status_policy, gateway=gateway, profile=profile,
+            fallback=fallback,
+            store_custody=store_custody, store_roots=store_roots)
+    finally:
+        # The new custody references clear from this frame on
+        # every exit of the connected owner span: the served
+        # return, the ordinary phase fault and the in-flight
+        # interruption that keeps its identity.
+        store_custody = store_roots = None
     return PrivateServingTurnOutcome(KIND_SERVED, None, connection)
