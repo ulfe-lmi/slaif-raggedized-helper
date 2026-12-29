@@ -1,0 +1,62 @@
+{
+  "at": "2026-12-29T15:47:23.900851+00:00",
+  "identifier": "014-ac",
+  "pr": 16,
+  "base": "af3cb6c6157c86eb3f3aa0daa45377a4d4f17001",
+  "main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "report_commit": "6c0bc455a871768d27d54d8819b1be0228e9cf3e",
+  "implementation": "e9f1cddd826ec736663d9423b4b98d3e4a128a61",
+  "decision": "CLOSED_EXACT_014_AC_HOSTED_TIMEOUT_FOR_BOUNDED_REMEDIATION",
+  "gate": "REQUIRED_HOSTED_VERIFICATION_INCOMPLETE_AT_90_MINUTE_LIMIT",
+  "exact_report_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-ac-canonical-report-identity.json",
+    "bytes": 2680,
+    "sha256": "0be5a28f9dfc58d674aadf42ddd7eeb64259b33f31d2f9a9a4ca378db9e5af4a"
+  },
+  "independent_local_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-ac-independent-exact-implementation-tests.json",
+    "bytes": 6505,
+    "sha256": "3c540affbc373ea8c4138dfc87eaaf6388ff69bc35c46b7ff1962d39be74371f"
+  },
+  "hosted_run": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52539078428-attempt-1-nonpass/run.json",
+    "bytes": 15400,
+    "sha256": "deb9a5d57afbb2fb572822eb1a24e1de19e3d76f558549bd5543f7b84818c983"
+  },
+  "exact_unit_proof": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52539078428-attempt-1-nonpass/exact-unit-proof.json",
+    "bytes": 3477,
+    "sha256": "a424fde840205b89385a0e3dbb17929e4b394911e90a5fc8701152cc4f93f177"
+  },
+  "checkout": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52539078428-attempt-1-nonpass/merge.json",
+    "bytes": 2942,
+    "sha256": "82329b5a7a0a923f1a9945d2bfcf16970fc8d66de1da388cebf7cde4f102adc5"
+  },
+  "hosted_analysis": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52539078428-attempt-1-nonpass/nonpass-analysis.json",
+    "bytes": 4986,
+    "sha256": "51203d6d58e2fdc3b3a0e602c27a4b76897180794b5696d3b18cd1ca73263a76"
+  },
+  "observation": {
+    "path": ".oap-state/ci-terminal-observed-014-ac-attempt1.json",
+    "bytes": 2501,
+    "sha256": "6c4862b35b7170c4392cb11562070b10558836e2fce86b54d4830914d1c392f6"
+  },
+  "previous_resolution": {
+    "path": "workorders/014-ab-receiving-resolution.json",
+    "bytes": 2859,
+    "sha256": "565aa697b53fdfe102ad36b406e3d0da58adb0da174d8a7d8c62af35d139bc95"
+  },
+  "workflow": {
+    "path": "logs/restart-1229/time-projection-ad.json",
+    "bytes": 1151,
+    "sha256": "d7cd50767b9a39a88b52d1c2658e0546a58eec69c58a4aa8f0086ba4448d2f12"
+  },
+  "strongest_remaining_reason": "The integration jobs did not finish and later steps were skipped. Partial output cannot establish the remaining results. PR 16 stays open.",
+  "rationale": "product-312 showed 3240 complete-line pass marks out of 3416 expected. GitHub recorded a 90-minute job limit. product-314 showed 3312 complete-line pass marks out of 3416 expected. GitHub recorded a 90-minute job limit. The three OAP checks and both ordered unit groups passed. Quiet progress does not identify individual hosted integration cases. Carry every existing case forward on this PR and extend only the product job allowance to 120 minutes alongside the reviewed configured resource transfer. Both complete suites and all required steps must pass on the new exact head. No merge or acceptance.",
+  "qualification": "INCOMPLETE",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE",
+  "next_round": "014-ad"
+}
