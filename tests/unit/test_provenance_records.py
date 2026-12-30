@@ -1,4 +1,5 @@
 import hashlib
+import json
 
 import pytest
 from pydantic import ValidationError
@@ -87,6 +88,127 @@ def test_exact_unicode_and_repeated_header():
     assert registry.bind_chunk(chunk).labels == ("private",)
     assert chunk.text == "😀e\u0301\n|😀e\u0301\n"
     assert registry.bind_chunk(chunk).revision_id == rev.revision_id
+
+
+def old_chunk_id(chunk):
+    checked = p.Chunk.model_validate(chunk.model_dump(warnings=False))
+    payload = {"version": 1, "kind": "chunk", "record": checked.model_dump(exclude={"chunk_id"})}
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return "sha256:" + digest("slaif-fingerprint-v1\n" + encoded)
+
+
+@pytest.mark.parametrize("observation", ["available", "unavailable", "absent"])
+def test_chunk_id_and_bound_scope_match_old_projection(observation):
+    rev, _, _, registry, chunk = fixture()
+    if observation == "available":
+        count = p.TokenCount(
+            schema_version=1, availability="available", count=9, provenance="synthetic observation"
+        )
+        chunk = chunk.model_copy(update={"counts": (count,)})
+    elif observation == "absent":
+        chunk = chunk.model_copy(update={"counts": ()})
+    expected_id = old_chunk_id(chunk)
+    assert p.chunk_id(chunk) == expected_id
+    bound = chunk.model_copy(update={"chunk_id": expected_id})
+    assert p.chunk_id(bound) == expected_id
+    assert registry.bind_chunk(bound) == p.Scope(
+        schema_version=1,
+        document_id="doc",
+        revision_id=rev.revision_id,
+        corpus="c",
+        version="v1",
+        labels=("private",),
+        processing_approved=True,
+        redistribution_rights="prohibited",
+    )
+
+
+def assert_chunk_refusal(operation, value, message):
+    with pytest.raises(p.ProvenanceError) as caught:
+        operation(value)
+    assert type(caught.value) is p.ProvenanceError
+    assert str(caught.value) == message
+    assert caught.value.__cause__ is None and caught.value.__suppress_context__
+
+
+@pytest.mark.parametrize("malformed", ["source-fragment", "separator", "count", "chunk"])
+def test_chunk_boundaries_refuse_malformed_copies(malformed):
+    _, _, _, registry, chunk = fixture()
+    source, separator, last = chunk.fragments
+    if malformed == "source-fragment":
+        changes = {"fragments": (source.model_copy(update={"start": True}), separator, last)}
+    elif malformed == "separator":
+        changes = {"fragments": (source, separator.model_copy(update={"text": ""}), last)}
+    elif malformed == "count":
+        changes = {"counts": (chunk.counts[0].model_copy(update={"count": 0}),)}
+    else:
+        changes = {"heading_path": ["synthetic heading"]}
+    copied = chunk.model_copy(update=changes)
+    assert_chunk_refusal(p.chunk_id, copied, "invalid chunk")
+    assert_chunk_refusal(registry.bind_chunk, copied, "invalid chunk binding")
+
+
+@pytest.mark.parametrize(
+    "mismatch", ["copied-text", "assembled-text", "text-digest", "count", "id"]
+)
+def test_chunk_binding_refuses_schema_valid_mismatches(mismatch):
+    _, _, _, registry, chunk = fixture()
+    if mismatch == "copied-text":
+        source, separator, last = chunk.fragments
+        copied = source.model_copy(update={"copied_text": "synthetic"})
+        text = copied.copied_text + separator.text + last.copied_text
+        changed = chunk.model_copy(
+            update={
+                "fragments": (copied, separator, last),
+                "text": text,
+                "text_sha256": digest(text),
+            }
+        )
+    elif mismatch == "assembled-text":
+        text = chunk.text + "!"
+        changed = chunk.model_copy(update={"text": text, "text_sha256": digest(text)})
+    elif mismatch == "text-digest":
+        changed = chunk.model_copy(update={"text_sha256": "0" * 64})
+    elif mismatch == "count":
+        count = p.TokenCount(
+            schema_version=1, availability="available", count=9, provenance="synthetic observation"
+        )
+        changed = chunk.model_copy(update={"counts": (count,)})
+    else:
+        changed = chunk.model_copy(update={"chunk_id": "sha256:" + "0" * 64})
+    expected_id = old_chunk_id(changed)
+    assert p.chunk_id(changed) == expected_id
+    if mismatch in {"copied-text", "assembled-text", "text-digest"}:
+        changed = changed.model_copy(update={"chunk_id": expected_id})
+    else:
+        assert changed.chunk_id != expected_id
+    assert_chunk_refusal(registry.bind_chunk, changed, "invalid chunk binding")
+
+
+def test_direct_bind_and_public_id_each_take_one_fresh_deep_snapshot(monkeypatch):
+    _, _, _, registry, chunk = fixture()
+    expected_id = old_chunk_id(chunk)
+    original_snapshot = p._snapshot
+    snapshots = []
+
+    def observe_snapshot(raw, cls):
+        checked = original_snapshot(raw, cls)
+        if cls is p.Chunk:
+            assert raw is chunk
+            snapshots.append(checked)
+        return checked
+
+    monkeypatch.setattr(p, "_snapshot", observe_snapshot)
+    scope = registry.bind_chunk(chunk)
+    assert len(snapshots) == 1
+    assert registry.bind_chunk(chunk) == scope
+    assert len(snapshots) == 2
+    assert p.chunk_id(chunk) == expected_id
+    assert len(snapshots) == 3
+    inputs = (chunk, *snapshots)
+    assert len({id(value) for value in inputs}) == 4
+    assert len({id(value.fragments[0]) for value in inputs}) == 4
+    assert len({id(value.counts[0]) for value in inputs}) == 4
 
 
 @pytest.mark.parametrize(

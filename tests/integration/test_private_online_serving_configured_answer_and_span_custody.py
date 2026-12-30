@@ -1,12 +1,15 @@
 """One real configured answer owner and its delivered historical citation."""
 
 from contextlib import ExitStack
+from dataclasses import replace
+import errno
 import json
 import os
 from pathlib import Path
 import socket
 import time
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -22,6 +25,7 @@ from slaif_raggedized_helper import private_online_answer_wire as answer_wire
 import test_private_online_answer_route as answer_fixture
 import test_private_online_serving_answer as accepted_fixture
 import test_private_online_serving_configured_source_views as source_fixture
+import test_private_online_serving_connection as connection_fixture
 import test_private_online_serving_encoder as encoder_fixture
 import test_private_online_serving_entry as entry_fixture
 import test_private_online_serving_operator_resources as operator_fixture
@@ -36,7 +40,7 @@ connection = entry_fixture.conn
 
 
 @pytest.fixture
-def configured(retained_proof_world, server, declaration, tmp_path, monkeypatch):  # noqa: F811
+def configured(retained_proof_world, server, declaration, tmp_path, monkeypatch, request):  # noqa: F811
     fixture = retained_proof_world
     selected, entries, revisions = source_fixture._select_three_members(fixture, tmp_path)
     policy_root, policy_payload, reader = source_fixture._policy(tmp_path, entries)
@@ -66,7 +70,7 @@ def configured(retained_proof_world, server, declaration, tmp_path, monkeypatch)
             code_scope=startup.code_scope, model_scope=startup.model_scope,
             runtime_scope=startup.runtime_scope,
             aggregate_read_cap=sum(revision.source.size for revision in revisions.values()),
-            address_capacity=1, total_slots=2, per_principal_slots=1,
+            address_capacity=getattr(request, "param", 1), total_slots=2, per_principal_slots=1,
         )
         files = operator_fixture._write_files(
             tmp_path / "approved", declaration, json.loads(Path(app_path).read_bytes()),
@@ -140,7 +144,10 @@ def _observe_answer(configured, monkeypatch, case):
     custody = configured.custody
     slots = configured.bundle.slots
     world = configured.fixture["world"]
-    state = SimpleNamespace(owned=[], reserves=[], pairs=[], acquired=[], phases=[], registry=None)
+    state = SimpleNamespace(
+        owned=[], reserves=[], pairs=[], acquired=[], phases=[], registry=None,
+        answer_ceilings=[], strict_stages=[],
+    )
     real_answer = serving_answer._execute_online_serving_answer_store_pair
     real_reserve = custody.reserve
     real_attach = custody.attach
@@ -160,6 +167,7 @@ def _observe_answer(configured, monkeypatch, case):
         admission = handoff.route_admission
         assert handoff.end is admission.end is admission.operation.admission._end
         state.owned.append(handoff)
+        state.answer_ceilings.append(kwargs["byte_ceiling"])
         state.registry = kwargs["address_owner"]
         with monkeypatch.context() as support:
             answer_fixture._bind_support_authority(support, world["owners"], admission)
@@ -200,14 +208,16 @@ def _observe_answer(configured, monkeypatch, case):
         state.phases.append("settled")
         return True
 
-    def stage(*args, **kwargs):
-        assert case == "delivered"
+    def stage(candidate, byte_ceiling):
+        assert case in ("delivered", "cap-fit", "cap-refusal")
         assert state.phases == ["attach", "settled"] and slots._answer_active == 1
         state.phases.append("strict-stage")
-        return real_stage(*args, **kwargs)
+        staged = real_stage(candidate, byte_ceiling)
+        state.strict_stages.append((candidate, byte_ceiling, staged))
+        return staged
 
     def register(owner, answer, pack, request_id, admission, operation, record, ids, end):
-        assert case == "delivered" and state.phases[-1] == "strict-stage"
+        assert case in ("delivered", "cap-fit") and state.phases[-1] == "strict-stage"
         assert owner is state.registry and owner.remaining == 1
         assert end is state.owned[0].end and admission is state.owned[0].route_admission
         assert request_id == admission.request_id and slots._answer_active == 1
@@ -248,7 +258,7 @@ def _serve(configured, state, monkeypatch, case, span_plan=(("allowed", 200),)):
     real_connection = connection.serve_online_serving_connection
     real_span = connection.pssp.read_online_serving_source_span
     real_delivery = connection.phrd.deliver_staged_http_response
-    deliveries, queued_spans = [], []
+    deliveries, frames, queued_spans = [], [], []
 
     def send(listener, request):
         peer = configured.cleanup.enter_context(socket.create_connection(listener.getsockname(), 2))
@@ -294,6 +304,7 @@ def _serve(configured, state, monkeypatch, case, span_plan=(("allowed", 200),)):
                 assert state.span_proof.custody.pair is None
                 _assert_pair_closed(current_span.pair)
         deliveries.append(end)
+        frames.append(staged)
         return real_delivery(staged, stream, end=end, send_chunk_bytes=send_chunk_bytes)
 
     def turn(listener, **kwargs):
@@ -342,6 +353,7 @@ def _serve(configured, state, monkeypatch, case, span_plan=(("allowed", 200),)):
     state.responses = responses
     state.span_calls = span_calls
     state.deliveries = deliveries
+    state.frames = frames
     return entry_fixture._entry(configured.bundle, stop, **configured.deps)
 
 
@@ -354,6 +366,7 @@ def _assert_terminal(configured, state):
 
 
 def test_delivered_configured_answer_reaches_the_exact_borrowed_span(configured, monkeypatch):
+    answer_fixture._controlled_answer_timing(monkeypatch)
     state = _observe_answer(configured, monkeypatch, "delivered")
     outcome = _serve(configured, state, monkeypatch, "delivered")
     assert (outcome.kind, outcome.reason) == (entry.proc.KIND_STOPPED, None)
@@ -368,11 +381,174 @@ def test_delivered_configured_answer_reaches_the_exact_borrowed_span(configured,
     assert configured.bundle.slots._active == configured.bundle.slots._answer_active == 0
     answer, excerpt = state.responses
     assert answer["request_id"] == state.connections[0][1]
+    assert answer["usage"] == {"source": "gateway", "input_tokens": 5, "output_tokens": 1}
+    assert answer["timings_ms"] == {"retrieval": 0, "reranking": 12, "generation": 123}
     assert excerpt["request_id"] == state.connections[1][1] != answer["request_id"]
     assert state.span_calls[0] is state.connections[1][2] and state.span_calls[0] > handoff.end
     answer_delivery, span_delivery = state.deliveries
     assert answer_delivery is handoff.end and span_delivery is state.span_calls[0]
     _assert_literal_citation(configured, state, answer, excerpt)
+
+
+@pytest.mark.parametrize("configured", [2], indirect=True)
+@pytest.mark.parametrize("lower_ceiling", ("neither", "http", "answer"))
+def test_configured_answer_body_caps_before_publication(configured, monkeypatch, lower_ceiling):
+    # The server ID is always 32 ASCII hex characters. The independent
+    # answer body oracle below verifies the fixture's exact byte width.
+    answer_fixture._controlled_answer_timing(monkeypatch)
+    full_size = 871
+    body_cap = full_size - (lower_ceiling == "http")
+    answer_cap = full_size - (lower_ceiling == "answer")
+    configured.deps.update(byte_ceiling=answer_cap, body_cap_bytes=body_cap)
+    fits = lower_ceiling == "neither"
+    case = "cap-fit" if fits else "cap-refusal"
+    state = _observe_answer(configured, monkeypatch, case)
+    prior_entries = []
+    real_owner = answer_route.pao._execute_admitted_online_answer_owner
+
+    def owner(*args, **kwargs):
+        handoff = real_owner(*args, **kwargs)
+        request_id = handoff.candidate.request_id
+        pack = handoff.pack
+        citation, = handoff.candidate.citations
+        prior_id = next(item.short_id for item in pack.allocate()
+                        if item.short_id != citation.short_id)
+        prior_citations = pack.validate_returned(request_id, pack.pack_id, (prior_id,))
+        prior = replace(handoff.answer.answer, citations=prior_citations)
+        registered = addresses.register_answer_citations(
+            state.registry, prior, pack, request_id, (prior_id,),
+        )
+        assert type(registered) is addresses.SourceAddressRegistration
+        binding, = registered.bindings
+        prior_entries.append(binding)
+        assert state.registry.remaining == 1
+        return handoff
+
+    monkeypatch.setattr(answer_route.pao, "_execute_admitted_online_answer_owner", owner)
+    outcome = _serve(configured, state, monkeypatch, case)
+    assert (outcome.kind, outcome.reason) == (entry.proc.KIND_STOPPED, None)
+    _assert_terminal(configured, state)
+    _, request_id, end = state.connections[0]
+    operation_pair, = state.pairs
+    handoff, = state.owned
+    assert state.acquired == [configured.bundle.startup_resources.resources.pair, operation_pair]
+    assert operation_pair.end is handoff.end is end
+    assert state.deliveries == [end] and state.deliveries[0] is end
+    _assert_pair_closed(operation_pair)
+    assert state.reserves == [None] and configured.custody.pair is None
+    assert not configured.custody._reservation.locked()
+    assert configured.bundle.slots._active == configured.bundle.slots._answer_active == 0
+    assert configured.gateway.count(answer_fixture.RESPONSES_PATH) == 1
+    assert set(configured.transport.results(OWNER)) == {request_id}
+
+    (candidate, effective_ceiling, staged), = state.strict_stages
+    assert state.answer_ceilings == [effective_ceiling] == [min(body_cap, answer_cap)]
+    answer_body = answer_fixture._expected_answered_bytes(candidate)
+    assert len(answer_body) == full_size
+    assert b'"timings_ms":{"retrieval":0,"reranking":12,"generation":123}' in answer_body
+    citation, = candidate.citations
+    span_id = citation.source_path.rsplit("/", 1)[1]
+    current = addresses.read_source_address(state.registry, citation.revision_id, span_id)
+    prior, = prior_entries
+    assert (prior.revision_id, prior.span_id) != (citation.revision_id, span_id)
+    assert addresses.read_source_address(state.registry, prior.revision_id, prior.span_id) is prior
+    phases = ["attach", "settled", "strict-stage"]
+    if fits:
+        assert type(staged) is answer_wire.AnswerWireStaged and staged.payload == answer_body
+        assert type(current) is addresses.SourceAddressBinding
+        assert state.registry.remaining == 0
+        assert state.phases == [*phases, "registered"]
+        status, expected_body = 200, answer_body
+    else:
+        assert type(staged) is answer_wire.AnswerWireRefused
+        assert staged.reason == answer_wire.REASON_CEILING
+        assert type(current) is addresses.SourceAddressMiss and state.registry.remaining == 1
+        assert state.phases == phases
+        status = 500
+        expected_body = connection_fixture._refusal_document(
+            status, "route-internal", "internal route failure", request_id,
+        )
+        assert len(expected_body) <= body_cap
+    frame, = state.frames
+    assert frame.status == status and frame.body == expected_body
+    if fits:
+        assert frame.body is staged.payload
+    expected_head = entry_fixture._head_bytes(
+        status, entry_fixture.hpr.CONTENT_JSON, len(expected_body),
+    )
+    assert entry_fixture._read_all(state.peers[0]) == expected_head + expected_body
+
+
+@pytest.mark.parametrize(("query_samples", "generation_samples", "expected"), [
+    pytest.param((True, 100, 200), (0, 0), (None, None, 0), id="generation-only"),
+    pytest.param((0, 1_999_999, 13_999_999), (True, 100), (1, 12, None), id="query-only"),
+    pytest.param((True, 100, 200), (True, 100), (None, None, None), id="unavailable"),
+])
+def test_configured_answer_releases_each_available_timing(
+        configured, monkeypatch, query_samples, generation_samples, expected):
+    answer_fixture._controlled_answer_timing(
+        monkeypatch, query_samples=query_samples, generation_samples=generation_samples,
+    )
+    state = _observe_answer(configured, monkeypatch, "delivered")
+    outcome = _serve(configured, state, monkeypatch, "delivered")
+    assert (outcome.kind, outcome.reason) == (entry.proc.KIND_STOPPED, None)
+    _assert_terminal(configured, state)
+    answer, excerpt = state.responses
+    elapsed = answer["timings_ms"]
+    assert list(elapsed) == ["retrieval", "reranking", "generation"]
+    assert tuple(elapsed.values()) == expected
+    assert all(type(actual) is type(want) for actual, want in zip(elapsed.values(), expected))
+    assert answer["usage"] == {"source": "gateway", "input_tokens": 5, "output_tokens": 1}
+    assert configured.gateway.count(answer_fixture.RESPONSES_PATH) == 1
+    _assert_literal_citation(configured, state, answer, excerpt)
+
+
+@pytest.mark.parametrize(("body_cap", "answer_cap"), [(128, 256), (256, 128)])
+def test_connected_borrowed_answer_uses_the_effective_cap(
+    tmp_path, monkeypatch, body_cap, answer_cap,
+):
+    root, policy = connection_fixture._install_policy(
+        tmp_path, "borrowed-answer-cap", [connection_fixture._answer_principal()], [],
+    )
+    connection_fixture._publish_selection(root, connection_fixture.EPOCH, policy)
+    reader = connection_fixture.capture.PolicyCaptureReader(str(root))
+    end = connection_fixture._end()
+    payload = b'{"status":"answered"}'
+    observed = []
+
+    def borrowed(handoff, *, byte_ceiling, **kwargs):
+        observed.append((handoff, byte_ceiling))
+        return answer_route.OnlineAnswerRouteResult(
+            handoff.route_admission.request_id, answer_route.STATUS_SUCCESS, payload,
+        )
+
+    monkeypatch.setattr(serving_answer, "execute_online_serving_answer", borrowed)
+    stages = []
+    connection_fixture._stage_spy(monkeypatch, stages)
+    request = connection_fixture._answer_request_body()
+    owner, peer = connection_fixture._pair()
+    with owner, peer:
+        peer.sendall(connection_fixture._raw_head("POST", "/v1/answer", [
+            (b"Host", b"synthetic-014"),
+            (b"Authorization", connection_fixture.AUTH),
+            (b"Content-Length", str(len(request)).encode("ascii")),
+        ]) + request)
+        outcome = connection_fixture._call(
+            owner, end, reader=reader, body_cap_bytes=body_cap, byte_ceiling=answer_cap,
+            expected_snapshot_id=connection_fixture.SNAPSHOT_ID,
+            selection=connection_fixture._selection(),
+            snapshot=connection_fixture._snapshot_observation(),
+            gateway=connection_fixture._ready_gateway(),
+            profile=connection_fixture._ready_profile(),
+        )
+        assert outcome.kind == connection.KIND_COMPLETE and owner.fileno() == -1
+        head = entry_fixture._head_bytes(200, entry_fixture.hpr.CONTENT_JSON, len(payload))
+        assert connection_fixture._read_all(peer) == head + payload
+    (handoff, ceiling), = observed
+    assert ceiling == min(body_cap, answer_cap) and handoff.end is end
+    (_, result, framing), = stages
+    assert framing["body_ceiling_bytes"] == body_cap and framing["end"] is end
+    assert result.payload is payload
 
 
 def _assert_literal_citation(configured, state, answer, excerpt):
@@ -441,6 +617,139 @@ def test_configured_answer_keeps_the_owning_refusal(configured, monkeypatch, cas
             assert not pending.derived._closed and pending.derived._owner.fds
             configured.custody.retry_release()
             _assert_pair_closed(pending)
+
+
+def test_configured_answer_after_orderly_reranker_stop(configured, monkeypatch):
+    case = "reranker-stopped"
+    state = _observe_answer(configured, monkeypatch, case)
+    runtime = configured.deps["composition"]
+    client = runtime.client
+    slots = configured.bundle.slots
+    pin_type = source_fixture.pin.PinOwner
+    answer_owner = answer_route.pao
+    pins, connects, connect_errors, releases, prior_addresses = [], [], [], [], []
+    real_pin_start = pin_type._acquire_admitted_online_route
+    real_pin_close = pin_type.close
+    real_connect = socket.socket.connect
+    real_slot_release = entry_fixture.sots.ServingOperationSlot.release
+
+    def acquire_pin(pin, admission, originals, derived, *args, **kwargs):
+        result = real_pin_start(pin, admission, originals, derived, *args, **kwargs)
+        pair, = state.pairs
+        assert pin.state == "ACTIVE" and pin.op.owner.fds
+        assert pin.value.pointer.snapshot_id == configured.selected.pointer.snapshot_id
+        assert pin.originals is originals is pair.original
+        assert pin.derived is derived is pair.derived
+        assert admission is state.owned[0].route_admission
+        grants = admission.operation.admission.grants
+        assert (grants.corpora, grants.versions, grants.labels) == (("ctx",), ("1",), ("internal",))
+        assert admission.operation.required_operations == answer_fixture.ANSWER_OPERATIONS
+        assert pin.op.end is admission.end and slots._active == slots._answer_active == 1
+        pins.append(pin)
+        prior_addresses.append((state.registry.remaining, dict(state.registry._entries)))
+        # The configured runtime already observed this exact client while warm.
+        # The disposable local worker stops with the admitted answer pin held.
+        assert runtime.worker.status == "warmed"
+        assert configured.transport.close()
+        return result
+
+    def connect(stream, path):
+        if stream.family != socket.AF_UNIX or path != str(client._socket_path):
+            return real_connect(stream, path)
+        assert len(pins) == 1 and pins[0].state == "ACTIVE"
+        connects.append(stream)
+        try:
+            return real_connect(stream, path)
+        except OSError as error:
+            connect_errors.append(error.errno)
+            raise
+
+    def close_pin(pin):
+        real_pin_close(pin)
+        if pin in pins:
+            assert pin.state == "CLOSED" and not pin.op.owner.fds
+            releases.append("pin")
+
+    def observe_store_close(real_close, name):
+        def close(owner):
+            real_close(owner)
+            if state.pairs and owner is getattr(state.pairs[0], name):
+                assert owner._closed and not owner._owner.fds
+                releases.append(name)
+
+        return close
+
+    def release_slot(slot):
+        assert slot._pool is slots and slots._active == slots._answer_active == 1
+        assert state.phases == ["attach", "settled"]
+        real_slot_release(slot)
+        assert slot not in slots._live
+        releases.append("slot")
+
+    dispatch = Mock(wraps=client.rerank)
+    send = Mock(wraps=client._send_all)
+    support_scope = Mock(wraps=answer_owner.evidence_authority._prepare_answer_support_scope)
+    compose = Mock(wraps=answer_owner.normal_answer.compose_normal_evidence_answer)
+    stage_answer = Mock(wraps=answer_wire.stage_answer_response_wire)
+    register = Mock(wraps=addresses.register_answer_citations_guarded_at_end)
+    monkeypatch.setattr(client, "rerank", dispatch)
+    monkeypatch.setattr(client, "_send_all", send)
+    monkeypatch.setattr(answer_owner.evidence_authority, "_prepare_answer_support_scope",
+                        support_scope)
+    monkeypatch.setattr(answer_owner.normal_answer, "compose_normal_evidence_answer", compose)
+    monkeypatch.setattr(answer_wire, "stage_answer_response_wire", stage_answer)
+    monkeypatch.setattr(addresses, "register_answer_citations_guarded_at_end", register)
+    monkeypatch.setattr(socket.socket, "connect", connect)
+    monkeypatch.setattr(pin_type, "_acquire_admitted_online_route", acquire_pin)
+    monkeypatch.setattr(pin_type, "close", close_pin)
+    monkeypatch.setattr(stores._OriginalStore, "close",
+                        observe_store_close(stores._OriginalStore.close, "original"))
+    monkeypatch.setattr(stores._DerivedStore, "close",
+                        observe_store_close(stores._DerivedStore.close, "derived"))
+    monkeypatch.setattr(entry_fixture.sots.ServingOperationSlot, "release", release_slot)
+
+    outcome = _serve(configured, state, monkeypatch, case)
+    assert (outcome.kind, outcome.reason) == (entry.proc.KIND_STOPPED, None)
+    _assert_terminal(configured, state)
+    (_, request_id, end), = state.connections
+    handoff, = state.owned
+    assert handoff.route_admission.request_id == request_id and handoff.end is end
+    assert state.deliveries == [end]
+
+    body = (
+        b'{"code":"profile-unavailable","message":"serving profile unavailable","request_id":'
+        + json.dumps(request_id, ensure_ascii=False).encode("utf-8") + b"}"
+    )
+    expected = entry_fixture._head_bytes(503, "application/json", len(body)) + body
+    peer, = state.peers
+    with peer, peer.makefile("rb") as wire:
+        assert wire.read(len(expected) + 1) == expected
+
+    call, = dispatch.call_args_list
+    request, dispatch_end = call.args
+    assert not call.kwargs and dispatch_end is end and request.request_id == request_id
+    assert request.pairs and all(pair.query == answer_fixture.DOC for pair in request.pairs)
+    stream, = connects
+    assert connect_errors == [errno.ENOENT] and stream.fileno() == -1
+    send.assert_not_called()
+    support_scope.assert_not_called()
+    compose.assert_not_called()
+    stage_answer.assert_not_called()
+    register.assert_not_called()
+    assert configured.gateway.count(answer_fixture.RESPONSES_PATH) == 0
+    assert configured.transport.results(OWNER) == {}
+    assert not state.strict_stages and not state.span_calls
+    assert prior_addresses == [(1, {})]
+    assert (state.registry.remaining, state.registry._entries) == prior_addresses[0]
+
+    pair, = state.pairs
+    assert state.acquired == [configured.bundle.startup_resources.resources.pair, pair]
+    assert pair.end is end and state.reserves == [None]
+    _assert_pair_closed(pair)
+    assert releases == ["pin", "derived", "original", "slot"]
+    assert state.phases == ["attach", "settled"]
+    assert configured.custody.pair is None and not configured.custody._reservation.locked()
+    assert slots._active == slots._answer_active == 0 and not slots._live
 
 
 def test_configured_answer_interruption_clears_the_owned_frames(configured, monkeypatch):
@@ -746,6 +1055,7 @@ def _observe_span(configured, answer, monkeypatch, case):
 
 
 def test_delivered_configured_answer_reaches_the_exact_owned_span(configured, monkeypatch):
+    answer_fixture._controlled_answer_timing(monkeypatch)
     state = _observe_answer(configured, monkeypatch, "delivered")
     observed = _observe_span(configured, state, monkeypatch, "delivered")
     outcome = _serve(configured, state, monkeypatch, "delivered")
@@ -762,6 +1072,8 @@ def test_delivered_configured_answer_reaches_the_exact_owned_span(configured, mo
     assert span_pair.end is operation.end is state.connections[1][2]
     assert span_pair.end > answer_pair.end and span_pair.end is not startup_pair.end
     assert answer["request_id"] == state.connections[0][1]
+    assert answer["usage"] == {"source": "gateway", "input_tokens": 5, "output_tokens": 1}
+    assert answer["timings_ms"] == {"retrieval": 0, "reranking": 12, "generation": 123}
     assert excerpt["request_id"] == operation.request_id != answer["request_id"]
     assert not state.span_calls
     assert state.deliveries[0] is answer_pair.end and state.deliveries[1] is span_pair.end

@@ -67,7 +67,10 @@ Every ordinary failure is projected through the already established
 refusal mapper (``private_online_refusal_wire.
 project_route_refusal``) into its fixed content-free wire value: the
 existing attributable route refusals keep their exact causes and
-fixed wire rows, the definite observed expiry of the original end
+fixed wire rows. Both entries map exact required-worker absence to the
+existing profile-unavailable refusal after the pin and any owned store
+release and settlement, with captured bindings still valid and the
+original end still live. The definite observed expiry of the original end
 keeps the existing 504, the established typed provider failure keeps
 its fixed 502 from its existing bounded outcome, and an ambiguous
 policy, owner, staging or registry refusal uses the existing safe
@@ -153,46 +156,102 @@ class OnlineAnswerRouteResult:
         return "OnlineAnswerRouteResult(<redacted>)"
 
 
+def _matches_answer_usage(usage, observation, request_identity):
+    if type(usage) is not dict or set(usage) != set(paw._USAGE_KEYS):
+        return False
+    if observation is None:
+        return usage == paw._usage_absent()
+    if (type(observation) is not pegen.EvidenceUsageObservation
+            or not observation.is_valid_for(request_identity)
+            or usage["source"] != "gateway"):
+        return False
+    return all(
+        type(usage[key]) is type(expected) and usage[key] == expected
+        for key, expected in (("input_tokens", observation.input_tokens),
+                              ("output_tokens", observation.output_tokens))
+    )
+
+
+def _matches_answer_timings(timings, query_timing, generation_timing,
+                            request_identity, snapshot_id, stage_kind):
+    """Compare the decoded wire values to the original owner observations."""
+    if (type(timings) is not dict
+            or set(timings) != {"retrieval", "reranking", "generation"}
+            or not ar._admit_timings(
+                query_timing, generation_timing, request_identity, snapshot_id, stage_kind)):
+        return False
+    for key, elapsed_ns in (
+        ("retrieval", None if query_timing is None else query_timing.retrieval_ns),
+        ("reranking", None if query_timing is None else query_timing.reranking_ns),
+        ("generation", None if generation_timing is None else generation_timing.generation_ns),
+    ):
+        value = timings[key]
+        if elapsed_ns is None:
+            if value is not None:
+                return False
+        elif type(value) is not int or value != elapsed_ns // 1_000_000:
+            return False
+    return True
+
+
 def _staged_answer_citation_ids(staged, byte_ceiling, request_identity,
-                                candidate):
-    """The exact ordered citation associations encoded in the staged
-    complete answer response, or None when the staged bytes are not
-    the complete answer document of the trusted ceiling carrying the
-    matching original server request identity: the complete bytes
-    within the trusted ceiling, the fixed answered status label and
-    the bounded nonempty ordered short-ID list, so the proposed
-    addresses are never taken from anything but the staged
-    response.  Every ordered citation ID, source path, document
-    revision and source-span association in the staged bytes binds
-    to the exact approved projection of the same citation in the
-    released candidate, so a staged association that differs from
-    the approved one releases no address."""
+                                expected_snapshot_id, handoff):
+    """Bind the staged document to the approved answer independently
+    of the wire stager, then return its ordered citation IDs."""
+    candidate = handoff.candidate
+    answer = handoff.answer
+    observation = answer.answer.usage
+    query_timing = handoff.query_timing
+    generation_timing = answer.answer.generation_timing
     if (type(staged) is not paw.AnswerWireStaged
             or type(staged.kind) is not str
             or staged.kind != paw.KIND_STAGED
             or type(staged.payload) is not bytes
             or not 1 <= len(staged.payload) <= byte_ceiling
             or type(candidate) is not ar.AnswerResultCandidate
+            or candidate.request_id != request_identity
+            or answer.request_id != request_identity
+            or candidate.snapshot_id != expected_snapshot_id
+            or answer.snapshot_id != expected_snapshot_id
+            or candidate.usage is not observation
+            or candidate.query_timing is not query_timing
+            or candidate.generation_timing is not generation_timing
+            or candidate.stage_kind != answer.stage_kind
+            or candidate.degradation_reason != answer.reason
             or type(candidate.citations) is not tuple
             or not 1 <= len(candidate.citations)):
         return None
     try:
-        document = json.loads(staged.payload)
+        document = json.loads(
+            staged.payload.decode("utf-8"),
+            object_pairs_hook=_exact_document_fields,
+        )
     except ValueError:
         return None
+    reason = candidate.degradation_reason
     if (type(document) is not dict
-            or type(document.get("request_id")) is not str
+            or set(document) != set(paw._TOP_KEYS)
             or document["request_id"] != request_identity
-            or document.get("status") != paw.STATUS_ANSWERED):
+            or document["snapshot_id"] != expected_snapshot_id
+            or document["status"] != paw.STATUS_ANSWERED
+            or document["answer"] != answer.answer.answer
+            or document["retrieval_mode"] != paw._retrieval_mode(candidate.stage_kind)
+            or document["degraded"] is not (reason is not None)
+            or document["limitations"] != ([reason] if reason is not None else [])
+            or not _matches_answer_usage(document["usage"], observation, request_identity)
+            or not _matches_answer_timings(
+                document["timings_ms"], query_timing, generation_timing,
+                request_identity, expected_snapshot_id, answer.stage_kind)):
         return None
-    citations = document.get("citations")
+    citations = document["citations"]
     if (type(citations) is not list
             or not 1 <= len(citations) <= cr.MAX_PROPOSAL
             or len(citations) != len(candidate.citations)):
         return None
     citation_ids = []
     for staged_citation, approved in zip(citations, candidate.citations):
-        if type(staged_citation) is not dict:
+        if (type(staged_citation) is not dict
+                or set(staged_citation) != set(paw._CITATION_KEYS)):
             return None
         short_id = staged_citation.get("id")
         if (type(short_id) is not str
@@ -206,12 +265,16 @@ def _staged_answer_citation_ids(staged, byte_ceiling, request_identity,
                 or type(spans) is not list
                 or len(spans) != 1
                 or type(spans[0]) is not dict
+                or set(spans[0]) != set(paw._SPAN_KEYS)
                 or type(spans[0].get("block_id")) is not str
                 or type(spans[0].get("start")) is not int
                 or type(spans[0].get("end")) is not int
                 or short_id != approved.short_id
                 or source_path != approved.source_path
                 or revision != approved.revision_id
+                or staged_citation["document_id"] != approved.document_id
+                or staged_citation["title"] != approved.title
+                or staged_citation["product_version"] != approved.version
                 or spans[0]["block_id"] != approved.block_id
                 or spans[0]["start"] != approved.start
                 or spans[0]["end"] != approved.end):
@@ -238,10 +301,7 @@ def _fixed_no_answer_limitations(document, expected_status):
 
 
 def _exact_document_fields(pairs):
-    """The strict terminal document occurrences: the complete fixed
-    no-answer document admits exactly one occurrence of each field,
-    so a repeated field refuses with the safe generic refusal
-    instead of releasing the collapsed document."""
+    """Decode each object only when every member occurs once."""
     keys = tuple(key for key, _value in pairs)
     if len(keys) != len(set(keys)):
         raise ValueError("repeated field")
@@ -568,16 +628,11 @@ def _execute_owned_answer_owner(
     cleanup interruption propagates by identity even if the
     original end has crossed, and an ordinary pending-close fault
     keeps the existing safe generic route failure and the
-    caller-owned pending state.  A clean success observes the
-    exact released handoff after both closes and returns it
-    unchanged, while the usable detached handoff is otherwise
-    retained only under the same end: the strict post-release
-    clock belongs only on the staged success path after the
-    ownership cleanup, so a definite observed crossing after the
-    clean release keeps the existing definite deadline cause
-    before strict staging or any registry work without replacing
-    an earlier interruption or bypassing the alias clearing.  The
-    newly
+    caller-owned pending state. A clean handoff passes both closes and
+    settlement before it can return. The success path retains its strict
+    post-release clock check. The shared route tail checks the captured
+    bindings and original end together for the required-worker outcome.
+    These cuts occur before strict staging or registry work. The
     retained owning local references are cleared from this frame
     on every exit, so no escaping interruption traceback frame
     retains them.
@@ -723,12 +778,11 @@ def _execute_owned_answer_owner(
     # with no staging or address work.
     if cleanup_fault is not None or confirmed is not True:
         raise pra.OnlineRouteRefused(_GENERIC_ROUTE)
-    # The strict post-release clock belongs only on the staged
-    # success path after the ownership cleanup and alias clearing:
-    # a definite observed crossing after the clean release keeps
-    # the existing definite deadline cause before strict staging
-    # or any registry work.
-    if not time.monotonic() < bound_end:
+    # The shared tail checks the required-worker outcome's binding and
+    # original end together after cleanup. Other handoffs retain this
+    # post-release deadline check before staging or registry work.
+    if (type(handoff) is not pao._AnswerRerankWorkerUnavailable
+            and not time.monotonic() < bound_end):
         raise pra.OnlineRouteRefused(pooa._DEADLINE_EXPIRED)
     return handoff
 
@@ -869,6 +923,17 @@ def _release_admitted_online_answer(
                 annotation_owner=annotation_owner,
                 store_custody=store_custody,
             )
+        if type(handoff) is pao._AnswerRerankWorkerUnavailable:
+            if (type(admission.request_id) is not str
+                    or type(admission.end) is not float
+                    or type(bound_record._end) is not float
+                    or not sots._live_binding_held(
+                        admission, bound_route, bound_request, bound_operation,
+                        bound_record, request_identity, bound_end)):
+                raise pra.OnlineRouteRefused(_GENERIC_ROUTE)
+            if time.monotonic() >= bound_end:
+                raise pra.OnlineRouteRefused(pooa._DEADLINE_EXPIRED)
+            return prw.make_profile_unavailable_refusal(request_identity)
         if type(handoff) is pao.AnswerOwnerHandoff:
             # Stage the complete verified response bytes through
             # the existing strict answer wire under the trusted
@@ -888,7 +953,7 @@ def _release_admitted_online_answer(
                 # observable.
                 citation_ids = _staged_answer_citation_ids(
                     staged, byte_ceiling, request_identity,
-                    handoff.candidate)
+                    expected_snapshot_id, handoff)
                 if citation_ids is None:
                     # A staged byte value that is not the
                     # complete answer document of the trusted

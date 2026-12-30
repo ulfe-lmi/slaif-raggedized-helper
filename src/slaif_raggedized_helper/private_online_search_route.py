@@ -337,24 +337,39 @@ def _release_admitted_online_search(
         # second application admission, no additional policy
         # capture and no extra result stage after the accepted
         # handoff.
-        response = poso._execute_admitted_online_search_owner(
-            admission,
-            originals,
-            derived,
-            store_root,
-            encoder,
-            composition=composition,
-            expected_snapshot_id=expected_snapshot_id,
-            expected_generation=expected_generation,
-            owners=owners,
-            grants=grants,
-            restrictions=restrictions,
-            template_id=template_id,
-            policy=policy,
-            policy_observation=policy_observation,
-            default_result_count=default_result_count,
-            max_result_count=max_result_count,
-        )
+        try:
+            response = poso._execute_admitted_online_search_owner(
+                admission,
+                originals,
+                derived,
+                store_root,
+                encoder,
+                composition=composition,
+                expected_snapshot_id=expected_snapshot_id,
+                expected_generation=expected_generation,
+                owners=owners,
+                grants=grants,
+                restrictions=restrictions,
+                template_id=template_id,
+                policy=policy,
+                policy_observation=policy_observation,
+                default_result_count=default_result_count,
+                max_result_count=max_result_count,
+            )
+        except poso._OnlineSearchWorkerUnavailable:
+            # Both entries use the original admitted bindings and cutoff.
+            if (admission.route is not bound_route
+                    or admission.request is not bound_request
+                    or admission.operation is not bound_operation
+                    or bound_operation.admission is not bound_record
+                    or bound_record._invalid is not False
+                    or admission.request_id != request_identity
+                    or admission.end != bound_end
+                    or bound_record._end != bound_end):
+                raise pra.OnlineRouteRefused(pra._REFUSED) from None
+            if time.monotonic() >= bound_end:
+                raise pra.OnlineRouteRefused(pooa._DEADLINE_EXPIRED) from None
+            return prw.make_profile_unavailable_refusal(request_identity)
         # The one existing staging through the strict search wire
         # under the trusted response byte ceiling: no extra
         # result stage after the accepted handoff.

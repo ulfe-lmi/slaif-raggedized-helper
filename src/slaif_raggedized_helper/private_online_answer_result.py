@@ -27,21 +27,24 @@ fixed content-safe reason.  Every other retained result, a wrong
 bound request or snapshot, a malformed caller binding, a malformed
 carrier, or a detached citation association refuses without payload.
 The actual authorized rerank degradation label is carried when, and
-only when, the owner supplied one; no timing or token usage is
-invented from an absent observation.  Source-only results, HTTP
-status, source registry changes and live work stay outside this
-slice.  Baseline NOT_RUN. DHA NONE.
+only when, the owner supplied one. The answered candidate can carry
+the private Gateway usage observation after the normal checks and
+only with a valid observation bound to the same admitted request.
+The same-request query and generation timings retain their private
+observation identities for the guarded response.
+Baseline NOT_RUN. DHA NONE.
 """
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from . import citation_registry as cr
 from . import evidence_citation_pack as ecp
 from . import private_evidence_answer as owner_answer
 from . import private_evidence_generation as pegen
 from . import private_evidence_pack as pack_owner
+from . import raw_snapshot_query as query
 from . import rerank_result_ordering as ordering
 
 # The fixed candidate result kinds, distinct from the owner result
@@ -55,6 +58,7 @@ KIND_REFUSED = "REFUSED"
 REASON_BOUND = "bound identity refused"
 REASON_CITATION_JOIN = "citation join refused"
 REASON_UNKNOWN = "unknown result refused"
+REASON_TIMING = "answer timing refused"
 
 # The fixed outward limitation label of the bounded
 # clarification-required outcome: the model's unresolved follow-up
@@ -131,6 +135,22 @@ def _admit_answer_text(answer_text):
     return True
 
 
+def _admit_timings(query_timing, generation_timing, request_id, snapshot_id, stage_kind):
+    """Validate the optional observations against their producer bindings."""
+    return (
+        (query_timing is None or (
+            type(query_timing) is query.RetainedQueryTiming
+            and query_timing.is_valid_for(request_id, snapshot_id)
+            and (query_timing.reranking_ns is not None)
+            == (stage_kind == ordering.KIND_RERANKED)
+        ))
+        and (generation_timing is None or (
+            type(generation_timing) is pegen.EvidenceGenerationTiming
+            and generation_timing.is_valid_for(request_id)
+        ))
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class AnswerCitationCandidate:
     """One released citation projected to its exact registry
@@ -157,9 +177,9 @@ class AnswerResultCandidate:
     answer text and the released citation candidates in released
     order, bound to the exact trusted request and held snapshot,
     carrying the selected stage and the actual authorized rerank
-    degradation label when the owner supplied one.  No row identity,
-    catalog, timing, token usage or model collaborator enters the
-    fields."""
+    degradation label when the owner supplied one. The optional usage
+    holds only same-request Gateway input and output counts. The
+    optional timings are the original private observations."""
 
     kind: str
     request_id: str
@@ -168,6 +188,11 @@ class AnswerResultCandidate:
     citations: tuple
     stage_kind: str
     degradation_reason: str | None
+    usage: pegen.EvidenceUsageObservation | None = None
+    query_timing: query.RetainedQueryTiming | None = field(
+        default=None, repr=False, compare=False)
+    generation_timing: pegen.EvidenceGenerationTiming | None = field(
+        default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -207,7 +232,7 @@ class AnswerResultRefused:
     reason: str
 
 
-def project_answer_result(result, request_id, snapshot_id):
+def project_answer_result(result, request_id, snapshot_id, *, query_timing=None):
     """Project one trusted owner result into the private bounded
     answer result candidate for the exact caller-supplied request and
     held snapshot binding.
@@ -215,14 +240,15 @@ def project_answer_result(result, request_id, snapshot_id):
     Returns the released answer candidate, the honest bounded
     insufficient candidate, the provider failure candidate, or the
     fixed content-free refusal; a misbound, detached, malformed or
-    unknown result releases no payload.
+    unknown result releases no payload. An invalid or misbound usage
+    observation leaves the checked answer with absent usage.
     """
     if not _admit_request_id(request_id):
         return AnswerResultRefused(KIND_REFUSED, REASON_BOUND)
     if not _admit_snapshot_id(snapshot_id):
         return AnswerResultRefused(KIND_REFUSED, REASON_BOUND)
     if type(result) is owner_answer.NormalEvidenceAnswer:
-        return _project_answer(result, request_id, snapshot_id)
+        return _project_answer(result, request_id, snapshot_id, query_timing)
     if type(result) is pack_owner.NormalEvidenceEmpty:
         return InsufficientResultCandidate(
             KIND_INSUFFICIENT, request_id, snapshot_id, None)
@@ -256,7 +282,7 @@ def project_answer_result(result, request_id, snapshot_id):
     return AnswerResultRefused(KIND_REFUSED, REASON_UNKNOWN)
 
 
-def _project_answer(result, request_id, snapshot_id):
+def _project_answer(result, request_id, snapshot_id, query_timing):
     """Project the released normal answer through the exact existing
     returned-citation join and the reviewed per-position membership
     binding, refusing without payload on any detach or unowned field."""
@@ -318,6 +344,15 @@ def _project_answer(result, request_id, snapshot_id):
             selector.end,
             association.source_path,
         ))
+    usage = answer.usage
+    if (type(usage) is not pegen.EvidenceUsageObservation
+            or not usage.is_valid_for(request_id)):
+        usage = None
+    generation_timing = answer.generation_timing
+    if not _admit_timings(
+            query_timing, generation_timing, request_id, snapshot_id, result.stage_kind):
+        return AnswerResultRefused(KIND_REFUSED, REASON_TIMING)
     return AnswerResultCandidate(
         KIND_ANSWERED, request_id, snapshot_id, answer.answer,
-        tuple(citations), result.stage_kind, result.reason)
+        tuple(citations), result.stage_kind, result.reason, usage=usage,
+        query_timing=query_timing, generation_timing=generation_timing)

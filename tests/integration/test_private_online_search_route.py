@@ -79,11 +79,14 @@ pytest in owned scratch: wall 120 s, CPU 60 s, address space 1
 GiB, one thread.  Baseline NOT_RUN.  DHA NONE.
 """
 import dataclasses
+import errno
 import json
 import os
+import socket
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -120,6 +123,7 @@ from test_private_online_search_owner import (  # noqa: E402
     search_owner_world,  # noqa: F401
     short_titled_product,  # noqa: F401
 )
+from test_private_online_search_result import _stage_clock  # noqa: E402
 from test_rerank_normal_composition import (  # noqa: E402
     OWNER,
     REQUEST_ID,
@@ -175,6 +179,9 @@ from slaif_raggedized_helper import (  # noqa: E402
 )
 from slaif_raggedized_helper import (  # noqa: E402
     raw_snapshot_pin as pin,
+)
+from slaif_raggedized_helper import (  # noqa: E402
+    rerank_local_transport as rlt,
 )
 
 # The trusted response byte ceiling for the ordinary staged runs: a
@@ -321,6 +328,8 @@ def test_route_releases_the_complete_bytes_and_authorized_order(
     against the independent re-derivation through the reviewed
     owner and wire."""
     fx = search_owner_world
+    samples = (10_000_000, 17_999_999, 22_999_998) * 2
+    stage_samples = _stage_clock(monkeypatch, samples)
     d, root, encoder = fx["d"], fx["root"], fx["encoder"]
     source = fx["source"]
     ordinal_a = _product_ordinal(source, "alpha")
@@ -409,7 +418,11 @@ def test_route_releases_the_complete_bytes_and_authorized_order(
         assert document["timings_ms"] == {
             "rerank_queue_ms": 0.001 * 1000.0,
             "rerank_compute_ms": 0.002 * 1000.0,
+            "retrieval_ms": 7,
+            "reranking_ms": 4,
         }
+        assert tuple(document["timings_ms"]) == (
+            "rerank_queue_ms", "rerank_compute_ms", "retrieval_ms", "reranking_ms")
         assert document["timings_ms"]["rerank_queue_ms"] == 1.0
         assert document["timings_ms"]["rerank_compute_ms"] == 2.0
         # The complete bytes: the full reader allowance forms the
@@ -568,6 +581,7 @@ def test_route_releases_the_complete_bytes_and_authorized_order(
                 response, BYTE_CEILING)
             assert type(rerun_staged) is psw.SearchWireStaged
             assert rerun_staged.payload == result.payload
+            assert stage_samples == list(samples)
         finally:
             client2.close()
             transport2.close()
@@ -584,6 +598,7 @@ def test_route_empty_request_keeps_the_empty_stage(
     provider or projection, with the route's own terminal recheck
     still running over the same admitted authority."""
     fx = search_owner_world
+    _stage_clock(monkeypatch, (1_000_000, 1_999_999))
     encoder = fx["encoder"]
     documents = _policy_documents(fx["membership_entries"])
     policy_root, payload, reader, counts = _policy_world(
@@ -627,7 +642,11 @@ def test_route_empty_request_keeps_the_empty_stage(
         assert document["timings_ms"] == {
             "rerank_queue_ms": None,
             "rerank_compute_ms": None,
+            "retrieval_ms": 0,
+            "reranking_ms": None,
         }
+        assert tuple(document["timings_ms"]) == (
+            "rerank_queue_ms", "rerank_compute_ms", "retrieval_ms", "reranking_ms")
         assert document["hits"] == []
         # The distinct empty exchange serves no dispatch boundary
         # and starts no scorer or private rerank exchange, and no
@@ -669,6 +688,7 @@ def test_route_rrf_only_fallback_keeps_the_labeled_stage(
     timings, the fused top hit released by the typed limit without
     a rerank score, with no transport delivery."""
     fx = search_owner_world
+    _stage_clock(monkeypatch, (1_000_000, 5_999_999))
     d, encoder = fx["d"], fx["encoder"]
     source = fx["source"]
     documents = _policy_documents(fx["membership_entries"])
@@ -717,7 +737,11 @@ def test_route_rrf_only_fallback_keeps_the_labeled_stage(
         assert document["timings_ms"] == {
             "rerank_queue_ms": None,
             "rerank_compute_ms": None,
+            "retrieval_ms": 4,
+            "reranking_ms": None,
         }
+        assert tuple(document["timings_ms"]) == (
+            "rerank_queue_ms", "rerank_compute_ms", "retrieval_ms", "reranking_ms")
         assert document["request_id"] == REQUEST_ID
         assert document["snapshot_id"] == fx["final1"]
         assert document["status"] == "success"
@@ -921,6 +945,143 @@ def test_route_bounded_admission_errors_project_the_exact_wire(
     finally:
         client.close()
         transport.close()
+
+
+@pytest.mark.parametrize(("entry", "fault", "status"), [
+    ("raw", "absent", 503),
+    ("raw", "refused", 503),
+    ("admitted", "absent", 503),
+    ("admitted", "refused", 503),
+    ("raw", "overall-expiry", 504),
+    ("admitted", "overall-expiry", 504),
+    ("raw", "permission", 500),
+    ("admitted", "connect-timeout", 500),
+    ("raw", "same-word", 500),
+    ("admitted", "send-enoent", 500),
+    ("raw", "server-refusal", 500),
+    ("admitted", "close-error", 500),
+])
+def test_route_attributes_only_local_connect_unavailability(
+        search_owner_world, tmp_path, monkeypatch, entry, fault, status):  # noqa: F811
+    """The owned endpoint observations and bounded fault controls keep exact wire rows."""
+    fx = search_owner_world
+    _, _, reader, counts = _policy_world(
+        tmp_path, monkeypatch, "policy-route-connect", SEARCH_PRINCIPAL,
+        _policy_documents(fx["membership_entries"]),
+    )
+    runtime, definition = native_fixture(tmp_path)
+    policy = config.DegradationPolicy(
+        enabled=True, allow=[config.DegradationStep(name="rrf-only")],
+    )
+    _, collaborator, transport, client, composition = _transport_setup(
+        tmp_path, definition, runtime, policy=policy,
+    )
+    path = transport.socket_path
+    dispatch_ends, connections, connect_errors, sends, closes = [], [], [], [], []
+    boundaries, preps, evidence_calls = [], [], []
+    _recorded_dispatch(client, dispatch_ends)
+    _tracking_prepare(monkeypatch, boundaries)
+    _tracking_evidence(monkeypatch, preps, evidence_calls)
+    real_connect = socket.socket.connect
+    real_sendall = socket.socket.sendall
+    real_client_connect = client._connect
+    real_close = pin.PinOwner.close
+
+    def observe_client_connect(conn, end):
+        connections.append(conn)
+        if fault == "same-word":
+            raise rlt.RerankTransportRefusal("connect refused")
+        return real_client_connect(conn, end)
+
+    def observe_connect(conn, address):
+        if address != str(path):
+            return real_connect(conn, address)
+        try:
+            if fault == "permission":
+                raise PermissionError(errno.EACCES, "connect refused")
+            if fault == "connect-timeout":
+                raise TimeoutError("connect refused")
+            return real_connect(conn, address)
+        except OSError as exc:
+            connect_errors.append(exc.errno)
+            raise
+
+    def observe_sendall(conn, payload):
+        if conn in connections:
+            sends.append(conn)
+            if fault == "send-enoent":
+                raise OSError(errno.ENOENT, "connect refused")
+        return real_sendall(conn, payload)
+
+    def observe_close(owner):
+        before = owner.state
+        real_close(owner)
+        closes.append((before, owner.state))
+        if fault == "close-error":
+            raise pin.PinError("snapshot lifetime refused")
+
+    monkeypatch.setattr(client, "_connect", observe_client_connect)
+    monkeypatch.setattr(socket.socket, "connect", observe_connect)
+    monkeypatch.setattr(socket.socket, "sendall", observe_sendall)
+    monkeypatch.setattr(pin.PinOwner, "close", observe_close)
+    try:
+        assert transport.close() is True
+        assert not path.exists()
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as endpoint:
+            if fault in {"refused", "send-enoent", "server-refusal"}:
+                endpoint.bind(str(path))
+            if fault in {"send-enoent", "server-refusal"}:
+                endpoint.listen()
+            if fault == "server-refusal":
+                reply = b'{"error":"worker closed"}'
+                monkeypatch.setattr(client, "_read_status", lambda reader: (503, len(reply)))
+                monkeypatch.setattr(
+                    client, "_read_body", lambda reader, count, limit, end: reply,
+                )
+            end = time.monotonic() + 30.0
+            if fault == "overall-expiry":
+                monkeypatch.setattr(psrt, "time", SimpleNamespace(
+                    monotonic=lambda: end if closes else time.monotonic(),
+                ))
+            if entry == "admitted":
+                admission = _route_admission(_search_doc(), reader, rob.OnlineRoute.SEARCH, end)
+                out = _route_admitted(fx, admission, end, composition)
+            else:
+                out = _route(fx, _search_doc(), reader, end, composition)
+    finally:
+        client.close()
+        transport.close()
+        path.unlink(missing_ok=True)
+
+    code, message = {
+        503: ("profile-unavailable", "serving profile unavailable"),
+        504: ("deadline-exceeded", "deadline exceeded"),
+        500: ("route-internal", "internal route failure"),
+    }[status]
+    assert out == prw.RouteRefusalWire(status, code, message, REQUEST_ID, None)
+    expected_body = json.dumps(
+        {"code": code, "message": message, "request_id": REQUEST_ID},
+        ensure_ascii=False, separators=(",", ":"),
+    ).encode()
+    assert prw.render_refusal_document(out, REQUEST_ID, BYTE_CEILING) == (
+        prw.RefusalDocument(status, expected_body)
+    )
+    assert dispatch_ends == [end]
+    assert len(connections) == 1 and connections[0].fileno() == -1
+    assert sends == (connections if fault in {"send-enoent", "server-refusal"} else [])
+    assert connect_errors == {
+        "absent": [errno.ENOENT],
+        "refused": [errno.ECONNREFUSED],
+        "overall-expiry": [errno.ENOENT],
+        "permission": [errno.EACCES],
+        "connect-timeout": [None],
+        "close-error": [errno.ENOENT],
+    }.get(fault, [])
+    assert closes == [("ACTIVE", "CLOSED")]
+    assert boundaries == BOUNDARIES[:-1]
+    assert counts["capture"] == 1 and counts["read_selection"] == 1 + 3 + 2 * len(boundaries)
+    assert not preps and not evidence_calls and not collaborator.starts
+    assert not fx["reached"]
 
 
 def test_route_terminal_expiry_refuses_with_504(
@@ -2106,6 +2267,8 @@ def test_admitted_route_releases_the_exact_staged_output(
     staged bytes byte-identical against the independent
     re-derivation through the reviewed owner and wire."""
     fx = search_owner_world
+    samples = (10_000_000, 17_999_999, 22_999_998) * 2
+    stage_samples = _stage_clock(monkeypatch, samples)
     d, root, encoder = fx["d"], fx["root"], fx["encoder"]
     source = fx["source"]
     ordinal_a = _product_ordinal(source, "alpha")
@@ -2225,7 +2388,11 @@ def test_admitted_route_releases_the_exact_staged_output(
         assert document["timings_ms"] == {
             "rerank_queue_ms": 0.001 * 1000.0,
             "rerank_compute_ms": 0.002 * 1000.0,
+            "retrieval_ms": 7,
+            "reranking_ms": 4,
         }
+        assert tuple(document["timings_ms"]) == (
+            "rerank_queue_ms", "rerank_compute_ms", "retrieval_ms", "reranking_ms")
         assert document["timings_ms"]["rerank_queue_ms"] == 1.0
         assert document["timings_ms"]["rerank_compute_ms"] == 2.0
         # The exact staged output: the full reader allowance forms
@@ -2369,6 +2536,7 @@ def test_admitted_route_releases_the_exact_staged_output(
                 response, BYTE_CEILING)
             assert type(rerun_staged) is psw.SearchWireStaged
             assert rerun_staged.payload == result.payload
+            assert stage_samples == list(samples)
         finally:
             client2.close()
             transport2.close()

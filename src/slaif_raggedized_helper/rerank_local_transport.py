@@ -107,6 +107,7 @@ NONE.
 from __future__ import annotations
 
 import dataclasses
+import errno
 import json
 import math
 import os
@@ -269,6 +270,13 @@ class RerankTransportRefusal(Exception):
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
+
+
+class _RerankWorkerConnectUnavailable(RerankTransportRefusal):
+    """The local socket was absent or refused the connection before send."""
+
+    def __init__(self) -> None:
+        super().__init__("connect refused")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1713,7 +1721,9 @@ class RerankLocalClient:
             conn.connect(str(self._socket_path))
         except socket.timeout:
             raise RerankTransportRefusal("deadline exceeded") from None
-        except OSError:
+        except OSError as exc:
+            if exc.errno in (errno.ENOENT, errno.ECONNREFUSED):
+                raise _RerankWorkerConnectUnavailable() from None
             raise RerankTransportRefusal("connect refused") from None
 
     def _send_all(self, conn: socket.socket, payload: bytes, end: float) -> None:

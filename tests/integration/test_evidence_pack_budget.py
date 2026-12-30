@@ -50,6 +50,7 @@ import json
 import sys
 from dataclasses import asdict
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -608,3 +609,61 @@ def test_field_shape_duplicate_and_counter_refusals(
     refused(counter=failing, expected="counter")
     owner.close()
     assert owner.state == "CLOSED"
+
+
+def test_held_end_guards_measurement_materialization(
+    warning_world, tmp_path, monkeypatch
+):  # noqa: F811
+    root = tmp_path / "enriched-root"
+    root.mkdir(mode=0o700)
+    final = _stage(warning_world, root)
+    owner, (header,) = _load_groups(warning_world, root, final, [HEADER_SPAN])
+    groups = (epb.EvidenceGroup(primary=header, required=True),)
+    end = 101.0
+    now = end
+    monkeypatch.setattr(epb, "time", SimpleNamespace(monotonic=lambda: now))
+    original_materialize = epb._measurement_input
+    materialized = []
+    counts = []
+
+    def materialize(selected):
+        nonlocal now
+        sequence = original_materialize(selected)
+        materialized.append(sequence)
+        now = end
+        return sequence
+
+    monkeypatch.setattr(epb, "_measurement_input", materialize)
+    try:
+        for invalid_end in (end, end - 1.0, None, True, 102, float("inf"), float("nan")):
+            with pytest.raises(epb.PackBudgetRefused) as refused:
+                epb.select_evidence_pack_budget(groups, 11, counts.append, end=invalid_end)
+            assert refused.value.reason == "end"
+        assert materialized == counts == []
+
+        original_admit = epb._admit_group
+
+        def admit(selected, remaining):
+            nonlocal now
+            allowance = original_admit(selected, remaining)
+            now = end
+            return allowance
+
+        # Group admission crosses the end at zero materializations.
+        now = end - 1.0
+        with monkeypatch.context() as patch:
+            patch.setattr(epb, "_admit_group", admit)
+            with pytest.raises(epb.PackBudgetRefused) as refused:
+                epb.select_evidence_pack_budget(groups, 11, counts.append, end=end)
+            assert refused.value.reason == "end"
+        assert materialized == counts == []
+
+        # Materialization crosses the end after admission, at zero counter calls.
+        now = end - 1.0
+        with pytest.raises(epb.PackBudgetRefused) as refused:
+            epb.select_evidence_pack_budget(groups, 11, counts.append, end=end)
+        assert refused.value.reason == "end"
+        assert materialized == [(("Limit 5 A.\n",),)]
+        assert counts == []
+    finally:
+        owner.close()

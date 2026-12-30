@@ -547,7 +547,12 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
                     end=end, body_ceiling_bytes=body_cap_bytes)
             # The owner releases its own slot, and the owner's
             # existing transport-neutral result is framed by the
-            # common response stage.
+            # common response stage. Both configured ceilings bind the
+            # answer bytes before the owner can publish citation addresses.
+            # Keep a malformed ceiling for the existing exact-type refusal.
+            if type(byte_ceiling) is int:
+                byte_ceiling = (min(byte_ceiling, body_cap_bytes)
+                                if type(body_cap_bytes) is int else body_cap_bytes)
             if answer_store_custody is None:
                 answer_entry = psoa.execute_online_serving_answer
                 answer_stores = dict(originals=originals, derived=derived)

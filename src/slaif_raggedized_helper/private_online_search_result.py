@@ -105,6 +105,8 @@ REASON_SCORE = "score refused"
 # for an explicitly authorized degradation.
 _RRF_REASONS = frozenset({"reranker unavailable", "deadline exceeded"})
 _COMPLETE = "COMPLETE"
+_NS_PER_MS = 1_000_000
+_MAX_QUERY_DURATION_MS = q._MAX_QUERY_DURATION_NS // _NS_PER_MS
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,10 +152,10 @@ class SearchResponse:
     """The outward 16.2 public search response: the trusted request
     identity, the retained snapshot, the successful status, the fixed
     retrieval mode, the authorized fixed degradation reason (None for
-    a normal selection) and the bounded observed rerank stage timings
-    (None when the rerank stage did not run), over the ordered public
-    hits in stage order - the distinct empty successful interaction is
-    the same response with the empty hit list."""
+    a normal selection), the observed rerank worker timings, and the
+    bounded retained query stage durations in whole milliseconds. The
+    hits stay in stage order. The empty interaction carries an empty
+    hit list."""
 
     kind: str
     request_id: str
@@ -165,6 +167,8 @@ class SearchResponse:
     rerank_queue_seconds: float | None
     rerank_compute_seconds: float | None
     hits: tuple[SearchHit, ...]
+    retrieval_ms: int | None = None
+    reranking_ms: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -500,6 +504,18 @@ def project_search_response(request_id, composition, released):
             if stage_hit is not prefix_hit:
                 return _refused(REASON_STAGE)
 
+    retrieval_ms = reranking_ms = None
+    timing = composition.query_timing
+    reranked = stage_kind == ordering.KIND_RERANKED
+    if (
+        type(timing) is q.RetainedQueryTiming
+        and timing.is_valid_for(request_id, snapshot_id)
+        and (timing.reranking_ns is not None) == reranked
+    ):
+        retrieval_ms = timing.retrieval_ns // _NS_PER_MS
+        if timing.reranking_ns is not None:
+            reranking_ms = timing.reranking_ns // _NS_PER_MS
+
     # The distinct empty successful interaction: the empty hit list is
     # the no-hit shape, not an error.
     if stage is None:
@@ -516,6 +532,7 @@ def project_search_response(request_id, composition, released):
             None,
             None,
             (),
+            retrieval_ms=retrieval_ms,
         )
 
     # The released original group over that exact stage: the ordered
@@ -646,6 +663,8 @@ def project_search_response(request_id, composition, released):
             queue_seconds,
             compute_seconds,
             tuple(public),
+            retrieval_ms=retrieval_ms,
+            reranking_ms=reranking_ms,
         )
     return SearchResponse(
         KIND_RESPONSE,
@@ -658,4 +677,5 @@ def project_search_response(request_id, composition, released):
         None,
         None,
         tuple(public),
+        retrieval_ms=retrieval_ms,
     )
