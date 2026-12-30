@@ -1,14 +1,15 @@
 # Checked private text serving plan
 
-`ServingPlanRunOwner` is the private Python entry for one checked text serving
-run. The trusted caller supplies the approved absolute plan path, an
-independently approved SHA-256 of the exact plan bytes, and the original
-`startup_end`. The end is a finite absolute monotonic time in seconds with
-positive time remaining and at most 30 seconds remaining on entry. The caller
-also supplies an approved Gateway count declaration and an approved
-evidence sequence counter.
+`run_serving_plan_with_approved_counts` is the recommended private Python
+entry for one checked text serving run with an independently approved pair
+of counters. The trusted caller retains a `ServingPlanRunOwner` and supplies
+the approved absolute plan path, an independently approved SHA-256 of the
+exact plan bytes, and the original `startup_end`. The end is a finite
+absolute monotonic time in seconds with positive time remaining and at most
+30 seconds remaining on entry.
 [Plan reader](../../src/slaif_raggedized_helper/private_online_serving_plan.py) ·
-[Run owner](../../src/slaif_raggedized_helper/private_online_serving_plan_run.py)
+[Run owner](../../src/slaif_raggedized_helper/private_online_serving_plan_run.py) ·
+[Approved counts entry](../../src/slaif_raggedized_helper/private_online_serving_plan_counts.py)
 
 ## Approve the inputs
 
@@ -96,28 +97,56 @@ fingerprints, and external changes can leave the evidence files unchanged.
 
 ## Approve the counting and time bounds
 
-The caller needs separate evidence that the counters match the exact serving
-generator tokenizer and the rendering used by the approved route, including
-the deployed template build and its overhead. Bind `GatewayTextCountDeclaration`
-to the route identity, runtime scope, tokenizer policy, template build ID,
-approved context capacity and payload byte cap. Checked startup verifies
-declaration compatibility and leaves both callbacks dormant. Qualification
-must establish parity with the real generator and rendering.
+Build `ServingPlanCountApproval` from an independent approval record for the
+exact plan pin, Gateway route identity and runtime scope, shared generator
+tokenizer artifact SHA-256 and preprocessing identity, grouped excerpt policy,
+Gateway tokenizer policy, template build ID, approved context capacity, and
+payload byte cap. Obtain those values from the operator's approval record.
+Build each role record from the corresponding counter implementation's
+declared identity and policy.
 
-- `EvidenceSequenceCounterWithEnd` wraps a callback with signature
-  `count(sequence: tuple[tuple[str, ...], ...], end: float) -> int`.
-  The sequence preserves the grouped, ordered original excerpts. The callback
-  receives the original absolute monotonic end for the accepted operation and
-  returns a nonnegative token count for the evidence budget.
-- `GatewayTextCounterWithEnd` wraps the declaration's `count_bytes` callback
+- `EvidenceCountRole` declares the shared tokenizer artifact and preprocessing
+  identity, the grouped excerpt policy, and an `EvidenceSequenceCounterWithEnd`.
+  Its callback has signature
+  `count(sequence: tuple[tuple[str, ...], ...], end: float) -> int`. The sequence
+  preserves the ordered groups of original excerpts. The callback receives the
+  accepted operation's original absolute monotonic end and returns a
+  nonnegative token count for the evidence budget.
+- `GatewayCountRole` declares the same tokenizer artifact and preprocessing
+  identity and carries a `GatewayTextCountDeclaration`. That declaration binds
+  the route identity, runtime scope, tokenizer policy, template build ID,
+  context capacity, and payload byte cap. Its `GatewayTextCounterWithEnd`
+  wraps the declaration's `count_bytes` callback
   with signature `count(payload: bytes, dispatch_end: float) -> int | None`.
-  The callback receives the exact rendered request bytes for each permitted
-  dispatch attempt and the clipped absolute monotonic end. It reports the
-  measured input count or `None` if unavailable.
+  The callback receives the exact final Gateway request bytes for each
+  permitted dispatch attempt and the clipped absolute monotonic end. It
+  reports the measured input count or `None` if unavailable.
+
+Joint preflight checks the original startup end and both cooperative callback
+forms. It matches the supplied plan pin, role identities, and declaration
+fields against the independent approval. A joint preflight refusal returns
+`REFUSED` before the plan read and leaves the owner's one startup attempt
+available. A match delegates to the owner with the same startup end. Checked
+startup reads the plan and checks declaration compatibility with the
+configured route, runtime, and limits while both callbacks remain dormant.
+
+The declaration checks establish that the supplied identities match the
+approval. Actual parity requires separate evidence from the approved serving
+generator and its deployed rendering. Compare each callback's observed counts
+with reference counts from independently verified renders or token traces.
+The reference uses the exact tokenizer artifact and preprocessing, including
+special tokens and deployed template overhead.
+Exercise representative grouped excerpts and complete Gateway requests,
+including Unicode, ordering, and context limits. The roles count different
+inputs. The synthetic loopback tests establish request wiring and bounds.
+Live tokenizer and renderer qualification remains an operator obligation.
 
 Both callbacks must bound their own work by the supplied ends. The checks are
-cooperative. The legacy one-argument forms receive only their respective
-counting inputs.
+cooperative. The lower-level `ServingPlanRunOwner.run` entry accepts the
+Gateway declaration as `gateway_count` and the evidence callback as
+`count_sequence` under the same checked startup and lifecycle. Its legacy
+one-argument forms receive only their respective counting inputs. Callers to
+that entry are responsible for approving the pair.
 
 The plan's evidence budget plus output reserve must fit the declared context
 capacity, which is bounded by the generator's configured context. The plan
@@ -133,7 +162,8 @@ seconds. Configure `accept_wait_seconds` separately for waiting on connections.
 [Evidence budget](../../src/slaif_raggedized_helper/evidence_pack_budget.py) ·
 [Gateway budget](../../src/slaif_raggedized_helper/private_online_serving_gateway_budget.py) ·
 [Query admission](../../src/slaif_raggedized_helper/private_online_route_admission.py) ·
-[Counter tests](../../tests/integration/test_private_online_serving_plan_counters.py)
+[Counter tests](../../tests/integration/test_private_online_serving_plan_counters.py) ·
+[Approved counts journey](../../tests/integration/test_private_online_serving_plan_approved_counts.py)
 
 ## Keep the run owner through cleanup
 
@@ -141,9 +171,11 @@ The trusted caller creates and retains the owner before invoking the example
 function on the main thread. The function forwards only pre-approved values.
 
 ```python
-from slaif_raggedized_helper.evidence_pack_budget import EvidenceSequenceCounterWithEnd
-from slaif_raggedized_helper.private_online_serving_gateway_budget import (
-    GatewayTextCountDeclaration,
+from slaif_raggedized_helper.private_online_serving_plan_counts import (
+    EvidenceCountRole,
+    GatewayCountRole,
+    ServingPlanCountApproval,
+    run_serving_plan_with_approved_counts,
 )
 from slaif_raggedized_helper.private_online_serving_plan_run import (
     ServingPlanRunOwner,
@@ -157,15 +189,18 @@ def run_approved_plan(
     expected_sha256: str,
     *,
     startup_end: float,
-    gateway_count: GatewayTextCountDeclaration,
-    count_sequence: EvidenceSequenceCounterWithEnd,
+    approval: ServingPlanCountApproval,
+    evidence: EvidenceCountRole,
+    gateway: GatewayCountRole,
 ) -> ServingSupplyLifetimeOutcome:
-    return owner.run(
+    return run_serving_plan_with_approved_counts(
+        owner,
         path,
         expected_sha256,
         startup_end=startup_end,
-        gateway_count=gateway_count,
-        count_sequence=count_sequence,
+        approval=approval,
+        evidence=evidence,
+        gateway=gateway,
     )
 ```
 
@@ -173,12 +208,13 @@ The launch temporarily owns `SIGINT` and `SIGTERM` in its stop scope. The
 handlers latch a cooperative stop for the process to observe at its next stop
 check. Scope exit restores the prior handlers. Keep the main-thread signal
 dispositions under the launch's control during that scope. Each owner permits
-one start attempt, including a refused attempt. Busy and repeated calls return
-`REFUSED`, leave any pending supply with the owner, and provide no confirmation
-of prior cleanup.
+one startup attempt after preflight delegates to it or the caller invokes
+`owner.run` directly. A startup refusal within that attempt spends it. Busy
+and repeated owner calls return `REFUSED`, leave any pending supply with the
+owner, and provide no confirmation of prior cleanup.
 
 `CLEAN_STOP` confirms stop and release. For the original admitted start attempt,
-`REFUSED` records a refusal with no pending release. If `run` returns
+`REFUSED` records a refusal with no pending release. If the run returns
 `CLEANUP_UNCONFIRMED` or propagates an interruption, keep the same owner.
 After unwind, inspect `pending_supply` if needed. Once the serving operation
 and its resources are quiescent, call

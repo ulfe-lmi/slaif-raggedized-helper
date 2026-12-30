@@ -69,6 +69,20 @@ route applies only the approved fixed-vocabulary degradation to the reply
 bytes.  Refusals are fixed content-safe words that carry no query or
 passage value, and the domain reply stays the wire carrier only.
 
+Callers can opt into listener continuity for a trusted local worker.
+Private ``GET /internal/v1/checked-readiness`` adds only
+``listener_lifetime`` to the readiness object. The first warmed observation
+binds the client to that lifetime. Private ``POST /internal/v1/checked-rerank``
+keeps the scoring body and requires one matching ``Rerank-Lifetime`` header
+before admission. The marker is fresh per listener and non-authoritative.
+For a well-formed scoring request with matching fingerprints, a changed
+listener refuses before admission with HTTP 503 and the fixed body
+``{"error":"identity mismatch"}``. Ordinary fingerprint mismatch uses HTTP
+400. The bound client recognizes the exact 503 body on its checked scoring
+exchange as a private typed refusal under the original end, with no retry.
+The checked forms retain the peer and owner checks. Continuity is separate
+from authentication and model qualification.
+
 The verified owner also discovers the exact live in-flight cancellation
 identities through the bounded operations route: the reply is the
 ``{"operations": {operation: request ID}}`` map of the live admitted
@@ -112,12 +126,14 @@ import json
 import math
 import os
 import re
+import secrets
 import select
 import socket
 import stat
 import struct
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from .rerank_request_ownership import (
@@ -145,11 +161,13 @@ from .rerank_wire import (
 
 # Socket file name inside the dedicated owner-private directory.
 RERANK_SOCKET_NAME = "rerank.sock"
-# The four internal routes; nothing else is served.
+# The internal routes; nothing else is served.
 READINESS_PATH = "/internal/v1/readiness"
 RERANK_PATH = "/internal/v1/rerank"
 CANCEL_PATH = "/internal/v1/cancel"
 OPERATIONS_PATH = "/internal/v1/operations"
+_CHECKED_READINESS_PATH = "/internal/v1/checked-readiness"
+_CHECKED_RERANK_PATH = "/internal/v1/checked-rerank"
 
 # Bounded header phase.
 _MAX_REQUEST_LINE = 256
@@ -197,6 +215,8 @@ _RESULT_WAIT_SECONDS = 1.0
 _LIVE_STATES = (PENDING, STARTING, RUNNING)
 
 _FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}\Z")
+_LISTENER_LIFETIME = re.compile(r"[0-9a-f]{32}\Z")
+_IDENTITY_MISMATCH_BODY = b'{"error":"identity mismatch"}'
 # The exact per-admission operation handle shape issued by the ownership
 # donor (immutable, opaque, one per admission).
 _OPERATION = re.compile(r"op-[0-9]{10}\Z")
@@ -277,6 +297,13 @@ class _RerankWorkerConnectUnavailable(RerankTransportRefusal):
 
     def __init__(self) -> None:
         super().__init__("connect refused")
+
+
+class _RerankWorkerListenerChanged(RerankTransportRefusal):
+    """Checked scoring observed a different listener before admission."""
+
+    def __init__(self) -> None:
+        super().__init__("identity mismatch")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -671,6 +698,7 @@ class RerankLocalTransport:
         # Admitted operations keyed by operation handle (bounded, pruned).
         self._ops: dict = {}
         self._listener = None
+        self._listener_lifetime: str | None = None
         self._accept_thread = None
         self._closed = False
         self._closing = False
@@ -750,6 +778,7 @@ class RerankLocalTransport:
                     self._unresolved_bound_path = False
                 os.chmod(str(self._socket_path), 0o600)
                 listener.listen(16)
+                listener_lifetime = secrets.token_hex(16)
             except OSError:
                 self._quiet_close(listener)
                 if bound:
@@ -794,6 +823,7 @@ class RerankLocalTransport:
                 else:
                     lost = False
                     self._listener = listener
+                    self._listener_lifetime = listener_lifetime
                     self._accept_thread = thread
                     try:
                         thread.start()
@@ -803,6 +833,7 @@ class RerankLocalTransport:
                         # stays the cleanup ownership.
                         self._accept_thread = None
                         self._listener = None
+                        self._listener_lifetime = None
                         lost = True
             if lost:
                 # Roll back the owned partial listener by its tracked
@@ -1119,7 +1150,9 @@ class RerankLocalTransport:
             return
         method = parts[0].decode("ascii", "replace")
         path = parts[1].decode("ascii", "replace")
+        checked_rerank = method == "POST" and path == _CHECKED_RERANK_PATH
         headers = {}
+        lifetime_headers = []
         owner_declared = None
         header_count = 0
         header_bytes = 0
@@ -1145,6 +1178,10 @@ class RerankLocalTransport:
                     self._send_error(conn, 400, "frame bound exceeded", end)
                     return
                 owner_declared = value.strip().decode("ascii", "replace")
+            if checked_rerank and lowered == "rerank-lifetime":
+                lifetime_headers.append(
+                    value.strip(b" \t").decode("ascii", "replace") if key == key.strip() else ""
+                )
             headers[lowered] = value.strip().decode("ascii", "replace")
         if owner_declared is None:
             self._send_error(conn, 400, "missing owner declaration", end)
@@ -1152,12 +1189,14 @@ class RerankLocalTransport:
         if owner_declared != self._owner_identity:
             self._send_error(conn, 403, "owner mismatch", end)
             return
-        if method == "GET" and path == READINESS_PATH:
-            self._handle_readiness(conn, end)
+        if method == "GET" and path in (READINESS_PATH, _CHECKED_READINESS_PATH):
+            self._handle_readiness(conn, end, checked=path == _CHECKED_READINESS_PATH)
         elif method == "GET" and path == OPERATIONS_PATH:
             self._handle_operations(conn, end)
         elif method == "POST" and path == RERANK_PATH:
             self._handle_rerank(conn, reader, headers, end)
+        elif checked_rerank:
+            self._handle_rerank(conn, reader, headers, end, lifetime_headers=lifetime_headers)
         elif method == "POST" and path == CANCEL_PATH:
             self._handle_cancel(conn, reader, headers, end)
         else:
@@ -1177,12 +1216,14 @@ class RerankLocalTransport:
             return None
         return length
 
-    def _handle_readiness(self, conn: socket.socket, end: float) -> None:
+    def _handle_readiness(self, conn: socket.socket, end: float, *, checked: bool) -> None:
         payload = {
             "model_fingerprint": self._model_fingerprint,
             "status": self._owner.status,
             "tokenizer_fingerprint": self._tokenizer_fingerprint,
         }
+        if checked:
+            payload["listener_lifetime"] = self._listener_lifetime
         body = json.dumps(payload, separators=(",", ":"), sort_keys=True, ensure_ascii=True).encode(
             "ascii"
         )
@@ -1211,7 +1252,7 @@ class RerankLocalTransport:
             return
         self._send(conn, 200, body, end)
 
-    def _handle_rerank(self, conn, reader, headers, end) -> None:
+    def _handle_rerank(self, conn, reader, headers, end, *, lifetime_headers=None) -> None:
         length = self._content_length(conn, headers, end)
         if length is None:
             return
@@ -1226,16 +1267,30 @@ class RerankLocalTransport:
             raw = reader.read_exact(length)
         except (_Eof, _FrameBound):
             return
+        listener_changed = False
+        if lifetime_headers is not None:
+            if (
+                len(lifetime_headers) != 1
+                or _LISTENER_LIFETIME.fullmatch(lifetime_headers[0]) is None
+            ):
+                self._send_error(conn, 400, "malformed request", end)
+                return
+            listener_changed = lifetime_headers[0] != self._listener_lifetime
         try:
             wire_request = decode_request(raw)
         except RerankWireError:
-            self._send_error(conn, 400, "malformed request", end)
+            # Keep the existing refusal word when both checks fail.
+            word = "identity mismatch" if listener_changed else "malformed request"
+            self._send_error(conn, 400, word, end)
             return
         if (
             wire_request.model_fingerprint != self._model_fingerprint
             or wire_request.tokenizer_fingerprint != self._tokenizer_fingerprint
         ):
             self._send_error(conn, 400, "identity mismatch", end)
+            return
+        if listener_changed:
+            self._send(conn, 503, _IDENTITY_MISMATCH_BODY, end)
             return
         budget = min(wire_request.deadline_seconds, end - self._clock() - _REPLY_WRITE_RESERVE)
         if budget <= 0:
@@ -1600,12 +1655,18 @@ class RerankLocalClient:
 
     The private fixed-end readiness entry (``_readiness_fixed_end``)
     serves a startup owner that holds a trusted external absolute end:
-    the end enters before request encoding and I/O, the one existing
+    the end enters before request encoding and I/O, the one selected
     readiness GET, bounded decode and expected model and tokenizer
     definition fingerprints are reused, the retained client cap can make
     the exchange end earlier than the operation end, and the release
     check follows construction of the complete observation.  The
     existing relative ``readiness()`` entry retains its caller contract.
+
+    With ``require_listener_continuity=True``, both readiness entries use
+    the checked route and retain the first warmed lifetime. Scoring uses
+    that lifetime in one checked exchange and refuses before I/O until
+    bound. The same absolute end also bounds access to the retained
+    lifetime. Each refusal ends the checked call.
     """
 
     def __init__(
@@ -1616,6 +1677,7 @@ class RerankLocalClient:
         expected_tokenizer_fingerprint,
         deadline_seconds: float = 10.0,
         declared_owner: str | None = None,
+        require_listener_continuity: bool = False,
     ) -> None:
         root = _validate_private_root(private_root)
         if (
@@ -1636,11 +1698,16 @@ class RerankLocalClient:
             or not _is_safe_header_token(declared_owner)
         ):
             raise RerankTransportError("owner declaration refused")
+        if type(require_listener_continuity) is not bool:
+            raise RerankTransportError("listener continuity refused")
         self._socket_path = root / RERANK_SOCKET_NAME
         self._deadline = float(deadline_seconds)
         self._expected_model = expected_model_fingerprint
         self._expected_tokenizer = expected_tokenizer_fingerprint
         self._declared_owner = declared_owner
+        self._require_listener_continuity = require_listener_continuity
+        self._listener_lifetime: str | None = None
+        self._lifetime_lock = threading.Lock()
         # No persistent owned resources: each exchange opens and closes
         # its own AF_UNIX socket under the single end.
 
@@ -1682,7 +1749,14 @@ class RerankLocalClient:
         return end
 
     def _socket_exchange(
-        self, method: str, path: str, body: bytes, limit: int, end: float
+        self,
+        method: str,
+        path: str,
+        body: bytes,
+        limit: int,
+        end: float,
+        *,
+        listener_lifetime: str | None = None,
     ) -> tuple[int, bytes]:
         """One bounded private exchange under the single absolute end.
 
@@ -1697,9 +1771,13 @@ class RerankLocalClient:
         conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
             self._connect(conn, end)
+            lifetime_header = (
+                f"Rerank-Lifetime: {listener_lifetime}\r\n" if listener_lifetime is not None else ""
+            )
             head = (
                 f"{method} {path} HTTP/1.1\r\n"
                 f"Rerank-Owner: {self._declared_owner}\r\n"
+                f"{lifetime_header}"
                 f"Content-Length: {len(body)}\r\n"
                 f"Connection: close\r\n\r\n"
             ).encode("ascii")
@@ -1788,8 +1866,28 @@ class RerankLocalClient:
         if time.monotonic() >= end:
             raise RerankTransportRefusal("deadline exceeded")
 
+    @contextmanager
+    def _lifetime_before(self, end: float):
+        remaining = end - time.monotonic()
+        if remaining <= 0 or not self._lifetime_lock.acquire(
+            timeout=min(remaining, threading.TIMEOUT_MAX)
+        ):
+            raise RerankTransportRefusal("deadline exceeded")
+        try:
+            self._release_check(end)
+            yield
+        finally:
+            self._lifetime_lock.release()
+
     def _exchange(
-        self, method: str, path: str, body: bytes, limit: int, end: float
+        self,
+        method: str,
+        path: str,
+        body: bytes,
+        limit: int,
+        end: float,
+        *,
+        listener_lifetime: str | None = None,
     ) -> tuple[bytes, float]:
         """One bounded round trip under the single absolute end.
 
@@ -1797,7 +1895,21 @@ class RerankLocalClient:
         caller can clip its post-decode release to the same end); a
         non-200 reply raises the fixed content-safe refusal word.
         """
-        status, raw = self._socket_exchange(method, path, body, limit, end)
+        if listener_lifetime is None:
+            status, raw = self._socket_exchange(method, path, body, limit, end)
+        else:
+            status, raw = self._socket_exchange(
+                method, path, body, limit, end, listener_lifetime=listener_lifetime
+            )
+        if (
+            status == 503
+            and raw == _IDENTITY_MISMATCH_BODY
+            and method == "POST"
+            and path == _CHECKED_RERANK_PATH
+            and listener_lifetime is not None
+        ):
+            self._release_check(end)
+            raise _RerankWorkerListenerChanged()
         if status != 200:
             raise RerankTransportRefusal(self._refusal_word(raw))
         return raw, end
@@ -1809,23 +1921,20 @@ class RerankLocalClient:
         if len(raw) > limit:
             raise RerankTransportRefusal("reply bound exceeded")
 
-    def _readiness_value(self, raw: bytes) -> RerankReadiness:
+    def _readiness_value(self, raw: bytes) -> tuple[RerankReadiness, str | None]:
         """The bounded decode of the readiness reply into the observation.
 
-        The reply must be exactly the wire status plus the two configured
-        definition fingerprints; anything else, and any identity mismatch
-        against the client's expected model and tokenizer definition
-        fingerprints, refuses.
+        The reply must have the wire status, both expected definition
+        fingerprints and, on the checked route, a well-formed lifetime.
         """
         try:
             root = json.loads(raw.decode("utf-8"), object_pairs_hook=_object_pairs_hook)
         except Exception:
             raise RerankTransportRefusal("reply interrupted") from None
-        if type(root) is not dict or set(root) != {
-            "status",
-            "model_fingerprint",
-            "tokenizer_fingerprint",
-        }:
+        expected = {"status", "model_fingerprint", "tokenizer_fingerprint"}
+        if self._require_listener_continuity:
+            expected.add("listener_lifetime")
+        if type(root) is not dict or set(root) != expected:
             raise RerankTransportRefusal("reply interrupted")
         status = root["status"]
         if type(status) is not str or not 1 <= len(status) <= 32:
@@ -1835,15 +1944,32 @@ class RerankLocalClient:
             or root["tokenizer_fingerprint"] != self._expected_tokenizer
         ):
             raise RerankTransportRefusal("identity mismatch")
-        return RerankReadiness(status, root["model_fingerprint"], root["tokenizer_fingerprint"])
+        lifetime = None
+        if self._require_listener_continuity:
+            lifetime = root["listener_lifetime"]
+            if type(lifetime) is not str or _LISTENER_LIFETIME.fullmatch(lifetime) is None:
+                raise RerankTransportRefusal("reply interrupted")
+        value = RerankReadiness(status, root["model_fingerprint"], root["tokenizer_fingerprint"])
+        return value, lifetime
+
+    def _readiness_at(self, end: float) -> RerankReadiness:
+        path = _CHECKED_READINESS_PATH if self._require_listener_continuity else READINESS_PATH
+        raw, _ = self._exchange("GET", path, b"", _READINESS_REPLY_LIMIT, end)
+        value, lifetime = self._readiness_value(raw)
+        if lifetime is None:
+            self._release_check(end)
+        else:
+            with self._lifetime_before(end):
+                if self._listener_lifetime is None:
+                    if value.status == "warmed":
+                        self._listener_lifetime = lifetime
+                elif self._listener_lifetime != lifetime:
+                    raise RerankTransportRefusal("identity mismatch")
+        return value
 
     def readiness(self) -> RerankReadiness:
         """The bounded readiness observation; an identity mismatch refuses."""
-        end = self._exchange_end(None, None)
-        raw, _ = self._exchange("GET", READINESS_PATH, b"", _READINESS_REPLY_LIMIT, end)
-        value = self._readiness_value(raw)
-        self._release_check(end)
-        return value
+        return self._readiness_at(self._exchange_end(None, None))
 
     def _readiness_fixed_end(self, operation_end: float) -> RerankReadiness:
         """The private fixed-end readiness observation for a startup owner.
@@ -1871,11 +1997,7 @@ class RerankLocalClient:
             raise RerankTransportError("operation end refused") from None
         if not math.isfinite(end_value):
             raise RerankTransportError("operation end refused")
-        end = self._exchange_end(None, operation_end)
-        raw, _ = self._exchange("GET", READINESS_PATH, b"", _READINESS_REPLY_LIMIT, end)
-        value = self._readiness_value(raw)
-        self._release_check(end)
-        return value
+        return self._readiness_at(self._exchange_end(None, operation_end))
 
     def rerank(
         self,
@@ -1895,13 +2017,23 @@ class RerankLocalClient:
         request encoding.
         """
         end = self._exchange_end(request.deadline_seconds, operation_end)
+        path = RERANK_PATH
+        exchange_options = {}
+        if self._require_listener_continuity:
+            with self._lifetime_before(end):
+                lifetime = self._listener_lifetime
+            if lifetime is None:
+                raise RerankTransportRefusal("admission refused")
+            path = _CHECKED_RERANK_PATH
+            exchange_options["listener_lifetime"] = lifetime
         raw = encode_request(request)
         body, _ = self._exchange(
             "POST",
-            RERANK_PATH,
+            path,
             raw,
             _reply_cap(request.pair_ids),
             end,
+            **exchange_options,
         )
         decoded = decode_response(body, request)
         self._release_check(end)

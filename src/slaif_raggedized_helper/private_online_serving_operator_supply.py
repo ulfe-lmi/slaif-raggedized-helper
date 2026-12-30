@@ -120,6 +120,9 @@ def prepare_serving_operator_supply(
     Reranker observations can be supplied directly in `rerank` or read from
     an approved path with a separately supplied expected SHA-256. The file
     form requires a null direct worker and an exact empty gate dictionary.
+    Its retained client binds to the first warmed listener. After that
+    listener is replaced, a newly prepared supply must observe the replacement
+    as warmed before serving can resume.
     Either or both approved files can be read after checked launch admission,
     before configured transport input resolution, under the original end.
     The caller still supplies the reranker root, manifest, scope, limit,
@@ -226,6 +229,7 @@ def prepare_serving_operator_supply(
             manifest=rerank.manifest, worker=worker,
             serving_scope=rerank.serving_scope, gate_evidence=gate_evidence,
             definition=rerank.definition, runtime=rerank.runtime, limit=rerank.limit,
+            require_listener_continuity=rerank_current is not None,
         )
         result = PreparedServingOperatorSupply(
             prepared=prepared,

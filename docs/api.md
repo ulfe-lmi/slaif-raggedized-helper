@@ -3,6 +3,17 @@
 This contract describes the checked private serving launcher. It uses a loopback
 HTTP/1.1 listener for text search, answers, and retained source views.
 
+Run the [synthetic text serving demo](parallel/text-demo.md) to see an answer
+and its citation. The test simulates the Gateway, encoder, and reranker,
+then verifies the literal cited excerpt over HTTP on the real loopback listener.
+
+Raggedized Helper enforces document scope, retrieves within that scope, fits
+evidence to the answer budget, verifies citations against retained sources, and
+passes through observed Gateway usage on answered results. The existing SLAIF
+API Gateway owns model routing, generation quota admission, and usage
+accounting. The checked path uses its configured Responses route without a
+provider fallback, mirrored billing, or additional services.
+
 ## Routes
 
 | Method and path | Request and authority | Response after admission |
@@ -201,15 +212,23 @@ Success reports `plan_checked` and exits 0. A refused check reports
 exits 0.
 [Offline plan inspection](parallel/serve-plan-inspection.md)
 
-The [checked plan run guide](parallel/serving-plan-run.md) describes the
-private Python entry `ServingPlanRunOwner.run`. The trusted caller supplies
-the approved absolute plan path and SHA-256 pin, the original `startup_end`,
-an approved Gateway count declaration, and an approved evidence sequence
-counter. The counters stay dormant during startup and need qualification
-against the exact serving tokenizer and rendering. The caller retains the
-same owner through cleanup and any reconciliation. The serving process owns
-its resident CPU encoder and local stores. The Gateway model and the separate
-reranker worker and GPU remain under their respective operators.
+For a checked serving run, use `run_serving_plan_with_approved_counts` from the
+[checked plan run guide](parallel/serving-plan-run.md). The trusted caller supplies
+the approved absolute plan path and SHA-256 pin, the original `startup_end`, and
+both counter roles with their independent `ServingPlanCountApproval`. Preflight
+matches the declarations to that approval before the owner's one startup attempt.
+The counters stay dormant during startup. The evidence counter counts tokens
+for grouped original excerpts, and the Gateway counter counts input tokens
+from the final request bytes. Matching declarations checks identity and
+limits. Actual count parity requires separate evidence from the deployed
+tokenizer and rendering. Keep the same `ServingPlanRunOwner` through cleanup
+and any reconciliation.
+
+The lower-level `ServingPlanRunOwner.run` accepts the Gateway count declaration
+and evidence sequence counter directly, leaving joint approval to the caller.
+The serving process owns its resident CPU encoder and local stores. The Gateway
+model and the separate reranker worker and GPU remain under their respective
+operators.
 
 The lower-level private Python pair is `prepare_private_serving_launch` and
 `run_private_serving_launch`. Preparation takes approved application
