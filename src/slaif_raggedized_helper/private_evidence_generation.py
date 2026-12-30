@@ -18,8 +18,9 @@ proves the pack's registry request identity against the shared request
 identity: an otherwise-valid pack bound to a different request yields
 the typed mismatch with no guard calls, zero observations and zero
 POSTs.  The consumer then renders the ordered original UTF-8 evidence
-with the allocated short IDs and each association's validated scope
-version and interprets the result with the SAME pack and request
+with the allocated short IDs, each association's validated scope
+version and the verified page number when present, and interprets the
+result with the SAME pack and request
 identity.  The
 fixed server instructions ask the model to cite only supplied IDs, to
 answer in the explicit response language item when present and in the
@@ -87,6 +88,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import time
 from dataclasses import dataclass, field
 from time import monotonic_ns
@@ -94,6 +96,7 @@ from time import monotonic_ns
 from . import citation_registry as cr
 from .evidence_citation_pack import EvidenceCitationPack
 from .model_clients.gateway import GatewayGenerator
+from .pdf_extraction import PdfPolicy
 from .schema import (
     MAX_INPUT_CHARS,
     MAX_INPUT_ITEMS,
@@ -388,9 +391,10 @@ def _evidence_text(pack):
     IDs: one line per allocated association, in exact pack order, the
     standalone short ID, the association's validated scope version
     rendered as a separately escaped literal value (its punctuation
-    stays inside the metadata field) and the original immutable
-    record text.  The record's own version field must equal that
-    validated scope version; a detached field refuses the pack."""
+    stays inside the metadata field), the page number when the
+    verified record and selector share a canonical PDF page anchor,
+    and the original immutable record text. Detached version or page
+    metadata refuses the pack."""
     lines = []
     for association, record in zip(pack.allocate(), pack.excerpts):
         scope_version = association.selector.scope.version
@@ -398,13 +402,25 @@ def _evidence_text(pack):
                 or not 1 <= len(scope_version)
                 or record.version != scope_version):
             raise EvidenceGenerationRefused("pack")
+        anchor = record.anchor
+        selector_anchor = association.selector.anchor
+        if type(anchor) is not str or type(selector_anchor) is not str:
+            raise EvidenceGenerationRefused("pack")
+        page_label = ""
+        if anchor.startswith("page:") or selector_anchor.startswith("page:"):
+            if anchor != selector_anchor or len(anchor) > cr.MAX_ANCHOR:
+                raise EvidenceGenerationRefused("pack")
+            page = re.fullmatch(r"page:([1-9][0-9]*)", anchor)
+            if page is None or int(page[1]) > PdfPolicy.max_pages:
+                raise EvidenceGenerationRefused("pack")
+            page_label = f" page {page[1]}"
         try:
             text = record.excerpt_bytes.decode("utf-8", errors="strict")
             version = json.dumps(scope_version, ensure_ascii=True)
         except (TypeError, ValueError):
             raise EvidenceGenerationRefused("pack")
         lines.append(
-            f"[{association.short_id}] version {version} {text}")
+            f"[{association.short_id}] version {version}{page_label} {text}")
     return "Evidence:\n" + "\n".join(lines)
 
 

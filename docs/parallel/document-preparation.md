@@ -1,0 +1,193 @@
+# Prepare documents for checked private serving
+
+This workflow starts with approved originals and ends with a selected enriched
+snapshot and independently approved serving inputs. It uses private Python
+interfaces. The existing [ingestion operator](../ingestion-operator.md) covers
+`raggedized chunk` and `raggedized chunk inspect`. Use the
+[checked serving plan guide](serving-plan-run.md) for runtime inputs and startup.
+
+## 1. Verify the original and approve one target
+
+Keep the original revision, its original bytes and scope, and the derived
+bundle in protected stores. `OriginalStore.read_original` returns the exact
+stored source bytes for a revision. Bundle verification checks the retained
+original and derived records. Choose the exact bundle and chunk under current
+grants and restrictions. For structured plain text, the bundle must have
+the `structured_text` adapter and `complete_text` status. [Original store](../../src/slaif_raggedized_helper/source_admission.py) ·
+[Bundle input checks](../../src/slaif_raggedized_helper/context_bundle_inputs.py)
+
+For PDF, first use `native_page_pin` offline with the verified stores, exact
+bundle and independently reviewed PDF runtime and policy. It compares a fresh
+extraction with the stored text, page references, positions, order and
+uncertainty, then returns a bare SHA-256 digest. Record it in protected
+approval as `native_page_sha256`. The loader later checks that pin against
+the stored bundle, original, revision and extraction identity without
+re-extracting. It requires a title, version, nonempty blocks and pages, and
+`native_text` on every page of the `pdf_pages` bundle. Partial or visual-only
+coverage is unavailable to this workflow. The comparison preserves
+reading-order uncertainty and covers native extraction only.
+[PDF comparison](../../tests/integration/test_private_native_page_comparison.py)
+
+Call `prepare_serving_document_job` with the two roots, bundle and target IDs,
+current grants and restrictions, approved model and sampling, output reserve,
+policy and optional runtime identity, and the PDF pin when applicable. It
+closes both verified readers and reconstructs the whole-parent request from
+the approved original blocks. The returned job includes `plan.plan_bytes`,
+the job ID, verified inputs and the request builder. Review the exact plan
+independently. `ServingDocumentAnnotationApproval` carries the approved
+authority file path and digest, job ID, bare SHA-256 of the plan bytes, model,
+sampling, output reserve, and the journal root's path, device and inode.
+Protect the disjoint original, derived and journal roots and their path
+associations. The journal root is caller-owned with mode `0700`.
+[Job preparation](../../src/slaif_raggedized_helper/private_online_serving_document_job.py) ·
+[Approval reader](../../src/slaif_raggedized_helper/private_online_serving_annotation_authority.py)
+
+## 2. Obtain and verify durable annotation
+
+Call `run_serving_document_annotation` for the same bundle and target with
+that approval, the configured Gateway, the independently approved runtime
+scope and `GatewayTextCountDeclaration`, and the same PDF pin if applicable.
+For each preparation or annotation operation supply one finite absolute
+monotonic end with positive time and at most 30 seconds remaining on entry.
+The end is shared across the operation's reads, checks and cleanup. Checks
+are cooperative, and a filesystem call can block. Use `call_allowance=1`
+for one eligible dispatch with internal retries disabled, or `0` for
+inspection and eligible reuse or repair without generation.
+[Annotation entry](../../src/slaif_raggedized_helper/private_online_serving_document_annotation.py)
+
+The configured Gateway Responses route must support JSON object mode. The
+request sends `text.format.type = json_object` and validation requires exactly
+`context`, `support_block_ids` and `needs_review` in the reply. A plain-text
+route or a JSON-looking reply from a diagnostic does not establish support
+for this request contract. The declaration binds the route, runtime scope, tokenizer policy,
+template identity, context capacity and payload cap. Its
+`GatewayTextCounterWithEnd` callback measures the exact Gateway payload using the deployed tokenizer and render
+policy under the clipped dispatch end. The measured input plus requested
+output reserve must fit the approved context capacity. Missing or invalid
+counts refuse dispatch. Establish count parity separately with independent
+reference renders or token traces. The Gateway owns routing, quota and
+accounting. Returned usage, when available, describes the response after
+dispatch. It cannot supply the pre-dispatch count.
+[Gateway budget](../../src/slaif_raggedized_helper/private_online_serving_gateway_budget.py) ·
+[Annotation validation](../../src/slaif_raggedized_helper/context_validation.py)
+
+The operation rebuilds the exact approved plan and rechecks authority and
+journal identity, including at the dispatch boundary after counting. It
+validates output against approved original blocks and scope, durably publishes
+the accepted member before marking the journal `COMPLETE`, and reopens
+the exact output for verification. A `COMPLETE` receipt carries the container
+and member digest after clean store release. The receipt is metadata.
+`Store.load` exposes the accepted member's bytes for private readback. `RETAINED` reports an inspected
+state, and `REFUSED` withholds the locator. Review retained or uncertain
+outcomes against the journal and store before any further action. Rejected,
+review-needed and unavailable annotation keep the target out of this enriched
+path. Original-only snapshots use a separate offline construction path.
+Checked serving accepts only an enriched selection with verified owners.
+Review sample and high-risk annotations against the originals for semantic
+support. Generated context is for retrieval, while answers cite original
+spans or approved native page evidence.
+[Text annotation tests](../../tests/integration/test_private_online_serving_document_annotation.py) ·
+[Native PDF annotation journey](../../tests/integration/test_private_native_annotation_journey.py)
+
+## 3. Produce and publish an enriched candidate
+
+1. Use `prepare_document_batch_owner` for one target or
+   `prepare_document_batch_group` for 1–128 distinct targets of one bundle.
+   Pair targets with exact approvals in caller order and keep the borrowed
+   derived store open under caller control. The group shares one authority,
+   its grants and restrictions, and a policy observer under the original
+   preparation end. For a separately approved offline operation, use
+   `bind_document_batch_operation` with its fixed absolute end and at most
+   120 seconds remaining on entry. Each authority read gets at most 30
+   seconds within that operation end. [Group ownership tests](../../tests/integration/test_private_document_batch_group.py) ·
+   [Operation observation tests](../../tests/integration/test_private_document_operation_observation.py)
+2. Pass the ordered requests, same store and scope, and current observer to
+   `produce_enriched_batch`. Supply the separately approved offline GPU
+   reservation, authorization provider, pinned artifacts and runtime inputs,
+   and embedding journal. Production verifies each target's existing
+   `COMPLETE` journal and accepted member before GPU batch work. It returns
+   the producer result and matching owner declarations in row order.
+   Separately obtain an observed query result from the intended resident CPU
+   FP32 encoder. Publication checks the common encoder space, definition and
+   tokenizer, and the CPU query policy and execution identity. It records
+   the corpus GPU execution separately. These checks do not qualify precision
+   parity. [GPU producer](gpu-embedding-producer-api.md) ·
+   [Native PDF production tests](../../tests/integration/test_private_native_batch_production.py)
+3. Call `publish_enriched_corpus` with the existing stores, approved snapshot
+   root, and one `(bundle_id, producer_result, owners)` tuple per active
+   bundle. Supply the exact sorted active bundle roster, sorted withdrawn revision
+   IDs, current grants and restrictions, template, policy, runtime and
+   observer, and the observed CPU query result. The roster allows 1–128
+   distinct bundles, at most 4,096 rows total and at most 1,024 withdrawn
+   revisions. Preparation and checked construction share a cooperative
+   `deadline_ms` of 1–120,000. The constructor rereads the stored batches,
+   verifies membership, owners and withdrawals, and publishes one immutable
+   candidate. Reconcile any uncertain publication against the store.
+   [Corpus publication tests](../../tests/integration/test_private_enriched_corpus_publication.py)
+
+## 4. Approve the serving batch, check fit and select
+
+For each selected job, `prepare_serving_document_packet` takes the original
+annotation approval, roots and IDs, the PDF pin where required, and the
+intended declaration, plan, config and output paths. It rechecks current
+authority and journal identity under one end of at most 30 seconds and
+returns exact `plan_bytes`, `declaration_bytes` and an
+`ApprovedServingJobInput` reference. Independently review all three,
+including the config and output paths before use. Store the exact bytes in
+caller-owned `0400` or `0600` files in protected `0700` directories with
+approved ancestry. Keep the plan and job declaration outside the store roots.
+[Packet tests](../../tests/integration/test_private_online_serving_document_packet.py)
+
+Pass the approved references in caller order to
+`prepare_serving_job_batch_wire`. It returns compact JSON bytes and their
+bare SHA-256 in memory. Schema 1 covers unpinned structured text. Schema 2
+carries a PDF pin or null in every row, with at least one PDF pin. The
+checked reader accepts 1–128 jobs and at most 5 MiB. Independently approve
+the exact batch file path and pin and include them in the serving plan
+alongside its separately pinned current annotation authority.
+[Ordered batch tests](../../tests/integration/test_private_online_serving_job_batch_wire.py)
+
+Independently verify serving fit before advancing the pointer. Plan for at
+most 128 rows **across all groups** from the start. A candidate with 129
+rows fits the offline row limit but exceeds the single serving inventory's
+row limit. Compare the candidate's full row map to the owners and ordered
+references. Keep one exact approved job per row and preserve all references.
+Sum the byte lengths of the exact plans and the character lengths of all
+verified original blocks for each row, counting a shared parent again for
+each of its rows. The inventory caps these totals at 8,388,608 plan bytes
+and 33,554,432 block characters. Also verify the actual serialized batch is
+at most 5 MiB. Keep an oversized candidate unselected for this workflow and
+prepare a separately approved candidate that fits.
+[Inventory limits](../../src/slaif_raggedized_helper/private_online_serving_owner_inventory.py) ·
+[Batch reader](../../src/slaif_raggedized_helper/private_online_serving_job_batch_file.py)
+
+After review, call `compare_and_select_enriched_data` with the approved
+candidate snapshot ID, exact expected current pointer bytes (`None` if
+absent), and current owners and scope. The selector checks the pointer
+under lock and freshly validates the candidate with complete owner coverage
+before replacing the pointer. `read_selected_enriched_data` reopens it
+under current ownership checks. Retain the approved snapshot ID and
+generation for startup. Current withdrawals and rights still apply
+when a prior snapshot is retained.
+[Selection and reopen test](../../tests/integration/test_private_enriched_selection_journey.py)
+
+## 5. Verify the startup inventory
+
+Checked startup reads the authority and batch and rebuilds the owner
+inventory under the same original `startup_end`, with at most 30 seconds
+remaining at entry. Inventory preparation verifies the exact plans, bundles,
+journal roots and optional PDF pins. The selected loader then verifies
+current membership, durable `COMPLETE` evidence and accepted members, and
+startup checks compatibility with the actual resident CPU query encoder.
+Keep the operator's approved snapshot ID, generation and journal namespace
+stable through these checks. Follow the [checked serving plan](serving-plan-run.md)
+for independent answer counters, current Gateway and reranker evidence, and
+ongoing readiness. [Inventory tests](../../tests/integration/test_private_online_serving_owner_inventory.py) ·
+[Checked native PDF serving tests](../../tests/integration/test_private_online_serving_native_page.py)
+
+The linked tests cover bounded synthetic paths. The loopback peer and
+fixture counts show request-byte parity and zero-call reuse, and the
+publication and selection fixtures show checked store and ownership
+handoffs. Installed Gateway JSON mode, live count parity, model grounding,
+CPU/GPU precision parity, visual coverage, and a live real-document result
+require separate evidence.

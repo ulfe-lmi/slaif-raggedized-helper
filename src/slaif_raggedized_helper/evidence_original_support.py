@@ -454,7 +454,7 @@ def _expand_request_bound_support(
 
 def _request_owned_builder(prototype, grants, restrictions):
     _check(type(prototype) is ParentRequestBuilder)
-    return ParentRequestBuilder(
+    builder = ParentRequestBuilder(
         prototype._registry,
         grants=grants,
         restrictions=restrictions,
@@ -466,6 +466,8 @@ def _request_owned_builder(prototype, grants, restrictions):
         max_parent_bytes=prototype._max_parent_bytes,
         max_section_bytes=prototype._max_section_bytes,
     )
+    builder._native_page = prototype._native_page
+    return builder
 
 
 def _nominated_neighbors(source, declaration, target_row, bundle_chunks, check):

@@ -17,6 +17,7 @@ gateway recorder, and independently asserts the exact
 question/history/ordered original evidence text, IDs and validated
 scope version metadata (a record version field detached from the
 validated scope version refuses the pack before exposure), the
+verified page numbers for synthetic page anchors, the
 optional response-language data item, the configured output reserve,
 one observed guarded dispatch, and a response whose cited reference
 is the exact original registry record.
@@ -195,6 +196,10 @@ def _rendered_request(question, history, ex_tail, ex_full,
         f"[E2] version {json.dumps(ex_full.scope.version, ensure_ascii=True)} "
         f"{full}"
     )
+    return _evidence_request(question, history, evidence, response_language), evidence
+
+
+def _evidence_request(question, history, evidence, response_language=None):
     items = [TextItem(text=question)]
     items.extend(
         TextItem(text=f"[history:{role}] {text}")
@@ -213,16 +218,20 @@ def _rendered_request(question, history, ex_tail, ex_full,
         deadline_seconds=DEADLINE,
         instructions=(EXPECTED_FOLLOWUP_INSTRUCTIONS
                       if history else EXPECTED_INSTRUCTIONS),
-    ), evidence
+    )
 
 
 def _gateway(srv, question, history, ex_tail, ex_full, *, delta=0, clock=None,
              response_language=None):
     """One owned recorder + guarded generator at the exact-fit rendered
     capacity (plus the stated delta), on the owner's clock when given."""
-    config = make_config(srv.url)
     request, _ = _rendered_request(
         question, history, ex_tail, ex_full, response_language)
+    return _gateway_for_request(srv, request, delta=delta, clock=clock)
+
+
+def _gateway_for_request(srv, request, *, delta=0, clock=None):
+    config = make_config(srv.url)
     expected = expected_payload(request, config)
     units = count_units(expected)
     capacity = units + RESERVE + delta
@@ -448,26 +457,28 @@ class _OracleScope:
 
 
 class _OracleSelector:
-    def __init__(self, scope):
+    def __init__(self, scope, anchor):
         self.scope = scope
+        self.anchor = anchor
 
 
 class _OracleAssociation:
-    def __init__(self, short_id, scope):
+    def __init__(self, short_id, scope, anchor):
         self.short_id = short_id
-        self.selector = _OracleSelector(scope)
+        self.selector = _OracleSelector(scope, anchor)
 
 
 class _OracleExcerpt:
-    def __init__(self, version, text):
+    def __init__(self, version, text, anchor="line:1"):
         self.version = version
         self.excerpt_bytes = text.encode("utf-8", errors="strict")
+        self.anchor = anchor
 
 
 class _OraclePack:
     """A minimal pack stand-in for the ordered original-evidence
     render: allocated short IDs, the validated association scope
-    version and the selected records' literal excerpts."""
+    version, anchor and the selected records' literal excerpts."""
 
     def __init__(self, records, scope_versions=None):
         self.excerpts = tuple(records)
@@ -477,8 +488,8 @@ class _OraclePack:
         versions = (self._scope_versions if self._scope_versions is not None
                     else tuple(r.version for r in self.excerpts))
         return tuple(
-            _OracleAssociation(f"E{index}", _OracleScope(versions[index - 1]))
-            for index in range(1, len(self.excerpts) + 1))
+            _OracleAssociation(f"E{index}", _OracleScope(version), record.anchor)
+            for index, (version, record) in enumerate(zip(versions, self.excerpts), 1))
 
 
 def test_explicit_response_language_payload_assembly(
@@ -790,6 +801,131 @@ def test_version_metadata_renders_separately_escaped_literal():
         with pytest.raises(pegen.EvidenceGenerationRefused) as error:
             pegen._evidence_text(pack)
         assert error.value.reason == "pack"
+
+
+def test_page_labels_use_canonical_positive_ascii_numbers():
+    text = "Ž page:9\r\n\t🧪"
+    version = 'v"1'
+    for anchor, label in (
+        ("page:1", " page 1"),
+        ("page:10", " page 10"),
+        ("page:32", " page 32"),
+        ("line:9", ""),
+        ("section:page:9/line:1", ""),
+    ):
+        pack = _OraclePack((_OracleExcerpt(version, text, anchor),))
+        expected = f'Evidence:\n[E1] version "v\\"1"{label} {text}'
+        assert pegen._evidence_text(pack).encode("utf-8") == expected.encode("utf-8")
+
+    for anchor in (
+        "page:", "page:0", "page:02", "page:+2", "page:-2", "page:2.0",
+        "page:２", "page:2٢", "page:2 ", "page:2\n", "page:33",
+        "page:" + "1" * 507, "page:" + "1" * 508,
+    ):
+        pack = _OraclePack((_OracleExcerpt(version, text, anchor),))
+        with pytest.raises(pegen.EvidenceGenerationRefused) as error:
+            pegen._evidence_text(pack)
+        assert error.value.reason == "pack"
+
+
+def test_page_labels_preserve_order_and_use_exact_rendered_budget(
+    excerpt_world, tmp_path, server  # noqa: F811
+):
+    root = tmp_path / "enriched-root"
+    root.mkdir(mode=0o700)
+    owner, final, cat, tail, full, _ = _setup(excerpt_world, root, tmp_path)
+    excerpts = (
+        dataclasses.replace(tail, anchor="page:2"),
+        dataclasses.replace(full, anchor="page:1"),
+        tail,
+        dataclasses.replace(full, anchor="page:2"),
+    )
+    pack = ecp.build_evidence_citation_pack(excerpts, final, cat, REQUEST_ID)
+    version = json.dumps(tail.version, ensure_ascii=True)
+    tail_text = tail.excerpt_bytes.decode("utf-8")
+    full_text = full.excerpt_bytes.decode("utf-8")
+    evidence = (
+        "Evidence:\n"
+        f"[E1] version {version} page 2 {tail_text}\n"
+        f"[E2] version {version} page 1 {full_text}\n"
+        f"[E3] version {version} {tail_text}\n"
+        f"[E4] version {version} page 2 {full_text}"
+    )
+    question = "What does page 1 say about startup?"
+    request = _evidence_request(question, HISTORY, evidence)
+    ids = ["E1", "E2", "E3", "E4"]
+    answer = json.dumps({"status": "answered", "answer": ANSWER_TEXT, "citations": ids})
+    for delta in (0, -1):
+        guard = _make_guard()
+        srv = loopback_scenario(server, answer_text=answer)
+        generator, calls, counts, units, expected = _gateway_for_request(
+            srv, request, delta=delta)
+        result = pegen.generate_evidence_answer(
+            question=question,
+            history=HISTORY,
+            pack=pack,
+            request_id=REQUEST_ID,
+            generator=generator,
+            release_guard=guard,
+            operation_end=owner_end(30.0),
+            output_reserve=RESERVE,
+            deadline_seconds=DEADLINE,
+        )
+        assert len(calls) == 1
+        assert calls[0][0] == expected
+        assert counts == [(units, 0)]
+        assert guard.stages == [("before_exposure", pack), ("after_completion", pack)]
+        if delta == 0:
+            assert type(result) is pegen.EvidenceAnswer
+            assert [c.association.short_id for c in result.citations] == ids
+            for citation, excerpt in zip(result.citations, excerpts, strict=True):
+                selector = citation.association.selector
+                assert citation.evidence is excerpt
+                assert (selector.anchor, selector.start, selector.end) == (
+                    excerpt.anchor, excerpt.start, excerpt.end)
+            assert srv.count(RESPONSES_PATH) == 1
+            assert srv.requests[0].body == expected
+            assert json.loads(srv.requests[0].body)["max_output_tokens"] == RESERVE
+        else:
+            assert result == pegen.EvidenceProviderFailure("provider-failed")
+            assert srv.count(RESPONSES_PATH) == 0
+    owner.close()
+
+
+def test_detached_page_identity_refuses_before_exposure(
+    excerpt_world, tmp_path, server  # noqa: F811
+):
+    root = tmp_path / "enriched-root"
+    root.mkdir(mode=0o700)
+    owner, final, cat, tail, full, text_pack = _setup(excerpt_world, root, tmp_path)
+    page = dataclasses.replace(tail, anchor="page:2")
+    page_pack = ecp.build_evidence_citation_pack((page, full), final, cat, REQUEST_ID)
+    srv = loopback_scenario(server, answer_text=ANSWERED_JSON)
+    generator, calls, _, _, _ = _gateway(srv, QUESTION, HISTORY, tail, full)
+    guard = _make_guard()
+    for pack, detached in (
+        (page_pack, dataclasses.replace(page, anchor="page:1")),
+        (page_pack, tail),
+        (text_pack, page),
+    ):
+        detached_pack = dataclasses.replace(pack, excerpts=(detached, full))
+        with pytest.raises(pegen.EvidenceGenerationRefused) as error:
+            pegen.generate_evidence_answer(
+                question=QUESTION,
+                history=HISTORY,
+                pack=detached_pack,
+                request_id=REQUEST_ID,
+                generator=generator,
+                release_guard=guard,
+                operation_end=owner_end(30.0),
+                output_reserve=RESERVE,
+                deadline_seconds=DEADLINE,
+            )
+        assert error.value.reason == "pack"
+    assert guard.stages == []
+    assert calls == []
+    assert srv.count(RESPONSES_PATH) == 0
+    owner.close()
 
 
 def test_zero_dispatch_and_no_release_controls(

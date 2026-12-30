@@ -12,6 +12,11 @@ and the pinned gateway completed shape).  Preparation is asserted to
 make zero HTTP calls and spend no allowance; every actual call goes
 through the prepared client's normal generate entry.
 
+The explicit guarded Gateway selection uses the same prepared client
+with a synthetic rendered observation and a dispatch check. The
+loopback recorder and boundary counts cover guarded admission, the
+fixed end and the finite retry allowance.
+
 Coverage:
 - an explicit gateway selection reaches only its intended route (the
   live direct route stays at zero requests), admits a genuine
@@ -55,7 +60,7 @@ Coverage:
 from __future__ import annotations
 
 import time
-from dataclasses import fields
+from dataclasses import fields, replace
 
 import pytest
 
@@ -71,6 +76,13 @@ from test_direct_rendered_budget_witness import (
     render,
 )
 from test_gateway_generator import completed_json, message_item
+from test_gateway_rendered_budget_witness import (
+    POLICY as GATEWAY_POLICY,
+    SYNTHETIC_BUILD as GATEWAY_BUILD,
+    count_units as count_gateway_units,
+    expected_payload as expected_gateway_payload,
+    make_observation as make_gateway_observation,
+)
 from test_parent_request_seam_composition import (
     GRANTS_OK,
     TEMPLATE_ID,
@@ -103,7 +115,13 @@ from slaif_raggedized_helper.model_clients.direct import (
     RenderedBudgetRoute,
     direct_backend_fingerprint,
 )
-from slaif_raggedized_helper.model_clients.gateway import RESPONSES_PATH
+from slaif_raggedized_helper.model_clients.gateway import (
+    RESPONSES_PATH,
+    GatewayRenderedBudgetObserverWithEnd,
+    GatewayRenderedBudgetRoute,
+    gateway_backend_fingerprint,
+)
+from slaif_raggedized_helper.model_clients.transport import GatewayTransport, TransportConnectError
 from slaif_raggedized_helper.schema import (
     Capability,
     CompletionOutcome,
@@ -596,3 +614,301 @@ def test_configured_output_reserve_limit_refuses_before_dispatch(server):
     assert direct_srv.count(APPLY_TEMPLATE_PATH) == 0
     assert state["completions"] == []
     assert client.boundary_evidence() == cmr.RouteBoundaryEvidence(0, 0, 0, 0, 0, 2)
+
+
+@pytest.fixture
+def guarded_gateway(server):
+    gw = server(gateway_ok_scenario)
+    config = make_gateway_config(gw.port, caps=RouteCapabilities(json_mode=True), max_retries=1)
+    request = make_route_request(model_name=MODEL_GW, request_id="rte-gw-guarded", json_mode=True)
+    return gw, config, request
+
+
+def guarded_gateway_budget(config, request, observe, *, extra_units=0):
+    expected = expected_gateway_payload(request, config.generator)
+    capacity = count_gateway_units(expected) + request.max_output_tokens + extra_units
+    backend = gateway_backend_fingerprint(config.generator.route)
+
+    def count(call, payload, render_attempt, dispatch_end):
+        assert call is request
+        assert payload == expected
+        observation = make_gateway_observation(
+            payload,
+            request_id=call.request_id,
+            backend_fingerprint=backend,
+            capacity=capacity,
+            render_attempt=render_attempt,
+        )
+        return observe(observation, dispatch_end)
+
+    return GatewayRenderedBudgetRoute(
+        context_capacity=capacity,
+        tokenizer_policy=GATEWAY_POLICY,
+        template_build_id=GATEWAY_BUILD,
+        observe=GatewayRenderedBudgetObserverWithEnd(count),
+    )
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    ["missing-budget", "missing-check", "null-budget", "wrong-budget", "null-check", "wrong-check"],
+)
+def test_guarded_gateway_selection_requires_both_inputs(guarded_gateway, invalid):
+    gw, config, request = guarded_gateway
+    inputs = {
+        "rendered_budget": guarded_gateway_budget(config, request, lambda obs, end: obs),
+        "dispatch_check": lambda end: True,
+    }
+    if invalid.startswith("missing"):
+        inputs.pop("rendered_budget" if invalid.endswith("budget") else "dispatch_check")
+        with pytest.raises(TypeError):
+            cmr.prepare_guarded_gateway_annotation_route(
+                config, end=time.monotonic() + 10.0, max_dispatches=1, **inputs
+            )
+    else:
+        field = "rendered_budget" if invalid.endswith("budget") else "dispatch_check"
+        inputs[field] = None if invalid.startswith("null") else {}
+        with pytest.raises(cmr.ModelRouteError) as caught:
+            cmr.prepare_guarded_gateway_annotation_route(
+                config, end=time.monotonic() + 10.0, max_dispatches=1, **inputs
+            )
+        assert caught.value.code == "config"
+    assert gw.requests == []
+
+
+@pytest.mark.parametrize("mismatch", ["purpose", "name", "adapter", "revision"])
+def test_guarded_gateway_checks_annotation_identity_before_count(guarded_gateway, mismatch):
+    gw, config, request = guarded_gateway
+    events = []
+    budget = guarded_gateway_budget(config, request, lambda obs, end: events.append(obs))
+    client = cmr.prepare_guarded_gateway_annotation_route(
+        config,
+        end=time.monotonic() + 10.0,
+        max_dispatches=1,
+        rendered_budget=budget,
+        dispatch_check=events.append,
+    )
+    if mismatch == "purpose":
+        supplied = request.model_copy(update={"purpose": GeneratorPurpose.ANSWER})
+    else:
+        model = request.model.model_copy(update={mismatch: "synthetic-other-identity"})
+        supplied = request.model_copy(update={"model": model})
+    with pytest.raises(cmr.ModelRouteError) as caught:
+        client.generate(supplied)
+    assert caught.value.code == "request"
+    assert events == []
+    assert_prepared(client, 1, gw)
+
+
+@pytest.mark.parametrize(
+    ("owner_seconds", "request_seconds"),
+    [(8.0, 30.0), (50.0, 40.0), (50.0, 15.0)],
+    ids=["owner-end", "config-end", "request-end"],
+)
+def test_guarded_gateway_exact_fit_observes_and_posts_once(
+    guarded_gateway, monkeypatch, owner_seconds, request_seconds
+):
+    gw, config, request = guarded_gateway
+    request = request.model_copy(update={"deadline_seconds": request_seconds})
+    now = time.monotonic()
+    owner_end = now + owner_seconds
+    clipped = min(owner_end, now + config.generator.deadline_seconds, now + request_seconds)
+    events = []
+    seen = []
+    real_post = GatewayTransport.post_json
+
+    def observe(observation, end):
+        events.append(("count", end))
+        seen.append(observation)
+        return observation
+
+    def check(end):
+        events.append(("check", end))
+        assert gw.requests == []
+        return True
+
+    def post(transport, path, body, *, deadline=None):
+        events.append(("dispatch", deadline))
+        return real_post(transport, path, body, deadline=deadline)
+
+    monkeypatch.setattr(GatewayTransport, "post_json", post)
+    client = cmr.prepare_guarded_gateway_annotation_route(
+        config,
+        end=owner_end,
+        max_dispatches=2,
+        rendered_budget=guarded_gateway_budget(config, request, observe),
+        dispatch_check=check,
+        clock=lambda: now,
+    )
+    assert client.deadline == owner_end
+    assert client.identity == ModelIdentity(
+        name=MODEL_GW,
+        adapter="gateway-responses",
+        declared_capabilities=frozenset({Capability.TEXT, Capability.JSON_MODE}),
+    )
+    assert events == []
+    assert_prepared(client, 2, gw)
+    result = client.generate(request)
+    assert result.outcome is CompletionOutcome.TERMINAL
+    assert result.attempts == 1
+    assert result.usage.input_tokens == 9
+    assert result.usage.output_tokens == 3
+    assert events == [("count", clipped), ("check", clipped), ("dispatch", clipped)]
+    assert len(seen) == len(gw.requests) == 1
+    observation = seen[0]
+    assert observation.prompt_tokens + request.max_output_tokens == observation.context_capacity
+    assert gw.requests[0].path == RESPONSES_PATH
+    assert gw.requests[0].body == observation.prompt_bytes
+    assert client.boundary_evidence() == cmr.RouteBoundaryEvidence(0, 1, 0, 1, 0, 1)
+
+
+@pytest.mark.parametrize(
+    ("case", "error", "expected_events"),
+    [
+        ("missing", "observation missing", ["count"]),
+        ("invalid", "malformed observation", ["count"]),
+        ("stale", "stale payload binding", ["count"]),
+        ("over-capacity", "capacity", ["count"]),
+        ("changed", "dispatch check refused", ["count", "check"]),
+        ("expired", "dispatch check refused", ["count", "check"]),
+    ],
+)
+def test_guarded_gateway_refusals_leave_http_and_allowance_untouched(
+    guarded_gateway, case, error, expected_events
+):
+    gw, config, request = guarded_gateway
+    now = time.monotonic()
+    events = []
+    approved = True
+
+    def observe(observation, end):
+        nonlocal approved
+        events.append("count")
+        if case == "missing":
+            return None
+        if case == "invalid":
+            return object()
+        if case == "stale":
+            return replace(observation, prompt_bytes=b'{"synthetic":"different"}')
+        if case == "changed":
+            approved = False
+        return observation
+
+    def check(end):
+        nonlocal now
+        events.append("check")
+        if case == "expired":
+            now = end
+        return approved
+
+    client = cmr.prepare_guarded_gateway_annotation_route(
+        config,
+        end=now + 10.0,
+        max_dispatches=1,
+        rendered_budget=guarded_gateway_budget(
+            config, request, observe, extra_units=-1 if case == "over-capacity" else 0
+        ),
+        dispatch_check=check,
+        clock=lambda: now,
+    )
+    result = client.generate(request)
+    assert result.outcome is CompletionOutcome.FAILED
+    assert error in result.error
+    assert result.attempts == 1
+    assert events == expected_events
+    assert_prepared(client, 1, gw)
+
+
+@pytest.mark.parametrize("point", ["count", "check"])
+def test_guarded_gateway_interruption_propagates_before_post(guarded_gateway, point):
+    gw, config, request = guarded_gateway
+    interruption = KeyboardInterrupt()
+    events = []
+
+    def observe(observation, end):
+        events.append("count")
+        if point == "count":
+            raise interruption
+        return observation
+
+    def check(end):
+        events.append("check")
+        raise interruption
+
+    client = cmr.prepare_guarded_gateway_annotation_route(
+        config,
+        end=time.monotonic() + 10.0,
+        max_dispatches=1,
+        rendered_budget=guarded_gateway_budget(config, request, observe),
+        dispatch_check=check,
+    )
+    with pytest.raises(KeyboardInterrupt) as caught:
+        client.generate(request)
+    assert caught.value is interruption
+    assert events == (["count"] if point == "count" else ["count", "check"])
+    assert_prepared(client, 1, gw)
+
+
+@pytest.mark.parametrize("case", ["permitted", "changed", "exhausted"])
+def test_guarded_gateway_retry_rechecks_before_spending_original_allowance(
+    guarded_gateway, monkeypatch, case
+):
+    gw, config, request = guarded_gateway
+    now = time.monotonic()
+    owner_end = now + 50.0
+    clipped = now + request.deadline_seconds
+    allowance = 1 if case == "exhausted" else 2
+    observations = []
+    events = []
+    real_post = GatewayTransport.post_json
+
+    def observe(observation, end):
+        events.append(("count", end))
+        observations.append(observation)
+        return observation
+
+    def check(end):
+        events.append(("check", end))
+        assert gw.requests == []
+        return case != "changed" or len(observations) == 1
+
+    def post(transport, path, body, *, deadline=None):
+        nonlocal now
+        events.append(("dispatch", deadline))
+        if len(observations) == 1:
+            now += 1.0
+            raise TransportConnectError("synthetic pre-send connect failure")
+        return real_post(transport, path, body, deadline=deadline)
+
+    monkeypatch.setattr(GatewayTransport, "post_json", post)
+    client = cmr.prepare_guarded_gateway_annotation_route(
+        config,
+        end=owner_end,
+        max_dispatches=allowance,
+        rendered_budget=guarded_gateway_budget(config, request, observe),
+        dispatch_check=check,
+        clock=lambda: now,
+    )
+    assert_prepared(client, allowance, gw)
+    result = client.generate(request)
+    assert result.attempts == 2
+    assert len(observations) == 2
+    first, second = observations
+    assert first.prompt_bytes == second.prompt_bytes
+    assert first.render_attempt != second.render_attempt
+    expected_events = [("count", clipped), ("check", clipped), ("dispatch", clipped)]
+    expected_events += [("count", clipped), ("check", clipped)]
+    if case == "permitted":
+        expected_events.append(("dispatch", clipped))
+        assert result.outcome is CompletionOutcome.TERMINAL
+        assert len(gw.requests) == 1
+        assert gw.requests[0].path == RESPONSES_PATH
+        assert gw.requests[0].body == second.prompt_bytes
+        assert client.boundary_evidence() == cmr.RouteBoundaryEvidence(0, 2, 1, 1, 0, 0)
+    else:
+        assert result.outcome is CompletionOutcome.FAILED
+        error = "dispatch check refused" if case == "changed" else "allowance exhausted"
+        assert error in result.error
+        assert gw.requests == []
+        assert client.boundary_evidence() == cmr.RouteBoundaryEvidence(0, 1, 1, 0, 0, allowance - 1)
+    assert events == expected_events

@@ -31,6 +31,10 @@ revision against the actual selected identity) are guarded before
 transport, including the direct case.  Every refusal of
 the selection (unsupported or unconfigured mode, elapsed caller
 deadline, malformed budget) occurs before any transport activity.
+Trusted callers can explicitly prepare a guarded Gateway selection with
+a rendered-budget route and a dispatch check. The existing Gateway
+adapter owns rendered admission, end clipping and the check before each
+permitted dispatch.
 """
 
 from __future__ import annotations
@@ -42,7 +46,7 @@ from typing import Callable
 
 from .config import RaggedizedConfig
 from .model_clients.direct import DirectNativeGenerator, RenderedBudgetRoute
-from .model_clients.gateway import GatewayGenerator
+from .model_clients.gateway import GatewayGenerator, GatewayRenderedBudgetRoute
 from .model_clients.transport import GatewayTransport
 from .probes import BudgetedTransport, _direct_materialization_gap, resolve_secret_reference
 from .schema import (
@@ -112,8 +116,10 @@ class SelectedAnnotationClient:
     the nominal annotation purpose and the selected model of the request
     before any transport activity, and the existing admission, duration,
     output and retry contracts of the selected adapter are preserved
-    unchanged.  ``boundary_evidence`` is a separate safe content-free
-    snapshot of the real transport-boundary counts at any point.
+    unchanged. An explicitly guarded Gateway selection uses the adapter's
+    guarded entry with the selected absolute end and supplied check.
+    ``boundary_evidence`` is a separate safe content-free snapshot of the
+    real transport-boundary counts at any point.
     """
 
     def __init__(
@@ -125,8 +131,20 @@ class SelectedAnnotationClient:
         max_dispatches,
         rendered_budget: RenderedBudgetRoute | None = None,
         clock: Callable[[], float] = time.monotonic,
+        _gateway_guard: tuple[GatewayRenderedBudgetRoute, Callable[[float], bool]] | None = None,
     ):
         _admit(mode, config, end, max_dispatches, rendered_budget, clock)
+        gateway_budget = None
+        self._dispatch_check: Callable[[float], bool] | None = None
+        if _gateway_guard is not None:
+            if mode != "gateway":
+                raise ModelRouteError("mode")
+            gateway_budget, self._dispatch_check = _gateway_guard
+            if (
+                type(gateway_budget) is not GatewayRenderedBudgetRoute
+                or not callable(self._dispatch_check)
+            ):
+                raise ModelRouteError("config")
         if mode == "gateway":
             generator = config.generator
             api_key = None
@@ -151,7 +169,11 @@ class SelectedAnnotationClient:
         )
         if mode == "gateway":
             self._adapter = GatewayGenerator(
-                generator, api_key=api_key, transport=self._budgeted, clock=clock
+                generator,
+                api_key=api_key,
+                transport=self._budgeted,
+                clock=clock,
+                rendered_budget=gateway_budget,
             )
         else:
             self._adapter = DirectNativeGenerator(
@@ -213,6 +235,10 @@ class SelectedAnnotationClient:
             )
         ):
             raise ModelRouteError("request")
+        if self._dispatch_check is not None:
+            return self._adapter.generate_guarded(
+                request, operation_end=self._deadline, dispatch_check=self._dispatch_check
+            )
         return self._adapter.generate(request)
 
     def boundary_evidence(self) -> RouteBoundaryEvidence:
@@ -264,7 +290,7 @@ def prepare_annotation_route(
     rendered_budget: RenderedBudgetRoute | None = None,
     clock: Callable[[], float] = time.monotonic,
 ) -> SelectedAnnotationClient:
-    """Prepare (without calling) the selected annotation generator.
+    """Prepare (without calling) the ordinary selected annotation generator.
 
     ``mode`` is the one explicit operator-chosen mode, ``config`` the
     admitted actual config, ``end`` the caller's absolute monotonic
@@ -280,4 +306,32 @@ def prepare_annotation_route(
         max_dispatches=max_dispatches,
         rendered_budget=rendered_budget,
         clock=clock,
+    )
+
+
+def prepare_guarded_gateway_annotation_route(
+    config: RaggedizedConfig,
+    *,
+    end: float,
+    max_dispatches: int,
+    rendered_budget: GatewayRenderedBudgetRoute,
+    dispatch_check: Callable[[float], bool],
+    clock: Callable[[], float] = time.monotonic,
+) -> SelectedAnnotationClient:
+    """Prepare a guarded Gateway annotation client for a trusted caller.
+
+    Preparation makes zero HTTP calls. The Gateway adapter admits a fresh
+    rendered observation and calls ``dispatch_check`` with the clipped
+    absolute end before each dispatch, including retries. Dispatch requires
+    literal ``True`` and a still-live end. The caller supplies the check and
+    the real rendered-budget route. Actual attempts use the original
+    selected client's finite allowance and boundary accounting.
+    """
+    return SelectedAnnotationClient(
+        "gateway",
+        config,
+        end=end,
+        max_dispatches=max_dispatches,
+        clock=clock,
+        _gateway_guard=(rendered_budget, dispatch_check),
     )
