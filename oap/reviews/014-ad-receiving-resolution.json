@@ -1,0 +1,52 @@
+{
+  "at": "2026-12-30T10:12:27.339205+00:00",
+  "identifier": "014-ad",
+  "pr": 16,
+  "base": "6c0bc455a871768d27d54d8819b1be0228e9cf3e",
+  "main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "report_commit": "fe49be977464a51e23c901bdf1ea59ef695a8e9a",
+  "implementation": "552885177df83495de291fd79cbe37122dc58f9a",
+  "decision": "CLOSED_EXACT_014_AD_HOSTED_FAILURE_FOR_BOUNDED_REMEDIATION",
+  "gate": "FAILED",
+  "exact_report_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-ad-canonical-report-identity.json",
+    "bytes": 2667,
+    "sha256": "42675d6c7efad73509c7b8ea5d71d693e19084f740317f6d3a3e8c25af43a8ff"
+  },
+  "independent_local_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-ad-independent-exact-implementation-tests.json",
+    "bytes": 5867,
+    "sha256": "d5388e0aa0efd5f25bca0d7d036b600068b5f53774fb2d0325f6ad60b8b59af9"
+  },
+  "hosted_run": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52558220848-attempt-1/run.json",
+    "bytes": 15404,
+    "sha256": "7d78387cf25a18a5b1f6a90ce2ea7be5772ee008ea648b13510a1f6cb272ce6d"
+  },
+  "exact_unit_proof": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52558220848-attempt-1/exact-unit-proof.json",
+    "bytes": 3461,
+    "sha256": "4e57d1bb947481f485b2f2eae26c7741656c7e01982dd0f78d6530efcc1eae0e"
+  },
+  "checkout": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52558220848-attempt-1/merge.json",
+    "bytes": 2942,
+    "sha256": "93512f0abdf06c007bab108f025d0b9e4ecf0562be3159b6d53d7243dc7ea6ec"
+  },
+  "hosted_analysis": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52558220848-attempt-1/nonpass-analysis.json",
+    "bytes": 4312,
+    "sha256": "f958f1b2481f1fcfdff9aa37d57a38121b703a9e42b43a90b77331fd5d77595a"
+  },
+  "previous_resolution": {
+    "path": "workorders/014-ac-receiving-resolution.json",
+    "bytes": 3364,
+    "sha256": "8592880accd0c010eff42c396e3f303b87f873b1900e7ffbbef16e9e250350f9"
+  },
+  "strongest_remaining_reason": "Python 3.14 failed the verification phase and later steps were skipped. PR 16 stays open.",
+  "rationale": "The postcommit test assumes the real store reaches verification before 50 ms. The callback recorded no return. The log cannot identify which earlier check ended the operation. Require a deterministic test of the actual deadline checks with the real store and the original status and result assertions, then full hosted verification. No merge or acceptance.",
+  "qualification": "INCOMPLETE",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE",
+  "next_round": "014-ae"
+}
