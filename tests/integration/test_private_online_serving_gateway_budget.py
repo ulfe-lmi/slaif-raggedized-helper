@@ -346,6 +346,175 @@ def test_produced_observation_counts_each_permitted_retry(server, monkeypatch):
     assert result.usage.input_tokens == 5 and result.usage.output_tokens == 1
 
 
+@pytest.mark.parametrize(
+    ("owner_seconds", "config_seconds", "request_seconds", "clipped_seconds"),
+    [(2.0, 3.0, 4.0, 2.0), (4.0, 2.0, 3.0, 2.0), (3.0, 4.0, 2.0, 2.0)],
+    ids=["owner", "config", "request"],
+)
+def test_end_aware_counter_measures_exact_post_under_clipped_end(
+    server, monkeypatch, owner_seconds, config_seconds, request_seconds, clipped_seconds,
+):
+    srv = wire.loopback_scenario(server)
+    config = wire.make_config(srv.url).model_copy(update={"deadline_seconds": config_seconds})
+    request = wire.make_request(deadline=request_seconds)
+    payload = wire.expected_payload(request, config)
+    measured, dispatched = [], []
+
+    def count(body, dispatch_end):
+        measured.append((body, dispatch_end))
+        return wire.count_units(body)
+
+    capacity = wire.count_units(payload) + request.max_output_tokens
+    prepared = _prepare(
+        config, provider.GatewayTextCounterWithEnd(count),
+        capacity=capacity, payload_cap=len(payload),
+    )
+    transport = wire._real_transport(srv)
+    original_post = transport.post_json
+
+    def post(path, body, *, deadline):
+        dispatched.append((path, body, deadline))
+        return original_post(path, body, deadline=deadline)
+
+    monkeypatch.setattr(transport, "post_json", post)
+    prepared.generator._transport = transport
+    now = time.monotonic()
+    monkeypatch.setattr(provider, "monotonic", lambda: now)
+    prepared.generator._clock = lambda: now
+    assert measured == dispatched == srv.requests == []
+
+    result = prepared.generator.generate_guarded(request, operation_end=now + owner_seconds)
+    assert result.outcome is CompletionOutcome.TERMINAL and result.attempts == 1
+    assert result.usage.input_tokens == 5 and result.usage.output_tokens == 1
+    assert measured == [(payload, now + clipped_seconds)]
+    assert dispatched == [(RESPONSES_PATH, payload, now + clipped_seconds)]
+    assert measured[0][0] is dispatched[0][1] and measured[0][1] is dispatched[0][2]
+    assert srv.count(RESPONSES_PATH) == 1 and srv.requests[0].body == payload
+
+
+@pytest.mark.parametrize(
+    "case", ["live", "spent", "crossed", "spent-before-retry", "crossed-on-retry"],
+)
+def test_end_aware_retry_retains_end_and_stops_on_expiry(server, monkeypatch, case):
+    srv = wire.loopback_scenario(server)
+    config = wire.make_config(srv.url, max_retries=1)
+    request = wire.make_request(deadline=4.0)
+    payload = wire.expected_payload(request, config)
+    measured, observations, dispatched = [], [], []
+    observation_type = provider.GatewayRenderedBudgetObservation
+    start = now = time.monotonic()
+    deadline = start + 4.0
+    end = now if case == "spent" else start + 10.0
+
+    def count(body, dispatch_end):
+        nonlocal now
+        measured.append((body, dispatch_end))
+        if case == "crossed" or (case == "crossed-on-retry" and len(measured) == 2):
+            now = dispatch_end
+        return wire.count_units(body)
+
+    def observe(**kwargs):
+        result = observation_type(**kwargs)
+        observations.append(result)
+        return result
+
+    prepared = _prepare(config, provider.GatewayTextCounterWithEnd(count))
+    transport = wire._PreSendFailOnceTransport(wire._real_transport(srv))
+    original_post = transport.post_json
+
+    def post(path, body, *, deadline):
+        nonlocal now
+        dispatched.append((path, body, deadline))
+        if len(dispatched) == 1:
+            now = deadline if case == "spent-before-retry" else start + 0.5
+        return original_post(path, body, deadline=deadline)
+
+    monkeypatch.setattr(transport, "post_json", post)
+    monkeypatch.setattr(provider, "GatewayRenderedBudgetObservation", observe)
+    monkeypatch.setattr(provider, "monotonic", lambda: now)
+    prepared.generator._clock = lambda: now
+    prepared.generator._transport = transport
+
+    result = prepared.generator.generate_guarded(request, operation_end=end)
+    counts, dispatches = {
+        "live": (2, 2), "spent": (0, 0), "crossed": (1, 0),
+        "spent-before-retry": (1, 1), "crossed-on-retry": (2, 1),
+    }[case]
+    assert measured == [(payload, deadline)] * counts
+    assert dispatched == [(RESPONSES_PATH, payload, deadline)] * dispatches
+    assert len(observations) == counts
+    for (body, dispatch_end), observation in zip(measured, observations, strict=True):
+        assert observation.prompt_bytes is body and observation.request_id == request.request_id
+        assert dispatch_end is measured[0][1]
+    assert len({observation.render_attempt for observation in observations}) == counts
+    assert result.attempts == (None if case == "spent" else counts)
+    if case == "live":
+        assert result.outcome is CompletionOutcome.TERMINAL
+        assert srv.count(RESPONSES_PATH) == 1 and srv.requests[0].body == payload
+    else:
+        assert result.outcome is CompletionOutcome.FAILED and srv.requests == []
+        assert result.error == (
+            "rendered budget refused: operation end spent before start" if case == "spent"
+            else "deadline exhausted before dispatch"
+        )
+
+
+def test_end_aware_provider_refuses_missing_invalid_or_spent_end_before_count(monkeypatch):
+    config = wire.make_config("http://127.0.0.1:1/v1")
+    selection, _ = _association(config)
+    declaration = _declaration(
+        selection, provider.GatewayTextCounterWithEnd(_unexpected), payload_cap=6,
+    )
+    now = time.monotonic()
+    monkeypatch.setattr(provider, "monotonic", lambda: now)
+    budget = provider.prepare_serving_gateway_budget(
+        config, selection.runtime_scope, declaration, end=now + 5.0,
+    )
+    observe = budget.route.observe
+    request = wire.make_request()
+    assert callable(declaration.count_bytes) and callable(observe)
+    assert observe(request, b"sample", "fixture-attempt") is None
+    for end in (None, True, 1, str(now + 1.0), float("nan"), float("inf"), 0.0, now):
+        assert observe(request, b"sample", "fixture-attempt", dispatch_end=end) is None
+    assert observe(request, b"too long", "fixture-attempt", dispatch_end=now + 1.0) is None
+
+
+@pytest.mark.parametrize("case", ["malformed", "type-error", "interrupted"])
+def test_end_aware_counter_is_called_once_with_no_downgrade(server, monkeypatch, case):
+    srv = wire.loopback_scenario(server)
+    config = wire.make_config(srv.url)
+    request = wire.make_request()
+    payload = wire.expected_payload(request, config)
+    marker = "synthetic non-authoritative counter detail"
+    interruption = KeyboardInterrupt(marker)
+    calls = []
+
+    def count(*args):
+        calls.append(args)
+        if case == "interrupted":
+            raise interruption
+        if case == "type-error":
+            raise TypeError(marker)
+        return True
+
+    prepared = _prepare(config, provider.GatewayTextCounterWithEnd(count))
+    transport = wire._real_transport(srv)
+    monkeypatch.setattr(transport, "post_json", _unexpected)
+    prepared.generator._transport = transport
+    end = wire.owner_end(5.0)
+    if case == "interrupted":
+        with pytest.raises(KeyboardInterrupt) as caught:
+            prepared.generator.generate_guarded(request, operation_end=end)
+        assert caught.value is interruption
+    else:
+        result = prepared.generator.generate_guarded(request, operation_end=end)
+        assert result.outcome is CompletionOutcome.FAILED and result.attempts == 1
+        assert result.error == (
+            "rendered budget refused: observer failure" if case == "type-error" else _MISSING
+        )
+    assert calls == [(payload, end)] and srv.requests == []
+
+
 @pytest.mark.parametrize("case", ["missing-current", "stale-route"])
 def test_budget_preserves_current_qualification_gate(server, case):
     srv = wire.loopback_scenario(server)

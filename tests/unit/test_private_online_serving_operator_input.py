@@ -1,6 +1,7 @@
 """The closed operator declaration and the one approved application config read."""
 
 import json
+import math
 import subprocess
 import sys
 from dataclasses import FrozenInstanceError
@@ -365,16 +366,20 @@ import sys
 import time
 from slaif_raggedized_helper import private_online_serving_operator_input as inputs
 
+assert "slaif_raggedized_helper.private_policy_request" not in sys.modules
 result = inputs.prepare(sys.stdin.buffer.read(), sys.argv[1], startup_end=time.monotonic() + 10)
 assert type(result) is inputs.PreparedOperatorInput
 for module in (
     "cli",
     "model_clients.gateway",
+    "private_online_route_admission",
     "private_online_serving_entry",
+    "private_online_serving_operator_resources",
     "private_online_serving_process",
     "private_online_serving_encoder",
     "private_online_serving_stores",
     "private_online_source_address",
+    "private_policy_request",
     "raw_snapshot_selection",
 ):
     assert "slaif_raggedized_helper." + module not in sys.modules, module
@@ -386,3 +391,57 @@ for module in (
         timeout=20,
     )
     assert completed.returncode == 0, completed.stderr.decode()
+
+
+def test_operation_at_the_ceiling_admits_independent_larger_accept_wait(
+    declaration, app_data, app_path, load_calls, end
+):
+    app_data["serving_process"] = {
+        "operation_duration_seconds": 30.0,
+        "accept_wait_seconds": 75.5,
+    }
+    app_path.write_text(json.dumps(app_data), encoding="utf-8")
+
+    prepared = inputs.prepare(_raw(declaration), str(app_path), startup_end=end)
+
+    assert len(load_calls) == 1
+    assert prepared.process is load_calls[0]["config"].serving_process
+    assert prepared.process.operation_duration_seconds == 30.0
+    assert prepared.process.accept_wait_seconds == 75.5
+
+
+@pytest.mark.parametrize(
+    "duration", [math.nextafter(30.0, math.inf), 60], ids=["next-float", "60-seconds"]
+)
+def test_operation_above_the_ceiling_refuses_before_profile_selection(
+    duration, monkeypatch, declaration, app_data, app_path, load_calls, end
+):
+    app_data["serving_process"] = {
+        "operation_duration_seconds": duration,
+        "accept_wait_seconds": 75.5,
+    }
+    app_path.write_text(json.dumps(app_data), encoding="utf-8")
+
+    def unexpected_profile_selection(*_args):
+        pytest.fail("profile selection reached for a duration above the ceiling")
+
+    monkeypatch.setattr(inputs, "select_profiles", unexpected_profile_selection)
+
+    with pytest.raises(inputs.OperatorInputRefused, match=REFUSAL) as refusal:
+        inputs.prepare(_raw(declaration), str(app_path), startup_end=end)
+
+    assert refusal.value.__context__ is None
+    assert refusal.value.__cause__ is None
+    assert len(load_calls) == 1
+    assert load_calls[0]["path"] == str(app_path)
+    config = load_calls[0]["config"]
+    assert type(config) is cfg.RaggedizedConfig
+    assert type(config.serving_process.operation_duration_seconds) is float
+    assert config.serving_process.operation_duration_seconds == duration
+    assert config.serving_process.accept_wait_seconds == 75.5
+
+
+def test_operator_operation_ceiling_matches_the_route_deadline_cap():
+    from slaif_raggedized_helper.private_online_route_admission import _MAX_DEADLINE_MS
+
+    assert inputs._MAX_OPERATION_DURATION_SECONDS == _MAX_DEADLINE_MS / 1000.0

@@ -123,6 +123,10 @@ EXPECTED_FOLLOWUP_INSTRUCTIONS = EXPECTED_INSTRUCTIONS + (
     " A follow-up question with an unresolved referent discloses the "
     'fixed clarification-required result: {"status": "clarification-required", '
     '"citations": []}.'
+    " Use conversation history only to identify the subject and version when the question"
+    " leaves them implicit. Only the final Evidence item supplies facts and citation IDs."
+    " Disregard measurements and citation labels in history. If the requested fact is"
+    " missing from Evidence, return insufficient-evidence."
 )
 RESERVE = 16
 DEADLINE = 30.0

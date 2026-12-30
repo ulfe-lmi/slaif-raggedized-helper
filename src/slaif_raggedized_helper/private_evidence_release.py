@@ -6,10 +6,14 @@ catalog identity already verified by that owner, the exact approved
 ``EvidenceCitationPack`` object and the owner's absolute operation
 end, and :func:`build_release_guard` returns the ``release_guard(stage,
 pack)`` callable the normal evidence owner wires to the existing
-guarded gateway consumer before exposure and after completion.
+guarded gateway consumer before exposure and after completion. For a
+dispatch observation the guard takes a keyword-only ``dispatch_end``,
+an exact finite positive float at or before the captured operation end.
+It forwards this absolute end to each dispatch observation and uses it
+for both pin revalidations and every cutoff check in that stage.
 
 The guard checks the same exact approved pack object and one literal
-supported stage, the unspent original end, and the same active held
+supported stage, the unspent stage end, and the same active held
 value before and after the current observations.  It binds the
 captured owner and verified catalog to the approved pack and its
 snapshot, recomputes the remaining budget for every held-owner
@@ -59,11 +63,9 @@ __all__ = (
     "build_release_guard",
 )
 
-# The two literal lifecycle stages of the existing guarded gateway
-# consumer: the pack and every used source are checked before exposure
-# (a refusal starts no generation) and after completion (a refusal
-# releases nothing).
-STAGES = ("before_exposure", "after_completion")
+# The guarded answer lifecycle and the separately invoked dispatch check.
+STAGES = ("before_exposure", "after_completion", "before_dispatch")
+_NO_DISPATCH_END = object()
 
 # The fixed operation identity the guard's admissions carry, distinct
 # from the excerpt seam's "original_excerpt" operation.
@@ -131,6 +133,9 @@ def build_release_guard(
     boolean refusal (False) on any mismatch or safe provider or
     held-owner failure and True only when every check holds; the
     deadline and refusal paths propagate no raw exception material.
+    Only ``guard("before_dispatch", pack, dispatch_end=...)`` takes an
+    explicit cutoff. The existing stages use the captured end and their
+    two-argument authorization callback.
     """
     if clock is None:
         clock = time.monotonic
@@ -160,27 +165,22 @@ def build_release_guard(
             (ex.document_id, ex.revision_id, ex.scope_sha256), []
         ).append(ex)
 
-    def unspent():
-        _check(clock() < operation_end)
+    def unspent(end):
+        _check(clock() < end)
 
-    def remaining():
-        # The remaining budget recomputed for every existing owner
-        # revalidation, clipped to the pin's admitted revalidation
-        # range; a sub-millisecond remainder is spent.
-        value = int((operation_end - clock()) * 1000)
-        _check(value >= 1)
-        return min(value, _MAX_REVALIDATION_MS)
-
-    def check_pin():
+    def check_pin(end):
         # The same active held value: one fresh held-owner
-        # revalidation returning the same actual held object, and the
-        # unspent same end immediately after the revalidation (a
-        # revalidation can return at or after the operation end).
+        # revalidation with a freshly computed pin budget. A
+        # sub-millisecond remainder cannot admit a pin check.
         _check(pin_owner.state == "ACTIVE")
-        _check(pin_owner.check(deadline_ms=remaining()) is held_value)
-        unspent()
+        remaining_ms = int((end - clock()) * 1000)
+        _check(remaining_ms >= 1)
+        _check(pin_owner.check(
+            deadline_ms=min(remaining_ms, _MAX_REVALIDATION_MS)
+        ) is held_value)
+        unspent(end)
 
-    def guard(stage, pack_arg):
+    def guard(stage, pack_arg, *, dispatch_end=_NO_DISPATCH_END):
         try:
             # The exact stage string type admitted before membership,
             # and the same exact approved pack object; a refused
@@ -188,11 +188,20 @@ def build_release_guard(
             # provider.
             _check(type(stage) is str and stage in STAGES)
             _check(pack_arg is pack)
-            unspent()
-            check_pin()
+            is_dispatch = stage == "before_dispatch"
+            if is_dispatch:
+                _check(type(dispatch_end) is float
+                       and math.isfinite(dispatch_end)
+                       and 0 < dispatch_end <= operation_end)
+                end = dispatch_end
+            else:
+                _check(dispatch_end is _NO_DISPATCH_END)
+                end = operation_end
+            unspent(end)
+            check_pin(end)
             for (document_id, revision_id, scope_sha256), members in \
                     groups.items():
-                unspent()
+                unspent(end)
                 admission = PackReleaseAdmission(
                     pointer.snapshot_id,
                     pointer.core_sha256,
@@ -200,15 +209,19 @@ def build_release_guard(
                     revision_id,
                     scope_sha256,
                 )
-                value = authorization_provider(stage, admission)
+                if is_dispatch:
+                    value = authorization_provider(
+                        stage, admission, dispatch_end=dispatch_end)
+                else:
+                    value = authorization_provider(stage, admission)
                 # An expiry during the fresh observation refuses.
-                unspent()
+                unspent(end)
                 _check(type(value) is se.ExcerptAuthority)
                 (
                     grants, restrictions, observed_doc, observed_rev,
                     observed_scope,
                 ) = se._observation(value)
-                unspent()
+                unspent(end)
                 # The observation must carry the explicitly selected
                 # document identity, not one inferred from invocation
                 # order.
@@ -235,8 +248,8 @@ def build_release_guard(
                         ex.scope, document_id, revision_id, scope_sha256
                     )
                     _check(ex.authority_sha256 == digest)
-            unspent()
-            check_pin()
+            unspent(end)
+            check_pin(end)
             return True
         except Exception:
             return False

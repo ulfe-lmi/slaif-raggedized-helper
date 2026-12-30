@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import re
+from types import MethodType
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError, model_validator
@@ -378,6 +379,16 @@ class Registry:
     def bind_chunk(self, raw: Chunk) -> Scope:
         try:
             chunk = _snapshot(raw, Chunk)
+        except (ValueError, TypeError, AttributeError, KeyError):
+            raise ProvenanceError("invalid chunk binding") from None
+        return Registry._bind_checked_chunk(self, chunk)
+
+    # Keep the original method identity so neighbor binding honors overrides.
+    _default_bind_chunk = bind_chunk
+
+    def _bind_checked_chunk(self, chunk: Chunk) -> Scope:
+        """Bind only a fresh local Chunk snapshot validated by the caller in this call."""
+        try:
             if (
                 chunk.revision_id,
                 chunk.extraction_id,
@@ -435,7 +446,15 @@ class Registry:
             known = {}
             for raw in chunks:
                 chunk = _snapshot(raw, Chunk)
-                self.bind_chunk(chunk)
+                bind_chunk = self.bind_chunk
+                if (
+                    type(bind_chunk) is MethodType
+                    and bind_chunk.__self__ is self
+                    and bind_chunk.__func__ is Registry._default_bind_chunk
+                ):
+                    Registry._bind_checked_chunk(self, chunk)
+                else:
+                    bind_chunk(chunk)
                 if chunk.chunk_id in known:
                     raise ValueError
                 known[chunk.chunk_id] = chunk

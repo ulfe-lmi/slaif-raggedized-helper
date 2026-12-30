@@ -161,7 +161,9 @@ from . import private_online_http_response as phr
 from . import private_online_http_response_delivery as phrd
 from . import private_online_refusal_wire as prw
 from . import private_online_route_admission as pra
+from . import private_online_serving_annotation_authority as psaa
 from . import private_online_serving_answer as psoa
+from . import private_online_serving_current_recheck as pscr
 from . import private_online_serving_input as psin
 from . import private_online_serving_response as psrv
 from . import private_online_serving_revision as psor
@@ -172,6 +174,7 @@ from . import private_online_serving_status_route as psst
 from . import private_policy_capture as ppc
 from . import policy_selection as psl
 from .config import ServingStoreRootsConfig
+from .private_online_serving_plan import ServingPlanReference
 
 __all__ = (
     "CONNECTION_OUTCOME_KINDS",
@@ -420,6 +423,29 @@ def _matching_store_roots(roots, store_root):
         roots = None
 
 
+def _checked_plan_is_current(policy_observation, policy, store_root,
+                             expected_snapshot_id, expected_generation, composition, end):
+    if type(policy_observation) is not psaa._BoundAnnotationPolicyObservation:
+        return True
+    try:
+        references = policy_observation._current_references
+        if references is None:
+            return True
+        if type(references) is not tuple or len(references) != 2:
+            return False
+        gateway, rerank = references
+        if type(gateway) is not ServingPlanReference or type(rerank) is not ServingPlanReference:
+            return False
+        pins = pscr.ServingCurrentPins(gateway.path, gateway.sha256, rerank.path, rerank.sha256)
+        return pscr.recheck_serving_current(
+            pins, policy_observation=policy_observation, policy=policy,
+            store_root=store_root, expected_snapshot_id=expected_snapshot_id,
+            expected_generation=expected_generation, composition=composition, end=end,
+        ) is True
+    except Exception:
+        return False
+
+
 def _dispatch(handoff, request_id, end, *, max_result_count,
               body_cap_bytes, slots, originals, derived, store_root,
               encoder, composition, expected_snapshot_id,
@@ -456,6 +482,17 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
         if handoff.end != end:
             raise pra.OnlineRouteRefused(pra._REFUSED)
         route = envelope.route
+        if (
+            (route is hpe.HTTPRouteKind.READINESS
+             or route is hpe.HTTPRouteKind.SEARCH
+             or route is hpe.HTTPRouteKind.ANSWER)
+            and selection is not None and snapshot is not None
+            and not _checked_plan_is_current(
+                policy_observation, policy, store_root, expected_snapshot_id,
+                expected_generation, composition, end,
+            )
+        ):
+            selection = snapshot = None
         if route is hpe.HTTPRouteKind.SEARCH:
             # The reviewed serving search operation over the
             # exact admitted envelope and the
@@ -489,7 +526,8 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
                 owners=owners, grants=grants,
                 restrictions=restrictions,
                 template_id=template_id, policy=policy,
-                policy_observation=policy_observation,
+                policy_observation=psaa._bind_operation_policy_observation(
+                    policy_observation, end),
                 default_result_count=default_result_count,
                 max_result_count=max_result_count,
                 byte_ceiling=byte_ceiling,
@@ -572,7 +610,9 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
                 owners=owners, grants=grants,
                 restrictions=restrictions,
                 template_id=template_id, policy=policy,
-                policy_observation=policy_observation, count=count,
+                policy_observation=psaa._bind_operation_policy_observation(
+                    policy_observation, end),
+                count=count,
                 budget=budget, count_sequence=count_sequence,
                 generator=generator, output_reserve=output_reserve,
                 deadline_seconds=deadline_seconds,
@@ -616,7 +656,9 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
                 request_id=request_id, byte_ceiling=byte_ceiling, end=end,
                 owners=owners, grants=grants, restrictions=restrictions,
                 template_id=template_id, policy=policy, runtime=runtime,
-                policy_observation=policy_observation, **span_options)
+                policy_observation=psaa._bind_operation_policy_observation(
+                    policy_observation, end),
+                **span_options)
             return psrv.stage_serving_route_response(
                 request_id, result, end=end,
                 body_ceiling_bytes=body_cap_bytes)
@@ -718,6 +760,11 @@ def serve_online_serving_connection(
     bytes were staged or written - and the accepted stream is
     closed exactly once across every exit, including on a
     non-Exception interruption, which propagates by identity.
+    Search, answer and retained-span dispatch bind the approved
+    annotation observer to this operation's original end. Other
+    callbacks pass through by identity. The caller supplies the
+    approved fields and startup observer, and each downstream
+    owner decides when to make its checked observations.
     The independent search, answer and span holders use the approved
     store roots only on their configured branches. Each lower owner
     decides reservation, typed acquisition and pending-pair cleanup.

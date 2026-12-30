@@ -85,19 +85,24 @@ class NormalEvidenceAnswer:
     qualifier_bytes: bytes | None
 
 def _guard_authorization_provider(authorization_provider, held):
-    """Adapt the trusted three-argument owner provider to the release
-    guard's two-argument callback: each fresh guard boundary passes the
-    observed document/revision/scope tuple and the held snapshot/core
-    admission to the same trusted provider, so the guard observes the
-    exact same bounded source identity the pack owner binds."""
+    """Pass the selected document/revision/scope and held snapshot/core
+    admission to the trusted owner provider at each guard boundary.
+    Before dispatch, pass the caller's absolute cutoff unchanged as a
+    keyword. The existing stages use the three-argument provider form.
+    """
     snapshot_id = held.pointer.snapshot_id
     core_sha256 = held.pointer.core_sha256
 
-    def guard_provider(stage, admission):
+    def guard_provider(stage, admission, *, dispatch_end=per._NO_DISPATCH_END):
         key = (admission.document_id, admission.revision_id,
                admission.scope_sha256)
+        excerpt_admission = se.ExcerptAdmission(snapshot_id, core_sha256)
+        if dispatch_end is per._NO_DISPATCH_END:
+            return authorization_provider(stage, excerpt_admission, key)
+        if type(stage) is not str or stage != "before_dispatch":
+            raise ValueError("dispatch end refused")
         return authorization_provider(
-            stage, se.ExcerptAdmission(snapshot_id, core_sha256), key)
+            stage, excerpt_admission, key, dispatch_end=dispatch_end)
 
     return guard_provider
 
@@ -130,6 +135,7 @@ def compose_normal_evidence_answer(
     warning=None,
     runtime=None,
     clock=None,
+    require_dispatch_check: bool = False,
 ):
     """Compose the normal retained evidence-backed answer through the
     reviewed normal pack owner, the held-pack release guard and the
@@ -147,7 +153,15 @@ def compose_normal_evidence_answer(
     The optional admitted response language is forwarded to the
     guarded consumer as bounded data; existing callers without it
     use the question-language default.
+
+    The private online owner requires a fresh evidence authorization
+    check before every gateway dispatch attempt, using the gateway's
+    clipped absolute cutoff. Standalone composition defaults to the
+    existing exposure and completion checks. The option accepts only
+    an exact boolean.
     """
+    if type(require_dispatch_check) is not bool:
+        raise pegen.EvidenceGenerationRefused("request")
     if clock is None:
         clock = time.monotonic
     if not callable(clock):
@@ -220,7 +234,8 @@ def compose_normal_evidence_answer(
         request_id=request_id, generator=generator, release_guard=guard,
         operation_end=end, output_reserve=output_reserve,
         deadline_seconds=deadline_seconds,
-        response_language=response_language, clock=clock)
+        response_language=response_language, clock=clock,
+        require_dispatch_check=require_dispatch_check)
     if type(outcome) is pegen.EvidenceAnswer:
         return NormalEvidenceAnswer(
             KIND_ANSWERED, outcome, request_id, pack_result.pack,

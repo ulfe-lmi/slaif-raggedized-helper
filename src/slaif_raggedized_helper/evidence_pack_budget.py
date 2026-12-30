@@ -23,8 +23,10 @@ individually measured groups and never read from retrieval annotation.
 
 The held pack path supplies its original absolute monotonic end.
 Selection checks the end before materializing a measurement, before
-calling the observer and after it returns. The trusted observer
-remains responsible for bounding its own active work.
+calling the observer and after it returns. An explicit
+EvidenceSequenceCounterWithEnd receives that same end for both
+measurements. The trusted observer remains responsible for bounding
+its own active work.
 
 The admitted candidate shape is bounded by the existing citation
 registry selector limit, applied from tuple lengths and the remaining
@@ -56,7 +58,8 @@ from __future__ import annotations
 
 import math
 import time
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 
 from . import citation_registry as cr
 from . import source_evidence as se
@@ -79,6 +82,28 @@ class PackBudgetRefused(EvidencePackBudgetError):
     def __init__(self, reason):
         super().__init__("evidence pack budget refused")
         self.reason = reason
+
+
+@dataclass(frozen=True, slots=True)
+class EvidenceSequenceCounterWithEnd:
+    """Private opt-in to cooperative counting with the original operation end.
+
+    The trusted callable receives the exact ordered nested text tuple and
+    the original absolute monotonic end. It remains responsible for
+    counting the sequence and bounding its own work. The selector's
+    deadline checks cannot interrupt a running callable. Construction
+    requires a callable, whose details are omitted from the wrapper's
+    representation.
+    """
+
+    count: Callable[[tuple[tuple[str, ...], ...], float], int] = field(repr=False)
+
+    def __post_init__(self) -> None:
+        if not callable(self.count):
+            raise ValueError("evidence sequence counter must be callable")
+
+    def __call__(self, sequence: tuple[tuple[str, ...], ...], end: float) -> int:
+        return self.count(sequence, end)
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,7 +214,10 @@ def _measure(count_sequence, selected, end):
         raise PackBudgetRefused("counter")
     _require_live_end(end)
     try:
-        count = count_sequence(sequence)
+        if type(count_sequence) is EvidenceSequenceCounterWithEnd:
+            count = count_sequence(sequence, end)
+        else:
+            count = count_sequence(sequence)
     except Exception:
         raise PackBudgetRefused("counter")
     _require_live_end(end)
@@ -210,10 +238,14 @@ def select_evidence_pack_budget(groups, budget, count_sequence, *, end=_NO_END):
     the ``EvidenceBudgetSelection`` (exact admitted total, the
     selected complete groups and the original records for citation
     allocation) or the fixed ``EvidenceBudgetInsufficient`` outcome;
-    invalid inputs refuse with ``PackBudgetRefused``. Omit ``end`` for
-    standalone accounting. The held path passes its live finite absolute
-    monotonic end as an exact float.
+    invalid inputs refuse with ``PackBudgetRefused``. Ordinary counters
+    receive only the sequence and can omit ``end`` for standalone
+    accounting. ``EvidenceSequenceCounterWithEnd`` requires a live finite
+    absolute monotonic end as an exact float and receives that same end
+    for every measurement.
     """
+    if end is _NO_END and type(count_sequence) is EvidenceSequenceCounterWithEnd:
+        raise PackBudgetRefused("end")
     _require_live_end(end)
     if type(budget) is not int or budget <= 0:
         raise PackBudgetRefused("budget")
