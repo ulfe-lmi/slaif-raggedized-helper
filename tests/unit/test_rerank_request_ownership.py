@@ -12,6 +12,8 @@ retained state that stays bounded across all owners and terminal records.
 
 from __future__ import annotations
 
+import asyncio
+from concurrent.futures import CancelledError, ThreadPoolExecutor
 import math
 from pathlib import Path
 import sys
@@ -662,6 +664,93 @@ def test_warmed_status_rechecked_after_abnormal_and_failed_rewarm():
     col.warm_ok = True
     assert owner.warm() is None
     assert (owner.status, owner.readiness()) == ("warmed", True)
+
+
+@pytest.mark.parametrize(
+    "interruption",
+    [KeyboardInterrupt, SystemExit, asyncio.CancelledError, CancelledError, InterruptedError],
+    ids=["keyboard", "system-exit", "async-cancel", "future-cancel", "interrupted-io"],
+)
+def test_interrupted_rewarm_preserves_identity_and_clears_readiness(interruption):
+    owner, _clock, col = make_owner()
+    ordinary_warm = col.warm
+    error = interruption()
+    observed = []
+    assert owner.warm() is None
+    assert (owner.status, owner.readiness()) == ("warmed", True)
+
+    def interrupted_warm() -> None:
+        observed.append((owner.status, owner.readiness(), owner.close()))
+        raise error
+
+    col.warm = interrupted_warm
+    with pytest.raises(interruption) as caught:
+        owner.warm()
+    assert caught.value is error
+    [(status, readiness, close)] = observed
+    assert (status, readiness) == ("running", False)
+    assert is_refused(close, "busy")
+    assert col.stops == 0
+    assert (owner.status, owner.readiness()) == ("running", False)
+
+    col.warm = ordinary_warm
+    assert owner.warm() is None
+    assert (owner.status, owner.readiness()) == ("warmed", True)
+    assert owner.close() is None
+    assert owner.close() is None
+    assert col.stops == 1
+    assert is_refused(owner.warm(), "closed")
+    assert col.warm_calls == 2
+    assert (owner.status, owner.readiness()) == ("closed", False)
+
+
+@pytest.mark.parametrize("newer_succeeds", [False, True], ids=["newer-fails", "newer-succeeds"])
+def test_latest_started_warm_owns_readiness_when_an_older_attempt_finishes_last(newer_succeeds):
+    owner, _clock, col = make_owner()
+    ordinary_warm = col.warm
+    entered = threading.Event()
+    release = threading.Event()
+    assert owner.warm() is None
+
+    def older_warm() -> None:
+        entered.set()
+        if not release.wait(timeout=5):
+            pytest.fail("older warm callback did not receive its release")
+        if newer_succeeds:
+            raise RuntimeError("older warm failed")
+
+    col.warm = older_warm
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        older = pool.submit(owner.warm)
+        try:
+            assert entered.wait(timeout=5)
+            assert (owner.status, owner.readiness()) == ("running", False)
+            assert is_refused(owner.close(), "busy")
+            col.warm = ordinary_warm
+            col.warm_ok = newer_succeeds
+            newer = owner.warm()
+            if newer_succeeds:
+                assert newer is None
+            else:
+                assert is_refused(newer, "warm_failed")
+            expected = ("warmed", True) if newer_succeeds else ("running", False)
+            assert (owner.status, owner.readiness()) == expected
+            assert is_refused(owner.close(), "busy")
+            assert col.stops == 0
+        finally:
+            release.set()
+        result = older.result(timeout=5)
+    if newer_succeeds:
+        assert is_refused(result, "warm_failed")
+    else:
+        assert result is None
+    assert (owner.status, owner.readiness()) == expected
+
+    col.warm_ok = True
+    assert owner.warm() is None
+    assert (owner.status, owner.readiness()) == ("warmed", True)
+    assert owner.close() is None
+    assert col.stops == 1
 
 
 def test_total_retention_bounded_across_owners():

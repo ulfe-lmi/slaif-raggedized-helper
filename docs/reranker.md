@@ -1,11 +1,10 @@
-# Reranker profile and readiness (012 bounded adapter)
+# Private reranker profile, readiness and runtime
 
-`src/slaif_raggedized_helper/rerank_profile_readiness.py` owns a bounded
-private reranker profile and readiness adapter. It is pure software: it
-works over an already loaded trusted configuration
+[The profile and readiness adapter](../src/slaif_raggedized_helper/rerank_profile_readiness.py)
+works in memory over an already loaded trusted configuration
 (`config.RaggedizedConfig`), a role-matched model manifest
 (`schema.ModelManifest`, role `reranker`) and privately observed worker
-facts (`WorkerObservation`) in memory. No connection or resource is
+facts (`WorkerObservation`). No connection or resource is
 opened by the adapter; there is no installed model or configuration
 edit, no actual device access and no release.
 
@@ -201,8 +200,8 @@ preserves the established empty outcome without opening a rerank
 connection or starting a worker request, so the empty path has zero
 per-query private socket activity.
 
-**Gate status.** The composed path runs only on the test-owned
-runtime in this projection: the cached synthetic CPU query encoder
+**Gate status.** Verification of the composed path here uses a test-owned
+runtime with a cached synthetic CPU query encoder
 fixture and the short local AF_UNIX scratch with the controlled
 synthetic worker. Neither reference fixture scoring nor a local
 socket satisfies actual model, license, V100 memory, real latency or
@@ -227,17 +226,91 @@ a policy/source refusal supplies no RRF-only result, and the unready
 worker status stays separate from the per-request result. Implicit
 degradation remains a configuration error.
 
-## Bounded batch/queue behavior (declared, not executed here)
+## Bounded private worker runtime
 
-The 012 private worker owns bounded pairs/batches/queues with
-cancellation, health and tested CPU reference behavior. Declared
-shape from the accepted sources: bounded queue, in-flight and batch
-budgets with timeout; initial reranker batch candidate of 4
-query/passage pairs with 1/2/4/8 measured; pair length started at
-768 or 1,280 tokens under the reranker tokenizer with no silent
-truncation of original facts; bounded IPC with private interface
-access rejection. This lane records that declaration only; it opens
-no worker and executes no batch.
+These are private, caller-driven primitives. The serving caller owns
+model loading, the physical device lease, readiness publication, and
+consumer startup and shutdown. It supplies the
+[resident](../src/slaif_raggedized_helper/private_rerank_resident.py) with
+stable model and framework bindings, the expected model fingerprint,
+the pinned native tokenizer definition and runtime, the pair limit,
+batch ceiling, absolute startup end, synthetic warmup pair and bounded
+device completion observer. The resident binds once to a transport
+with matching model and tokenizer definition fingerprints. The
+[local transport](../src/slaif_raggedized_helper/rerank_local_transport.py)
+checks the configured local peer and identities, and enforces separate
+connection, pending request and in-flight limits from its setup.
+The [wire request](../src/slaif_raggedized_helper/rerank_wire.py) carries
+the expected fingerprints, request ID, deadline budget and pairs.
+Online query embedding remains CPU FP32 alongside GPU FP16 reranking.
+Exclusive offline GPU corpus embedding and the preserved offline
+long-context profiles follow the separate
+[mode contract](../ARCHITECTURE-for-agents.md).
+
+**Pairs and batches.** The
+[scoring operation](../src/slaif_raggedized_helper/private_rerank_scoring.py)
+checks every original query and candidate passage before the first
+batch. [Pair admission](../src/slaif_raggedized_helper/rerank_pair_admission.py)
+counts complete pairs with the pinned reranker tokenizer, including
+special tokens. An over-limit pair refuses the request without
+truncation. The transport clips the request budget at admission.
+The scorer batches in wire order under the resulting absolute
+monotonic deadline. The [native batch owner](../src/slaif_raggedized_helper/private_rerank_native_scoring.py)
+encodes the same pairs and checks their counts and identity before
+[forwarding](../src/slaif_raggedized_helper/private_rerank_forward.py)
+the complete ID rows, with added right padding masked out, through
+the loaded FP16 classifier. The transport delivers a complete set
+with one finite raw score per admitted ID.
+
+**Warmup and current readiness.** The
+[warmup](../src/slaif_raggedized_helper/private_rerank_warmup.py) encodes
+one synthetic pair at the exact pair limit, fills one batch at the
+configured ceiling with that ID row, and discards the scores.
+After a forward attempt, the observer must return literal `True` for
+physical completion. Successful warmup also requires the original
+startup budget to remain valid. For the worker-side readiness signal,
+use a current `warmed` observation from `RerankLocalClient.readiness()`
+on the bound transport, where the client checks both expected
+fingerprints. The qualification and scope checks above still apply.
+The [overlapping warm/drain test](../tests/integration/test_private_rerank_drain.py)
+shows that `warm()` can return `True` for its attempt while current
+transport readiness is already withdrawn.
+
+**Handoff and drain.** The [handoff](../src/slaif_raggedized_helper/private_rerank_handoff.py)
+gives one external consumer the original work object after the owner
+acknowledges start. The consumer keeps that object and its original
+deadline and settles it before taking another. A refusal before the
+scorer claims the work leaves settlement with the consumer. `begin_drain()`
+permanently withdraws warmth and closes new admission on that
+transport. Earlier admissions retain dispatch, reply, cancellation
+and expiry paths. An acknowledged cancelled or expired item still
+reaches settlement even if discovery no longer lists it. The consumer
+uses [stop acknowledgement](../src/slaif_raggedized_helper/rerank_request_ownership.py)
+after the exact work has stopped to release its in-flight slot.
+
+**Uncertain completion and release.** After any resident batch attempt,
+the [operation owner](../src/slaif_raggedized_helper/private_rerank_operation.py)
+checks physical completion once when the scoring context exits. The
+observer accounts for all possible device work before scores or the
+slot are released, including after cancellation or expiry. A
+`RerankDeviceCompletionError`, including as the cause of an
+interruption, leaves resident ownership held. The
+[resident recovery test](../tests/integration/test_private_rerank_resident.py)
+shows that scoring uncertainty can leave transport readiness set. The
+caller withdraws serving readiness, invalidates cached observations,
+stops new admissions and coordinates settlement of untouched work
+with the sole consumer. Keep the device lease and use `recover()`
+with a fresh bounded physical observer. Confirmed recovery settles
+only the held operation and leaves the resident cold. It neither
+rescores the held request nor releases its scores.
+
+Listener closure supplies no device evidence. Resident close stays
+busy while completion is held. Retry busy transport close after
+earlier work and callbacks settle, join the consumer, and close the
+resident before releasing the caller's resources. Resuming service
+requires a fresh successful warm observation within the resident's
+original startup end. After permanent drain, bind a new resident and
+handoff to a new transport and apply the same readiness checks.
 
 ## Evidence required for RERANK-01 and V100-MEM-01
 
