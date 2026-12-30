@@ -1,6 +1,7 @@
 """One approved plan through caller-held serving and quiescent settlement."""
 
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 import signal
 import time
 from types import SimpleNamespace
@@ -334,11 +335,15 @@ def test_end_spent_after_preparation_settles_without_dispatch(
     assert attempts == [prepared] * (1 if case == "clean" else 2)
 
 
-def test_prepared_run_refusal_keeps_the_confirmed_release(approved_supply, monkeypatch):  # noqa: F811
-    fixture = approved_supply
+def test_prepared_run_refusal_keeps_the_confirmed_release(journey, monkeypatch):  # noqa: F811
     owner = plan_run.ServingPlanRunOwner()
     release = plan_run.lifetime.release_serving_operator_supply
     calls = []
+    counted = []
+
+    def count_bytes(payload):
+        counted.append(payload)
+        _dormant()
 
     def refuse(supply):
         assert supply is owner.pending_supply
@@ -351,9 +356,14 @@ def test_prepared_run_refusal_keeps_the_confirmed_release(approved_supply, monke
         calls.append(("release", supply))
         return release(supply)
 
+    monkeypatch.setattr(checked.launch, "run_private_serving_launch", _dormant)
+    monkeypatch.setattr(checked.launch.process.pol, "bootstrap_private_listener", _dormant)
     monkeypatch.setattr(plan_run.lifetime, "run_serving_operator_supply", refuse)
     monkeypatch.setattr(plan_run.lifetime, "release_serving_operator_supply", confirm)
-    assert owner.run(str(fixture.path), fixture.pin, **fixture.arguments) is Outcome.REFUSED
+    monkeypatch.setattr(plan_run.supply_release, "release_serving_operator_supply", _dormant)
+    inputs = _inputs(journey, time.monotonic() + 28.0, _dormant)
+    inputs["gateway_count"] = replace(journey.gateway_count, count_bytes=count_bytes)
+    assert owner.run(journey.path, journey.pin, **inputs) is Outcome.REFUSED
     assert owner.pending_supply is None and owner.reconcile() is True
     assert [action for action, _ in calls] == ["refusal", "release"]
-    assert fixture.counted == []
+    assert counted == []

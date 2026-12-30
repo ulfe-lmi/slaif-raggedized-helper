@@ -14,7 +14,8 @@ __all__ = ["ServingJobBatchFileRefused", "read_approved_serving_job_batch"]
 # 128 compact rows fit even with ASCII escapes at both path and model limits.
 _MAX_BYTES = 5 * 1024**2
 _MAX_DEPTH = 5
-# Each complete row needs at most 30 separators including its array separator.
+# Including its array separator, a full row uses at most 30 in schema 1
+# and 32 in schema 2 (one extra member).
 _MAX_SEPARATORS = 32 * _MAX_ROWS + 8
 _MAX_UNSIGNED = (1 << 64) - 1
 _TOP_FIELDS = {"schema", "jobs"}
@@ -22,6 +23,7 @@ _ROW_FIELDS = {
     "declaration_path", "job_id", "chunk_id", "bundle_id", "plan_sha256",
     "model", "output_reserve", "journal_root", "journal_identity",
 }
+_ROW_FIELDS_V2 = _ROW_FIELDS | {"native_page_sha256"}
 _MODEL_FIELDS = {"name", "adapter", "revision", "declared_capabilities"}
 
 
@@ -105,8 +107,8 @@ def _model(record: object) -> ModelIdentity:
                          declared_capabilities=declared)
 
 
-def _row(record: object) -> job_inputs.ApprovedServingJobInput:
-    if type(record) is not dict or record.keys() != _ROW_FIELDS:
+def _row(record: object, fields: set[str]) -> job_inputs.ApprovedServingJobInput:
+    if type(record) is not dict or record.keys() != fields:
         raise ValueError
     identity = record["journal_identity"]
     if type(identity) is not list or len(identity) != 2:
@@ -128,14 +130,19 @@ def _decode(raw: bytes) -> tuple[job_inputs.ApprovedServingJobInput, ...]:
             parse_float=_reject_number, parse_constant=_reject_number,
         )
         if (type(record) is not dict or record.keys() != _TOP_FIELDS
-                or type(record["schema"]) is not int or record["schema"] != 1):
+                or type(record["schema"]) is not int or record["schema"] not in (1, 2)):
             raise ValueError
         jobs = record["jobs"]
         if type(jobs) is not list or not 0 < len(jobs) <= _MAX_ROWS:
             raise ValueError
-        return tuple(_row(job) for job in jobs)
+        schema = record["schema"]
+        fields = _ROW_FIELDS if schema == 1 else _ROW_FIELDS_V2
+        rows = tuple(_row(job, fields) for job in jobs)
+        if schema == 2 and all(row.native_page_sha256 is None for row in rows):
+            raise ValueError
+        return rows
     finally:
-        raw = text = record = jobs = None
+        raw = text = record = jobs = rows = None
 
 
 def read_approved_serving_job_batch(
@@ -144,6 +151,11 @@ def read_approved_serving_job_batch(
     end: float,
 ) -> tuple[job_inputs.ApprovedServingJobInput, ...]:
     """Read exact pinned bytes and transfer a complete ordered tuple.
+
+    Both schemas have exactly the schema and jobs members. Schema 1 uses the
+    original job fields. Schema 2 adds a required native_page_sha256 member
+    to each job, either a bare lowercase SHA-256 digest or null. At least one
+    job in a schema 2 batch must have a digest.
 
     Approval and the association with selected startup belong to the caller.
     The supplied digest verifies byte identity only.

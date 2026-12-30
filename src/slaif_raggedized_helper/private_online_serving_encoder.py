@@ -17,6 +17,12 @@ snapshot observer, while the optional temporary startup store pair
 and the policy capture retain their own caller-supplied scope; no
 process or request wiring changes here.
 
+The trusted caller may exclusively hold a fresh owner and bind one
+prepared warmup. The caller retains cleanup until the resident
+encoder is attached. Acquisition attempts the handoff once under
+the same startup end. The serving owner handles rollback and release
+of an attached encoder, including pending cleanup.
+
 The trusted end is admitted within the existing shared 30-second
 ceiling before any file work, the same end is observed at the actual
 load boundary before construction and after the actual resident
@@ -37,7 +43,7 @@ Safety structure:
    refused before changing its state, and the trusted end must be the
    one exact finite float within the existing shared 30-second
    ceiling before any file work;
-2. the shared bounded load body runs exactly once for the approved
+2. on the cold path, the shared bounded load body runs exactly once for the approved
    declaration reference under the identical original end, the same
    end is observed at the actual load boundary before construction
    (a late lower result leaves zero construction), and the exact
@@ -45,7 +51,7 @@ Safety structure:
    construct the actual resident owner through its private fixed
    initialization, which is attached to this exact owner before any
    live child acquisition;
-3. the actual entry uses the existing fixed enter method over the
+3. the cold path uses the existing fixed enter method over the
    same original end, and the same end is observed immediately after
    the actual entry returns with the constructed owner held; a late
    or refused entry rolls the attached owner back through its exact
@@ -111,7 +117,7 @@ class ServingResidentEncoder:
     The trusted caller creates the owner with the already-approved
     encoder declaration reference and one original finite absolute
     startup end, which the owner holds as its single-use boundary.
-    ``acquire`` runs the shared bounded declaration and manifest load
+    On the cold path, ``acquire`` runs the shared bounded declaration and manifest load
     body once for that reference, constructs the actual resident
     owner through its private fixed initialization, attaches it to
     this exact owner before any live child acquisition, and enters it
@@ -124,6 +130,27 @@ class ServingResidentEncoder:
         self.end = end
         self.encoder = None
         self._claimed = False
+        self._warmup = None
+
+    def bind_warmup(self, warmup) -> None:
+        """Bind one exact prepared warmup while this owner is fresh.
+
+        The trusted caller holds this destination exclusively and
+        retains cleanup of the supplied warmup until actual transfer.
+        Binding only records the opt-in. The original startup end
+        governs the handoff during acquisition.
+        """
+        if self._claimed is False and self._warmup is None and self.encoder is None:
+            try:
+                from .private_online_serving_encoder_warmup import ServingEncoderWarmup
+            except Exception:
+                pass
+            else:
+                if type(warmup) is ServingEncoderWarmup:
+                    self._warmup = warmup
+                    return
+        warmup = None
+        raise ServingResidentEncoderError(_REFUSAL) from None
 
     def acquire(self) -> "ServingResidentEncoder":
         """Acquire the exact resident encoder onto this owner.
@@ -131,7 +158,12 @@ class ServingResidentEncoder:
         A reentrant or repeated acquisition of an already claimed
         owner is refused before changing its state.  The trusted
         original finite end is admitted within the existing shared
-        30-second ceiling before any file work, the shared bounded
+        30-second ceiling before any file work. For a bound warmup,
+        acquisition attempts one handoff, requires the exact resident
+        encoder to be attached, and observes the original end again
+        before returning. A refused handoff ends acquisition.
+
+        On the cold path the shared bounded
         load body runs exactly once for the approved declaration
         reference under the identical original end, the same end is
         observed at the actual load boundary before construction, and
@@ -149,9 +181,15 @@ class ServingResidentEncoder:
         if self._claimed:
             raise ServingResidentEncoderError(_REFUSAL)
         self._claimed = True
-        fault = _admit_end(self.end)
-        if fault is None:
-            fault = self._acquire_encoder(self.encoder_declaration, self.end)
+        try:
+            fault = _admit_end(self.end)
+            if fault is None:
+                if self._warmup is None:
+                    fault = self._acquire_encoder(self.encoder_declaration, self.end)
+                else:
+                    fault = self._acquire_warmup(self.end)
+        finally:
+            self._warmup = None
         if fault is None:
             return self
         if not isinstance(fault, Exception):
@@ -189,6 +227,22 @@ class ServingResidentEncoder:
         except BaseException as exc:
             return exc
         return None
+
+    def _acquire_warmup(self, end):
+        try:
+            self._warmup.transfer_to(self)
+            if type(self.encoder) is resident.ResidentQueryEncoder and time.monotonic() < end:
+                return None
+        except BaseException as exc:
+            fault = exc
+        else:
+            fault = ServingResidentEncoderError(_REFUSAL)
+        if type(self.encoder) is not resident.ResidentQueryEncoder:
+            self.encoder = None
+        try:
+            return _first_fault(fault, self._release_fault())
+        finally:
+            fault = None
 
     def _acquire_encoder(self, reference, end):
         encoder_record = None

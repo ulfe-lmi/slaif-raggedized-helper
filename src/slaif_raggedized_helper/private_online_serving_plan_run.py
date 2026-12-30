@@ -3,9 +3,11 @@
 from collections.abc import Callable
 from threading import Lock
 
+from . import native_tokenizers
 from . import private_online_serving_plan_supply as plan_supply
 from . import private_online_serving_supply_lifetime as lifetime
 from . import private_online_serving_supply_release as supply_release
+from . import rerank_pair_admission
 from .context_command_input import _check_end
 from .evidence_pack_budget import EvidenceSequenceCounterWithEnd
 from .private_online_serving_gateway_budget import GatewayTextCountDeclaration
@@ -13,6 +15,8 @@ from .private_online_serving_operator_supply import PreparedServingOperatorSuppl
 from .private_online_serving_supply_lifetime import ServingSupplyLifetimeOutcome
 
 __all__ = ("ServingPlanRunOwner", "ServingSupplyLifetimeOutcome")
+
+_STARTUP_PAIRS = (("startup", "test query", "test passage"),)
 
 
 class ServingPlanRunOwner:
@@ -23,18 +27,24 @@ class ServingPlanRunOwner:
     both approved counters. Each owner admits one start attempt. The caller
     owns counter qualification and the separately managed reranker worker.
 
+    The optional keyword-only ``warmup`` is a separately prepared encoder owner
+    held exclusively for this attempt. The caller closes it in a ``finally``
+    block covering preflight and startup, and retains any pending owners for
+    reconciliation. The plan owner offers it to the resident for binding.
+
     Keep this instance after a cleanup uncertainty or interruption. Once serving
     has unwound and the resources are quiescent, call ``reconcile`` to attempt
     release again. ``pending_supply`` identifies the exact retained bundle for
     inspection after unwind. Resource operations require exclusive custody.
     """
 
-    __slots__ = ("_lock", "_started", "_pending_supply")
+    __slots__ = ("_lock", "_started", "_pending_supply", "_warmup")
 
-    def __init__(self) -> None:
+    def __init__(self, *, warmup=None) -> None:
         self._lock = Lock()
         self._started = False
         self._pending_supply: PreparedServingOperatorSupply | None = None
+        self._warmup = warmup
 
     def __repr__(self) -> str:
         return "ServingPlanRunOwner(<redacted>)"
@@ -53,6 +63,12 @@ class ServingPlanRunOwner:
     ) -> ServingSupplyLifetimeOutcome:
         """Serve once and return the fixed disposition after the release attempt.
 
+        Before launch, the prepared API-side tokenizer must admit one fixed
+        synthetic pair under the original startup end through native session
+        cleanup. The prepared resident then validates and binds any supplied
+        warmup under that same end. The plan owner checks the end again before
+        launch. An ordinary refusal attempts release of the prepared supply.
+
         Both counters are dormant during startup. The opt-in evidence
         counter receives the accepted operation's original absolute monotonic
         end with the original excerpts. A ``GatewayTextCounterWithEnd`` in the
@@ -61,15 +77,17 @@ class ServingPlanRunOwner:
         by those ends. Legacy single-argument callbacks remain supported.
 
         Busy and repeated calls are refused immediately. Interruptions from
-        preparation, serving, or cleanup propagate unchanged.
+        preparation, pair admission, binding, serving, or cleanup propagate
+        unchanged.
         """
-        prepared = None
+        prepared = warmup = None
         if not self._lock.acquire(blocking=False):
             return ServingSupplyLifetimeOutcome.REFUSED
         try:
             if self._started:
                 return ServingSupplyLifetimeOutcome.REFUSED
             self._started = True
+            warmup, self._warmup = self._warmup, None
             try:
                 _check_end(startup_end)
                 prepared = plan_supply.prepare_approved_serving_supply(
@@ -84,6 +102,25 @@ class ServingPlanRunOwner:
 
             try:
                 _check_end(startup_end)
+                rerank = prepared.startup_rerank
+                admitted = rerank_pair_admission.admit_pairs(
+                    rerank.definition, rerank.runtime, rerank.limit, _STARTUP_PAIRS,
+                    operation_end=startup_end,
+                )
+                if type(admitted) is not tuple or len(admitted) != 1:
+                    raise rerank_pair_admission.PairValidationError("batch")
+                pair, = admitted
+                if (
+                    type(pair) is not rerank_pair_admission.AdmittedPair
+                    or (pair.pair_id, pair.query, pair.passage) != _STARTUP_PAIRS[0]
+                    or type(pair.count) is not native_tokenizers.Count
+                ):
+                    raise rerank_pair_admission.PairValidationError("pair")
+                _check_end(startup_end)
+                if warmup is not None:
+                    resident = prepared.prepared.resources.startup_resources.resources.resident
+                    resident.bind_warmup(warmup)
+                    _check_end(startup_end)
             except Exception:
                 if self._release_pending():
                     return ServingSupplyLifetimeOutcome.REFUSED
@@ -99,7 +136,7 @@ class ServingPlanRunOwner:
                 return outcome
             return ServingSupplyLifetimeOutcome.CLEANUP_UNCONFIRMED
         finally:
-            path = expected_sha256 = gateway_count = count_sequence = prepared = None
+            path = expected_sha256 = gateway_count = count_sequence = prepared = warmup = None
             self._lock.release()
 
     def reconcile(self) -> bool:

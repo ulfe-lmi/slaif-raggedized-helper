@@ -28,6 +28,8 @@ existing pure worker admission.
   whole-parent entry admits the v2 whole-parent wire only and the
   section entry the strict v3 section wire only, so a shape cannot
   become another mode on refusal;
+- trusted reconstruction passes a verified native-page binding from
+  the bundle to the whole-parent builder before worker admission;
 - the shared pure worker admission
   (:func:`.context_worker._admit`) compares every rebuilt plan byte and
   the actual :class:`~slaif_raggedized_helper.jobs` JobSpec identity over
@@ -270,6 +272,15 @@ def _rebuild(
         )
     except ContextualizationError:
         raise CommandBuilderError("request") from None
+    binding = bundle.native_page
+    if binding is not None:
+        if (
+            plan_parse is not jobs._plan
+            or type(binding) is not cbi.NativePageBinding
+            or binding.dependency != bundle.dependency
+        ):
+            raise CommandBuilderError("scope")
+        builder._native_page = binding
     # The same end is reasserted at the admission boundary: an end passed
     # by then is refused before the pure worker runs at all.
     if not clock() < end:

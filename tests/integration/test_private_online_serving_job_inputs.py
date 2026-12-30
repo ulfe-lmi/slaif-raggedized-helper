@@ -59,25 +59,30 @@ def _reference(d, tmp_path, name):
     _, plan, root, *_ = d["handles"][name]
     target = d["targets"][name]
     published = next(row for row in d["wire_rows"] if row.chunk_id == target.chunk_id)
+    return _write_reference(tmp_path, name, plan, target.chunk_id, published.bundle_container_id,
+                            root, GRANTS_OK, RESTRICTIONS)
+
+
+def _write_reference(tmp_path, name, plan, chunk_id, bundle_id, root, grants, restrictions):
     files = tmp_path / ("job-" + name)
     plan_path = _write_private(files, "plan.json", plan.plan_bytes)
     # The old job path roles are deliberately distinct from current serving roots.
     legacy = tmp_path / ("legacy-" + name)
-    grants = GRANTS_OK.model_dump(mode="json")
-    grants["labels"].reverse()
+    declared_grants = grants.model_dump(mode="json")
+    declared_grants["labels"].reverse()
     document = _declaration_doc(
         config=str(legacy / "config.json"),
         paths=dict(original=str(legacy / "original"), bundle=str(legacy / "bundle"),
                    output=str(legacy / "output"), journal=str(root), plan=plan_path),
-        bundle=published.bundle_container_id,
+        bundle=bundle_id,
         parent_view=json.loads(plan.plan_bytes)["parent_view_fingerprint"],
-        target=target.chunk_id, policy=POLICY, grants=grants,
-        restrictions=RESTRICTIONS.model_dump(mode="json"),
+        target=chunk_id, policy=POLICY, grants=declared_grants,
+        restrictions=restrictions.model_dump(mode="json"),
     )
     declaration_path = _write_private(files, "declaration.json", _declaration_bytes(document))
     identity = root.stat()
     reference = adapter.ApprovedServingJobInput(
-        declaration_path, plan.job_id, target.chunk_id, published.bundle_container_id,
+        declaration_path, plan.job_id, chunk_id, bundle_id,
         sha256(plan.plan_bytes).hexdigest(), MODEL_ROUTE, RESERVE,
         str(root), (identity.st_dev, identity.st_ino),
     )
@@ -166,8 +171,10 @@ def test_approved_job_batch_reaches_real_selected_startup(
         assert (bundle_id, chunk_id) == (refs[index].bundle_id, refs[index].chunk_id)
         assert kwargs["grants"] is GRANTS_OK and kwargs["restrictions"] is RESTRICTIONS
         assert kwargs["end"] is end
+        assert "native_page_sha256" not in kwargs
         phases.append("bundle")
         with real_bundle(original_root, derived_root, bundle_id, chunk_id, **kwargs) as result:
+            assert result.native_page is None
             yield result
         assert_released()
         seen_bundles.append(result)
@@ -296,6 +303,26 @@ def approved_batch(dual, tmp_path, declaration, app_data):  # noqa: F811
     refs = tuple(_reference(dual, tmp_path, name)[0] for name in ("a", "c"))
     resources = _supply(tmp_path, declaration, app_data, dual)
     return resources.prepared, refs
+
+
+@pytest.mark.parametrize("pin", [
+    True, 123, b"a" * 64, "", "a" * 63, "a" * 65, "A" * 64,
+    "sha256:" + "a" * 64, "a" * 64 + "\n",
+])
+def test_invalid_pin_is_refused_before_any_command_input(
+    tmp_path, declaration, app_data, monkeypatch, pin,  # noqa: F811
+):
+    prepared = _supply(tmp_path, declaration, app_data, {
+        "store_root": tmp_path / "original", "derived_root": tmp_path / "derived",
+    }).prepared
+    reference = adapter.ApprovedServingJobInput(
+        str(tmp_path / "job.json"), "sha256:" + "a" * 64, "sha256:" + "b" * 64,
+        "c" * 64, "d" * 64, MODEL_ROUTE, RESERVE, str(tmp_path / "journal"), (0, 1),
+        native_page_sha256=pin,
+    )
+    monkeypatch.setattr(commands, "load_command_input", _unexpected)
+    monkeypatch.setattr(bundles, "verified_bundle_inputs", _unexpected)
+    _refused(prepared, (reference,))
 
 
 @pytest.mark.parametrize("case", ["empty", "duplicate", "over-bound", "unknown", "expired", "wide"])

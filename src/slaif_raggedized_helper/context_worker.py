@@ -43,10 +43,11 @@ validation gate are one gate; the nominal generator identity must be
 the route serving the construction's model (same name and adapter),
 and a missing adapter revision cannot attest a required specific
 model revision. The supplied original must be the exact approved
-structured-text original of the built target parent: the existing
+structured-text original of the built target parent or the exact pinned
+native PDF for the v2 whole-parent plan. The existing
 provenance catalogue authenticates the supplied original itself, and
 its scope must equal the built parent scope exactly (same revision,
-structured-text media, processing approved). The receiving validator
+processing approved). The receiving validator
 then receives the same
 configured builder and the exact input records, so the full nominal
 request, the identities and the support are re-checked against the
@@ -337,8 +338,9 @@ def _admit(
     reconstruction on the explicit original/target binding, the single
     gated builder-to-job translation (the supplied plan must be its
     complete admission plan with the exact job identity) and the
-    supplied original being the exact approved structured-text
-    original of the built target parent.  Fixed codes: identity,
+    exact approved original of the built target parent. A verified
+    native-page binding permits PDF only for the v2 whole-parent path.
+    Fixed codes: identity,
     request, plan, scope.  The dispatch and reuse entries share this
     logic; the dispatch entry adds the nominal generator identity gate.
 
@@ -391,6 +393,14 @@ def _admit(
         except jobs.JobError:
             raise ContextWorkerError("plan") from None
 
+    native_page = (
+        builder._native_page is not None or original.source.media_type == "application/pdf"
+    )
+    if native_page and (
+        section_mode or not builder._matches_native_page(original, approved_blocks, target)
+    ):
+        raise ContextWorkerError("scope")
+
     if section_mode:
         # The v3 entry reconstructs through the actual adaptive
         # builder entry, which validates the original identity, the
@@ -441,11 +451,11 @@ def _admit(
     if admitted.plan_bytes != plan_bytes or admitted.job_id != supplied_spec.job_id:
         raise ContextWorkerError("plan")
 
-    # The supplied original is the exact approved structured-text
-    # original of the built target parent: the existing provenance
+    # The supplied original is the exact approved original of the
+    # built target parent: the existing provenance
     # catalogue authenticates the supplied original itself, and its
     # scope must equal the built construction scope exactly (same
-    # revision, structured-text media, processing approved; the
+    # revision and processing approval; the
     # admitted section view carries the same admitted original scope).
     if original.revision_id != target.revision_id:
         raise ContextWorkerError("scope")
@@ -455,7 +465,7 @@ def _admit(
         raise ContextWorkerError("scope") from None
     construction_scope = built.section.scope if section_mode else built.parent.scope
     if (
-        original.source.media_type not in ("text/plain", "text/markdown")
+        (not native_page and original.source.media_type not in ("text/plain", "text/markdown"))
         or original.source.processing_approved is not True
         or original_scope != construction_scope
     ):

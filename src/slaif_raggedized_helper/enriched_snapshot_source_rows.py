@@ -8,8 +8,11 @@ and lexical composition.
 The entry consumes the actual original-backed ingestion store
 (``ingestion_store.load`` on the caller's stores) and binds the selected
 original target, revision, extraction, original metadata and chunk
-policy to the internal expected row declaration.  It then opens the
-already verified row's accepted owner through the count-free read-side
+policy to the internal expected row declaration.  A native PDF row also
+requires the trusted builder's exact checked bundle and full reopened
+native page coverage before either owner route opens the journal.  That
+check uses the verified stored records without running PDF extraction.
+The entry then opens the already verified row's accepted owner through the count-free read-side
 adapter (``enriched_retrieval._owned_enriched_text``) with the current
 policy observation and reader scope, on the caller's trusted builder
 registry and receiving the actual source bundle values (the loaded
@@ -164,7 +167,9 @@ def load_owned_enriched_row(originals, derived, row, *, journal_root, plan_bytes
     bundle behind the row declaration; the selected original target,
     revision, extraction, original metadata and chunk policy are bound
     to the internal expected row, and the row's partition ID is bound to
-    the original reopened authorized scope.  The already verified
+    the original reopened authorized scope.  A PDF or a builder with a
+    native page binding must pass the shared checked PDF bundle admission
+    before the owner can open the journal.  The already verified
     row's accepted owner is opened through the count-free read-side
     adapter with the current policy observation and reader scope on the
     actual source bundle values, on the caller's trusted builder
@@ -276,6 +281,17 @@ def _load_enriched_row(originals, derived, row, journal_root, plan_bytes, builde
     _check(len(chunks) == len(bundle.chunks) and row.chunk_id in chunks)
     chunk = chunks[row.chunk_id]
     _check(chunk.revision_id == row.revision_id and chunk.extraction_id == row.extraction_id)
+    binding = builder._native_page
+    is_pdf = bundle.revision.source.media_type == 'application/pdf'
+    if is_pdf or binding is not None:
+        _check(is_pdf and bundle.adapter == 'pdf_extraction'
+               and bundle.coverage_kind == 'pdf_pages'
+               and bundle.status == 'native_text' and bool(bundle.pages) and bool(bundle.blocks)
+               and all(status == 'native_text' for _, status in bundle.pages)
+               and builder._matches_native_page(bundle.revision, bundle.blocks, chunk)
+               and binding.bundle_id == row.bundle_container_id
+               and binding.dependency == bundle.dependency)
+        check_time()
     metadata = json.loads(bundle.metadata_json)
     definitions = [d for d in metadata['chunking']['definitions']
                    if d['role'] == 'bge_representation']

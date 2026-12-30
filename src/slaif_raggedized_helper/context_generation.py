@@ -57,6 +57,7 @@ from __future__ import annotations
 import hashlib
 import math
 from dataclasses import dataclass
+from hmac import compare_digest
 from typing import TYPE_CHECKING
 
 from . import provenance_records as p
@@ -78,6 +79,7 @@ from .schema import (
 from .source_admission import Revision
 
 if TYPE_CHECKING:  # typing only: both modules import this one at runtime
+    from .context_bundle_inputs import NativePageBinding
     from .context_navigation import (
         HeadingContent,
         SectionNavigation,
@@ -591,6 +593,8 @@ class ParentRequestBuilder:
     identity, annotation template, sampling and deadline are explicit
     generation dependencies. Every refusal is a fixed input-free
     :class:`ContextualizationError`; no partial request is returned.
+    Trusted command reconstruction can bind a verified native PDF for
+    whole-parent admission and result validation.
     """
 
     def __init__(
@@ -659,6 +663,59 @@ class ParentRequestBuilder:
         self._deadline_seconds = float(deadline_seconds)
         self._max_parent_bytes = max_parent_bytes
         self._max_section_bytes = max_section_bytes
+        self._native_page: NativePageBinding | None = None
+
+    def _matches_native_page(
+        self, original: Revision, blocks: tuple[p.Block, ...], target: p.Chunk
+    ) -> bool:
+        """Check the verified native-page handoff before whole-parent reconstruction.
+
+        The stored pin covers the bundle, revision, original byte digest and
+        extraction. The binding also fixes the complete ordered blocks and
+        selected target. The regular whole-parent builder rechecks registry
+        completeness, target binding, current grants and budget.
+        """
+        binding = self._native_page
+        if binding is None:
+            return False
+        # The PDF loader has producer dependencies. Import its pin contract
+        # only for a builder carrying an explicit verified handoff.
+        from .context_bundle_inputs import _BUNDLE_ID, NativePageBinding, _native_page_digest
+
+        try:
+            if (
+                type(binding) is not NativePageBinding
+                or type(binding.bundle_id) is not str
+                or _BUNDLE_ID.fullmatch(binding.bundle_id) is None
+                or type(binding.native_page_sha256) is not str
+                or _BUNDLE_ID.fullmatch(binding.native_page_sha256) is None
+                or type(binding.revision) is not Revision
+                or binding.revision != original
+                or type(binding.dependency) is not p.Dependency
+                or (binding.dependency.revision_id, binding.dependency.extraction_id)
+                != (target.revision_id, target.extraction_id)
+                or binding.dependency
+                != self._registry._dependencies.get((target.revision_id, target.extraction_id))
+                or original.revision_id != target.revision_id
+                or type(binding.blocks) is not tuple
+                or binding.blocks != blocks
+                or type(binding.target) is not p.Chunk
+                or binding.target != target
+            ):
+                return False
+            (scope,) = catalog((original,))
+            source = original.source
+            return (
+                source.media_type == "application/pdf"
+                and bool((source.title or "").strip())
+                and bool((source.version or "").strip())
+                and scope == self._registry._scopes.get(original.revision_id)
+                and compare_digest(
+                    binding.native_page_sha256, _native_page_digest(binding.bundle_id, binding)
+                )
+            )
+        except (ValueError, TypeError, AttributeError):
+            return False
 
     def build_request(
         self,

@@ -410,6 +410,8 @@ def _assert_published_payload(payload, fx):
 
 def test_named_evaluate_cli_publishes_and_repeated_existing(tmp_path,
                                                             monkeypatch):
+    from slaif_raggedized_helper import declared_stage_geometry
+
     fx = _build_fixture(tmp_path, monkeypatch)
     ctx, owner, bundle = fx["ctx"], fx["owner"], fx["bundle"]
     with ExitStack() as stack:
@@ -430,6 +432,29 @@ def test_named_evaluate_cli_publishes_and_repeated_existing(tmp_path,
         resource_owners = _resource_owner_retainer(monkeypatch)
         witness = publication._io_witness(str(bundle.reports))
         witness.install(monkeypatch)
+        remaining = stage_loss._Deadline.remaining
+        diagnose = declared_stage_geometry.diagnose
+        geometry_inputs = []
+        geometry_ids = []
+        geometry_budget_ms = 2000
+
+        # The geometry identity includes its budget. Byte-identical
+        # publication needs equal budgets even when elapsed time differs.
+        def bounded_remaining(deadline, cap):
+            available = remaining(deadline, cap)
+            if cap == 10000:
+                return min(available, geometry_budget_ms)
+            return available
+
+        def observe_geometry(dataset_bytes, case_id, rows, stages, *, deadline_ms):
+            result = diagnose(dataset_bytes, case_id, rows, stages,
+                              deadline_ms=deadline_ms)
+            geometry_inputs.append((case_id, dataset_bytes, rows, stages, deadline_ms))
+            geometry_ids.append((case_id, result.invocation_id))
+            return result
+
+        monkeypatch.setattr(stage_loss._Deadline, "remaining", bounded_remaining)
+        monkeypatch.setattr(declared_stage_geometry, "diagnose", observe_geometry)
         witness.new_attempt()
         code, stdout, stderr = _run_cli(
             monkeypatch, bundle.declaration_path, ctx.snapshot_id)
@@ -480,14 +505,26 @@ def test_named_evaluate_cli_publishes_and_repeated_existing(tmp_path,
                                   raw_pointer.pointer_bytes)
         # The repeated invocation asserts EXISTING with the same
         # immutable object: no new staging bytes and no second link.
+        assert [(case_id, budget) for case_id, _, _, _, budget in geometry_inputs] == [
+            (case_id, geometry_budget_ms) for case_id in _CASES
+        ]
+        first_geometry_inputs = geometry_inputs.copy()
+        first_geometry_ids = geometry_ids.copy()
+        geometry_inputs.clear()
+        geometry_ids.clear()
         witness.new_attempt()
         code2, stdout2, stderr2 = _run_cli(
             monkeypatch, bundle.declaration_path, ctx.snapshot_id)
         assert code2 == cli.EXIT_OK
+        assert geometry_inputs == first_geometry_inputs
+        assert geometry_ids == first_geometry_ids
         doc2 = json.loads(stdout2)
         assert doc2 == {"outcome": "EXISTING", "durability": "DURABLE",
                         "cleanup": "CLEAN"}
         _assert_content_free(stdout2, stderr2, fx, tmp_path)
+        assert list(bundle.reports.iterdir()) == [final]
+        repeated_stat = final.lstat()
+        assert (repeated_stat.st_dev, repeated_stat.st_ino) == (st.st_dev, st.st_ino)
         assert final.read_bytes() == payload
         assert witness.stage_write_attempts == 0
         assert witness.link_attempts == 1
