@@ -1,0 +1,64 @@
+{
+  "at": "2026-12-30T17:29:21.555435+00:00",
+  "identifier": "014-ah",
+  "pr": 16,
+  "base": "431a998dbe8b972b35d0ce814ed810c66e0a2ac4",
+  "main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "report_commit": "05710e2e5ec11e121e9981c08a71ea31704a5cd7",
+  "implementation": "e19624a168ef521a87d7557a4119141982e67051",
+  "product_tree": "6155ea9d22850d589b061ccb9549b9b517935352",
+  "decision": "CORRECTION_REQUIRED_SAME_OBJECTIVE",
+  "gate": "FAILED",
+  "exact_report_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-ah-canonical-report-identity.json",
+    "bytes": 2650,
+    "sha256": "c5d05d0ba2ee4851f252cd588bad71b20a912022ecfb8d2433056058cb671733"
+  },
+  "independent_local_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-ah-independent-exact-implementation-tests.json",
+    "bytes": 23375,
+    "sha256": "b613ec8b806519e44970eacc23d781cc391c74e3e4ec7ae9e27a62821a69dd59"
+  },
+  "hosted_observation": {
+    "path": "logs/recovery-1230/ah-at-local-failure-resolution.json",
+    "bytes": 2096,
+    "sha256": "c51386c6a9bde2dd04e1cb9ef3b96398348f0f1492f5ef391e800028d820116e"
+  },
+  "hosted_status": "queued",
+  "hosted_conclusion": null,
+  "previous_resolution": {
+    "path": "workorders/014-ag-receiving-resolution.json",
+    "bytes": 3345,
+    "sha256": "38e0005ddb26cf98fe554ddb7cea5db18072fea8c64ced513ede96f320fba875"
+  },
+  "reviewed_product_tree": "6155ea9d22850d589b061ccb9549b9b517935352",
+  "donor_preview": "6155ea9d22850d589b061ccb9549b9b517935352",
+  "job_limit": {
+    "path": ".github/workflows/oap.yml",
+    "mode": "100644",
+    "blob": "7b11545dcaa9c75e4860ede9b835729fe522da20",
+    "sha256": "4cde1f3568ebe8f6159fe210b3d6241d890f323fa821f7dbff33a204fb9492d6",
+    "bytes": 14236
+  },
+  "strongest_remaining_reason": "The inherited checked supply test expects one dispatch for a request without a retained runtime. The current gate correctly returns 503. The successful 25 receiving cases did not exercise this earlier test.",
+  "failure": {
+    "path": "logs/recovery-1230/plan-supply-check-prior/index.json",
+    "bytes": 1126,
+    "sha256": "510cdec31ea8650efc9fcdcd7d46bc5f8118d685c96d64ee4527f375dcb8e768"
+  },
+  "siblings": {
+    "path": "logs/recovery-1230/plan-supply-siblings/index.json",
+    "bytes": 29755,
+    "sha256": "82ba8e334560cca15921160b3adb49b2df3288cd84b6c52823c0c53d62f062eb"
+  },
+  "correction": {
+    "path": "audit/contextualization-order-preparation/Root-online-serving-plan-binding-local-resolution.json",
+    "bytes": 2175,
+    "sha256": "5bf666d86999c391ff19dc69bd4be752915047133201ca8cf13d3268cb706505"
+  },
+  "rationale": "Both published-tree interpreters reproduced the same line 264 failure, with 32 passing siblings each. Require the exact test correction preserving success, refusal, forwarding, reads and all prior IDs. This failure is local. Hosted results remain pending and the watcher remains responsible for the first attempt. No acceptance. All five jobs are required on the corrected head.",
+  "qualification": "SOFTWARE_FIXTURES_ONLY",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE",
+  "next_round": "014-ai"
+}
