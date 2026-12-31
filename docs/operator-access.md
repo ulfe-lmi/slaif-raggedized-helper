@@ -5,13 +5,14 @@ configuration. The example uses synthetic documents and application principals.
 
 ## Get the document rule values
 
-Use [source inspect](parallel/source-cli-api.md) with the store path and the
-known revision ID, including its `sha256:` prefix. The command verifies the
-stored revision and prints its metadata. It keeps original file contents out
-of the output.
+Use [source rule](parallel/source-cli-api.md#read-a-document-rule) with an
+approved absolute store path and the known revision ID, including its
+`sha256:` prefix. The command verifies the existing original and returns the
+logical document ID, revision ID and bare scope digest. Protect this operator
+metadata. The command confers no source access.
 
 ```sh
-raggedized source inspect --store STORE --revision REVISION
+raggedized source rule --store ABSOLUTE --revision REVISION
 ```
 
 The Python equivalent below returns the logical document ID and the pair for
@@ -19,20 +20,32 @@ The Python equivalent below returns the logical document ID and the pair for
 ID to the function.
 
 ```python
-from contextlib import closing
-from pathlib import Path
+import time
 
 from slaif_raggedized_helper import provenance_records, schema
 from slaif_raggedized_helper.source_admission import OriginalStore
 
 
 def document_rule_values(store_path, revision_id):
-    with closing(OriginalStore(Path(store_path))) as store:
-        revision = store.inspect(revision_id)
-    scope, = provenance_records.catalog((revision,))
-    digest = schema.fingerprint(
-        {"kind": "embedding-source-scope-v1", "scope": scope.model_dump(mode="json")}
-    ).removeprefix("sha256:")
+    end = time.monotonic() + 30.0
+    store = OriginalStore._open_existing(str(store_path), end=end)
+    interrupted = False
+    try:
+        scope, = provenance_records.catalog((store.inspect(revision_id),))
+        digest = schema.fingerprint(
+            {"kind": "embedding-source-scope-v1", "scope": scope.model_dump(mode="json")}
+        ).removeprefix("sha256:")
+    except BaseException as error:
+        interrupted = not isinstance(error, Exception)
+        raise
+    finally:
+        try:
+            store.close()
+        except BaseException:
+            if not interrupted:
+                raise
+    if not time.monotonic() < end:
+        raise ValueError("Source rule deadline expired")
     return scope.document_id, (scope.revision_id, digest)
 ```
 
@@ -167,7 +180,7 @@ selection, use the ordinary update steps below.
 ## Install and select the supplied policy
 
 A trusted operator supplies complete canonical policy bytes from an approved
-owner tool. The current CLI covers source inspection. Its policy setup
+owner tool. The current CLI covers source inspection and rule lookup. Its policy setup
 boundary is the private Python input API for owner-supplied bytes.
 
 1. Pass the exact bytes to
