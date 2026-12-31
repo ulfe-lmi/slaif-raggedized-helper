@@ -194,6 +194,112 @@ def inspect_current_scan_answer(
   requires its own current access, provenance and release checks. Native
   ingestion and serving retain separate evidence contracts.
 
+## Rebuild a reviewed roster after restart
+
+Use the offline restart adapter in a build that includes it. Retain the
+original PDFs, the reviewed observations in the Derived Store, and the
+operator-approved references to their separate store roots. Keep the
+ordered `reviewed-scan-roster-v1` file, its independently recorded SHA-256
+pin and generation, and the review records that identify the exact
+producer for each row. Those records must identify the approved model,
+backend, projector and producer fingerprint. Retain the independently
+qualified rendering tool and runtime pins. Consult current authority and
+review records again after restart. A matching pin identifies retained
+material. Current approval still has to come from the supervisor.
+
+Supply a `ScanSelection` with that exact roster reference and a live
+`authorize_review(page, end)` decision. The separate
+`resolve_approved_work(row, end)` callback receives a frozen
+`ScanRosterRow` and returns an exact `ApprovedScanProducer` from current
+independent review, or refuses. That approval covers offline rerender and
+recovery of the exact row. The adapter verifies the regenerated image
+binding against the roster and checks current review before and after the
+retained observation reads. A renderer or runtime change can alter the
+image identity. The same PDF alone does not establish a match.
+
+The wrapper uses the supervisor's one original absolute monotonic end
+with at most 30 seconds remaining. It prepares the two launch inputs
+without starting a listener, invoking inference or counting, or accessing
+the preparation-attempt records. All policies, pins and callbacks come
+from the caller.
+
+```python
+from collections.abc import Callable
+
+from slaif_raggedized_helper.config import ServingStoreRootsConfig
+from slaif_raggedized_helper.private_online_serving_gateway import ServingGatewayBudget
+from slaif_raggedized_helper.private_online_serving_pages import ServingPages
+from slaif_raggedized_helper.private_online_serving_stores import PageStoreCustody
+from slaif_raggedized_helper.private_scan_plan import ScanPlanApproval
+from slaif_raggedized_helper.private_scan_restart import (
+    ApprovedScanProducer,
+    ScanRosterRow,
+    prepare_restarted_scan_selection,
+)
+from slaif_raggedized_helper.private_scan_selection import ScanSelection
+from slaif_raggedized_helper.private_visual_lookup import ReviewedPage
+from slaif_raggedized_helper.schema import ModelIdentity, UsageMetrics
+
+
+def rebuild_visual_launch_inputs(
+    selection: ScanSelection,
+    *,
+    store_roots: ServingStoreRootsConfig,
+    resolve_approved_work: Callable[[ScanRosterRow, float], ApprovedScanProducer],
+    tool_sha256: str,
+    runtime_sha256: str,
+    max_pages: int,
+    max_bytes: int,
+    aggregate_read_cap: int,
+    byte_ceiling: int,
+    body_cap_bytes: int,
+    end: float,
+    model: ModelIdentity,
+    projector_fingerprint: str,
+    image_budget: ServingGatewayBudget,
+    authorize: Callable[[tuple[ReviewedPage, ...], str, float], bool],
+    allow_image: Callable[[ReviewedPage, str, float], bool],
+    approve_citation: Callable[[ReviewedPage, str, float], bool],
+    record_usage: Callable[[str, str, UsageMetrics | None, float], bool],
+) -> tuple[ServingPages, ScanPlanApproval]:
+    pages, inventory = prepare_restarted_scan_selection(
+        selection,
+        store_roots=store_roots,
+        resolve_approved_work=resolve_approved_work,
+        tool_sha256=tool_sha256,
+        runtime_sha256=runtime_sha256,
+        max_pages=max_pages,
+        max_bytes=max_bytes,
+        aggregate_read_cap=aggregate_read_cap,
+        byte_ceiling=byte_ceiling,
+        body_cap_bytes=body_cap_bytes,
+        end=end,
+    )
+    page_records = ServingPages(inventory, PageStoreCustody())
+    approval = ScanPlanApproval(
+        plan_sha256=selection.expected_sha256,
+        pages=pages,
+        inventory=inventory,
+        model=model,
+        projector_fingerprint=projector_fingerprint,
+        image_budget=image_budget,
+        authorize=authorize,
+        allow_image=allow_image,
+        approve_citation=approve_citation,
+        record_usage=record_usage,
+    )
+    return page_records, approval
+```
+
+Use the same selection and matching store roots with these inputs in the
+[visual serving workflow](visual-serving.md#run-and-stop). Keep the
+returned page custody through shutdown. Supply the independently approved
+Gateway model, projector, budget and serving callbacks for that later
+step. A restart refusal raises a fixed `ValueError` without releasing
+partial inputs. Interruptions propagate. See the
+[stored PDF rendering guidance](external-tool-requirements.md#prepare-an-inventory-from-approved-stored-pdf-pages)
+for the renderer qualification and byte limits.
+
 ## Listen for supervised scan answers on loopback
 
 For an independently pinned visual-only roster, see the [visual serving guide](visual-serving.md).
