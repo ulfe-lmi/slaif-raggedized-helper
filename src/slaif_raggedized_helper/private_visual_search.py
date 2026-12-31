@@ -69,12 +69,14 @@ def _hit_pages(hits, eligible, rows, limit):
 def stage_owned_visual_search(
     handoff, *, reader, request_id, restrictions, end, pool, pages, page_records,
     store_roots, revision_bindings, byte_ceiling, body_cap_bytes, authorize_search, current,
+    authorize_layout=None,
 ) -> http.HTTPResponseStaged | http.HTTPResponseStagingRefused:
     """Stage local lexical hits after owned source verification and release approval.
 
     The supervisor owns the independently pinned roster and current profile
     check. Reader scope and original verification remain separate from lookup
-    and release approval. No usable response leaves a busy page lease or slot.
+    and release approval. Layout disclosure requires independent approval for
+    each selected layout page. No usable response leaves a busy page lease or slot.
     """
     supplied = suffix = bound = admission = record = envelope = None
     staged = slot = held_pair = fault = None
@@ -88,6 +90,7 @@ def stage_owned_visual_search(
             or type(byte_ceiling) is not int or byte_ceiling < 1
             or type(body_cap_bytes) is not int or body_cap_bytes < 1
             or not callable(authorize_search) or not callable(current)
+            or (authorize_layout is not None and not callable(authorize_layout))
         ):
             raise ValueError
         custody, inventory = page_records.custody, page_records.inventory
@@ -134,6 +137,7 @@ def stage_owned_visual_search(
         page_index = {row[0]: row[2] for row in rows}
         eligible_identities = tuple(row[1] for row in rows)
         hits = hit_pages = hit_snapshot = ()
+        layout_pages = []
 
         def unchanged(originals):
             return (
@@ -208,6 +212,13 @@ def stage_owned_visual_search(
                 and hits == hit_snapshot
             )
 
+        def layout_approved(page, originals=None):
+            return (
+                hits == hit_snapshot and live(originals)
+                and authorize_layout(page, question, end) is True
+                and live(originals) and hits == hit_snapshot
+            )
+
         def verify(originals):
             nonlocal staged, held_pair, hits, hit_pages, hit_snapshot
             held_pair = custody.pair
@@ -235,6 +246,7 @@ def stage_owned_visual_search(
             hit_pages = _hit_pages(hits, eligible, rows, limit)
             hit_snapshot = deepcopy(hits)
             fresh = []
+            layouts = []
             if hit_pages:
                 if not release_approved(originals):
                     raise ValueError
@@ -243,15 +255,33 @@ def stage_owned_visual_search(
                     def reopen_approved(work, cutoff):
                         return work is page.work and cutoff is end and release_approved(originals)
 
-                    _, blocks = read_reviewed_page_blocks(
-                        roles[1], page.manifest_id, page.work, revision=page.revision,
-                        authorize=reopen_approved, end=end,
-                    )
+                    layout = None
+                    if authorize_layout is not None and page.work.observation_format == "layout-v1":
+                        if not layout_approved(page, originals):
+                            raise ValueError
+                        from .private_page_layout import PageLayout
+                        from .private_page_visual_blocks import read_reviewed_page_projection
+
+                        _, blocks, layout = read_reviewed_page_projection(
+                            roles[1], page.manifest_id, page.work, revision=page.revision,
+                            authorize=reopen_approved, end=end,
+                        )
+                        if type(layout) is not PageLayout:
+                            raise ValueError
+                        layout_pages.append(page)
+                    else:
+                        _, blocks = read_reviewed_page_blocks(
+                            roles[1], page.manifest_id, page.work, revision=page.revision,
+                            authorize=reopen_approved, end=end,
+                        )
                     fresh.append(blocks)
+                    layouts.append(layout)
             if not live(originals) or hits != hit_snapshot:
                 raise ValueError
+            layout_options = {"layouts": tuple(layouts)} if layout_pages else {}
             staged = stage_visual_search(
                 hits, hit_pages, tuple(fresh), request_id=request_id, end=end, byte_ceiling=cap,
+                **layout_options,
             )
             return True
 
@@ -285,7 +315,7 @@ def stage_owned_visual_search(
         if type(staged) not in (http.HTTPResponseStaged, http.HTTPResponseStagingRefused):
             raise ValueError
         final_current = release_approved() if hit_pages else live()
-        if final_current:
+        if final_current and all(layout_approved(page) for page in layout_pages):
             return staged
     except Exception:
         pass

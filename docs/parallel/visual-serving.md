@@ -90,10 +90,24 @@ from literal preparation. Refused or unresolved observations require
 explicit reconciliation before any new work. Review approval is separate
 from retention.
 
-This option is for offline preparation and review. Reviewed visual blocks
-carry only the literal lines. Treat the relationships as layout metadata,
-separate from native text and quoted evidence. Layout preparation neither
-enables served table answers nor changes restart behavior.
+Reviewed visual blocks carry only the literal lines. Keep layout
+relationships separate from native text and quoted evidence. Review each
+header, row and unit association against the original, including any title
+that carries units. For each arrow, verify both printed labels, the visible
+connection and which label the arrowhead points to.
+
+### Recover mixed reviewed pages
+
+On restart, the supervisor's `resolve_approved_work(row, end)` returns
+an [`ApprovedScanProducer`](../../src/slaif_raggedized_helper/private_scan_restart.py)
+for each exact pinned roster row. Its trailing `observation_format`
+defaults to `"literal-v1"`. Return `observation_format="layout-v1"` only for
+a row independently approved for that format. One roster can include both.
+Restart rerenders the bound originals, reconstructs the approved work, and
+requires its work key to match the row before reviewing the retained
+observation. A format mismatch refuses without trying the other format.
+The original cutoff, roster schema and independent review remain in
+force. Recovery performs no model calls.
 
 ## Run and stop
 
@@ -322,3 +336,34 @@ separate current `sources:read` request to `image_path`. The image
 response is the approved PNG of that original page. A hit grants no
 image access, and its span has no native retained-span API. The
 visual profile uses no native snapshot or worker.
+
+### Opt-in layout in reviewed search
+
+`run_visual_serving` accepts `authorize_layout(page, question, end)`
+alongside `authorize_search`. This callback approves release of every reviewed
+relationship for the exact `ReviewedPage` manifest and question under the
+original cutoff. It must return exact `True` for layout release. This
+approval is additional to current reader access, independent review
+against the original page and the search release decision. Recheck
+approval on release. Ordinary search keeps the existing shape when
+layout is disabled, and literal work carries no layout field.
+
+For the approved page in the example above, a layout hit adds this field.
+The indexes refer to the same hit's ordered `lines` entries.
+
+```json
+{
+  "layout": {
+    "origin": "visual_interpretation",
+    "uncertainty": "reviewed layout interpretation",
+    "tables": [{"title": 1, "headers": [2, 3], "rows": [[4, 5], [6, 7]]}],
+    "arrows": [[8, 9], [8, 10]]
+  }
+}
+```
+
+The layout field adds no copies of literal text. It uses the same
+layout limits above, the existing cap of 32 hits and the response byte
+ceiling. Inspect the original through the existing independently
+authorized image path. Layout interpretations carry no quotation
+authority. The one-line answer contract stays in force.

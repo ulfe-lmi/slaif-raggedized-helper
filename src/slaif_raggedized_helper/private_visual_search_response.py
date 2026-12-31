@@ -5,11 +5,14 @@ reads and the final release decision. Image paths are locators for the
 separately authorized image route.
 """
 
+import json
 from math import isfinite
 from time import monotonic
 
 from . import private_online_http_response as http
+from .private_page_layout import PageLayout, encode_page_layout
 from .private_page_transcription_output import parse_page_transcription
+from .private_page_transcription_request import _LAYOUT_FORMAT
 from .private_page_visual_blocks import _check_revision, _project
 from .private_scan_citation import _checked_blocks, _UNCERTAINTY
 from .private_visual_lookup import ReviewedPage, VisualHit, _page_identity
@@ -19,7 +22,9 @@ from .source_evidence import _json
 _FAILURE = "private visual search response refused"
 
 
-def _project_hit(hit: VisualHit, page: ReviewedPage, blocks: tuple[Block, ...]) -> dict:
+def _project_hit(
+    hit: VisualHit, page: ReviewedPage, blocks: tuple[Block, ...], layout: PageLayout | None,
+) -> dict:
     if type(hit) is not VisualHit:
         raise ValueError
     scope, manifest_id, work_key = _page_identity(page)
@@ -58,7 +63,7 @@ def _project_hit(hit: VisualHit, page: ReviewedPage, blocks: tuple[Block, ...]) 
     ):
         raise ValueError
 
-    return {
+    row = {
         "document_id": scope.document_id,
         "document_revision": scope.revision_id,
         "product_version": scope.version,
@@ -78,6 +83,20 @@ def _project_hit(hit: VisualHit, page: ReviewedPage, blocks: tuple[Block, ...]) 
             for block in expected
         ],
     }
+    if layout is not None:
+        if (
+            type(layout) is not PageLayout or page.work.observation_format != _LAYOUT_FORMAT
+            or layout.lines != lines or layout.unreadable is not transcription.unreadable
+        ):
+            raise ValueError
+        checked = json.loads(encode_page_layout(layout))
+        row["layout"] = {
+            "origin": "visual_interpretation",
+            "uncertainty": "reviewed layout interpretation",
+            "tables": checked["tables"],
+            "arrows": checked["arrows"],
+        }
+    return row
 
 
 def stage_visual_search(
@@ -88,8 +107,13 @@ def stage_visual_search(
     request_id: str,
     end: float,
     byte_ceiling: int,
+    layouts: tuple[PageLayout | None, ...] | None = None,
 ) -> http.HTTPResponseStaged | http.HTTPResponseStagingRefused:
-    """Stage an exact reviewed-scan search response under the original cutoff."""
+    """Stage exact reviewed hits under the original cutoff.
+
+    The trusted owner may supply independently approved, freshly reopened
+    layouts in hit order. Their positions refer to the unchanged literal lines.
+    """
     try:
         if (
             type(end) is not float or not isfinite(end) or not 0 < end - monotonic() <= 30
@@ -99,6 +123,11 @@ def stage_visual_search(
             or any(type(items) is not tuple for items in (hits, pages, fresh_blocks))
             or not len(hits) == len(pages) == len(fresh_blocks) <= 32
         ):
+            raise ValueError
+
+        if layouts is None:
+            layouts = (None,) * len(hits)
+        elif type(layouts) is not tuple or len(layouts) != len(hits):
             raise ValueError
 
         rows = []
@@ -112,10 +141,10 @@ def stage_visual_search(
 
         seen = set()
         previous = None
-        for hit, page, blocks in zip(hits, pages, fresh_blocks, strict=True):
+        for hit, page, blocks, layout in zip(hits, pages, fresh_blocks, layouts, strict=True):
             if monotonic() >= end:
                 raise ValueError
-            row = _project_hit(hit, page, blocks)
+            row = _project_hit(hit, page, blocks, layout)
             coordinate = (hit.revision_id, hit.page_number)
             order = (-hit.score, *coordinate)
             if coordinate in seen or (previous is not None and order <= previous):
