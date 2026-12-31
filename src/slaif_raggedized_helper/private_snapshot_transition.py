@@ -54,8 +54,15 @@ class EnrichedTransition:
         self, originals, derived, store_root, *,
         candidate_snapshot_id, expected_generation, expected_pointer_bytes, owners,
         grants, restrictions, template_id, policy, runtime, policy_observation, approved,
+        eligible=None,
     ):
-        """Select the pinned destination once and confirm it with clean custody."""
+        """Select the pinned destination once and confirm it with clean custody.
+
+        An optional trusted eligibility witness receives the exact validated
+        enriched membership before staging and again on readback. The caller
+        holds its policy scope through selection. Both decisions must be
+        exactly True. None retains selection with the existing witnesses.
+        """
         if os.getpid() != self._pid or not self._guard.acquire(blocking=False):
             return False
         try:
@@ -66,6 +73,7 @@ class EnrichedTransition:
             directory._check(
                 selection._startup_expectation(end, candidate_snapshot_id, expected_generation)
                 and callable(approved) and callable(policy_observation) and type(policy) is str
+                and (eligible is None or callable(eligible))
             )
             previous = (
                 0 if expected_pointer_bytes is None
@@ -102,13 +110,23 @@ class EnrichedTransition:
                 )
 
             authorize()
+            load_validated = selection._enriched_directory(
+                owners, grants, restrictions, template_id, policy, runtime, observe_policy,
+                new_owner=lambda: self._new_directory_owner(end),
+            )
+
+            def load_eligible(originals, derived, root, snapshot_id):
+                data = load_validated(originals, derived, root, snapshot_id)
+                check_end()
+                decision = eligible(data.membership)
+                check_end()
+                directory._check(decision is True)
+                return data
+
             try:
                 selection._run(
                     store_root, 30000, select_locked, kind=selection._ENRICHED_KIND,
-                    directory=selection._enriched_directory(
-                        owners, grants, restrictions, template_id, policy, runtime, observe_policy,
-                        new_owner=lambda: self._new_directory_owner(end),
-                    ),
+                    directory=load_validated if eligible is None else load_eligible,
                     end=end, retain=self._retain_operation,
                 )
             finally:
