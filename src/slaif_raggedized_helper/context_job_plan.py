@@ -66,6 +66,7 @@ from .context_generation import (
     SECTION_MODE,
     ParentAnnotationRequest,
     SectionAnnotationRequest,
+    annotation_reasoning_effort,
     bounded_parent_serialization,
     bounded_section_serialization,
     section_view_fingerprint,
@@ -266,6 +267,16 @@ def _plan_from_request(
     model = generator.model
     if type(model) is not ModelIdentity or Capability.JSON_MODE not in model.declared_capabilities:
         raise _refuse()
+    try:
+        expected_effort = annotation_reasoning_effort(
+            template_id, generator.instructions, model.adapter, whole_parent=True
+        )
+    except ValueError:
+        raise _refuse() from None
+    if generator.reasoning_effort != expected_effort or (
+        expected_effort is not None and not generator.permits_reasoning_none()
+    ):
+        raise _refuse()
     if (
         not _digest(chunk.chunk_id)
         or chunk.text_sha256 != _text_sha256(chunk.text)
@@ -409,6 +420,16 @@ def _section_plan_from_request(
         raise _refuse()
     model = generator.model
     if type(model) is not ModelIdentity or Capability.JSON_MODE not in model.declared_capabilities:
+        raise _refuse()
+    try:
+        expected_effort = annotation_reasoning_effort(
+            template_id, generator.instructions, model.adapter, whole_parent=False
+        )
+    except ValueError:
+        raise _refuse() from None
+    if generator.reasoning_effort != expected_effort or (
+        expected_effort is not None and not generator.permits_reasoning_none()
+    ):
         raise _refuse()
     if (
         not _digest(chunk.chunk_id)

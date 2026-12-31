@@ -800,7 +800,8 @@ class GPUEmbeddingWorker:
                     raise WorkerRefused('worker refused')
                 if _dependency_guard(self._prepared) != self._dependencies:
                     raise WorkerRefused('worker refused')
-                self._prepared.revalidate()
+                # Binding revalidates the preparation on both sides of the pinned config read.
+                # The separate post-reply check still gates result release.
                 snapshot = _records[id(self)][9]
                 expected, vocab, policy = _expected_binding(self._prepared)
                 if (self._pump is not snapshot[0] or wire.encode(self._binding) != snapshot[1]

@@ -44,10 +44,7 @@ def _run(pipe):
             or gpu_device_lease._UUID.fullmatch(start["device_uuid"]) is None
             or os.environ.get("CUDA_VISIBLE_DEVICES") != start["device_uuid"]):
         raise ValueError
-    if (type(start["policy"]) is not dict
-            or set(start["policy"]) != set(wire.Policy.__dataclass_fields__)):
-        raise ValueError
-    policy = wire.Policy(**start["policy"])
+    policy = wire.parse_policy(start["policy"])
     code, policy_id = wire.code_id(), wire.policy_id(policy)
     if (pipe.input > policy.total_input_bytes or pipe.input > policy.request_bytes
             or selected_profile != start["profile"] or code != start["code_id"]
@@ -107,8 +104,14 @@ def _run(pipe):
         pipe.write({**binding, "ready": True, "vocab": vocab, "contract": "gpu-fp16-cls"},
                    policy.response_bytes, policy.total_output_bytes, policy.io_seconds)
         seen = set()
+        first_idle = policy.batch_first_idle_seconds_v1
         for _ in range(policy.calls):
-            request = pipe.read(policy.request_bytes, policy.total_input_bytes, policy.io_seconds)
+            args = (policy.request_bytes, policy.total_input_bytes, policy.io_seconds)
+            if first_idle:
+                request = pipe.read(*args, first_idle_seconds=first_idle)
+                first_idle = 0
+            else:
+                request = pipe.read(*args)
             if type(request) is not dict or set(request) != {"nonce", "digest", "rows"}:
                 raise ValueError
             nonce, digest, rows = request["nonce"], request["digest"], request["rows"]

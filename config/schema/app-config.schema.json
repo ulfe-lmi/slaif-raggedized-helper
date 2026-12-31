@@ -477,6 +477,11 @@
           "title": "Prompt Caching",
           "type": "boolean"
         },
+        "reasoning_none": {
+          "default": false,
+          "title": "Reasoning None",
+          "type": "boolean"
+        },
         "stored_responses": {
           "default": false,
           "title": "Stored Responses",

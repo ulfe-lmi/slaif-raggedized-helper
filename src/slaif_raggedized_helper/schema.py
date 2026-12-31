@@ -133,6 +133,7 @@ class GeneratorRequest(BaseModel):
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
     top_p: float | None = Field(default=None, gt=0.0, le=1.0)
     response_format: Literal["text", "json_object", "json_schema"] | None = None
+    reasoning_effort: Literal["none"] | None = None
     json_schema: dict[str, Any] | None = None
     prompt_cache_key: str | None = Field(default=None, min_length=1, max_length=128)
 
@@ -146,8 +147,33 @@ class GeneratorRequest(BaseModel):
             raise ValueError("json_schema exceeds the bounded wire size")
         return value
 
+    def permits_reasoning_none(self) -> bool:
+        """Check the explicit effort option, including unchecked request copies."""
+        return (
+            type(self.reasoning_effort) is str
+            and self.reasoning_effort == "none"
+            and self.purpose is GeneratorPurpose.ANNOTATION
+            and type(self.response_format) is str
+            and self.response_format == "json_object"
+            and self.json_schema is None
+            and (self.images is None or self.images == [])
+            and type(self.items) is list
+            and 1 <= len(self.items) <= MAX_INPUT_ITEMS
+            and all(type(item) is TextItem and type(item.text) is str
+                    and 1 <= len(item.text) <= MAX_INPUT_CHARS for item in self.items)
+            and self.prompt_cache_key is None
+            and type(self.required_capabilities) is frozenset
+            and not self.required_capabilities.intersection(
+                {Capability.STREAMING, Capability.VISION, Capability.PROMPT_CACHING}
+            )
+        )
+
     @model_validator(mode="after")
     def _check_purpose_and_capabilities(self) -> GeneratorRequest:
+        if self.reasoning_effort is not None and not self.permits_reasoning_none():
+            raise ValueError(
+                "reasoning effort requires non-streamed text-only JSON object annotation"
+            )
         if self.purpose is GeneratorPurpose.VISUAL and not self.images:
             raise ValueError("visual purpose requires at least one authorized image")
         missing = self.required_capabilities - self.model.declared_capabilities

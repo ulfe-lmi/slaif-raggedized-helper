@@ -19,8 +19,10 @@ existing pure worker admission.
   from the verified bundle, the exact model/adapter/revision identity
   comes from the selected route's nominal identity (the prepared
   client's), and the annotation template and instruction are the
-  shipped versioned constants.  No raw instruction, model capabilities,
-  scope or target content is sourced from the plan;
+  shipped versioned constants selected by the trusted caller.  V2 is an
+  explicit whole-parent opt-in on the gateway Responses adapter.  No raw
+  instruction, model capabilities, scope or target content is sourced
+  from the plan;
 - each entry requires its own strict wire, the prepare purpose,
   exactly one target, the exact selected identity, the existing trusted
   template ID and instruction digest, and the plan's nominal sampling
@@ -65,14 +67,19 @@ from .context_generation import (
     Sampling,
 )
 from .context_job_plan import JobPlanError
+from .context_order_labels import ANNOTATION_INSTRUCTION_V2, ANNOTATION_TEMPLATE_ID_V2
 from .schema import ModelIdentity
 
 __all__ = ["CommandBuilderError", "rebuild_command", "rebuild_section_command"]
 
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
-_INSTRUCTION_SHA256 = (
-    "sha256:" + hashlib.sha256(ANNOTATION_INSTRUCTION_V1.encode("utf-8")).hexdigest()
-)
+_ANNOTATION_TEMPLATES = {
+    template_id: (instruction, "sha256:" + hashlib.sha256(instruction.encode("utf-8")).hexdigest())
+    for template_id, instruction in (
+        (ANNOTATION_TEMPLATE_ID_V1, ANNOTATION_INSTRUCTION_V1),
+        (ANNOTATION_TEMPLATE_ID_V2, ANNOTATION_INSTRUCTION_V2),
+    )
+}
 
 
 class CommandBuilderError(ValueError):
@@ -102,6 +109,7 @@ def rebuild_command(
     runtime: object,
     output_reserve: object,
     end: object,
+    template_id: str = ANNOTATION_TEMPLATE_ID_V1,
     clock=time.monotonic,
 ) -> ParentRequestBuilder:
     """Rebuild and admit the real whole-parent command for one verified bundle.
@@ -112,13 +120,17 @@ def rebuild_command(
     nominal identity from the prepared client; ``policy`` and the optional
     ``runtime`` the explicitly declared current dependencies;
     ``output_reserve`` the selected route's actual output reserve and
-    ``end`` the same caller monotonic end.  Returns the admitted typed
+    ``end`` the same caller monotonic end.  The trusted caller may select
+    the shipped V2 pair through ``template_id``.  Returns the admitted typed
     builder for the existing owner to re-use and recheck, or raises the
     fixed content-free :class:`CommandBuilderError`; the actual first
     non-ordinary interruption is preserved with its identity.
     """
     try:
-        return _rebuild(bundle, plan_bytes, model, policy, runtime, output_reserve, end, clock)
+        return _rebuild(
+            bundle, plan_bytes, model, policy, runtime, output_reserve, end, clock,
+            template_id=template_id,
+        )
     except BaseException as error:
         if not isinstance(error, Exception):
             raise
@@ -200,7 +212,9 @@ def _rebuild(
     output_reserve,
     end,
     clock,
+    *,
     plan_parse=jobs._plan,
+    template_id=ANNOTATION_TEMPLATE_ID_V1,
 ) -> ParentRequestBuilder:
     # Fixed boundary: the exact trusted types and declarations before
     # anything else.
@@ -208,6 +222,8 @@ def _rebuild(
         type(bundle) is not cbi.BundleInputs
         or type(plan_bytes) is not bytes
         or type(model) is not ModelIdentity
+        or type(template_id) is not str
+        or template_id not in _ANNOTATION_TEMPLATES
         or not _digest(policy)
         or (runtime is not None and not _digest(runtime))
         or isinstance(output_reserve, bool)
@@ -219,6 +235,7 @@ def _rebuild(
         raise CommandBuilderError("identity")
     if not clock() < end:
         raise CommandBuilderError("expired")
+    instruction, instruction_sha256 = _ANNOTATION_TEMPLATES[template_id]
     # The admitted plan data: the nominal declarations only, read through
     # the entry's existing strict plan validation, never a second
     # permissive grammar.
@@ -230,13 +247,17 @@ def _rebuild(
         supplied.get("purpose") != "prepare"
         or type(supplied.get("targets")) is not list
         or len(supplied.get("targets")) != 1
-        or supplied.get("template_id") != ANNOTATION_TEMPLATE_ID_V1
-        or supplied.get("instruction_sha256") != _INSTRUCTION_SHA256
+        or supplied.get("template_id") != template_id
+        or supplied.get("instruction_sha256") != instruction_sha256
         or supplied.get("model") != model.name
         or supplied.get("adapter") != model.adapter
         or supplied.get("model_revision") != model.revision
     ):
         raise CommandBuilderError("plan")
+    if template_id == ANNOTATION_TEMPLATE_ID_V2 and (
+        plan_parse is not jobs._plan or model.adapter != "gateway-responses"
+    ):
+        raise CommandBuilderError("request")
     # The nominal supported sampling, sourced from the plan data only.
     try:
         sampling = Sampling(
@@ -265,8 +286,8 @@ def _rebuild(
             grants=bundle.grants,
             restrictions=bundle.restrictions,
             model=model,
-            template_id=ANNOTATION_TEMPLATE_ID_V1,
-            instruction=ANNOTATION_INSTRUCTION_V1,
+            template_id=template_id,
+            instruction=instruction,
             sampling=sampling,
             deadline_seconds=deadline,
         )
@@ -297,7 +318,7 @@ def _rebuild(
         bundle.target,
         bundle.grants,
         bundle.restrictions,
-        ANNOTATION_TEMPLATE_ID_V1,
+        template_id,
         policy,
         runtime,
     )

@@ -9,7 +9,7 @@ from time import monotonic
 
 from . import context_bundle_inputs as bundle_inputs
 from . import context_command_builder as command_builder
-from . import context_generation, jobs
+from . import jobs
 from . import provenance_records as provenance
 from . import raw_snapshot_directory as directory
 from . import raw_snapshot_selection as selection
@@ -26,6 +26,10 @@ _MAX_ROWS = 128
 _MAX_PLAN_BYTES = 8_388_608
 _MAX_BLOCK_CHARS = 33_554_432
 _PLAN_DIGEST = re.compile(r"[0-9a-f]{64}\Z")
+_ANNOTATION_INSTRUCTION_DIGESTS = {
+    template_id: digest
+    for template_id, (_, digest) in command_builder._ANNOTATION_TEMPLATES.items()
+}
 
 
 @dataclass(frozen=True, repr=False, slots=True)
@@ -123,7 +127,8 @@ def _admit_shape(rows, grants, restrictions, end):
     return roots
 
 
-def _check_plans(rows, policy, runtime, end):
+def _check_plans(rows, template_id, policy, runtime, end):
+    instruction_sha256 = _ANNOTATION_INSTRUCTION_DIGESTS[template_id]
     for row in rows:
         _check_end(end)
         _check(hashlib.sha256(row.plan_bytes).hexdigest() == row.plan_sha256)
@@ -131,6 +136,8 @@ def _check_plans(rows, policy, runtime, end):
         plan = jobs._plan(row.plan_bytes)
         targets = plan["targets"]
         _check(jobs._json(plan) == row.plan_bytes
+               and plan["template_id"] == template_id
+               and plan["instruction_sha256"] == instruction_sha256
                and spec.job_id == row.job_id and spec.purpose == "prepare"
                and spec.configuration.policy == policy and spec.configuration.runtime == runtime
                and len(targets) == 1 and targets[0]["chunk_id"] == row.chunk_id)
@@ -181,18 +188,18 @@ def prepare_serving_owner_inventory(
                and type(grants) is provenance.Grants
                and (restrictions is None or type(restrictions) is provenance.Restrictions)
                and type(template_id) is str
-               and template_id == context_generation.ANNOTATION_TEMPLATE_ID_V1
+               and template_id in _ANNOTATION_INSTRUCTION_DIGESTS
                and command_builder._digest(policy)
                and (runtime is None or command_builder._digest(runtime)))
         selection._startup_deadline_ms(end)
         roots = _admit_shape(rows, grants, restrictions, end)
-        _check_plans(rows, policy, runtime, end)
+        _check_plans(rows, template_id, policy, runtime, end)
         _check_journal_roots(roots, end)
         for row in rows:
             _check_end(end)
             builder = command_builder.rebuild_command(
                 row.bundle, row.plan_bytes, model=row.model, policy=policy, runtime=runtime,
-                output_reserve=row.output_reserve, end=end,
+                output_reserve=row.output_reserve, end=end, template_id=template_id,
             )
             owners.append(OwnerDeclaration(row.chunk_id, Path(row.journal_root), row.plan_bytes,
                                            builder))

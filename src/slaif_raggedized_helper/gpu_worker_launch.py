@@ -787,7 +787,7 @@ def _prepare_impl(*, source_root, staging_root, runtime_root, packages_root, art
     import stat
     from pathlib import Path
 
-    from . import embedding_artifacts, embedding_space, gpu_worker_protocol as wire
+    from . import embedding_space, gpu_worker_protocol as wire
     from .cpu_embedding_backend import _closed_tree
     from .schema import EmbeddingDefinition
 
@@ -814,9 +814,9 @@ def _prepare_impl(*, source_root, staging_root, runtime_root, packages_root, art
         if _hash_open_file(source_lock, 65536) != wire.PROFILE_HASH:
             raise LaunchRefused('profile changed')
         profile = wire.profile(lock_path, Path(packages_root))
-        admitted = embedding_space.admit(manifest, Path(artifact_root), definition, tokenizer,
-                                         inventory_id)
-        inventory = embedding_artifacts.verify_artifacts(manifest, Path(artifact_root))
+        # Each admission verifies a fresh inventory and checks the tree against that result.
+        admitted, inventory = embedding_space._admit_with_inventory(
+            manifest, Path(artifact_root), definition, tokenizer, inventory_id)
         _closed_tree(Path(artifact_root), inventory.files)
         code_id, source_snapshots = _copy_capsule(
             owner, source_root, staging_root, drivers, mapping)
@@ -853,7 +853,7 @@ def _prepare_impl(*, source_root, staging_root, runtime_root, packages_root, art
                                              'model_revision': tokenizer.model_revision,
                                              'preprocessing': tokenizer.preprocessing},
                                'inventory': inventory_id, 'space': admitted.space_id,
-                               'profile': profile, 'policy': dataclasses.asdict(wire_policy),
+                               'profile': profile, 'policy': wire.policy_map(wire_policy),
                                'policy_id': wire.policy_id(wire_policy), 'code_id': code_id,
                                'host': device.host_id, 'device_uuid': device.device_uuid})
         frame_size = len(startup) + 1
@@ -863,7 +863,7 @@ def _prepare_impl(*, source_root, staging_root, runtime_root, packages_root, art
         plan_id = wire.identity({'device': dataclasses.asdict(device),
                                  'drivers': [dataclasses.asdict(d) for d in drivers],
                                  'resource': dataclasses.asdict(resource),
-                                 'wire_policy': dataclasses.asdict(wire_policy),
+                                 'wire_policy': wire.policy_map(wire_policy),
                                  'mounts': identities, 'source': source_snapshots,
                                  'source_layout': {key: str(value)
                                                    for key, value in mapping.items()},
@@ -903,9 +903,8 @@ def _prepare_impl(*, source_root, staging_root, runtime_root, packages_root, art
             if _source_mapping(source_root) != mapping:
                 raise LaunchRefused('source layout changed')
             current_profile = wire.profile(lock_path, Path(packages_root))
-            current = embedding_space.admit(manifest, Path(artifact_root), definition, tokenizer,
-                                            inventory_id)
-            current_inventory = embedding_artifacts.verify_artifacts(manifest, Path(artifact_root))
+            current, current_inventory = embedding_space._admit_with_inventory(
+                manifest, Path(artifact_root), definition, tokenizer, inventory_id)
             _closed_tree(Path(artifact_root), current_inventory.files)
             lease_fd = _lease_root(lease_root, owner)
             try:

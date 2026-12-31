@@ -12,6 +12,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -101,15 +102,16 @@ def completed_native(native_document, native_peer, monkeypatch):  # noqa: F811
     assert receipt.store_cleanup == "clean"
     assert peer.paths == [RESPONSES_PATH]
     journal = _journal(document)
-    _guard_transport(monkeypatch)
     args, target, plan, approval = document
     original_root, derived_root, bundle_id, _ = args
     with closing(OriginalStore(original_root)) as originals, Store(derived_root) as derived:
         end = time.monotonic() + 25.0
-        prepared = private_document_batch_owner.prepare_document_batch_owner(
-            *args, approval=approval, borrow_store=lambda _: derived,
-            end=end, native_page_sha256=pin,
-        )
+        with monkeypatch.context() as guards:
+            _guard_transport(guards)
+            prepared = private_document_batch_owner.prepare_document_batch_owner(
+                *args, approval=approval, borrow_store=lambda _: derived,
+                end=end, native_page_sha256=pin,
+            )
         request = prepared.request
         assert request.plan_bytes == plan.plan_bytes
         assert request.target == target
@@ -132,16 +134,26 @@ def completed_native(native_document, native_peer, monkeypatch):  # noqa: F811
     assert peer.paths == [RESPONSES_PATH]
 
 
-def test_native_pdf_produces_durable_row_and_publishes(
+@pytest.fixture
+def published_native(
     completed_native, pdf_stores, encoder, tmp_path, monkeypatch,  # noqa: F811
-    native_document, app_data, declaration,  # noqa: F811
 ):
+    with monkeypatch.context() as guards:
+        _guard_transport(guards)
+        published = _produce_and_publish(completed_native, pdf_stores[3], encoder, tmp_path, guards)
+    yield published
+    with embedding_job_journal.Journal(published.journal).own(published.plan_bytes) as journal:
+        assert journal.read() == published.journal_state
+        assert journal.verified_output(published.stores[1], published.metadata) == published.output
+    assert encoder.starts == [1] and encoder.calls == [(published.rendered,)]
+
+
+def _produce_and_publish(completed_native, profile, producer_encoder, tmp_path, monkeypatch):
     args, bundle, receipt, authority = completed_native
     (request,) = args["requests"]
     target = request.target
     assert bundle.pages == ((1, "native_text"), (2, "native_text"))
     assert args["originals"].read_original(bundle.revision.revision_id).startswith(b"%PDF-")
-    profile = pdf_stores[3]
     setup, reservation = _prepared_fixture(tmp_path, monkeypatch)
     with closing(reservation):
         artifact_root = Path(setup["artifact_root"])
@@ -194,7 +206,7 @@ def test_native_pdf_produces_durable_row_and_publishes(
         assert (owner.chunk_id, owner.journal_root, owner.plan_bytes, owner.builder) == (
             target.chunk_id, request.journal_root, request.plan_bytes, request.builder,
         )
-        assert encoder.starts == [1] and not produced.reused
+        assert producer_encoder.starts == [1] and not produced.reused
         plan_bytes = boundaries[0][1]
         assert boundaries == [
             (boundary, plan_bytes)
@@ -207,7 +219,7 @@ def test_native_pdf_produces_durable_row_and_publishes(
             bundle.revision.source.title, target.heading_path, json.loads(member)["context"],
             target.text,
         )
-        assert encoder.calls == [(text,)]
+        assert producer_encoder.calls == [(text,)]
         count = native_tokenizers.count(tokenizer, native_runtime, text).count
         expected_row = _expected_row(
             {"rev_a": bundle.revision}, target, bundle.scope, member_sha, text, count,
@@ -222,7 +234,8 @@ def test_native_pdf_produces_durable_row_and_publishes(
         assert stored.matrix.tobytes() == expected_matrix
         assert metadata["vector_payload_sha256"] == sha256(expected_matrix).hexdigest()
         with embedding_job_journal.Journal(journal_root).own(plan_bytes) as journal:
-            assert [event["state"]["status"] for event in journal.read()[0]["events"]] == [
+            journal_state = journal.read()
+            assert [event["state"]["status"] for event in journal_state[0]["events"]] == [
                 "PENDING", "CLAIMED", "RUNNING", "COMPLETE",
             ]
             output = journal.verified_output(args["derived"], produced.metadata)
@@ -265,17 +278,28 @@ def test_native_pdf_produces_durable_row_and_publishes(
     assert embedding["precision_qualification_ref"] is None
     assert not (root / "current.json").exists()
 
-    document, _, pin = native_document
-    _assert_selected_native_readback(
-        document, pin, receipt, data, (args["originals"], args["derived"], str(root)),
-        app_data, declaration, tmp_path,
+    return SimpleNamespace(
+        data=data, stores=(args["originals"], args["derived"], str(root)), receipt=receipt,
+        authority=authority, owners=owners, query=query, model_args=model_args,
+        metadata=produced.metadata, vector=stored.matrix[0].tobytes(), rendered=text,
+        journal=journal_root, plan_bytes=plan_bytes, journal_state=journal_state, output=output,
     )
-    assert encoder.starts == [1] and encoder.calls == [(text,)]
+
+
+def test_native_pdf_produces_durable_row_and_publishes(
+    published_native, native_document, app_data, declaration, monkeypatch, tmp_path,  # noqa: F811
+):
+    document, _, pin = native_document
+    _guard_transport(monkeypatch)
+    _assert_selected_native_readback(
+        document, pin, published_native, app_data, declaration, tmp_path,
+    )
 
 
 def _assert_selected_native_readback(
-    document, pin, receipt, published_data, stores, config_data, operator_declaration, tmp_path,
+    document, pin, published, config_data, operator_declaration, tmp_path,
 ):
+    receipt, published_data, stores = published.receipt, published.data, published.stores
     document_args, target, original_plan, approval = document
     original_root, derived_root, bundle_id, _ = document_args
     snapshot_root = stores[2]
@@ -303,6 +327,7 @@ def _assert_selected_native_readback(
 
     raw, digest = batch_wire.prepare_serving_job_batch_wire((packet.reference,))
     batch_path = _write_private(operator, "batch.json", raw)
+    batch = dict(path=batch_path, sha256=digest)
     references = batch_file.read_approved_serving_job_batch(batch_path, digest, end)
     assert references == (packet.reference,)
     (reference,) = references
@@ -318,7 +343,7 @@ def _assert_selected_native_readback(
     current = read_approved_serving_annotation_authority(
         approval.authority_path, approval.authority_sha256, end,
     )
-    assert current is not None
+    assert current is not None and current == published.authority
     authority = dict(
         grants=current.grants, restrictions=current.restrictions, template_id=current.template_id,
         policy=current.policy, runtime=current.runtime,
@@ -373,9 +398,12 @@ def _assert_selected_native_readback(
         job_inputs.prepare_serving_job_inventory(prepared, mismatched, **authority)
     assert pointer_path.read_bytes() == pointer.pointer_bytes
     assert selection.read_selected_enriched_data(*stores, **selected_inputs) == reopened
+    return reopened, batch
 
 
 def _assert_preparation_refusal(args, request, monkeypatch):
+    _guard_transport(monkeypatch)
+
     def unexpected(*args, **kwargs):
         pytest.fail("the binding refusal test reached the producer or authorization")
 

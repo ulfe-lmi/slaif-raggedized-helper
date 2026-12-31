@@ -79,7 +79,12 @@ def prepare_serving_document_packet(
     end: float,
     native_page_sha256: str | None = None,
 ) -> PreparedServingDocumentPacket:
-    """Reconstruct and admit a packet under the caller's original end."""
+    """Reconstruct a private whole-parent Gateway packet under the original end.
+
+    The checked authority selects the approved V1 or V2 template.
+    Packet admission verifies plan and declaration inputs only. V2 command
+    execution is outside this preparation contract.
+    """
     try:
         _remaining(end)
         if type(approval) is not ServingDocumentAnnotationApproval:
@@ -122,6 +127,7 @@ def prepare_serving_document_packet(
             model=reference.model, sampling=approval.sampling,
             output_reserve=reference.output_reserve, policy=authority.policy,
             runtime=authority.runtime, end=end, native_page_sha256=native_page_sha256,
+            template_id=authority.template_id,
         )
         plan = prepared.plan
         if (
