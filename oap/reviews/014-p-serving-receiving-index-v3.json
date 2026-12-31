@@ -1,0 +1,319 @@
+{
+  "at": "2026-12-27T08:45:29.876873+00:00",
+  "state": "PROVED_REVISED_RECEIVING_TREE_PENDING_ACTIVATION",
+  "identifier": "014-p",
+  "base": "ffcf5946b7e56dad0a30e8b45320bb1c7ba75048",
+  "accepted_main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "branch": "oap/014-authenticated-answer-api",
+  "pr": 16,
+  "expected_active": "014-o",
+  "prior_report_commit": "ffcf5946b7e56dad0a30e8b45320bb1c7ba75048",
+  "product_tree": "03e38400601ebd3ede2a3859268917faa5f625e4",
+  "fixture_tree": "3d3062d31861cd36041bc59db7c6d5c585af54fd",
+  "proof_preview": {
+    "path": "audit/contextualization-order-preparation/Root-014-p-direct-search-and-status-receiving-preview.json",
+    "bytes": 1349,
+    "sha256": "80089eccf350efd546f970de9b94c5caf061d270b6b5aeb2dd42793d4258557b"
+  },
+  "prior": {
+    "path": "workorders/014-o-receiving-resolution.json",
+    "bytes": 2117,
+    "sha256": "4672e2ebef8619078ae069bc033b6884869b5afb2bf15f23bed53229d08f3df3"
+  },
+  "canonical": {
+    "path": "audit/contextualization-order-preparation/Root-014-o-canonical-report-identity.json",
+    "bytes": 1560,
+    "sha256": "bd3ea9bbd03f2523e9fef8e3e39507edd868a08bb9d16f63003cc1e112e6ff60"
+  },
+  "donors": [
+    {
+      "lane": "online-serving-http-request-head",
+      "implementation": "6f7aaeecbc8016584390f48969e780df54431d71",
+      "report_commit": "3f58593adf9d89b789c64e5177bf321e3990fdd2",
+      "review": {
+        "path": "audit/contextualization-order-preparation/Root-online-serving-http-request-head-local-resolution.json",
+        "bytes": 1778,
+        "sha256": "82c44da8d22075ae6c4a585f3dbc7cb0c15a7e5e3720f9ee2b1310a1c2b80fe0"
+      }
+    },
+    {
+      "lane": "online-serving-admitted-search",
+      "implementation": "a4f4637637c4143883f3002c4c0de249e08915ea",
+      "report_commit": "b1deaea7adbdf4fb00970a8a1a91bdf87003aeec",
+      "review": {
+        "path": "audit/contextualization-order-preparation/Root-online-serving-admitted-search-local-resolution.json",
+        "bytes": 1752,
+        "sha256": "6f5c43d6cb1588528f9d331c0b52c8caf005b3dd79839d5c9eab5bcef5fc885a"
+      }
+    },
+    {
+      "lane": "online-serving-search-operation",
+      "implementation": "cfff4ebc4eeab8c542ccc71409ffd788bf71016d",
+      "report_commit": "d3fc2c07f343ee84143111656ff6073eb5267fc4",
+      "review": {
+        "path": "audit/contextualization-order-preparation/Root-online-serving-search-operation-local-resolution.json",
+        "bytes": 1764,
+        "sha256": "c179e575c8293b911a8aea07679be77dc5e683c426422ef16807baf73a7890f2"
+      }
+    },
+    {
+      "lane": "online-serving-http-response-delivery",
+      "implementation": "1a19da7912ddebbc2c9654fd91313d2d9b0f8d2e",
+      "report_commit": "2f5868398084881692a485d0079616ab464c76ee",
+      "review": {
+        "path": "audit/contextualization-order-preparation/Root-online-serving-http-response-delivery-local-resolution.json",
+        "bytes": 1845,
+        "sha256": "5f7adf65794266155519c0dc5262d480d12a8a32f590b388fd1221c9d9259e79"
+      }
+    },
+    {
+      "lane": "online-serving-status-route",
+      "implementation": "722c8582b44bce4c3060144fd03f0e60cb988177",
+      "report_commit": "7003997a9f65de1cee1c4398b9078b9632f7f6bb",
+      "review": {
+        "path": "audit/contextualization-order-preparation/Root-online-serving-status-route-local-resolution.json",
+        "bytes": 1743,
+        "sha256": "686e1827b36f7764ba4c41d9102727be2268a8d9dcf97b27c0af71e482d8b5b5"
+      }
+    },
+    {
+      "lane": "online-serving-input-owner",
+      "implementation": "c08e0d73f0bff12767b11335e6649477407c6dbe",
+      "report_commit": "4961d00652a202f66d0b5d70ce275074756e12fb",
+      "review": {
+        "path": "audit/contextualization-order-preparation/Root-online-serving-input-owner-local-resolution.json",
+        "bytes": 1722,
+        "sha256": "ca2a2faa6c0a950ea8e0910e0b3ff663d21c79dc6ceacd3ad05749e087fb64df"
+      }
+    },
+    {
+      "lane": "online-serving-search-input-consumer",
+      "implementation": "e12a9793f453c1cbfeb39888e1a1201b4e0851a5",
+      "report_commit": "28f6ca4b1996a7199c0c5fd1e2f1409890bb6510",
+      "review": {
+        "path": "audit/contextualization-order-preparation/Root-online-serving-search-input-consumer-local-resolution.json",
+        "bytes": 1804,
+        "sha256": "da2f36c8d2ec8d56671dcc2e6aec591da4b3bfef303a624627e7ed656d4ff513"
+      }
+    },
+    {
+      "lane": "online-serving-status-input-consumer",
+      "implementation": "cc32d333aebcc1eb4ff6a26d1242f9ef23eb5414",
+      "report_commit": "dda5fc781e0767d149318e0e5c85c47588fcb5b8",
+      "review": {
+        "path": "audit/contextualization-order-preparation/Root-online-serving-status-input-consumer-local-resolution.json",
+        "bytes": 1815,
+        "sha256": "ecc89e67fe39dd5255f17f5e0dc22a1539a8daee4156eea76e93c18afc8333fb"
+      }
+    }
+  ],
+  "objects": {
+    "src/slaif_raggedized_helper/private_online_search_route.py": {
+      "blob": "2bbfb5556c82b839cc4de52a198b73a11f3972a7",
+      "bytes": 38305,
+      "sha256": "36c3373a1a31f27a7a73a6983b8a112eb46f23eaffcbe09a02e6c765a6fd04de",
+      "preimage": "503f1b518484e179375437d2135d570ccbaa43cd"
+    },
+    "src/slaif_raggedized_helper/private_online_serving_search.py": {
+      "blob": "e85abbacf287f5702ceb0d3eced3bf9865eb95c7",
+      "bytes": 24269,
+      "sha256": "8568a2759ad80e0a2c6a703668fae7b5c8558bb3b44cf455ed6766da82ab05bb",
+      "preimage": "ABSENT",
+      "donor_report": "28f6ca4b1996a7199c0c5fd1e2f1409890bb6510"
+    },
+    "tests/integration/test_private_online_search_route.py": {
+      "blob": "a2d79c30adf3f18e1bc3cdfb589a5c2833c19693",
+      "bytes": 115872,
+      "sha256": "b82a5ea8e621f74fa79f85c733cbc02e8774e996c3ce7a3459d968dc06c21d42",
+      "preimage": "ff4e2ee650fc9507c4c54af8d13ec749c416bf9f"
+    },
+    "tests/integration/test_private_online_serving_search.py": {
+      "blob": "3d491886936e377bbe4aba3a537ed032ab7093a1",
+      "bytes": 81523,
+      "sha256": "280649bf121a290fe778cc4eb5e16f27f9a2458b439e07f06a59f881534fe2fd",
+      "preimage": "ABSENT",
+      "donor_report": "28f6ca4b1996a7199c0c5fd1e2f1409890bb6510"
+    },
+    "src/slaif_raggedized_helper/private_online_http_request_head.py": {
+      "blob": "142431587035b1f0e77673fd953e8185e34b6df8",
+      "bytes": 29469,
+      "sha256": "1cfe0b4e5fdbdb6bc9d78d7c02c4b873c067b27b585b475e216caf8bc0c8a16a",
+      "preimage": "ABSENT",
+      "donor_report": "3f58593adf9d89b789c64e5177bf321e3990fdd2"
+    },
+    "tests/integration/test_private_online_http_request_head.py": {
+      "blob": "8bbd127916e828f15cb1d5a095c408d4d50afde5",
+      "bytes": 29057,
+      "sha256": "7c1bbb4e8f43ba64dd98a3cceb402d8f3effcce4c786eb78acf9351c5c26172a",
+      "preimage": "ABSENT",
+      "donor_report": "3f58593adf9d89b789c64e5177bf321e3990fdd2"
+    },
+    "src/slaif_raggedized_helper/private_online_http_response_delivery.py": {
+      "blob": "82e974fdc87162fd23fa36f6f8d86cdff1c50011",
+      "bytes": 24668,
+      "sha256": "48111a82d2c28fc6465a6c2adacb441cf21c96331fc4d926dc85f67c6b453571",
+      "preimage": "ABSENT",
+      "donor_report": "2f5868398084881692a485d0079616ab464c76ee"
+    },
+    "tests/integration/test_private_online_http_response_delivery.py": {
+      "blob": "d5e0d9186231d131c569ee79b2d220b1ac55bd9d",
+      "bytes": 29899,
+      "sha256": "26447f3b11478b88892fa3ed09a40a03575c6c76c98d832f10f1a4f880360632",
+      "preimage": "ABSENT",
+      "donor_report": "2f5868398084881692a485d0079616ab464c76ee"
+    },
+    "src/slaif_raggedized_helper/private_online_serving_status_route.py": {
+      "blob": "71fc3f464e7088a1cb6c5e3c1b443ab0661ac446",
+      "bytes": 14995,
+      "sha256": "f050b72a2f08885ec13948b897a68c2f5c7245274ddad2bd48b06157e3a82fb3",
+      "preimage": "ABSENT",
+      "donor_report": "dda5fc781e0767d149318e0e5c85c47588fcb5b8"
+    },
+    "tests/integration/test_private_online_serving_status_route.py": {
+      "blob": "66924015d8eb6995f4d334a1621a1dd842c16937",
+      "bytes": 56432,
+      "sha256": "66401527eb16f75e048e105fcebbfc1df1c202dac88e77f845fb115257326e50",
+      "preimage": "ABSENT",
+      "donor_report": "dda5fc781e0767d149318e0e5c85c47588fcb5b8"
+    },
+    "src/slaif_raggedized_helper/private_online_serving_input.py": {
+      "blob": "2b830de048b35dbd16d98a8dc2aa754b7c4d2983",
+      "bytes": 21740,
+      "sha256": "7035d13b403134310c3eb916860d2fba3e89dc1672383627007e521563540533",
+      "preimage": "ABSENT",
+      "donor_report": "4961d00652a202f66d0b5d70ce275074756e12fb"
+    },
+    "tests/integration/test_private_online_serving_input.py": {
+      "blob": "bb9058ccd2e5b9998a8ca31434affd08d6291b34",
+      "bytes": 46158,
+      "sha256": "356d78bd25c436f001ba9f87ecf7a622d769a69f43b87e53f03501dffc71b5e0",
+      "preimage": "ABSENT",
+      "donor_report": "4961d00652a202f66d0b5d70ce275074756e12fb"
+    }
+  },
+  "receiving_search_compatibility": {
+    "reviewed_evidence": {
+      "path": "audit/contextualization-order-preparation/Root-014-p-search-vocabulary-compatibility-preview.json",
+      "bytes": 1454,
+      "sha256": "8a24fb4230d259a3156525f7598435ebbe6a5e59ca34bd840acafef9b77ea145"
+    },
+    "product_tree": "7fe55ce60ea553577fa3cc2cfefacc28ba1b2d89"
+  },
+  "exact_receiving_proof": {
+    "3.12": {
+      "retained": {
+        "path": "audit/contextualization-order-preparation/Root-014-p-direct-search-and-status-retained-312.log",
+        "bytes": 515,
+        "sha256": "1820528958d19a0bda4d6da2708cd1d7d8a9bc46460ca8dcce2d963e99be3f2b"
+      },
+      "composed_socket": {
+        "path": "audit/contextualization-order-preparation/Root-014-p-direct-search-and-status-socket-312.log",
+        "bytes": 190,
+        "sha256": "a5710466cf18d8e9465fd699f5f51caf572af79436cd87cc7bff7a4eb030a450"
+      }
+    },
+    "3.14": {
+      "retained": {
+        "path": "audit/contextualization-order-preparation/Root-014-p-direct-search-and-status-retained-314.log",
+        "bytes": 514,
+        "sha256": "c4d32aa8be62016e852363e4c00cd560e7dc20c037d34e7d30acccc3964bfb12"
+      },
+      "composed_socket": {
+        "path": "audit/contextualization-order-preparation/Root-014-p-direct-search-and-status-socket-314.log",
+        "bytes": 189,
+        "sha256": "ed8b71a379857b01565ec4f88d5354827ee1b5d015a82a7ad5cfca3616a56d0b"
+      }
+    }
+  },
+  "inventories": {
+    "3.12": {
+      "path": "audit/contextualization-order-preparation/014-p-direct-search-status-product-inventory-312/identity.json",
+      "bytes": 592,
+      "sha256": "d221779b56854565a1b68dd44d6a358de64ffd8e1768c9c6bd3976dfb38d1c5d"
+    },
+    "3.14": {
+      "path": "audit/contextualization-order-preparation/014-p-direct-search-status-product-inventory-314/identity.json",
+      "bytes": 592,
+      "sha256": "3297f2ba936d216a6a1fa589060f91ca550708f63c1af91e73ae79aff9636072"
+    }
+  },
+  "expected_hosted_inventories": {
+    "A": {
+      "count": 1701,
+      "sha256": "b5464640d1858609d6a49a9f4eb24d0afd2813716cf774f24b4ac838cc8d4190",
+      "added": 0,
+      "removed": 0
+    },
+    "B": {
+      "count": 2804,
+      "sha256": "e4ed80e14d3d037e264750e22f771852252646e1299ae56a846e3eea09830fbe",
+      "added": 0,
+      "removed": 0
+    },
+    "integration": {
+      "count": 2219,
+      "sha256": "1851bc183c590b2076b0fd6f45eca87c3e2afae989cf65e9cf94a7dbe98aea20",
+      "added": 259,
+      "removed": 0
+    }
+  },
+  "architecture_sha256": "4b41905396a3838269fd6cf372614cd23cb2c3b6a37be09f29ed752803c0983a",
+  "governance_sha256": "27bde59cd3618a8bb82d979da1b2abedfd172c62dc3ae219dc5972e38c0b61bc",
+  "preserved_local_instruction_edits": {
+    "oap/coding-instructions/AGENTS.md": "4170ad22c0bd83aab48ea8dd40b68fe35b02c8bbc46c2ab519f57e8b512cda76",
+    "oap/strategic-instructions/AGENTS.md": "4138258557df3044bf989752e9aac187d8bd31338c5d75904f248ab94a70658f"
+  },
+  "activation_dependencies": [
+    "Standard local GitHub CLI access succeeds on the original PR before publication.",
+    "The canonical publication checkout passes the versioned governance validation while preserving the original local instruction edits."
+  ],
+  "baseline": "NOT_RUN",
+  "DHA": "NONE",
+  "prior_receiving_draft": {
+    "path": "workorders/014-p-serving-receiving-index-v2.json",
+    "bytes": 12849,
+    "sha256": "d7ccc3feb3666c5a19e745dd5603e539db4c84f3aed27a0152489689ac822a18"
+  },
+  "direct_search_successor": {
+    "review": {
+      "path": "audit/contextualization-order-preparation/Root-online-serving-search-input-consumer-local-resolution.json",
+      "bytes": 1804,
+      "sha256": "da2f36c8d2ec8d56671dcc2e6aec591da4b3bfef303a624627e7ed656d4ff513"
+    },
+    "parents": [
+      "7d9708b093d0716cc27bb7cb0fc8a194afb70494",
+      "4b3a0a6602a812cc08f326b09c4b381fa6d89805"
+    ],
+    "implementation": "e12a9793f453c1cbfeb39888e1a1201b4e0851a5",
+    "report": "28f6ca4b1996a7199c0c5fd1e2f1409890bb6510",
+    "prior_product_tree": "5ea5cde249a8e4055af567d638e2c2094fb6bf55",
+    "independent_fixture": {
+      "path": "audit/contextualization-order-preparation/Root-014-direct-search-input-shape-e12a9793f453c1cbfeb39888e1a1201b4e0851a5-fixture.json",
+      "bytes": 269,
+      "sha256": "6ee3f111f73bd4d4c055473a65ff273a90bb8c6a8f43b18e7f4300b89defcbff"
+    },
+    "paths": [
+      "src/slaif_raggedized_helper/private_online_serving_search.py",
+      "tests/integration/test_private_online_serving_search.py"
+    ],
+    "product_tree": "f0512e724f5cb247c6d0015484c1ca4f271543bb"
+  },
+  "direct_status_successor": {
+    "review": {
+      "path": "audit/contextualization-order-preparation/Root-online-serving-status-input-consumer-local-resolution.json",
+      "bytes": 1815,
+      "sha256": "ecc89e67fe39dd5255f17f5e0dc22a1539a8daee4156eea76e93c18afc8333fb"
+    },
+    "parents": [
+      "184cc11f0befc7b9d260196174b2cc12f717c9fb",
+      "eec67eb9f9aaf759b40f1363ba403d7faf726807"
+    ],
+    "implementation": "cc32d333aebcc1eb4ff6a26d1242f9ef23eb5414",
+    "report": "dda5fc781e0767d149318e0e5c85c47588fcb5b8",
+    "prior_product_tree": "f0512e724f5cb247c6d0015484c1ca4f271543bb",
+    "paths": [
+      "src/slaif_raggedized_helper/private_online_serving_status_route.py",
+      "tests/integration/test_private_online_serving_status_route.py"
+    ]
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "at": "2026-12-24T18:41:13.121211+00:00",
+  "identifier": "014-o",
+  "pr": 16,
+  "base": "d55349f7db7182a2a913be97fd2860fb6f0ea7c4",
+  "main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "report_commit": "ffcf5946b7e56dad0a30e8b45320bb1c7ba75048",
+  "external_implementation": "35b9ac25a79507d9307eeda710e97bd1ae64cfe1",
+  "decision": "CLOSED_EXACT_SUPPLIED_FILE_VOCABULARY_CONTINUATION",
+  "gate": "FULL_REQUIRED_HOSTED_VERIFICATION_SUCCEEDED_ON_EXACT_HEAD",
+  "exact_report_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-o-canonical-report-identity.json",
+    "bytes": 1560,
+    "sha256": "bd3ea9bbd03f2523e9fef8e3e39507edd868a08bb9d16f63003cc1e112e6ff60"
+  },
+  "hosted_run": {
+    "path": "audit/contextualization-order-preparation/014-o-vocab-hosted-51639869366-attempt-1/run.json",
+    "bytes": 13893,
+    "sha256": "5ca08a0f52728bd56330f55099709eaaade4119fc13cc3824783164107861e8d"
+  },
+  "hosted_proof": {
+    "path": "audit/contextualization-order-preparation/014-o-vocab-hosted-51639869366-attempt-1/exact-required-proof.json",
+    "bytes": 1466,
+    "sha256": "ac7fc31412669d0a6b6872b0a855e53f7ab096f471c4c9a9fb5f1c98461e73db"
+  },
+  "exact_unit_proof": {
+    "path": "audit/contextualization-order-preparation/014-o-vocab-hosted-51639869366-attempt-1/exact-unit-proof.json",
+    "bytes": 3477,
+    "sha256": "eb8815016e0b442b24d209f3917c09a318622a658bb2f16f7d0d40235dde9d73"
+  },
+  "cleanup": {
+    "path": "audit/contextualization-order-preparation/Root-014-o-vocab-cleanup.json",
+    "bytes": 581,
+    "sha256": "11b24eae89f1bf894d8c877dbae7ee5969890391c1321ac785c76b0735312d08"
+  },
+  "explicit_authorization": "The human directly authorized the original implementation and this continuation.",
+  "rationale": "The exact scoped rename is integrated by checked ancestry with complete source, focused and hosted proof.",
+  "strongest_remaining_reason": "The normal serving composition and representative qualification are outstanding for the objective PR.",
+  "qualification": "SOFTWARE_FIXTURES_ONLY",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE",
+  "next_round": "014-p"
+}

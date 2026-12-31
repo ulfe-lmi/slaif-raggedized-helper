@@ -55,13 +55,30 @@ ceiling refusing with the safe generic route failure before any
 terminal recheck, and a non-Exception BaseException propagating by
 identity with the route owner frame's own cleanup, the owned pin
 closed exactly once on every pin exit and the genuine synthetic
-publications staying intact.  All synthetic and offline: the owned
-loopback session over the controlled synthetic worker and the
-cached synthetic CPU fixture are the only execution; the resident
-session loads no model package or weights.  Bounded pytest in
-owned scratch: wall 120 s, CPU 60 s, address space 1 GiB, one
-thread.  Baseline NOT_RUN.  DHA NONE.
+publications staying intact; the already admitted factory
+envelope variant verifies the matching trusted request identity
+and the exact original end before any expensive work over the
+same retained world: the actual factory-produced search admission
+feeds the already admitted call, which witnesses zero raw
+admission inside the call and no additional policy capture after
+the accepted handoff, the exact staged output byte-identical
+against the independent re-derivation through the reviewed owner
+and wire with the authorized hit order, the exact millisecond
+worker values and the independent literal-byte excerpt oracle,
+one bounded terminal current-policy observation after the staged
+bytes are complete, and the wrong or incomplete nominal bindings
+(the answer route, the mismatched request identity or original
+end and the missing nominal request or operation) plus the
+definite observed expiry and the malformed end each keeping the
+existing safe fixed refusal, the existing 504 or the established
+generic 500 row without model work.  All synthetic and offline:
+the owned loopback session over the controlled synthetic worker
+and the cached synthetic CPU fixture are the only execution; the
+resident session loads no model package or weights.  Bounded
+pytest in owned scratch: wall 120 s, CPU 60 s, address space 1
+GiB, one thread.  Baseline NOT_RUN.  DHA NONE.
 """
+import dataclasses
 import json
 import os
 import sys
@@ -221,6 +238,36 @@ def _route(fx, doc, reader, end, composition, *, request_id=REQUEST_ID,
         max_result_count=max_result_count,
         supported_retrieval_modes=supported_retrieval_modes,
         supported_response_languages=supported_response_languages,
+        originals=d["store"],
+        derived=d["derived"],
+        store_root=str(fx["root"]),
+        encoder=fx["encoder"],
+        composition=composition,
+        expected_snapshot_id=fx["final1"],
+        expected_generation=1,
+        owners=_owners(d),
+        grants=GRANTS_OK,
+        restrictions=None,
+        template_id=TEMPLATE_ID,
+        policy=POLICY,
+        policy_observation=lambda: POLICY,
+        default_result_count=default_result_count,
+        byte_ceiling=byte_ceiling,
+    )
+
+
+def _route_admitted(fx, route_admission, end, composition, *,
+                    request_id=REQUEST_ID,
+                    max_result_count=MAX_RESULT_COUNT,
+                    default_result_count=4, byte_ceiling=BYTE_CEILING):
+    # One trusted search request route over the fixture serving
+    # world on the already admitted factory envelope; the fixture
+    # values supply the stores, root, encoder and pointer
+    # identity.
+    d = fx["d"]
+    return psrt._execute_admitted_online_search_route_admitted(
+        route_admission, request_id, end=end,
+        max_result_count=max_result_count,
         originals=d["store"],
         derived=d["derived"],
         store_root=str(fx["root"]),
@@ -2036,6 +2083,584 @@ def test_route_positive_submillisecond_remaining_refuses_generically(
             1 + 2 + 7 * len(exposes) + 2 + 1)
         # The owned pin is closed exactly once, the world stays
         # intact and the route authority is preserved.
+        assert closes == ["ACTIVE"]
+        assert not fx["reached"]
+    finally:
+        client.close()
+        transport.close()
+
+
+def test_admitted_route_releases_the_exact_staged_output(
+        search_owner_world, tmp_path, monkeypatch):  # noqa: F811
+    """The trusted route over the already admitted factory
+    envelope releases one private route result with the correct
+    server request identity, the fixed safe status and the exact
+    staged bytes: the actual factory-produced search admission
+    feeds the already admitted call, which witnesses zero raw
+    admission inside the call and no additional policy capture
+    after the accepted handoff, the authorized hit order with the
+    literal original excerpts proven by the independent oracle,
+    the preserved measured worker values as the exact
+    millisecond products, one bounded terminal current-policy
+    observation after the staged bytes are complete, and the
+    staged bytes byte-identical against the independent
+    re-derivation through the reviewed owner and wire."""
+    fx = search_owner_world
+    d, root, encoder = fx["d"], fx["root"], fx["encoder"]
+    source = fx["source"]
+    ordinal_a = _product_ordinal(source, "alpha")
+    ordinal_c = _product_ordinal(source, "beta")
+    assert sorted((ordinal_a, ordinal_c)) == [0, 1]
+    documents = _policy_documents(fx["membership_entries"])
+    # One genuine policy cycle the factory admission, the
+    # route's work and the terminal release all observe.
+    policy_root, payload, reader, counts = _policy_world(
+        tmp_path, monkeypatch, "policy-route-admitted",
+        SEARCH_PRINCIPAL, documents)
+    end = time.monotonic() + 30.0
+    # The actual factory-produced search admission the already
+    # admitted route consumes: the admission's own genuine policy
+    # cycle is the only admission work of the witness.
+    admission = _route_admission(
+        _search_doc(), reader, rob.OnlineRoute.SEARCH, end)
+    assert type(admission) is pra.OnlineRouteAdmission
+    assert admission.request_id == REQUEST_ID
+    assert admission.route is rob.OnlineRoute.SEARCH
+    assert admission.request.question == QUESTION
+    assert admission.request.limit == 5
+    assert admission.end == end
+    assert admission.operation.required_operations == SEARCH_OPERATIONS
+    record = admission.operation.admission
+    assert type(record) is ppr.PolicyRequestAdmission
+    assert record.principal_id == "so-search"
+    assert record.operations == SEARCH_OPERATIONS
+    assert record._end == end
+    assert record._invalid is False
+    assert counts == {
+        "capture": 1,
+        "read_selection": 1,
+        "admit": 1,
+        "match": 1,
+        "match_operations": [SEARCH_OPERATIONS],
+    }
+    # The bounded witness that no raw admission occurs inside the
+    # already admitted call and no policy recheck escapes the
+    # genuine owner work and the one bounded terminal
+    # current-policy observation.
+    admission_calls = []
+    real_admit = pra._admit_online_route_request_fixed_end
+
+    def counting_admit(*args, **kwargs):
+        admission_calls.append(1)
+        return real_admit(*args, **kwargs)
+
+    monkeypatch.setattr(pra, "_admit_online_route_request_fixed_end",
+                        counting_admit)
+    boundaries = []
+    _tracking_prepare(monkeypatch, boundaries)
+    preps, evidence_calls = [], []
+    _tracking_evidence(monkeypatch, preps, evidence_calls)
+    exposes = []
+    _counted_expose(monkeypatch, exposes)
+    closes = []
+    _counted_close(monkeypatch, closes)
+    loads = []
+    _counting_full_loads(monkeypatch, loads)
+    runtime, definition = native_fixture(tmp_path)
+    (troot, collaborator, transport, client,
+     composition) = _transport_setup(tmp_path, definition, runtime)
+    dispatch_ends = []
+    _recorded_dispatch(client, dispatch_ends)
+    real_recheck = ppr.PolicyRequestAdmission.recheck
+    recheck_calls = []
+    phase = {"staged": False}
+
+    def counting_recheck(self, *, deadline_ms):
+        recheck_calls.append(
+            (id(self), deadline_ms, phase["staged"]))
+        return real_recheck(self, deadline_ms=deadline_ms)
+
+    monkeypatch.setattr(ppr.PolicyRequestAdmission, "recheck",
+                        counting_recheck)
+    real_stage = psw.stage_search_response_wire
+
+    def stage_then_mark(response, byte_ceiling):
+        staged = real_stage(response, byte_ceiling)
+        phase["staged"] = True
+        return staged
+
+    monkeypatch.setattr(psw, "stage_search_response_wire",
+                        stage_then_mark)
+    try:
+        encodes = []
+        _counted_encode(encoder, encodes, monkeypatch)
+        spies = _scorer_spies(monkeypatch)
+        result = _route_admitted(fx, admission, end, composition)
+        # The candidate owns one private route result with the
+        # correct server request identity and the fixed safe
+        # status; the representation stays redacted.
+        assert type(result) is psrt.OnlineSearchRouteResult
+        assert result.request_id == REQUEST_ID
+        assert result.status == psrt.STATUS_SUCCESS
+        assert repr(result) == "OnlineSearchRouteResult(<redacted>)"
+        assert type(result.payload) is bytes
+        assert 1 <= len(result.payload) <= BYTE_CEILING
+        # Zero raw admission inside the already admitted call and
+        # no additional policy capture after the accepted
+        # handoff: the admission's own genuine policy cycle is
+        # the only admission work.
+        assert admission_calls == []
+        # The complete staged document: the exact finite outward
+        # field set in its fixed wire order.
+        document = json.loads(result.payload)
+        assert list(document) == list(TOP_KEYS)
+        assert document["request_id"] == REQUEST_ID
+        assert document["snapshot_id"] == fx["final1"]
+        assert document["status"] == "success"
+        assert document["retrieval_mode"] == sor.MODE_RERANKED
+        assert document["degraded"] is False
+        assert document["degradation_reason"] is None
+        # The preserved measured worker values from the reviewed
+        # DTO as the exact millisecond products.
+        assert document["timings_ms"] == {
+            "rerank_queue_ms": 0.001 * 1000.0,
+            "rerank_compute_ms": 0.002 * 1000.0,
+        }
+        assert document["timings_ms"]["rerank_queue_ms"] == 1.0
+        assert document["timings_ms"]["rerank_compute_ms"] == 2.0
+        # The exact staged output: the full reader allowance forms
+        # the scorer inputs unfiltered, and the typed limit above
+        # the two-row stage releases both truthful hits in the
+        # executed stage order - the fused scores tie, the
+        # canonical ordinal order breaks the tie so the sigma pair
+        # is dispatched first, and the deterministic worker score
+        # 0.25 times the wire index plus one gives sigma 0.25 and
+        # alpha 0.5, so the stage releases alpha first.
+        assert encodes == [QUESTION]
+        assert spies["matrix"] == [
+            [source.rows[0].vector_bytes, source.rows[1].vector_bytes]]
+        assert boundaries == BOUNDARIES
+        assert dispatch_ends == [end]
+        assert len(collaborator.starts) == 1
+        wire = collaborator.starts[0].wire
+        assert [pair.query for pair in wire.pairs] == [QUESTION, QUESTION]
+        pair_ids = [pair.pair_id for pair in wire.pairs]
+        assert transport.results(OWNER) == {
+            REQUEST_ID: {
+                "scores": {
+                    pair_ids[0]: 0.25,
+                    pair_ids[1]: 0.5,
+                },
+                "queue_seconds": 0.001,
+                "compute_seconds": 0.002,
+            }}
+        hits = document["hits"]
+        assert len(hits) == 2
+        for hit in hits:
+            assert list(hit) == list(HIT_KEYS)
+        hit_a, hit_c = hits
+        assert hit_a["document_id"] == "a"
+        assert hit_c["document_id"] == "c"
+        assert hit_a["title"] == "Alpha Product"
+        assert hit_c["title"] == "Sigma Product"
+        assert (hit_a["rerank_score"], hit_c["rerank_score"]) == (
+            0.5, 0.25)
+        assert hit_a["fused_score"] == hit_c["fused_score"] == \
+            1.0 / 61 + 1.0 / 62
+        assert hit_a["dense_score"] == hit_c["dense_score"] > 0
+        assert hit_a["lexical_score"] > hit_c["lexical_score"] > 0
+        # The literal original excerpts proven by the independent
+        # oracle over the retained original provenance, in
+        # original fragment order, from the staged bytes
+        # themselves.
+        _assert_public_oracle(d, source, _hit_from_json(hit_a), "a")
+        _assert_public_oracle(d, source, _hit_from_json(hit_c), "c")
+        n_a = len(hit_a["source_spans"])
+        n_c = len(hit_c["source_spans"])
+        assert n_c == n_a and 0 < n_c < 12
+        # The search-only evidence provider was prepared once
+        # with no nominal restriction for the full reader
+        # allowance, and served the exact per-source sequence in
+        # stage order, alpha first.
+        assert preps == [None]
+        key_a = _source_key(source.rows[ordinal_a])
+        key_c = _source_key(source.rows[ordinal_c])
+
+        def tri(key):
+            return [("before_read", key), ("before_read", key),
+                    ("before_return", key)]
+
+        assert evidence_calls == (
+            [("before_read", key_a)]
+            + [entry for _ in range(n_a) for entry in tri(key_a)]
+            + [("before_read", key_c)]
+            + [entry for _ in range(n_c) for entry in tri(key_c)]
+            + [("before_return", key_a), ("before_return", key_c)])
+        assert len(exposes) == n_a + n_c
+        # One bounded terminal current-policy observation after
+        # the staged bytes are complete: the complete owned
+        # work's genuine rechecks all ran in the owner's phase,
+        # and the route's one final recheck is the only recheck
+        # after staging, with no new capture, admit or match.
+        assert len(recheck_calls) == RECHECKS_ROUTE_FULL
+        assert sum(staged for _record, _deadline, staged
+                   in recheck_calls) == 1
+        assert counts["read_selection"] == \
+            1 + 3 + 12 + 2 * len(evidence_calls) + 2
+        assert counts["capture"] == 1
+        assert counts["admit"] == 1
+        assert counts["match"] == 1
+        assert counts["match_operations"] == [SEARCH_OPERATIONS]
+        assert record._invalid is False
+        # The genuine guarded full-load sequence: the one guarded
+        # pin start (two full loads), the kernel's held
+        # revalidations and catalog materialization, and the
+        # projection's held revalidations and catalog
+        # materialization, each through the existing exact
+        # enriched directory reader.
+        assert len(loads) == 2 + 9 + (
+            1 + 2 + 7 * len(exposes) + len(hits) + 1)
+        # The owned pin is closed exactly once and the route
+        # authority is preserved (not latched): the record is not
+        # latched by the ordinary terminal observation.
+        assert closes == ["ACTIVE"]
+        assert not fx["reached"]
+        # The independent re-derivation through the reviewed
+        # owner and wire over the same intact world releases
+        # byte-identical staged bytes: the already admitted route
+        # released the complete wire document of the authorized
+        # result and nothing beyond it.
+        terminal_count = len(recheck_calls)
+        rerun_root, rerun_payload, rerun_reader, rerun_counts = \
+            _policy_world(
+                tmp_path, monkeypatch, "policy-route-admitted-rerun",
+                SEARCH_PRINCIPAL, documents)
+        rerun_end = time.monotonic() + 30.0
+        rerun_admission = _route_admission(
+            _search_doc(), rerun_reader, rob.OnlineRoute.SEARCH,
+            rerun_end)
+        rerun_tdir = tmp_path / "private-rerun"
+        rerun_tdir.mkdir(mode=0o700)
+        (troot2, collaborator2, transport2, client2,
+         composition2) = _transport_setup(
+            rerun_tdir, definition, runtime)
+        try:
+            _scorer_spies(monkeypatch)
+            response = poso._execute_admitted_online_search_owner(
+                rerun_admission,
+                d["store"],
+                d["derived"],
+                str(root),
+                encoder,
+                composition=composition2,
+                expected_snapshot_id=fx["final1"],
+                expected_generation=1,
+                owners=_owners(d),
+                grants=GRANTS_OK,
+                restrictions=None,
+                template_id=TEMPLATE_ID,
+                policy=POLICY,
+                policy_observation=lambda: POLICY,
+                default_result_count=4,
+                max_result_count=MAX_RESULT_COUNT,
+            )
+            assert type(response) is sor.SearchResponse
+            rerun_staged = psw.stage_search_response_wire(
+                response, BYTE_CEILING)
+            assert type(rerun_staged) is psw.SearchWireStaged
+            assert rerun_staged.payload == result.payload
+        finally:
+            client2.close()
+            transport2.close()
+        # The re-derivation's complete owned work ran its own
+        # genuine rechecks under the same selected publication
+        # and no recheck of the already admitted route escaped.
+        assert len(recheck_calls) == terminal_count + RECHECKS_OWNER_FULL
+    finally:
+        client.close()
+        transport.close()
+
+
+@pytest.mark.parametrize("case", [
+    "route", "request-id", "end", "request", "operation",
+    "expired-end", "malformed-end",
+])
+def test_admitted_route_wrong_or_incomplete_binding_refuses_fixed(
+        search_owner_world, tmp_path, monkeypatch,  # noqa: F811
+        case):
+    """The wrong or incomplete nominal binding of the already
+    admitted route keeps the existing safe fixed refusal before
+    any model work: the answer route, the mismatched trusted
+    request identity or original end and the missing nominal
+    request or operation each keep the one bounded generic 500
+    row, the definite observed expiry keeps the existing 504 and
+    the malformed end keeps the established generic 500 row -
+    zero raw admission inside the already admitted call, no
+    additional policy capture, no pin, no kernel boundary, no
+    encoding, no scoring, no dispatch, no transport work and no
+    original read anywhere."""
+    fx = search_owner_world
+    encoder = fx["encoder"]
+    documents = _policy_documents(fx["membership_entries"])
+    policy_root, payload, reader, counts = _policy_world(
+        tmp_path, monkeypatch, "policy-route-admitted-neg-" + case,
+        SEARCH_PRINCIPAL, documents)
+    end = time.monotonic() + 30.0
+    # The actual factory-produced search admission over the
+    # genuine policy cycle: the admission's own work is the only
+    # admission work of the witness.
+    admission = _route_admission(
+        _search_doc(), reader, rob.OnlineRoute.SEARCH, end)
+    baseline = dict(counts)
+    assert baseline["capture"] == 1
+    assert baseline["read_selection"] == 1
+    boundaries = []
+    _tracking_prepare(monkeypatch, boundaries)
+    preps, evidence_calls = [], []
+    _tracking_evidence(monkeypatch, preps, evidence_calls)
+    exposes = []
+    _counted_expose(monkeypatch, exposes)
+    closes = []
+    _counted_close(monkeypatch, closes)
+    loads = []
+    _counting_full_loads(monkeypatch, loads)
+    runtime, definition = native_fixture(tmp_path)
+    (troot, collaborator, transport, client,
+     composition) = _transport_setup(tmp_path, definition, runtime)
+    dispatch_ends = []
+    _recorded_dispatch(client, dispatch_ends)
+    recheck_calls = []
+    real_recheck = ppr.PolicyRequestAdmission.recheck
+
+    def counting_recheck(self, *, deadline_ms):
+        recheck_calls.append(1)
+        return real_recheck(self, deadline_ms=deadline_ms)
+
+    monkeypatch.setattr(ppr.PolicyRequestAdmission, "recheck",
+                        counting_recheck)
+    admission_calls = []
+    real_admit = pra._admit_online_route_request_fixed_end
+
+    def counting_admit(*args, **kwargs):
+        admission_calls.append(1)
+        return real_admit(*args, **kwargs)
+
+    monkeypatch.setattr(pra, "_admit_online_route_request_fixed_end",
+                        counting_admit)
+    try:
+        encodes = []
+        _counted_encode(encoder, encodes, monkeypatch)
+        if case == "route":
+            # The bounded synthetic answer-route binding.
+            bound = dataclasses.replace(
+                admission, route=rob.OnlineRoute.ANSWER)
+            out = _route_admitted(fx, bound, end, composition)
+        elif case == "request-id":
+            # The bounded synthetic foreign request identity.
+            bound = dataclasses.replace(
+                admission, request_id="other-request-identity")
+            out = _route_admitted(fx, bound, end, composition)
+        elif case == "end":
+            # The bounded synthetic foreign original end.
+            bound = dataclasses.replace(admission, end=end + 0.5)
+            out = _route_admitted(fx, bound, end, composition)
+        elif case in {"request", "operation"}:
+            # The bounded synthetic missing nominal field.
+            bound = admission
+            object.__delattr__(bound, case)
+            out = _route_admitted(fx, bound, end, composition)
+        else:
+            out = _route_admitted(
+                fx, admission,
+                (time.monotonic() - 1.0
+                 if case == "expired-end" else 30),
+                composition)
+        # The existing safe fixed refusal, the existing 504 or
+        # the established generic 500 row: zero usable success.
+        assert type(out) is not psrt.OnlineSearchRouteResult
+        if case == "expired-end":
+            assert out == prw.RouteRefusalWire(
+                504, "deadline-exceeded", "deadline exceeded",
+                REQUEST_ID, None)
+        else:
+            assert out == prw.RouteRefusalWire(
+                500, "route-internal", "internal route failure",
+                REQUEST_ID, None)
+        # Zero raw admission inside the already admitted call and
+        # no additional policy capture or model work after the
+        # accepted handoff: the admission's own genuine policy
+        # cycle is the only policy work anywhere.
+        assert admission_calls == []
+        assert recheck_calls == []
+        assert counts == baseline
+        assert boundaries == []
+        assert preps == [] and evidence_calls == []
+        assert exposes == []
+        assert len(loads) == 0
+        assert encodes == []
+        assert dispatch_ends == []
+        assert collaborator.starts == []
+        assert transport.results(OWNER) == {}
+        assert closes == []
+    finally:
+        client.close()
+        transport.close()
+
+
+@pytest.mark.parametrize("case", ["request", "route"])
+def test_admitted_route_changed_live_binding_after_staging_refuses_fixed(
+        search_owner_world, tmp_path, monkeypatch,  # noqa: F811
+        case):
+    """The live envelope whose exact admitted typed request or
+    route changed after the staged bytes are complete keeps the
+    existing safe fixed refusal before the terminal policy
+    observation: the actual factory-produced search admission
+    feeds the already admitted call over the complete owned work
+    to the one existing strict staging, the bounded synthetic
+    replacement of the nominal typed request or route at the
+    staging seam is re-verified with the exact captured request
+    and route alongside the existing live operation, policy
+    record, identity and end immediately before the terminal
+    observation - the existing safe fixed refusal, zero terminal
+    rechecks, no policy read after the staged bytes, the record
+    not latched - with zero raw admission inside the already
+    admitted call and the complete owned work retained on the
+    private socket."""
+    fx = search_owner_world
+    encoder = fx["encoder"]
+    source = fx["source"]
+    documents = _policy_documents(fx["membership_entries"])
+    policy_root, payload, reader, counts = _policy_world(
+        tmp_path, monkeypatch, "policy-route-admitted-bound-" + case,
+        SEARCH_PRINCIPAL, documents)
+    end = time.monotonic() + 30.0
+    admission = _route_admission(
+        _search_doc(), reader, rob.OnlineRoute.SEARCH, end)
+    assert type(admission) is pra.OnlineRouteAdmission
+    record = admission.operation.admission
+    assert record._invalid is False
+    # The bounded witness that no raw admission occurs inside the
+    # already admitted call and no recheck escapes the genuine
+    # owner work.
+    admission_calls = []
+    real_admit = pra._admit_online_route_request_fixed_end
+
+    def counting_admit(*args, **kwargs):
+        admission_calls.append(1)
+        return real_admit(*args, **kwargs)
+
+    monkeypatch.setattr(pra, "_admit_online_route_request_fixed_end",
+                        counting_admit)
+    boundaries = []
+    _tracking_prepare(monkeypatch, boundaries)
+    preps, evidence_calls = [], []
+    _tracking_evidence(monkeypatch, preps, evidence_calls)
+    exposes = []
+    _counted_expose(monkeypatch, exposes)
+    closes = []
+    _counted_close(monkeypatch, closes)
+    loads = []
+    _counting_full_loads(monkeypatch, loads)
+    runtime, definition = native_fixture(tmp_path)
+    (troot, collaborator, transport, client,
+     composition) = _transport_setup(tmp_path, definition, runtime)
+    dispatch_ends = []
+    _recorded_dispatch(client, dispatch_ends)
+    recheck_calls = []
+    phase = {"staged": False}
+    real_recheck = ppr.PolicyRequestAdmission.recheck
+
+    def counting_recheck(self, *, deadline_ms):
+        recheck_calls.append(
+            (id(self), deadline_ms, phase["staged"]))
+        return real_recheck(self, deadline_ms=deadline_ms)
+
+    monkeypatch.setattr(ppr.PolicyRequestAdmission, "recheck",
+                        counting_recheck)
+    staged_reached = []
+    real_stage = psw.stage_search_response_wire
+
+    def swap_after_stage(response, byte_ceiling):
+        # The bounded synthetic live envelope change at the
+        # staging seam: the real staging still runs to its existing
+        # outcome, then the nominal typed request or the nominal
+        # route is replaced on the admitted envelope.
+        staged = real_stage(response, byte_ceiling)
+        phase["staged"] = True
+        staged_reached.append(1)
+        if case == "request":
+            object.__setattr__(
+                admission, "request",
+                dataclasses.replace(
+                    admission.request, question="SYN replacement"))
+        else:
+            object.__setattr__(
+                admission, "route", rob.OnlineRoute.ANSWER)
+        return staged
+
+    monkeypatch.setattr(psw, "stage_search_response_wire",
+                        swap_after_stage)
+    try:
+        encodes = []
+        _counted_encode(encoder, encodes, monkeypatch)
+        _scorer_spies(monkeypatch)
+        out = _route_admitted(fx, admission, end, composition)
+        # The existing safe fixed refusal, with zero usable
+        # success: the changed live envelope binding keeps the one
+        # bounded generic 500 row.
+        assert type(out) is not psrt.OnlineSearchRouteResult
+        assert out == prw.RouteRefusalWire(
+            500, "route-internal", "internal route failure",
+            REQUEST_ID, None)
+        # The complete owned work ran once to the staged bytes and
+        # the genuine exchange is retained on the private socket:
+        # the full reader allowance, the executed stage order and
+        # the delivered worker result.
+        assert staged_reached == [1]
+        assert encodes == [QUESTION]
+        assert boundaries == BOUNDARIES
+        assert dispatch_ends == [end]
+        assert len(collaborator.starts) == 1
+        wire = collaborator.starts[0].wire
+        pair_ids = [pair.pair_id for pair in wire.pairs]
+        assert transport.results(OWNER) == {
+            REQUEST_ID: {
+                "scores": {
+                    pair_ids[0]: 0.25,
+                    pair_ids[1]: 0.5,
+                },
+                "queue_seconds": 0.001,
+                "compute_seconds": 0.002,
+            }}
+        n_a = len(_hit_spans(source, "a"))
+        n_c = len(_hit_spans(source, "c"))
+        assert preps == [None]
+        assert evidence_calls
+        assert len(exposes) == n_a + n_c
+        # Zero raw admission inside the already admitted call: the
+        # admission's own genuine policy cycle is the only
+        # admission work.
+        assert admission_calls == []
+        # Zero terminal rechecks: every genuine recheck of the
+        # complete owned work ran in the owner's phase before the
+        # staged bytes, the changed live envelope binding refused
+        # before the route's one final recheck, and no policy read
+        # followed the staged bytes.
+        assert len(recheck_calls) == RECHECKS_OWNER_FULL
+        post_stage = [call for call in recheck_calls if call[2]]
+        assert len(post_stage) == 0
+        assert counts["read_selection"] == \
+            1 + 3 + 12 + 2 * len(evidence_calls) + 1
+        assert counts["capture"] == 1
+        assert counts["admit"] == 1
+        assert counts["match"] == 1
+        assert counts["match_operations"] == [SEARCH_OPERATIONS]
+        assert record._invalid is False
+        assert len(loads) == 2 + 9 + (
+            1 + 2 + 7 * len(exposes) + 2 + 1)
+        # The owned pin is closed exactly once, the world stays
+        # intact and the route authority is preserved (not
+        # latched by a terminal observation that never ran).
         assert closes == ["ACTIVE"]
         assert not fx["reached"]
     finally:
