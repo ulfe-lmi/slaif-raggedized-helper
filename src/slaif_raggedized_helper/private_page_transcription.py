@@ -120,12 +120,20 @@ def observe_page(
     budget: GatewayRenderedBudgetRoute,
     authorize: Callable[[OriginalPageImageBinding, float], bool],
     end: float,
+    record_result: Callable[[str, CompletionOutcome, UsageMetrics | None, float], bool]
+    | None = None,
 ) -> PageObservation:
-    """Return one reviewed-shape terminal observation under fresh authority."""
+    """Return one provisional terminal observation under fresh authority.
+
+    The optional trusted callback receives the attributed one-attempt result's
+    request ID, outcome, copied nullable usage and clipped absolute cutoff.
+    It runs before parsing or final authorization and must return exact True
+    within the cutoff. The receipt alone grants no permission to use the page.
+    """
     return _guarded_page(
         binding, png, request_id=request_id, model=model,
         projector_fingerprint=projector_fingerprint, config=config, transport=transport,
-        budget=budget, authorize=authorize, end=end,
+        budget=budget, authorize=authorize, end=end, record_result=record_result,
     )
 
 
@@ -170,6 +178,8 @@ def _guarded_page(
     budget: GatewayRenderedBudgetRoute,
     authorize: Callable[[OriginalPageImageBinding, float], bool],
     end: float,
+    record_result: Callable[[str, CompletionOutcome, UsageMetrics | None, float], bool]
+    | None = None,
     quote: bool = False,
     question: str | None = None,
 ) -> PageObservation | PageQuote:
@@ -180,6 +190,7 @@ def _guarded_page(
             or type(projector_fingerprint) is not str
             or not _SHA256.fullmatch(projector_fingerprint)
             or not callable(authorize)
+            or (record_result is not None and not callable(record_result))
             or type(budget) is not GatewayRenderedBudgetRoute
             or type(budget.observe) is not GatewayRenderedBudgetObserverWithEnd
             or not callable(budget.observe.callback)
@@ -263,10 +274,24 @@ def _guarded_page(
             or type(result) is not GeneratorResult
             or type(result.request_id) is not str or result.request_id != request_id
             or type(result.fingerprint) is not str or result.fingerprint != backend
-            or result.outcome is not CompletionOutcome.TERMINAL
+            or type(result.outcome) is not CompletionOutcome
             or type(result.attempts) is not int or result.attempts != 1
-            or result.error is not None
         ):
+            raise ValueError
+        if record_result is not None:
+            reported_usage = result.usage
+            if reported_usage is not None:
+                if type(reported_usage) is not UsageMetrics:
+                    raise ValueError
+                reported_usage = UsageMetrics.model_validate(vars(reported_usage), strict=True)
+            if (
+                not monotonic() < cutoff
+                or record_result(request_id, result.outcome, reported_usage, cutoff) is not True
+                or not monotonic() < cutoff
+                or request != approved_request
+            ):
+                raise ValueError
+        if result.outcome is not CompletionOutcome.TERMINAL or result.error is not None:
             raise ValueError
         parsed = parse_visual_quote(result.text) if quote else parse_page_transcription(result.text)
         usage = result.usage

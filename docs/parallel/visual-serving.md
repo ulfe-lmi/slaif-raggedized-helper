@@ -10,6 +10,9 @@ routes and the supervisor selects the roster.
 
 ## Approve the inputs
 
+Use [offline page preparation](external-tool-requirements.md#prepare-or-reopen-one-page)
+to retain provisional observations before independent review.
+
 - Select an exact ordered tuple of one to 32 reviewed pages. Use
   `scan_roster_bytes(pages, generation=generation, end=end)` from the [roster module](../../src/slaif_raggedized_helper/private_scan_roster.py)
   to prepare a generation of canonical bytes. Independently approve the
