@@ -49,7 +49,8 @@ so the suite passes from an active checkout as well as a clean clone.
    The [diagnostics supervisor](../oap/bin/ci_unit_diagnostics.py) preserves the
    installed pytest command's status, including exit 5 for empty discovery, and
    runs both unit partition groups.
-5. Run the integration tests with `uv run python -B tests/support/ci_integration.py`.
+5. Resolve and verify the prepared uv artifact cache, then run the integration
+   supervisor with `UV_CACHE_DIR` set for that invocation as shown under Local parity.
 6. Run the OAP test suite and governance check, then offline console help and the
    doctor example. The doctor step checks exit 1, `config: valid`,
    `readiness: not_ready` and the `MODEL_UNQUALIFIED` issue.
@@ -65,8 +66,10 @@ ordered inventories with the collector's and each passed list with its assigned
 group. These comparisons require an exact disjoint union of the original collection.
 
 One 5,400-second monotonic limit covers collection and execution within the
-90-minute product job. Subprocesses use separate temporary home, cache and scratch
-paths and inherit the prepared fixture bindings. The supervisor refuses nonempty
+90-minute product job. Each subprocess receives a fresh private `HOME`,
+`XDG_CACHE_HOME` and temporary space and inherits the prepared fixture bindings.
+The invocation-specific `UV_CACHE_DIR` keeps the prepared uv artifact cache
+visible to the offline wheel builds within that isolation. The supervisor refuses nonempty
 `PYTEST_ADDOPTS`, `PYTEST_PLUGINS` and `PYTEST_DISABLE_PLUGIN_AUTOLOAD`. Receipts
 are limited to 128 MiB apiece and failure diagnostics include up to 4 KiB of log
 tail per role. Only after verification does stdout contain three
@@ -81,7 +84,8 @@ A full hosted rehearsal of the combined trial remains required.
 Use a checkout containing both reviewed integration scripts, with the locked
 environment and required isolated fixtures provisioned as in the
 [workflow](../.github/workflows/oap.yml). From the repository root, with the
-pytest overrides above unset, run:
+pytest overrides above unset, run the following in a shell that stops on errors
+(CI uses Bash with `-e`):
 
 ```sh
 python3 -m unittest discover -s tests/oap -v
@@ -89,7 +93,9 @@ python3 oap/bin/check_state.py --repo-root .
 uv sync --locked --no-progress
 uv run ruff check src tests/unit tests/integration
 OPENBLAS_NUM_THREADS=1 PYTHONUNBUFFERED=1 /usr/bin/time -v python3 oap/bin/ci_unit_diagnostics.py
-uv run python -B tests/support/ci_integration.py
+uv_cache_dir=$(uv cache dir)
+test -d "$uv_cache_dir"
+UV_CACHE_DIR="$uv_cache_dir" uv run python -B tests/support/ci_integration.py
 uv run raggedized doctor --config config/examples/example-config.json
 ```
 
