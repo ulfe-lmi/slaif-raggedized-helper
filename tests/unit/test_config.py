@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+import io
+import json
+import os
+import socket
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -525,6 +531,181 @@ def test_serving_process_block_forbids_extra_fields():
         cfg.RaggedizedConfig.model_validate(data)
 
 
+def _serving_roots():
+    return {
+        "originals": "/synthetic/originals",
+        "derived": "/synthetic/derived space",
+        "snapshots": "/synthetic/publication",
+    }
+
+
+def test_serving_roots_loader_keeps_exact_roles_without_root_io(tmp_path, monkeypatch):
+    data = base_config()
+    roots = _serving_roots()
+    data["serving_store_roots"] = roots
+    data["serving_listener"] = {"host": "127.0.0.1", "port": 8471, "backlog": 8}
+    data["serving_process"] = {
+        "accept_wait_seconds": 2, "operation_duration_seconds": 90.5,
+    }
+    config_path = tmp_path / "synthetic-roots.json"
+    config_path.write_text(json.dumps(data), encoding="utf-8")
+    real_open = io.open
+    reads = []
+
+    def unexpected_io(*args, **kwargs):
+        pytest.fail("the configuration validator accessed a resource")
+
+    def only_config_read(path, *args, **kwargs):
+        assert os.fspath(path) == str(config_path)
+        reads.append(path)
+        return real_open(path, *args, **kwargs)
+
+    file_operations = ("open", "stat", "lstat", "readlink", "access", "scandir", "listdir", "mkdir")
+    with monkeypatch.context() as scoped:
+        for operation in file_operations:
+            scoped.setattr(os, operation, unexpected_io)
+        scoped.setattr(socket, "socket", unexpected_io)
+        scoped.setattr("builtins.open", unexpected_io)
+        scoped.setattr(io, "open", only_config_read)
+        direct = cfg.RaggedizedConfig.model_validate(data)
+        loaded = cfg.load_config(config_path)
+
+    assert len(reads) == 1
+    assert direct == loaded
+    assert type(loaded.serving_store_roots) is cfg.ServingStoreRootsConfig
+    assert loaded.serving_store_roots.model_dump() == roots
+    assert loaded.serving_listener.port == 8471
+    assert loaded.serving_process.operation_duration_seconds == 90.5
+    with pytest.raises(ValidationError, match="Instance is frozen"):
+        loaded.serving_store_roots.originals = "/synthetic/replacement"
+    with pytest.raises(ValidationError, match="Instance is frozen"):
+        loaded.serving_store_roots = None
+
+
+def test_serving_roots_omission_and_explicit_null_preserve_legacy_configurations():
+    data = base_config()
+    data["serving_listener"] = {"host": "127.0.0.1", "port": 8471, "backlog": 8}
+    omitted = cfg.RaggedizedConfig.model_validate(data)
+    explicit = cfg.RaggedizedConfig.model_validate(dict(data, serving_store_roots=None))
+    assert omitted == explicit
+    assert omitted.serving_listener is not None
+    assert omitted.serving_store_roots is None
+    example = cfg.load_config(REPO_ROOT / "config/examples/example-config.json")
+    assert example.serving_store_roots is None
+
+
+_COMPONENT_AT_BYTE_LIMIT = "é" * 127 + "x"
+_PATH_AT_BYTE_LIMIT = ("/" + _COMPONENT_AT_BYTE_LIMIT) * 16
+_PATH_OVER_BYTE_LIMIT = ("/" + _COMPONENT_AT_BYTE_LIMIT) * 15 + "/" + "é" * 127 + "/b"
+
+
+@pytest.mark.parametrize("path", [
+    "/synthetic/é",
+    "/synthetic/" + "é" * 127 + "x",
+    "/" + "/".join(["a"] * 64),
+    _PATH_AT_BYTE_LIMIT,
+], ids=["utf8", "max-component-bytes", "max-components", "max-path-bytes"])
+def test_serving_store_roots_preserve_paths_at_the_lexical_bounds(path):
+    roots = _serving_roots()
+    roots["snapshots"] = path
+    result = cfg.ServingStoreRootsConfig.model_validate(roots)
+    assert result.snapshots == path
+
+
+class _StringSubclass(str):
+    pass
+
+
+@pytest.mark.parametrize("value", [
+    False, 8, 8.5, None, b"/synthetic/source", Path("/synthetic/source"),
+    _StringSubclass("/synthetic/source"), [], {},
+    "", "/", "synthetic/source", "//synthetic/source", "/synthetic//source",
+    "/synthetic/source/", "/synthetic/./source", "/synthetic/../source",
+    "/synthetic/a\x00b", "/synthetic/a\x7fb", "/synthetic/\ud800",
+    "/synthetic/" + "é" * 128, "/" + "/".join(["a"] * 65), _PATH_OVER_BYTE_LIMIT,
+], ids=[
+    "boolean", "integer", "float", "null", "bytes", "path-object",
+    "string-subclass", "sequence", "mapping", "empty", "root-only", "relative",
+    "leading-empty-segment", "middle-empty-segment", "trailing-separator",
+    "dot-segment", "dot-dot-segment", "nul", "delete-control", "surrogate",
+    "over-component-bytes", "over-components", "over-path-bytes",
+])
+def test_serving_store_roots_path_controls_keep_the_fixed_diagnostic(value):
+    roots = dict(_serving_roots(), originals=value)
+    with pytest.raises(ValidationError) as caught:
+        cfg.RaggedizedConfig.model_validate(dict(base_config(), serving_store_roots=roots))
+    assert cfg.safe_validation_errors(caught.value) == (
+        "serving_store_roots.originals: Value error, "
+        "serving store root must be a bounded absolute POSIX path"
+    )
+
+
+@pytest.mark.parametrize("role", ["originals", "derived", "snapshots"])
+def test_serving_store_roots_require_each_role(role):
+    roots = _serving_roots()
+    del roots[role]
+    with pytest.raises(ValidationError) as caught:
+        cfg.RaggedizedConfig.model_validate(dict(base_config(), serving_store_roots=roots))
+    assert cfg.safe_validation_errors(caught.value) == f"serving_store_roots.{role}: Field required"
+
+
+@pytest.mark.parametrize("role", ["originals", "derived", "snapshots"])
+def test_serving_store_roots_enforce_the_same_path_rule_for_each_role(role):
+    roots = _serving_roots()
+    roots[role] = "synthetic-relative-path"
+    with pytest.raises(ValidationError) as caught:
+        cfg.RaggedizedConfig.model_validate(dict(base_config(), serving_store_roots=roots))
+    assert cfg.safe_validation_errors(caught.value) == (
+        f"serving_store_roots.{role}: Value error, "
+        "serving store root must be a bounded absolute POSIX path"
+    )
+
+
+def test_serving_store_roots_unknown_roles_keep_the_fixed_loader_diagnostic(tmp_path):
+    extra_role = "/synthetic/unrecognized-role"
+    roots = _serving_roots()
+    del roots["originals"]
+    roots[extra_role] = "/synthetic/path-canary"
+    config_path = tmp_path / "unknown-role.json"
+    config_path.write_text(json.dumps(dict(base_config(), serving_store_roots=roots)),
+                           encoding="utf-8")
+    with pytest.raises(cfg.ConfigLoadError) as caught:
+        cfg.load_config(config_path)
+    assert str(caught.value) == (
+        "config validation failed: serving_store_roots: Value error, "
+        "serving store roots accept only originals, derived and snapshots"
+    )
+
+
+@pytest.mark.parametrize("value", [[], "/synthetic/root", 7])
+def test_serving_store_roots_nonobject_controls_keep_the_fixed_diagnostic(value):
+    with pytest.raises(ValidationError) as caught:
+        cfg.RaggedizedConfig.model_validate(dict(base_config(), serving_store_roots=value))
+    assert cfg.safe_validation_errors(caught.value) == (
+        "serving_store_roots: Value error, serving store roots must be an object"
+    )
+
+
+def test_serving_store_roots_cold_validation_keeps_the_config_import_boundary():
+    code = """
+import sys
+from slaif_raggedized_helper.config import ServingStoreRootsConfig
+
+ServingStoreRootsConfig(
+    originals="/synthetic/originals",
+    derived="/synthetic/derived",
+    snapshots="/synthetic/snapshots",
+)
+assert {name for name in sys.modules if name.startswith("slaif_raggedized_helper.")} == {
+    "slaif_raggedized_helper._constraints",
+    "slaif_raggedized_helper.config",
+    "slaif_raggedized_helper.schema",
+}
+assert "numpy" not in sys.modules
+"""
+    subprocess.run([sys.executable, "-B", "-c", code], check=True, timeout=15)
+
+
 def test_generated_schema_bytes_match_the_checked_in_schema():
     """The checked-in application schema is the exact deterministic
     regeneration of the current model (indent 2, sorted keys), and
@@ -545,3 +726,18 @@ def test_generated_schema_bytes_match_the_checked_in_schema():
         property_schema = block["properties"][field]
         assert property_schema["type"] == "number"
         assert property_schema["exclusiveMinimum"] == 0
+    root_property = schema["properties"]["serving_store_roots"]
+    assert root_property == {
+        "anyOf": [{"$ref": "#/$defs/ServingStoreRootsConfig"}, {"type": "null"}],
+        "default": None,
+    }
+    roots = schema["$defs"]["ServingStoreRootsConfig"]
+    assert roots["type"] == "object"
+    assert roots["additionalProperties"] is False
+    assert roots["required"] == ["originals", "derived", "snapshots"]
+    assert set(roots["properties"]) == set(roots["required"])
+    for role in roots["required"]:
+        field = roots["properties"][role]
+        assert field["type"] == "string"
+        assert field["minLength"] == 2 and field["maxLength"] == 4096
+        assert field["pattern"] == "^/"

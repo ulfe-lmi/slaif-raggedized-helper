@@ -21,6 +21,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
+import unicodedata
 from enum import Enum
 from pathlib import Path
 from datetime import datetime
@@ -632,6 +633,67 @@ class ServingProcessConfig(BaseModel):
         return value
 
 
+_STORE_ROOT_MAX_BYTES = 4096
+_STORE_ROOT_MAX_COMPONENTS = 64
+_STORE_ROOT_MAX_COMPONENT_BYTES = 255
+_STORE_ROOT_ERROR = "serving store root must be a bounded absolute POSIX path"
+
+
+class ServingStoreRootsConfig(BaseModel):
+    """Operator-declared roots for original, derived and snapshot data.
+
+    Each role holds an absolute POSIX path below the filesystem root.
+    Paths use at most 4096 UTF-8 bytes and 64 components, with at most
+    255 UTF-8 bytes per component. Empty or dot components and control
+    characters are refused. Admission checks spelling only. Namespace
+    and mount approval belong to the owning runtime.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    originals: str = Field(min_length=2, max_length=_STORE_ROOT_MAX_BYTES, pattern=r"^/",
+                           repr=False)
+    derived: str = Field(min_length=2, max_length=_STORE_ROOT_MAX_BYTES, pattern=r"^/",
+                         repr=False)
+    snapshots: str = Field(min_length=2, max_length=_STORE_ROOT_MAX_BYTES, pattern=r"^/",
+                           repr=False)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _check_roles(cls, value: object) -> object:
+        if type(value) is not dict:
+            raise ValueError("serving store roots must be an object")
+        # Refuse unknown roles at the block so the diagnostic location
+        # contains only the declared configuration field name.
+        if len(value) > len(cls.model_fields) or any(
+            type(role) is not str or role not in cls.model_fields for role in value
+        ):
+            raise ValueError("serving store roots accept only originals, derived and snapshots")
+        return value
+
+    @field_validator("originals", "derived", "snapshots", mode="before")
+    @classmethod
+    def _check_path(cls, value: object) -> object:
+        if (type(value) is not str
+                or not 2 <= len(value) <= _STORE_ROOT_MAX_BYTES
+                or not value.startswith("/")):
+            raise ValueError(_STORE_ROOT_ERROR)
+        try:
+            encoded = value.encode("utf-8")
+        except UnicodeError:
+            raise ValueError(_STORE_ROOT_ERROR) from None
+        components = value[1:].split("/")
+        if (len(encoded) > _STORE_ROOT_MAX_BYTES or len(components) > _STORE_ROOT_MAX_COMPONENTS
+                or any(
+                    part in ("", ".", "..")
+                    or len(part.encode("utf-8")) > _STORE_ROOT_MAX_COMPONENT_BYTES
+                    or any(unicodedata.category(char) == "Cc" for char in part)
+                    for part in components
+                )):
+            raise ValueError(_STORE_ROOT_ERROR)
+        return value
+
+
 class RaggedizedConfig(BaseModel):
     """Top-level strict configuration loaded by ``raggedized doctor``."""
 
@@ -644,6 +706,7 @@ class RaggedizedConfig(BaseModel):
     direct_generation: DirectGenerationConfig = Field(default_factory=DirectGenerationConfig)
     serving_listener: PrivateListenerConfig | None = None
     serving_process: ServingProcessConfig | None = None
+    serving_store_roots: ServingStoreRootsConfig | None = None
     secrets: dict[str, SecretRef] = Field(default_factory=dict)
     model_locks: list[ModelLockRef] = Field(default_factory=list)
 

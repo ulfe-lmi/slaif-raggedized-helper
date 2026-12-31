@@ -107,6 +107,31 @@ class RetainedRerankResult:
 
 
 @dataclass(frozen=True, slots=True)
+class RetainedRerankRuntime:
+    """The validated retained rerank runtime facts prepared once under
+    the trusted startup end.
+
+    The existing profile readiness report over the verified selected
+    manifest artifact, the actual bounded warmed observation taken on
+    the bound private local client by its fixed-end readiness method,
+    and the wire identity block tied to the exact native tokenizer
+    definition.  No request identity is held here: each accepted
+    request binds its own trusted server request identity and original
+    end through the private binding operation, which performs zero
+    socket or model work."""
+
+    definition: native.Definition
+    runtime: native.Runtime
+    limit: int
+    model_fingerprint: str
+    artifact_sha256: str
+    client: rlt.RerankLocalClient
+    profile: rro.ProfileReadinessReport
+    worker: rlt.RerankReadiness
+    policy: DegradationPolicy | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class RetainedRerankComposition:
     """The fixed bound state of the normal path for one private
     retained query.
@@ -667,11 +692,29 @@ def prepare_retained_rerank_composition(
         raise PinnedQueryError("pinned query refused") from None
 
 
-def _prepare_retained_rerank_composition(
+def _check_retained_rerank_request_identity(request_id):
+    """The established request-identity bound shared by the direct
+    preparation and the private per-request binding: the exact
+    nonempty string within the 128 character bound; a missing or
+    malformed identity refuses."""
+    _check(type(request_id) is str and 1 <= len(request_id) <= 128)
+
+
+def _validate_retained_rerank_trusted_inputs(
     client, config, manifest, worker, expected_epoch, gate_evidence,
-    serving_scope, definition, runtime, limit, request_id,
-    rerank_profile, query_profile, policy,
+    serving_scope, definition, runtime, limit, policy,
+    rerank_profile, query_profile,
 ):
+    """The shared trusted-input qualification over the inputs common
+    to the existing direct preparation and the once-only startup
+    preparation.
+
+    The exact trusted-input types and the prepared-runtime limit under
+    the same exact positive integer rule, then the existing enabled
+    profile contract over the trusted inputs: a profile that requires
+    reranking stays unready without a qualified warmed worker.  The
+    qualified report is returned for the shared warmed observation and
+    wire identity binding."""
     _check(type(client) is rlt.RerankLocalClient)
     _check(type(config) is RaggedizedConfig)
     _check(type(manifest) is ModelManifest)
@@ -681,11 +724,7 @@ def _prepare_retained_rerank_composition(
     _check(type(definition) is native.Definition)
     _check(type(runtime) is native.Runtime)
     _check(type(limit) is int and type(limit) is not bool and limit >= 1)
-    _check(type(request_id) is str and 1 <= len(request_id) <= 128)
     _check(policy is None or type(policy) is DegradationPolicy)
-    # The existing enabled profile contract over the trusted inputs;
-    # a profile that requires reranking stays unready without a
-    # qualified warmed worker.
     report = rro.assess_profile_readiness(
         config, manifest, worker, rerank_profile=rerank_profile,
         query_profile=query_profile, expected_epoch=expected_epoch,
@@ -698,27 +737,208 @@ def _prepare_retained_rerank_composition(
         and report.readiness is not None
         and report.readiness.status == rro.READINESS_READY
     )
-    # The actual bounded warmed observation on the same fixed client
-    # that performs the subsequent dispatch.
-    worker_observation = client.readiness()
+    return report
+
+
+def _bind_retained_rerank_identity(
+    worker_observation, manifest, serving_scope, definition
+):
+    """The shared warmed-observation and wire identity binding over a
+    qualified profile readiness report.
+
+    The actual bounded warmed observation, the wire model fingerprint
+    as the consistent sha256 representation of the verified selected
+    manifest artifact, and the wire tokenizer fingerprint bound to
+    the verified serving scope and the actual native definition.
+    Returns the verified model fingerprint and artifact sha256."""
     _check(type(worker_observation) is rlt.RerankReadiness)
     _check(worker_observation.status == "warmed")
-    # The wire model fingerprint is the consistent sha256
-    # representation of the verified selected manifest artifact.
     artifact_sha256 = manifest.lock.artifact_sha256
     _check(_hex(artifact_sha256))
     model_fingerprint = "sha256:" + artifact_sha256
     _check(worker_observation.model_fingerprint == model_fingerprint)
-    # The wire tokenizer fingerprint is bound to the verified serving
-    # scope and the actual native definition.
     _check(type(serving_scope) is rro.TrustedServingScope)
     tokenizer_fingerprint = "sha256:" + admission.definition_fingerprint(definition)
     _check(serving_scope.tokenizer_definition_fingerprint == tokenizer_fingerprint)
     _check(worker_observation.tokenizer_fingerprint == tokenizer_fingerprint)
+    return model_fingerprint, artifact_sha256
+
+
+def _prepare_retained_rerank_composition(
+    client, config, manifest, worker, expected_epoch, gate_evidence,
+    serving_scope, definition, runtime, limit, request_id,
+    rerank_profile, query_profile, policy,
+):
+    _check_retained_rerank_request_identity(request_id)
+    report = _validate_retained_rerank_trusted_inputs(
+        client, config, manifest, worker, expected_epoch, gate_evidence,
+        serving_scope, definition, runtime, limit, policy,
+        rerank_profile, query_profile)
+    # The actual bounded warmed observation on the same fixed client
+    # that performs the subsequent dispatch.
+    worker_observation = client.readiness()
+    model_fingerprint, artifact_sha256 = _bind_retained_rerank_identity(
+        worker_observation, manifest, serving_scope, definition)
     return RetainedRerankComposition(
         definition, runtime, limit, request_id, model_fingerprint,
         artifact_sha256, client, report, worker_observation, policy,
     )
+
+
+def _check_retained_rerank_end(end):
+    """The bounded finite float end under the same whole-request
+    ceiling as the existing fixed-end query entry: the exact finite
+    float end with remaining budget strictly within the ceiling; a
+    malformed or spent end refuses."""
+    if type(end) is not float or not math.isfinite(end):
+        raise ValueError
+    if not 0.0 < end - time.monotonic() <= 120000 / 1000.0:
+        raise ValueError
+
+
+def _prepare_retained_rerank_runtime(
+    client, config, manifest, worker, *, end, expected_epoch,
+    gate_evidence, serving_scope, definition, runtime, limit,
+    rerank_profile=rro.DEFAULT_RERANK_PROFILE,
+    query_profile=rro.DEFAULT_QUERY_PROFILE,
+    policy=None,
+):
+    """The private once-only runtime preparation for the normal
+    retained rerank path under the trusted startup end.
+
+    The startup end is admitted before any work - the same bounded
+    finite float end and whole-request ceiling as the existing
+    fixed-end query entry, so a malformed or spent startup end starts
+    no work.  The shared profile and worker qualification rules run
+    over the trusted inputs unchanged; only over a selected profile
+    and a ready assessment does the same actual bounded local client
+    take the warmed observation once, through its fixed-end readiness
+    method under that one startup end, and the shared wire identity
+    binding ties to the verified selected manifest artifact (the
+    consistent sha256 representation) and the exact native tokenizer
+    definition as in the existing direct preparation.  The original
+    startup end is kept through the release of the complete prepared
+    runtime: the same bounded end check runs again after the identity
+    observation and the complete construction, so a late crossed end
+    withholds the prepared runtime.  The returned runtime facts carry
+    no request identity; the private binding operation supplies the
+    per-request identity with zero socket or model work.  The
+    established content-free refusal is retained."""
+    try:
+        _check_retained_rerank_end(end)
+        report = _validate_retained_rerank_trusted_inputs(
+            client, config, manifest, worker, expected_epoch,
+            gate_evidence, serving_scope, definition, runtime,
+            limit, policy, rerank_profile, query_profile)
+        # The actual bounded warmed observation on the same fixed
+        # client, taken once through its fixed-end readiness method
+        # under the one trusted startup end.
+        worker_observation = client._readiness_fixed_end(end)
+        model_fingerprint, artifact_sha256 = _bind_retained_rerank_identity(
+            worker_observation, manifest, serving_scope, definition)
+        runtime_facts = RetainedRerankRuntime(
+            definition, runtime, limit, model_fingerprint, artifact_sha256,
+            client, report, worker_observation, policy)
+        # The original startup end is kept through the release of the
+        # complete prepared runtime: a late crossed end withholds it.
+        _check_retained_rerank_end(end)
+        return runtime_facts
+    except Exception:
+        raise PinnedQueryError("pinned query refused") from None
+
+
+def _check_retained_rerank_bound_facts(
+    definition, runtime, limit, client, profile, worker, policy,
+    artifact_sha256, model_fingerprint,
+):
+    """The shared prepared-runtime field validation of the private
+    per-request binding and the existing composition consumer.
+
+    The same bound-state facts: the exact native definition and
+    runtime, the prepared-runtime limit under the same exact positive
+    integer rule used during preparation, the bound client, the
+    selected rerank profile over a qualified warmed worker, the
+    warmed socket observation bound to the verified selected manifest
+    artifact (the consistent sha256 representation) and the exact
+    native tokenizer definition."""
+    _check(type(definition) is native.Definition)
+    _check(type(runtime) is native.Runtime)
+    _check(type(limit) is int and type(limit) is not bool and limit >= 1)
+    _check(type(client) is rlt.RerankLocalClient)
+    _check(type(profile) is rro.ProfileReadinessReport)
+    _check(type(worker) is rlt.RerankReadiness)
+    _check(policy is None or type(policy) is DegradationPolicy)
+    _check(_hex(artifact_sha256))
+    _check(model_fingerprint == "sha256:" + artifact_sha256)
+    selection = profile.selection
+    _check(
+        selection.status == rro.SELECTION_SELECTED
+        and selection.rerank is not None
+        and profile.readiness is not None
+        and profile.readiness.status == rro.READINESS_READY
+    )
+    _check(worker.status == "warmed")
+    _check(worker.model_fingerprint == model_fingerprint)
+    _check(
+        worker.tokenizer_fingerprint
+        == "sha256:" + admission.definition_fingerprint(definition)
+    )
+
+
+def _bind_retained_rerank_composition(runtime_value, request_id, end):
+    """The private per-request operation binding over the validated
+    retained rerank runtime facts.
+
+    Admits the nominal prepared runtime under the shared
+    prepared-runtime field validation - the bound client, the
+    selected rerank profile over a qualified warmed worker, the
+    warmed observation bound to the verified selected manifest
+    artifact and the exact native tokenizer definition, and the
+    prepared-runtime limit under the same exact positive integer rule
+    used during preparation - the trusted server request identity
+    under the established request-identity bound, and the original
+    operation end under the same bounded finite float end and
+    whole-request ceiling as the existing fixed-end query entry, then
+    yields the existing nominal per-request composition with only the
+    per-request identity bound.  The original operation end is kept
+    through the release of the complete per-request binding: the same
+    bounded end check runs again after the complete construction, so
+    a late crossed end withholds the binding.  The admission performs
+    zero socket or model work and no setup observation is repeated by
+    per-request binding; a malformed or spent end, a malformed
+    request identity, a foreign runtime result or an unavailable or
+    inconsistent qualified fact retains the established content-free
+    refusal, and the refusal never alters the prepared runtime facts
+    or the startup ownership."""
+    try:
+        _check(type(runtime_value) is RetainedRerankRuntime)
+        _check_retained_rerank_request_identity(request_id)
+        _check_retained_rerank_end(end)
+        _check_retained_rerank_bound_facts(
+            runtime_value.definition, runtime_value.runtime,
+            runtime_value.limit, runtime_value.client,
+            runtime_value.profile, runtime_value.worker,
+            runtime_value.policy, runtime_value.artifact_sha256,
+            runtime_value.model_fingerprint)
+        composition = RetainedRerankComposition(
+            runtime_value.definition,
+            runtime_value.runtime,
+            runtime_value.limit,
+            request_id,
+            runtime_value.model_fingerprint,
+            runtime_value.artifact_sha256,
+            runtime_value.client,
+            runtime_value.profile,
+            runtime_value.worker,
+            runtime_value.policy,
+        )
+        # The original operation end is kept through the release of
+        # the complete per-request binding: a late crossed end
+        # withholds it.
+        _check_retained_rerank_end(end)
+        return composition
+    except Exception:
+        raise PinnedQueryError("pinned query refused") from None
 
 
 def search_retained_rerank_data(
@@ -778,35 +998,21 @@ def search_retained_rerank_data(
 
 def _normal_rerank_controls(composition):
     """Validate the prepared bound state before any kernel
-    observation: the selected rerank profile over a qualified warmed
-    worker, the warmed socket observation bound to the verified
-    selected manifest artifact and the exact native tokenizer
-    definition, and the bound client.  The readiness binding completes
-    before the kernel's final pre-dispatch held-pin and current-policy
+    observation over the shared prepared-runtime field validation:
+    the selected rerank profile over a qualified warmed worker, the
+    warmed socket observation bound to the verified selected manifest
+    artifact and the exact native tokenizer definition, the
+    prepared-runtime limit under the same exact positive integer rule
+    and the bound client.  The readiness binding completes before the
+    kernel's final pre-dispatch held-pin and current-policy
     observations; a profile that requires reranking stays unready
     without a qualified warmed worker."""
     _check(type(composition) is RetainedRerankComposition)
-    _check(type(composition.definition) is native.Definition)
-    _check(type(composition.runtime) is native.Runtime)
-    _check(type(composition.client) is rlt.RerankLocalClient)
-    _check(type(composition.profile) is rro.ProfileReadinessReport)
-    _check(type(composition.worker) is rlt.RerankReadiness)
-    _check(composition.policy is None or type(composition.policy) is DegradationPolicy)
-    _check(_hex(composition.artifact_sha256))
-    _check(composition.model_fingerprint == "sha256:" + composition.artifact_sha256)
-    selection = composition.profile.selection
-    _check(
-        selection.status == rro.SELECTION_SELECTED
-        and selection.rerank is not None
-        and composition.profile.readiness is not None
-        and composition.profile.readiness.status == rro.READINESS_READY
-    )
-    _check(composition.worker.status == "warmed")
-    _check(composition.worker.model_fingerprint == composition.model_fingerprint)
-    _check(
-        composition.worker.tokenizer_fingerprint
-        == "sha256:" + admission.definition_fingerprint(composition.definition)
-    )
+    _check_retained_rerank_bound_facts(
+        composition.definition, composition.runtime, composition.limit,
+        composition.client, composition.profile, composition.worker,
+        composition.policy, composition.artifact_sha256,
+        composition.model_fingerprint)
 
     def dispatch(request, operation_end):
         # The actual bounded client exchange under the one absolute

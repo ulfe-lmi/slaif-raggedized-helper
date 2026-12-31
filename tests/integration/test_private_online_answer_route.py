@@ -1342,7 +1342,9 @@ def test_route_expiry_at_final_transaction_boundary_refuses_with_504(
         # the final boundary.
         t1 = time.monotonic()
         end_route = t1 + 30.0
-        clock = _seq_clock([t1, t1 + 1.0, t1 + 2.0, t1 + 3.0, t1 + 4.0,
+        # The registrant enters just inside the window so float rounding
+        # at the full 30-second boundary cannot cause an early refusal.
+        clock = _seq_clock([t1 + 0.001, t1 + 1.0, t1 + 2.0, t1 + 3.0, t1 + 4.0,
                             end_route + 1.0])
         with monkeypatch.context() as cm:
             _arm_staging(cm, stage_state)

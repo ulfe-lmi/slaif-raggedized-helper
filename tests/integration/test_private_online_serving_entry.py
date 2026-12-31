@@ -60,17 +60,24 @@ import math
 import socket
 import time
 import types
+from contextlib import ExitStack
 from pathlib import Path
 
 import pytest
 
 from slaif_raggedized_helper import config as cfg
+from slaif_raggedized_helper import derived_store
+from slaif_raggedized_helper import native_tokenizers as native
+from slaif_raggedized_helper import private_evaluate_encoder_input as encoder_input
+from slaif_raggedized_helper import private_online_http_envelope as hpe
 from slaif_raggedized_helper import private_online_http_response as hpr
 from slaif_raggedized_helper import private_online_http_response_delivery as hrd
 from slaif_raggedized_helper import private_online_listener as pol
 from slaif_raggedized_helper import private_online_serving_answer as psoa
 from slaif_raggedized_helper import private_online_serving_connection as conn
+from slaif_raggedized_helper import private_online_serving_encoder as pse
 from slaif_raggedized_helper import private_online_serving_entry as entry
+from slaif_raggedized_helper import private_online_serving_gateway as psg
 from slaif_raggedized_helper import private_online_serving_input as psin
 from slaif_raggedized_helper import private_online_serving_process as proc
 from slaif_raggedized_helper import private_online_serving_revision as sso
@@ -78,18 +85,24 @@ from slaif_raggedized_helper import private_online_serving_response as psrv
 from slaif_raggedized_helper import private_online_serving_search as pssr
 from slaif_raggedized_helper import private_online_serving_slots as sots
 from slaif_raggedized_helper import private_online_serving_source_span as pssp
+from slaif_raggedized_helper import private_online_serving_startup_store_lease as startup_lease
 from slaif_raggedized_helper import private_online_serving_status as pss
 from slaif_raggedized_helper import private_online_serving_status_route as ssr
+from slaif_raggedized_helper import private_online_serving_stores as stores
 from slaif_raggedized_helper import private_online_serving_turn as turn
 from slaif_raggedized_helper import (
     private_online_serving_policy_observation as psop
 )
 from slaif_raggedized_helper import private_policy_capture as ppc
 from slaif_raggedized_helper import query_embedding as q
+from slaif_raggedized_helper import raw_snapshot_query as rsq
+from slaif_raggedized_helper import rerank_local_transport as rlt
 from slaif_raggedized_helper import rerank_profile_readiness as rpr
 from slaif_raggedized_helper.model_clients.gateway import (
+    GatewayGenerator,
     gateway_backend_fingerprint,
 )
+from slaif_raggedized_helper.model_clients.transport import GatewayTransport
 
 from test_contextualization_owned_reuse import (  # noqa: E402
     POLICY,
@@ -118,6 +131,12 @@ from test_private_online_serving_configured_selection import (  # noqa: E402, F4
     configured_online_world,
     GENERATION,
 )
+from test_private_online_serving_gateway import _budget, _synthetic_current  # noqa: E402
+import test_private_online_serving_startup_store_lease as lease_test  # noqa: E402
+from test_private_online_serving_startup_store_lease import lease_world  # noqa: E402, F401
+import test_rerank_local_transport as transport_test  # noqa: E402
+import test_rerank_pair_request as pair_test  # noqa: E402
+import test_rerank_profile_readiness as profile_test  # noqa: E402
 
 CEILING = 4096
 CAP = 1024
@@ -451,6 +470,8 @@ def _zero_owner_work(monkeypatch):
     _owner_spy(monkeypatch, sso, "route_online_serving_revision",
                calls["revision"])
     _owner_spy(monkeypatch, ssr, "serve_status_route", calls["status"])
+    _owner_spy(monkeypatch, ssr, "serve_connected_status_route",
+               calls["status"])
     return calls
 
 
@@ -599,7 +620,8 @@ def test_module_origin_is_assigned_worktree():
     # check.
     src = Path(__file__).resolve().parents[2] / "src"
     for module in (entry, cfg, proc, pol, turn, psin, conn, psrv,
-                   hrd, hpr, psop, ppc, q, pss):
+                   hrd, hpr, psg, psop, ppc, q, pss, native, rsq, rlt, rpr,
+                   pse, startup_lease, stores):
         path = Path(module.__file__).resolve()
         assert path.is_relative_to(src), \
             "module origin outside assigned worktree"
@@ -613,13 +635,16 @@ def test_public_api_surface():
         "REASON_CONFIG",
         "PrivateServingEntryOutcome",
         "PrivateServingStartupSelection",
+        "PrivateServingStartupGateway",
+        "PrivateServingStartupRerank",
+        "PrivateServingStartupResources",
         "serve_private_serving_entry",
     ]
     assert entry.ENTRY_OUTCOME_KINDS == (entry.KIND_REFUSED,)
     assert entry.ENTRY_REFUSAL_REASONS == (entry.REASON_CONFIG,)
     signature = inspect.signature(entry.serve_private_serving_entry)
     params = list(signature.parameters)
-    assert len(params) == 45
+    assert len(params) == 48
     assert params[0] == "config_path"
     assert (signature.parameters["config_path"].kind
             is inspect.Parameter.POSITIONAL_OR_KEYWORD)
@@ -627,7 +652,11 @@ def test_public_api_surface():
     for name in params[1:]:
         assert (signature.parameters[name].kind
                 is inspect.Parameter.KEYWORD_ONLY)
-    assert params[-1] == "startup_selection"
+    assert params[-4:] == [
+        "startup_selection", "startup_gateway", "startup_rerank", "startup_resources"]
+    assert signature.parameters["startup_gateway"].default is None
+    assert signature.parameters["startup_rerank"].default is None
+    assert signature.parameters["startup_resources"].default is None
     refused = entry.PrivateServingEntryOutcome(
         entry.KIND_REFUSED, entry.REASON_CONFIG)
     assert dataclasses.is_dataclass(refused)
@@ -653,6 +682,26 @@ def test_public_api_surface():
         startup.startup_end = 2.0
     assert not hasattr(startup, "__dict__")
     assert repr(startup) == "PrivateServingStartupSelection(<redacted>)"
+    gateway_startup = entry.PrivateServingStartupGateway(api_key="synthetic-redacted-value")
+    assert [field.name for field in dataclasses.fields(gateway_startup)] == [
+        "current", "budget", "api_key",
+    ]
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        gateway_startup.api_key = None
+    assert not hasattr(gateway_startup, "__dict__")
+    assert repr(gateway_startup) == "PrivateServingStartupGateway(<redacted>)"
+
+
+def test_rerank_startup_form_is_frozen_and_redacted(rerank_startup_form):
+    startup, _ = rerank_startup_form
+    assert [field.name for field in dataclasses.fields(startup)] == [
+        "client", "manifest", "worker", "gate_evidence", "serving_scope",
+        "definition", "runtime", "limit",
+    ]
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        startup.limit = 200
+    assert not hasattr(startup, "__dict__")
+    assert repr(startup) == "PrivateServingStartupRerank(<redacted>)"
 
 
 def test_outcome_keeps_the_exact_string_primitives():
@@ -1513,8 +1562,10 @@ def test_spent_startup_end_keeps_the_pair_absent(
     # observation keeps its bounded observation refusal with zero
     # reader work, the selection owner is never asked, and the
     # process runs with the absent selection and snapshot so
-    # health remains available and readiness keeps the existing
-    # bounded unavailable outcome.
+    # health remains available and the next readiness operation
+    # returns the complete existing unavailable status body and
+    # 503 framing, with the per-request current policy reader
+    # observed once under the request's own original end.
     w = configured_online_world
     policy_root = _make_root(tmp_path / "policy-root", GENERATION,
                              _PAYLOAD)
@@ -1531,6 +1582,35 @@ def test_spent_startup_end_keeps_the_pair_absent(
     _selection_spy(monkeypatch, selection_calls)
     process_calls = []
     _process_spy(monkeypatch, process_calls)
+    current_calls = []
+    real_current = psop.observe_current_serving_policy
+
+    def current_spy(r, *, end):
+        result = real_current(r, end=end)
+        current_calls.append((r, end, result))
+        return result
+
+    monkeypatch.setattr(psop, "observe_current_serving_policy",
+                        current_spy)
+    status_calls = []
+    real_direct = ssr.serve_status_route
+    real_connected = ssr.serve_connected_status_route
+
+    def direct_status_spy(*args, **kwargs):
+        result = real_direct(*args, **kwargs)
+        status_calls.append(("serve_status_route", args, kwargs,
+                             result))
+        return result
+
+    def connected_status_spy(*args, **kwargs):
+        result = real_connected(*args, **kwargs)
+        status_calls.append(("serve_connected_status_route", args,
+                             kwargs, result))
+        return result
+
+    monkeypatch.setattr(ssr, "serve_status_route", direct_status_spy)
+    monkeypatch.setattr(ssr, "serve_connected_status_route",
+                        connected_status_spy)
     base = _loopback_listener()
     stop = _StopState()
     witness = _full_turn_witness(monkeypatch, base, stop)
@@ -1576,9 +1656,35 @@ def test_spent_startup_end_keeps_the_pair_absent(
         assert kwargs["snapshot"] is None
         assert kwargs["reader"] is reader
         assert result.kind == turn.KIND_SERVED
+    assert len(current_calls) == 1
+    creader, cend, cresult = current_calls[0]
+    assert creader is reader
+    assert cresult == pss.PolicyObservation(GENERATION, True)
+    # The observed policy read is bound to the exact accepted
+    # readiness operation end: the startup end and the operation
+    # end are independent, and the spent startup end never governs
+    # the per-request observation.
+    ready_calls = [call for call in status_calls
+                   if call[1][0].envelope.route
+                   is hpe.HTTPRouteKind.READINESS]
+    assert len(status_calls) == 2
+    assert len(ready_calls) == 1
+    # The dispatch split: the health request keeps the direct
+    # status entry, and the exactly absent readiness pair takes
+    # the distinct private connected status entry.
+    assert sorted(call[0] for call in status_calls) == [
+        "serve_connected_status_route", "serve_status_route"]
+    ready_entry, ready_args, ready_kwargs, ready_result = ready_calls[0]
+    assert ready_entry == "serve_connected_status_route"
+    ready_handoff = ready_args[0]
+    assert type(ready_kwargs["end"]) is float
+    assert ready_handoff.end == ready_kwargs["end"]
+    assert ready_kwargs["end"] != spent_end
+    assert cend is ready_kwargs["end"]
     assert _read_all(witness["peer_one"]) == (
         _head_bytes(200, hpr.CONTENT_STATUS, 5) + b"alive")
-    assert _read_all(witness["peer_two"]) == b""
+    assert _read_all(witness["peer_two"]) == (
+        _head_bytes(503, hpr.CONTENT_STATUS, 11) + b"unavailable")
     assert loads == []
     assert encoded == []
     assert witness["closes"]["close"] == 3
@@ -1705,8 +1811,10 @@ def test_startup_end_crossing_after_selection_keeps_the_pair_absent(
     # forwarded: the entry keeps the derived selection and
     # snapshot observation absent, and the process retains the
     # existing account over the absent pair, with health available
-    # and readiness keeping the existing bounded unavailable
-    # outcome.
+    # and the next readiness operation returning the complete
+    # existing unavailable status body and 503 framing, the
+    # per-request current policy reader observed once under the
+    # request's own original end.
     w = configured_online_world
     policy_root = _make_root(tmp_path / "policy-root", GENERATION,
                              _PAYLOAD)
@@ -1741,6 +1849,35 @@ def test_startup_end_crossing_after_selection_keeps_the_pair_absent(
                         types.SimpleNamespace(monotonic=crossed_clock))
     process_calls = []
     _process_spy(monkeypatch, process_calls)
+    current_calls = []
+    real_current = psop.observe_current_serving_policy
+
+    def current_spy(r, *, end):
+        result = real_current(r, end=end)
+        current_calls.append((r, end, result))
+        return result
+
+    monkeypatch.setattr(psop, "observe_current_serving_policy",
+                        current_spy)
+    status_calls = []
+    real_direct = ssr.serve_status_route
+    real_connected = ssr.serve_connected_status_route
+
+    def direct_status_spy(*args, **kwargs):
+        result = real_direct(*args, **kwargs)
+        status_calls.append(("serve_status_route", args, kwargs,
+                             result))
+        return result
+
+    def connected_status_spy(*args, **kwargs):
+        result = real_connected(*args, **kwargs)
+        status_calls.append(("serve_connected_status_route", args,
+                             kwargs, result))
+        return result
+
+    monkeypatch.setattr(ssr, "serve_status_route", direct_status_spy)
+    monkeypatch.setattr(ssr, "serve_connected_status_route",
+                        connected_status_spy)
     base = _loopback_listener()
     stop = _StopState()
     witness = _full_turn_witness(monkeypatch, base, stop)
@@ -1786,9 +1923,35 @@ def test_startup_end_crossing_after_selection_keeps_the_pair_absent(
         assert kwargs["selection"] is None
         assert kwargs["snapshot"] is None
         assert result.kind == turn.KIND_SERVED
+    assert len(current_calls) == 1
+    creader, cend, cresult = current_calls[0]
+    assert creader is reader
+    assert cresult == pss.PolicyObservation(GENERATION, True)
+    # The observed policy read is bound to the exact accepted
+    # readiness operation end: the startup end and the operation
+    # end are independent, and the crossed startup end never governs
+    # the per-request observation.
+    ready_calls = [call for call in status_calls
+                   if call[1][0].envelope.route
+                   is hpe.HTTPRouteKind.READINESS]
+    assert len(status_calls) == 2
+    assert len(ready_calls) == 1
+    # The dispatch split: the health request keeps the direct
+    # status entry, and the exactly absent readiness pair takes
+    # the distinct private connected status entry.
+    assert sorted(call[0] for call in status_calls) == [
+        "serve_connected_status_route", "serve_status_route"]
+    ready_entry, ready_args, ready_kwargs, ready_result = ready_calls[0]
+    assert ready_entry == "serve_connected_status_route"
+    ready_handoff = ready_args[0]
+    assert type(ready_kwargs["end"]) is float
+    assert ready_handoff.end == ready_kwargs["end"]
+    assert ready_kwargs["end"] != end
+    assert cend is ready_kwargs["end"]
     assert _read_all(witness["peer_one"]) == (
         _head_bytes(200, hpr.CONTENT_STATUS, 5) + b"alive")
-    assert _read_all(witness["peer_two"]) == b""
+    assert _read_all(witness["peer_two"]) == (
+        _head_bytes(503, hpr.CONTENT_STATUS, 11) + b"unavailable")
     assert witness["closes"]["close"] == 3
     assert base.fileno() == -1
     witness["peer_one"].close()
@@ -1833,3 +1996,1309 @@ def test_observation_interruption_preserves_its_identity(
     assert process_calls == []
     assert turn_calls == []
     assert closes["close"] == 0
+
+
+def _configured_gateway_payload():
+    payload = _startup_fixture_payload()
+    payload["generator"]["api_key_ref"] = "synthetic-entry-gateway"
+    payload["secrets"] = {
+        "synthetic-entry-gateway": {"kind": "env", "name": "SYNTHETIC_ENTRY_GATEWAY"}}
+    return payload
+
+
+def _gateway_inputs(monkeypatch, payload, snapshot_id):
+    # The current evidence and guarded render provider are separate
+    # synthetic non-authoritative inputs to the reviewed owner.
+    config = cfg.RaggedizedConfig.model_validate(payload)
+    declared = pss.nominal_route_evidence(config.generator.route)
+    rerank = rpr.ProfileIdentity(RERANK_NAME, pss.RERANK_ROLE_PURPOSE, "gpu", "fp16")
+    query = rpr.ProfileIdentity(QUERY_NAME, pss.QUERY_ROLE_PURPOSE, "cpu", "fp32")
+    selected = pss.ServingStatusSelection(
+        serving_mode=pss.SERVING_MODE_ONLINE, snapshot_id=snapshot_id,
+        policy_epoch=GENERATION, route_identity=declared.route_identity,
+        code_scope=CODE_SCOPE, model_scope=MODEL_SCOPE, runtime_scope=RUNTIME_SCOPE,
+        rerank_profile=rerank, query_profile=query)
+    profile = pss.ProfileObservation(
+        rpr.ProfileReadinessReport(
+            rpr.SelectionReport(rpr.SELECTION_SELECTED, rerank, query, None),
+            rpr.ReadinessAssessment(rpr.READINESS_READY, (), True, True, "qualified", ())),
+        GENERATION)
+    effects = []
+
+    def unused_render(*args, **kwargs):
+        effects.append("render")
+        pytest.fail("the configured status test reached rendered counting")
+
+    def unused_transport(*args, **kwargs):
+        effects.append("transport")
+        pytest.fail("the configured status test reached outbound transport")
+
+    monkeypatch.setattr(GatewayTransport, "__init__", unused_transport)
+    return (
+        entry.PrivateServingStartupGateway(
+            current=_synthetic_current(selected, declared),
+            budget=_budget(selected, unused_render),
+            api_key="synthetic-entry-resolved-value"),
+        profile, effects,
+    )
+
+
+def _gateway_entry_resources(w, reader):
+    return dict(
+        reader=reader, originals=w["d"]["store"], derived=w["d"]["derived"],
+        store_root=str(w["root"]), encoder=w["encoder"],
+        expected_snapshot_id=w["final_id"], expected_generation=1,
+        owners=_owners(w["d"]), grants=GRANTS_OK, template_id=TEMPLATE_ID,
+        policy=POLICY, policy_observation=lambda: POLICY,
+    )
+
+
+@pytest.mark.parametrize("case", [
+    "foreign-wrapper", "partial-wrapper", "foreign-current", "foreign-budget",
+    "foreign-transport-value", "absent-selection", "foreign-selection",
+    "borrowed-generator", "borrowed-observation",
+])
+def test_configured_gateway_input_refusals_precede_startup(case, tmp_path, monkeypatch):
+    fixture = _write_fixture(tmp_path, "gateway-entry-refusal.json", _configured_gateway_payload())
+    kwargs = dict(startup_selection=_startup(),
+                  startup_gateway=entry.PrivateServingStartupGateway())
+    if case == "foreign-wrapper":
+        kwargs["startup_gateway"] = types.SimpleNamespace(current=None, budget=None, api_key=None)
+    elif case == "partial-wrapper":
+        partial = object.__new__(entry.PrivateServingStartupGateway)
+        object.__setattr__(partial, "current", None)
+        object.__setattr__(partial, "budget", None)
+        kwargs["startup_gateway"] = partial
+    elif case == "foreign-current":
+        kwargs["startup_gateway"] = entry.PrivateServingStartupGateway(current=object())
+    elif case == "foreign-budget":
+        kwargs["startup_gateway"] = entry.PrivateServingStartupGateway(budget=object())
+    elif case == "foreign-transport-value":
+        kwargs["startup_gateway"] = entry.PrivateServingStartupGateway(api_key=b"synthetic-value")
+    elif case == "absent-selection":
+        kwargs["startup_selection"] = None
+    elif case == "foreign-selection":
+        kwargs["startup_selection"] = object()
+    elif case == "borrowed-generator":
+        kwargs["generator"] = object()
+    else:
+        kwargs["gateway"] = _gateway_observation()
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("the malformed startup input reached a later owner")
+
+    loads = []
+    _load_spy(monkeypatch, loads)
+    monkeypatch.setattr(psop, "observe_startup_snapshot_policy", unexpected)
+    monkeypatch.setattr(psg, "prepare_serving_gateway", unexpected)
+    monkeypatch.setattr(pol, "bootstrap_private_listener", unexpected)
+    outcome = _entry(str(fixture), _StopState(), **kwargs)
+    _fixed_refusal(outcome, str(fixture), "synthetic-value")
+    assert loads == [str(fixture)]
+
+
+@pytest.mark.parametrize("case", [
+    "ready", "missing-current", "stale-current", "missing-budget", "mismatched-budget",
+    "late-preparation", "late-selection", "spent-startup", "hard-refusal",
+])
+def test_configured_gateway_owner_reaches_actual_loopback_status(
+        configured_online_world, tmp_path, monkeypatch, case):  # noqa: F811
+    w = configured_online_world
+    policy_root = _make_root(tmp_path / "gateway-policy", GENERATION, _PAYLOAD)
+    reader = ppc.PolicyCaptureReader(str(policy_root))
+    payload = _configured_gateway_payload()
+    fixture = _write_fixture(tmp_path, "configured-gateway-entry.json", payload)
+    startup_gateway, profile, effects = _gateway_inputs(monkeypatch, payload, w["final_id"])
+    if case == "missing-current":
+        startup_gateway = dataclasses.replace(startup_gateway, current=None)
+    elif case == "stale-current":
+        current = startup_gateway.current
+        stale = dataclasses.replace(current.observation, policy_epoch=GENERATION + 1)
+        startup_gateway = dataclasses.replace(
+            startup_gateway, current=dataclasses.replace(current, observation=stale))
+    elif case == "missing-budget":
+        startup_gateway = dataclasses.replace(startup_gateway, budget=None)
+    elif case == "mismatched-budget":
+        provider = dataclasses.replace(startup_gateway.budget, runtime_scope="synthetic-other")
+        startup_gateway = dataclasses.replace(startup_gateway, budget=provider)
+    elif case == "hard-refusal":
+        startup_gateway = dataclasses.replace(startup_gateway, api_key=None)
+
+    loads, observations, selections, preparations = [], [], [], []
+    processes, turns, bootstraps, listeners, peers = [], [], [], [], []
+    direct_status, connected_status, current_policy = [], [], []
+    encoded = _count_encode(monkeypatch)
+    full_loads = _count_loads(monkeypatch)
+    real_load = cfg.load_config
+    real_prepare = psg.prepare_serving_gateway
+    real_bootstrap = pol.bootstrap_private_listener
+    real_turn = turn.serve_private_serving_turn
+    real_policy = psop.observe_current_serving_policy
+    crossed = False
+    stop = _StopState()
+
+    def load(path):
+        result = real_load(path)
+        loads.append((path, result))
+        return result
+
+    _selection_spy(monkeypatch, selections)
+    recorded_selection = pss.configured_online_selection
+
+    def select(*args, **kwargs):
+        nonlocal crossed
+        result = recorded_selection(*args, **kwargs)
+        if case == "late-selection":
+            crossed = True
+        return result
+
+    def prepare(*args, **kwargs):
+        nonlocal crossed
+        preparations.append((args, kwargs))
+        result = real_prepare(*args, **kwargs)
+        preparations[-1] += (result,)
+        if case == "late-preparation":
+            crossed = True
+        return result
+
+    def monotonic():
+        return startup_end if crossed else time.monotonic()
+
+    def bootstrap(host, port, backlog):
+        bootstraps.append((host, port, backlog))
+        listener = real_bootstrap(host, port, backlog)
+        listeners.append(listener)
+        address = (pol.EXACT_LOOPBACK_HOST, listener.getsockname()[1])
+        for request in (_health_head(), _ready_head()):
+            peer = socket.create_connection(address, timeout=5)
+            peers.append(peer)
+            peer.sendall(request)
+        return listener
+
+    def serve_turn(listener, **kwargs):
+        outcome = real_turn(listener, **kwargs)
+        turns.append((listener, kwargs, outcome))
+        if len(turns) == 2:
+            stop.requested = True
+        return outcome
+
+    def observe_policy(reader, *, end):
+        result = real_policy(reader, end=end)
+        current_policy.append((reader, end, result))
+        return result
+
+    monkeypatch.setattr(cfg, "load_config", load)
+    monkeypatch.setattr(pss, "configured_online_selection", select)
+    monkeypatch.setattr(psg, "prepare_serving_gateway", prepare)
+    monkeypatch.setattr(entry, "time", types.SimpleNamespace(monotonic=monotonic))
+    monkeypatch.setattr(pol, "bootstrap_private_listener", bootstrap)
+    monkeypatch.setattr(turn, "serve_private_serving_turn", serve_turn)
+    monkeypatch.setattr(psop, "observe_current_serving_policy", observe_policy)
+    _observation_spy(monkeypatch, observations)
+    _process_spy(monkeypatch, processes)
+    _owner_spy(monkeypatch, ssr, "serve_status_route", direct_status)
+    _owner_spy(monkeypatch, ssr, "serve_connected_status_route", connected_status)
+    pointer_before = tree(w["root"])
+    startup_end = time.monotonic() + (-1.0 if case == "spent-startup" else 30.0)
+    try:
+        outcome = _entry(
+            str(fixture), stop, **_gateway_entry_resources(w, reader),
+            startup_selection=_startup(startup_end=startup_end),
+            startup_gateway=startup_gateway, profile=profile)
+        assert len(loads) == 1 and loads[0][0] == str(fixture)
+        loaded = loads[0][1]
+        assert len(observations) == 1
+        obs_args, obs_kwargs, snapshot = observations[0]
+        assert obs_args == (
+            reader, w["final_id"], 1, w["d"]["store"], w["d"]["derived"],
+            str(w["root"]), w["encoder"],
+        )
+        assert obs_kwargs["end"] is startup_end
+
+        if case == "spent-startup":
+            assert type(snapshot) is psop.PrivatePolicyObservationRefusal
+            assert snapshot.reason == psop.REASON_OBSERVATION
+            assert selections == [] and preparations == []
+        else:
+            assert snapshot == pss.SnapshotObservation(w["final_id"], GENERATION, True)
+            assert len(selections) == 1
+            select_args, _, selected = selections[0]
+            assert select_args[0] is loaded and select_args[1] is snapshot
+            selection, declared_route = selected
+            assert type(declared_route) is pss.RouteEvidence
+            assert declared_route.qualification is None
+            if case == "late-selection":
+                assert preparations == []
+            else:
+                assert len(preparations) == 1
+                prepare_args, prepare_kwargs = preparations[0][:2]
+                assert prepare_args[0] is loaded.generator
+                assert prepare_args[1] is selection and prepare_args[2] is declared_route
+                assert prepare_kwargs["end"] is startup_end
+                assert prepare_kwargs["current"] is startup_gateway.current
+                assert prepare_kwargs["budget"] is startup_gateway.budget
+                assert prepare_kwargs["api_key"] is startup_gateway.api_key
+
+        assert full_loads == ([] if case == "spent-startup" else [1])
+        assert effects == [] and encoded == []
+        assert tree(w["root"]) == pointer_before
+        if case == "hard-refusal":
+            _fixed_refusal(outcome, str(fixture))
+            assert len(preparations[0]) == 2
+            assert processes == bootstraps == listeners == peers == current_policy == []
+            return
+
+        assert type(outcome) is proc.PrivateServingProcessOutcome
+        assert outcome.kind == proc.KIND_STOPPED and outcome.reason is None
+        assert bootstraps == [(pol.EXACT_LOOPBACK_HOST, 0, 64)]
+        assert len(processes) == 1 and len(turns) == len(peers) == 2
+        process_args, process_kwargs, process_result = processes[0]
+        assert outcome is process_result
+        assert process_args == (pol.EXACT_LOOPBACK_HOST, 0, 64)
+        assert process_kwargs["accept_wait_seconds"] == ACCEPT_WAIT
+        assert process_kwargs["operation_duration_seconds"] == OPERATION_DURATION
+        assert process_kwargs["reader"] is reader and process_kwargs["profile"] is profile
+        assert process_kwargs["originals"] is w["d"]["store"]
+        assert process_kwargs["derived"] is w["d"]["derived"]
+        assert process_kwargs["encoder"] is w["encoder"]
+        for listener, kwargs, turn_outcome in turns:
+            assert listener is listeners[0]
+            assert turn_outcome.kind == turn.KIND_SERVED
+            for key in ("reader", "selection", "snapshot", "gateway", "generator", "profile"):
+                assert kwargs[key] is process_kwargs[key]
+        assert len(listeners) == 1 and listeners[0].fileno() == -1
+
+        expired = case in ("late-preparation", "late-selection", "spent-startup")
+        if expired:
+            if case == "late-preparation":
+                prepared = preparations[0][2]
+                assert type(prepared) is psg.PreparedServingGateway
+                assert prepared.end is startup_end
+                assert prepared.observation is startup_gateway.current.observation
+                assert prepared.generator._rendered_budget is startup_gateway.budget.route
+            for field in ("selection", "snapshot", "gateway", "generator"):
+                assert process_kwargs[field] is None
+            assert len(direct_status) == len(connected_status) == 1
+            ready_args, ready_kwargs = connected_status[0]
+        else:
+            assert process_kwargs["snapshot"] is snapshot
+            assert process_kwargs["selection"] is selection
+            prepared = preparations[0][2]
+            assert type(prepared) is psg.PreparedServingGateway
+            assert prepared.end is startup_end
+            assert process_kwargs["gateway"] is prepared.observation
+            assert process_kwargs["generator"] is prepared.generator
+            assert type(prepared.generator) is GatewayGenerator
+            assert prepared.generator._config is loaded.generator
+            assert prepared.generator._transport is None
+            if case == "ready":
+                assert prepared.observation is startup_gateway.current.observation
+                assert prepared.generator._rendered_budget is startup_gateway.budget.route
+            else:
+                assert prepared.observation == pss.GatewayObservation(
+                    declared_route.route_identity, GENERATION, False, declared_route)
+                assert prepared.generator._rendered_budget is None
+            assert len(direct_status) == 2 and connected_status == []
+            ready_args, ready_kwargs = direct_status[1]
+        health_args, _ = direct_status[0]
+        assert health_args[0].envelope.route is hpe.HTTPRouteKind.HEALTH
+        assert ready_args[0].envelope.route is hpe.HTTPRouteKind.READINESS
+        assert ready_args[0].end is ready_kwargs["end"]
+        assert ready_kwargs["end"] != startup_end
+        assert len(current_policy) == 1
+        policy_reader, operation_end, observed = current_policy[0]
+        assert policy_reader is reader and operation_end is ready_kwargs["end"]
+        assert observed == pss.PolicyObservation(GENERATION, True)
+        assert ready_kwargs["gateway"] is process_kwargs["gateway"]
+
+        assert _read_all(peers[0]) == _head_bytes(200, hpr.CONTENT_STATUS, 5) + b"alive"
+        status, body = (200, b"ready") if case == "ready" else (503, b"unavailable")
+        assert _read_all(peers[1]) == _head_bytes(status, hpr.CONTENT_STATUS, len(body)) + body
+    finally:
+        for peer in peers:
+            peer.close()
+        for listener in listeners:
+            if listener.fileno() != -1:
+                listener.close()
+
+
+@pytest.mark.parametrize("phase", ["preparation", "process"])
+def test_configured_gateway_interruption_clears_entry_references(tmp_path, monkeypatch, phase):
+    payload = _configured_gateway_payload()
+    fixture = _write_fixture(tmp_path, "gateway-entry-interruption.json", payload)
+    snapshot_id = SNAPSHOT_ID
+    startup_gateway, profile, effects = _gateway_inputs(monkeypatch, payload, snapshot_id)
+    snapshot = pss.SnapshotObservation(snapshot_id, GENERATION, True)
+    interruption = KeyboardInterrupt("synthetic configured Gateway interruption")
+    real_prepare = psg.prepare_serving_gateway
+    prepared = []
+
+    def observe(*args, **kwargs):
+        return snapshot
+
+    def prepare(*args, **kwargs):
+        if phase == "preparation":
+            raise interruption
+        result = real_prepare(*args, **kwargs)
+        prepared.append(result)
+        return result
+
+    def process(*args, **kwargs):
+        assert phase == "process" and len(prepared) == 1
+        assert kwargs["generator"] is prepared[0].generator
+        assert kwargs["gateway"] is prepared[0].observation
+        raise interruption
+
+    monkeypatch.setattr(psop, "observe_startup_snapshot_policy", observe)
+    monkeypatch.setattr(psg, "prepare_serving_gateway", prepare)
+    monkeypatch.setattr(proc, "serve_private_serving_process", process)
+    with pytest.raises(KeyboardInterrupt) as caught:
+        _entry(str(fixture), _StopState(), startup_selection=_startup(),
+               startup_gateway=startup_gateway, profile=profile)
+    assert caught.value is interruption
+    assert effects == []
+    traceback = caught.value.__traceback__
+    frames = []
+    while traceback is not None:
+        frame = traceback.tb_frame
+        if frame.f_globals.get("__name__") == entry.__name__:
+            frames.append(frame)
+        traceback = traceback.tb_next
+    assert len(frames) == 1
+    for name in ("startup_gateway", "declared_route", "prepared_gateway", "generator", "gateway"):
+        assert frames[0].f_locals[name] is None
+    assert all(value is not startup_gateway for value in frames[0].f_locals.values())
+
+
+@pytest.fixture
+def rerank_startup_form(tmp_path):
+    runtime, definition = pair_test.native_fixture(tmp_path)
+    fingerprint = "sha256:" + pair_test.expected_fingerprint(definition)
+    root = transport_test._root(tmp_path, "rr")
+    client = rlt.RerankLocalClient(
+        root, expected_model_fingerprint="sha256:" + profile_test.SYNTHETIC_ARTIFACT,
+        expected_tokenizer_fingerprint=fingerprint, deadline_seconds=60.0)
+    scope = profile_test.serving_scope(profile=RERANK_NAME, definition=fingerprint)
+    gate_scope = profile_test.scope_identity(profile=RERANK_NAME, definition=fingerprint)
+    named = {gate: profile_test.gate_fact(gate, runtime_scope=gate_scope)
+             for gate in rpr.REQUIRED_GATE_IDS}
+    form = entry.PrivateServingStartupRerank(
+        client=client, manifest=profile_test.qualified_manifest(),
+        worker=profile_test.worker(profile=RERANK_NAME, epoch=GENERATION,
+                                   observed_definition=fingerprint),
+        gate_evidence=named, serving_scope=scope, definition=definition,
+        runtime=runtime, limit=500)
+    try:
+        yield form, root
+    finally:
+        client.close()
+
+
+@pytest.fixture
+def configured_rerank_inputs(rerank_startup_form):
+    startup, root = rerank_startup_form
+    holder = {}
+    collaborator = transport_test.ControlledCollaborator(holder)
+    transport = rlt.RerankLocalTransport(
+        root, transport_test.UID, collaborator,
+        model_fingerprint="sha256:" + startup.manifest.lock.artifact_sha256,
+        tokenizer_fingerprint=startup.serving_scope.tokenizer_definition_fingerprint,
+        clock=time.monotonic)
+    transport.open()
+    holder["transport"] = transport
+    try:
+        yield startup, transport, collaborator
+    finally:
+        transport.close()
+        assert not (root / rlt.RERANK_SOCKET_NAME).exists()
+
+
+@pytest.mark.parametrize("field,value", [
+    ("client", object()), ("manifest", object()), ("worker", object()),
+    ("gate_evidence", ()), ("serving_scope", object()), ("definition", object()),
+    ("runtime", object()), ("limit", False), ("limit", 0), ("limit", -1),
+])
+def test_malformed_rerank_fields_refuse_before_startup(
+        rerank_startup_form, tmp_path, monkeypatch, field, value):
+    startup, _ = rerank_startup_form
+    _rerank_fixed_refusal(tmp_path, monkeypatch,
+                          startup_rerank=dataclasses.replace(startup, **{field: value}))
+
+
+@pytest.mark.parametrize("case", [
+    "foreign-wrapper", "partial-wrapper", "absent-selection", "foreign-selection",
+    "borrowed-composition", "borrowed-profile",
+])
+def test_rerank_startup_conflicts_refuse_before_startup(
+        rerank_startup_form, tmp_path, monkeypatch, case):
+    startup, _ = rerank_startup_form
+    overrides = {"startup_rerank": startup}
+    if case == "foreign-wrapper":
+        overrides["startup_rerank"] = types.SimpleNamespace(client=startup.client)
+    elif case == "partial-wrapper":
+        partial = object.__new__(entry.PrivateServingStartupRerank)
+        for field in dataclasses.fields(startup):
+            if field.name != "limit":
+                object.__setattr__(partial, field.name, getattr(startup, field.name))
+        overrides["startup_rerank"] = partial
+    elif case == "absent-selection":
+        overrides["startup_selection"] = None
+    elif case == "foreign-selection":
+        overrides["startup_selection"] = object()
+    elif case == "borrowed-composition":
+        overrides["composition"] = object()
+    else:
+        overrides["profile"] = _nominal_profile_report()
+    _rerank_fixed_refusal(tmp_path, monkeypatch, **overrides)
+
+
+def _rerank_fixed_refusal(tmp_path, monkeypatch, **overrides):
+    fixture = _write_fixture(tmp_path, "rerank-entry-refusal.json", _startup_fixture_payload())
+    recorded = []
+    _load_spy(monkeypatch, recorded)
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("the bounded rerank input refusal reached a later owner")
+
+    monkeypatch.setattr(psop, "observe_startup_snapshot_policy", unexpected)
+    monkeypatch.setattr(psg, "prepare_serving_gateway", unexpected)
+    monkeypatch.setattr(rsq, "_prepare_retained_rerank_runtime", unexpected)
+    monkeypatch.setattr(pol, "bootstrap_private_listener", unexpected)
+    kwargs = dict(startup_selection=_startup(),
+                  startup_gateway=entry.PrivateServingStartupGateway())
+    kwargs.update(overrides)
+    _fixed_refusal(_entry(str(fixture), _StopState(), **kwargs), str(fixture))
+    assert recorded == [str(fixture)]
+
+
+def _observe_rerank_exchange(monkeypatch, client, fixed_readiness_calls, exchanges):
+    fixed_readiness = rlt.RerankLocalClient._readiness_fixed_end
+    socket_exchange = rlt.RerankLocalClient._socket_exchange
+
+    def readiness(self, end):
+        assert self is client
+        fixed_readiness_calls.append((end,))
+        result = fixed_readiness(self, end)
+        fixed_readiness_calls[-1] += (result,)
+        return result
+
+    def exchange(self, method, path, body, limit, end):
+        assert self is client
+        exchanges.append((method, path, body, end))
+        return socket_exchange(self, method, path, body, limit, end)
+
+    def unused(*args, **kwargs):
+        pytest.fail("the configured status witness reached reranking or tokenizer execution")
+
+    monkeypatch.setattr(rlt.RerankLocalClient, "_readiness_fixed_end", readiness)
+    monkeypatch.setattr(rlt.RerankLocalClient, "_socket_exchange", exchange)
+    monkeypatch.setattr(rlt.RerankLocalClient, "rerank", unused)
+    monkeypatch.setattr(native, "count", unused)
+
+
+@pytest.mark.parametrize("case", [
+    "ready", "missing-worker", "missing-scope", "missing-gate",
+    "in-time-refusal", "late-rerank", "late-gateway",
+])
+def test_configured_rerank_owner_reaches_actual_loopback_status(
+        configured_online_world, configured_rerank_inputs, tmp_path, monkeypatch, case):  # noqa: F811
+    w = configured_online_world
+    startup, transport, collaborator = configured_rerank_inputs
+    if case != "in-time-refusal":
+        assert transport.warm() is True
+    if case == "missing-worker":
+        startup = dataclasses.replace(startup, worker=None)
+    elif case == "missing-scope":
+        startup = dataclasses.replace(startup, serving_scope=None)
+    elif case == "missing-gate":
+        startup = dataclasses.replace(startup, gate_evidence={})
+
+    policy_root = _make_root(tmp_path / "rerank-policy", GENERATION, _PAYLOAD)
+    reader = ppc.PolicyCaptureReader(str(policy_root))
+    payload = _configured_gateway_payload()
+    fixture = _write_fixture(tmp_path, "configured-rerank-entry.json", payload)
+    startup_gateway, _, gateway_effects = _gateway_inputs(monkeypatch, payload, w["final_id"])
+    crossed = case in ("late-rerank", "late-gateway")
+    loads, observations, selections, runs, gateway_runs = [], [], [], [], []
+    processes, turns, bootstraps, peers, listeners = [], [], [], [], []
+    direct, connected, policy_calls, fixed_readiness_calls, exchanges = [], [], [], [], []
+    full_loads = _count_loads(monkeypatch)
+    encodes = _count_encode(monkeypatch)
+    stop = _StopState()
+    real_load = cfg.load_config
+    real_gateway = psg.prepare_serving_gateway
+    real_prepare = rsq._prepare_retained_rerank_runtime
+    real_policy = psop.observe_current_serving_policy
+    real_bootstrap = pol.bootstrap_private_listener
+    real_turn = turn.serve_private_serving_turn
+
+    def load(path):
+        config = real_load(path)
+        loads.append((path, config))
+        return config
+
+    def prepare_gateway(*args, **kwargs):
+        result = real_gateway(*args, **kwargs)
+        gateway_runs.append((args, kwargs, result))
+        return result
+
+    def prepare_rerank(*args, **kwargs):
+        runs.append((args, kwargs))
+        result = real_prepare(*args, **kwargs)
+        runs[-1] += (result,)
+        return result
+
+    def entry_monotonic():
+        if case == "late-gateway" and gateway_runs:
+            return startup_end
+        if case == "late-rerank" and runs and len(runs[0]) == 3:
+            return startup_end
+        return time.monotonic()
+
+    def observe_policy(reader, *, end):
+        result = real_policy(reader, end=end)
+        policy_calls.append((reader, end, result))
+        return result
+
+    def serve_turn(listener, **kwargs):
+        outcome = real_turn(listener, **kwargs)
+        turns.append((kwargs, outcome))
+        if len(turns) == 2:
+            stop.requested = True
+        return outcome
+
+    _observe_rerank_exchange(monkeypatch, startup.client, fixed_readiness_calls, exchanges)
+    monkeypatch.setattr(cfg, "load_config", load)
+    monkeypatch.setattr(psg, "prepare_serving_gateway", prepare_gateway)
+    monkeypatch.setattr(rsq, "_prepare_retained_rerank_runtime", prepare_rerank)
+    monkeypatch.setattr(entry, "time", types.SimpleNamespace(monotonic=entry_monotonic))
+    monkeypatch.setattr(psop, "observe_current_serving_policy", observe_policy)
+    monkeypatch.setattr(turn, "serve_private_serving_turn", serve_turn)
+    _observation_spy(monkeypatch, observations)
+    _selection_spy(monkeypatch, selections)
+    _process_spy(monkeypatch, processes)
+    _owner_spy(monkeypatch, ssr, "serve_status_route", direct)
+    _owner_spy(monkeypatch, ssr, "serve_connected_status_route", connected)
+    snapshot_tree = tree(w["root"])
+    with ExitStack() as cleanup:
+        def bootstrap(host, port, backlog):
+            bootstraps.append((host, port, backlog))
+            listener = real_bootstrap(host, port, backlog)
+            cleanup.callback(listener.close)
+            listeners.append(listener)
+            address = (pol.EXACT_LOOPBACK_HOST, listener.getsockname()[1])
+            for head in ((_health_head() if crossed else _ready_head()), _ready_head()):
+                peer = cleanup.enter_context(socket.create_connection(address, timeout=5))
+                peers.append(peer)
+                peer.sendall(head)
+            return listener
+
+        monkeypatch.setattr(pol, "bootstrap_private_listener", bootstrap)
+        startup_end = time.monotonic() + 30.0
+        outcome = _entry(str(fixture), stop, **_gateway_entry_resources(w, reader),
+                         startup_selection=_startup(startup_end=startup_end),
+                         startup_gateway=startup_gateway, startup_rerank=startup)
+        assert type(outcome) is proc.PrivateServingProcessOutcome
+        assert (outcome.kind, outcome.reason) == (proc.KIND_STOPPED, None)
+        assert bootstraps == [(pol.EXACT_LOOPBACK_HOST, 0, 64)]
+        assert len(listeners) == 1 and listeners[0].fileno() == -1
+        assert len(loads) == 1 and loads[0][0] == str(fixture)
+        assert len(observations) == len(selections) == len(gateway_runs) == len(processes) == 1
+        loaded = loads[0][1]
+        observation_args, observation_kwargs, snapshot = observations[0]
+        assert observation_args[0] is reader
+        assert observation_kwargs["end"] is startup_end
+        assert observation_kwargs["policy"] is POLICY
+        assert observation_kwargs["runtime"] is None
+        assert snapshot == pss.SnapshotObservation(w["final_id"], GENERATION, True)
+        selection_args, _, selected = selections[0]
+        assert selection_args[0] is loaded and selection_args[1] is snapshot
+        selection, declared_route = selected
+        gateway_args, gateway_kwargs, prepared_gateway = gateway_runs[0]
+        assert gateway_args[0] is loaded.generator
+        assert gateway_args[1] is selection and gateway_args[2] is declared_route
+        assert gateway_kwargs["end"] is startup_end and prepared_gateway.end is startup_end
+        assert prepared_gateway.observation is startup_gateway.current.observation
+        assert prepared_gateway.generator._rendered_budget is startup_gateway.budget.route
+
+        if case == "late-gateway":
+            assert runs == []
+        else:
+            assert len(runs) == 1
+            args, kwargs = runs[0][:2]
+            assert args[0] is startup.client and args[1] is loaded
+            assert args[2] is startup.manifest and args[3] is startup.worker
+            assert kwargs["end"] is startup_end
+            assert kwargs["expected_epoch"] == selection.policy_epoch
+            assert kwargs["gate_evidence"] is startup.gate_evidence
+            assert kwargs["serving_scope"] is startup.serving_scope
+            assert kwargs["definition"] is startup.definition
+            assert kwargs["runtime"] is startup.runtime
+            assert kwargs["limit"] == startup.limit
+            assert kwargs["rerank_profile"] == RERANK_NAME and kwargs["query_profile"] == QUERY_NAME
+
+        one_exchange = case in ("ready", "in-time-refusal", "late-rerank")
+        assert len(fixed_readiness_calls) == len(exchanges) == int(one_exchange)
+        if one_exchange:
+            fixed_end, worker_reply = fixed_readiness_calls[0]
+            assert fixed_end is startup_end
+            assert type(worker_reply) is rlt.RerankReadiness
+            assert worker_reply.status == ("running" if case == "in-time-refusal" else "warmed")
+            assert exchanges[0] == ("GET", rlt.READINESS_PATH, b"", startup_end)
+        assert collaborator.warm_calls == int(case != "in-time-refusal")
+        assert not collaborator.starts and not collaborator.cancelled
+        assert collaborator.stop_calls == 0 and transport.live_operations() == ()
+        assert gateway_effects == encodes == [] and full_loads == [1]
+        assert tree(w["root"]) == snapshot_tree
+
+        _, process_kwargs, process_outcome = processes[0]
+        assert process_outcome is outcome and len(turns) == len(peers) == 2
+        assert process_kwargs["policy"] is POLICY and process_kwargs["runtime"] is None
+        prepared_fields = (
+            "composition", "profile", "gateway", "generator", "selection", "snapshot")
+        for kwargs, turn_outcome in turns:
+            assert turn_outcome.kind == turn.KIND_SERVED
+            for field in prepared_fields:
+                assert kwargs[field] is process_kwargs[field]
+        if crossed:
+            assert len(direct) == len(connected) == 1
+            assert direct[0][0][0].envelope.route is hpe.HTTPRouteKind.HEALTH
+            for field in prepared_fields:
+                assert process_kwargs[field] is None
+            if case == "late-rerank":
+                assert type(runs[0][2]) is rsq.RetainedRerankRuntime
+            ready_turns = connected
+        else:
+            assert process_kwargs["selection"] is selection
+            assert process_kwargs["snapshot"] is snapshot
+            assert process_kwargs["gateway"] is prepared_gateway.observation
+            assert process_kwargs["generator"] is prepared_gateway.generator
+            assert len(direct) == 2 and connected == []
+            ready_turns = direct
+            if case == "ready":
+                prepared = runs[0][2]
+                assert type(prepared) is rsq.RetainedRerankRuntime
+                assert not hasattr(prepared, "request_id")
+                assert prepared.client is startup.client and prepared.worker is worker_reply
+                assert process_kwargs["composition"] is prepared
+                profile = process_kwargs["profile"]
+                assert type(profile) is pss.ProfileObservation
+                assert profile.report is prepared.profile
+                assert profile.epoch == selection.policy_epoch
+            else:
+                assert len(runs[0]) == 2
+                assert process_kwargs["composition"] is None and process_kwargs["profile"] is None
+        assert len(policy_calls) == len(ready_turns)
+        for (args, kwargs), (observed_reader, operation_end, observed) in zip(
+                ready_turns, policy_calls, strict=True):
+            assert args[0].envelope.route is hpe.HTTPRouteKind.READINESS
+            assert args[0].end is kwargs["end"] is operation_end
+            assert operation_end != startup_end and observed_reader is reader
+            assert observed == pss.PolicyObservation(GENERATION, True)
+        if not crossed:
+            assert policy_calls[0][1] < policy_calls[1][1]
+        code, body = (200, b"ready") if case == "ready" else (503, b"unavailable")
+        first_code, first_body = (200, b"alive") if crossed else (code, body)
+        first_head = _head_bytes(first_code, hpr.CONTENT_STATUS, len(first_body))
+        assert _read_all(peers[0]) == first_head + first_body
+        assert _read_all(peers[1]) == _head_bytes(code, hpr.CONTENT_STATUS, len(body)) + body
+
+
+def test_configured_rerank_interruption_closes_actual_exchange_before_bind(
+        configured_online_world, configured_rerank_inputs, tmp_path, monkeypatch):  # noqa: F811
+    w = configured_online_world
+    startup, transport, collaborator = configured_rerank_inputs
+    assert transport.warm() is True
+    worker_listener = transport._listener
+    policy_root = _make_root(tmp_path / "rerank-policy", GENERATION, _PAYLOAD)
+    reader = ppc.PolicyCaptureReader(str(policy_root))
+    payload = _configured_gateway_payload()
+    fixture = _write_fixture(tmp_path, "configured-rerank-interruption.json", payload)
+    startup_gateway, _, gateway_effects = _gateway_inputs(monkeypatch, payload, w["final_id"])
+    interruption = KeyboardInterrupt("bounded startup exchange interruption")
+    fixed_readiness_calls, exchanges, interrupted_sockets, binds = [], [], [], []
+    startup_end = time.monotonic() + 30.0
+    _observe_rerank_exchange(monkeypatch, startup.client, fixed_readiness_calls, exchanges)
+
+    def interrupted_send(self, conn, payload, end):
+        assert self is startup.client and end == startup_end
+        assert conn.family == socket.AF_UNIX and conn.fileno() >= 0
+        assert conn.getpeername() == worker_listener.getsockname()
+        interrupted_sockets.append(conn)
+        raise interruption
+
+    def unexpected_bind(*args):
+        binds.append(args)
+        pytest.fail("the interrupted startup reached the application bind")
+
+    monkeypatch.setattr(rlt.RerankLocalClient, "_send_all", interrupted_send)
+    monkeypatch.setattr(pol, "bootstrap_private_listener", unexpected_bind)
+    with pytest.raises(KeyboardInterrupt) as caught:
+        _entry(str(fixture), _StopState(), **_gateway_entry_resources(w, reader),
+               startup_selection=_startup(startup_end=startup_end), startup_gateway=startup_gateway,
+               startup_rerank=startup)
+    assert caught.value is interruption
+    assert len(fixed_readiness_calls) == len(fixed_readiness_calls[0]) == 1
+    assert fixed_readiness_calls[0][0] is startup_end
+    assert exchanges == [("GET", rlt.READINESS_PATH, b"", startup_end)]
+    assert len(interrupted_sockets) == 1 and interrupted_sockets[0].fileno() == -1
+    assert transport._listener is worker_listener and worker_listener.fileno() >= 0
+    assert collaborator.warm_calls == 1 and collaborator.stop_calls == 0
+    assert collaborator.starts == binds == gateway_effects == []
+    frames = [trace.frame.f_locals for trace in caught.traceback
+              if trace.name == "serve_private_serving_entry"]
+    assert len(frames) == 1
+    assert all(frames[0][name] is None for name in (
+        "startup_rerank", "prepared_rerank", "composition", "profile", "startup_gateway",
+        "declared_route", "prepared_gateway", "gateway", "generator"))
+    assert all(value is not startup and value is not startup_gateway
+               for value in frames[0].values())
+
+
+def _startup_resource_form(declaration, end):
+    return entry.PrivateServingStartupResources(
+        pse.ServingResidentEncoder(str(declaration), end), stores.ExistingStorePair(end))
+
+
+def test_startup_resource_form_is_frozen_and_redacted(tmp_path):
+    startup = _startup_resource_form(tmp_path / "synthetic-encoder.json", time.monotonic() + 15.0)
+    assert [field.name for field in dataclasses.fields(startup)] == ["resident", "pair"]
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        startup.pair = None
+    assert not hasattr(startup, "__dict__")
+    assert repr(startup) == "PrivateServingStartupResources(<redacted>)"
+
+
+@pytest.mark.parametrize("case", [
+    "foreign-wrapper", "partial-wrapper", "foreign-resident", "foreign-pair",
+    "partial-resident", "claimed-resident", "claimed-pair", "occupied-resident",
+    "occupied-pair", "resident-end", "pair-end", "declaration", "absent-roots",
+    "foreign-roots", "partial-roots", "malformed-roots", "different-publication",
+    "foreign-publication", "absent-selection", "borrowed-encoder",
+])
+def test_startup_resource_input_refuses_before_owned_work(tmp_path, monkeypatch, case):
+    payload = _startup_fixture_payload()
+    roots = {role: str(tmp_path / role) for role in ("originals", "derived", "snapshots")}
+    payload["serving_store_roots"] = roots
+    if case == "absent-roots":
+        del payload["serving_store_roots"]
+    fixture = _write_fixture(tmp_path, "startup-resource-refusal.json", payload)
+    end = time.monotonic() + 15.0
+    startup = _startup_resource_form(tmp_path / "synthetic-encoder.json", end)
+    overrides = dict(startup_resources=startup, startup_selection=_startup(startup_end=end),
+                     store_root=roots["snapshots"])
+    if case == "foreign-wrapper":
+        overrides["startup_resources"] = types.SimpleNamespace(resident=startup.resident)
+    elif case == "partial-wrapper":
+        partial = object.__new__(entry.PrivateServingStartupResources)
+        object.__setattr__(partial, "resident", startup.resident)
+        overrides["startup_resources"] = partial
+    elif case == "foreign-resident":
+        overrides["startup_resources"] = dataclasses.replace(startup, resident=object())
+    elif case == "foreign-pair":
+        overrides["startup_resources"] = dataclasses.replace(startup, pair=object())
+    elif case == "partial-resident":
+        del startup.resident.encoder
+    elif case == "claimed-resident":
+        startup.resident._claimed = True
+    elif case == "claimed-pair":
+        startup.pair._claimed = True
+    elif case == "occupied-resident":
+        startup.resident.encoder = object()
+    elif case == "occupied-pair":
+        startup.pair.derived = object()
+    elif case == "resident-end":
+        startup.resident.end = float.fromhex(end.hex())
+        assert startup.resident.end == end and startup.resident.end is not end
+    elif case == "pair-end":
+        startup.pair.end = end + 1.0
+    elif case == "declaration":
+        startup.resident.encoder_declaration = "relative-synthetic-declaration"
+    elif case == "different-publication":
+        overrides["store_root"] = str(tmp_path / "elsewhere")
+    elif case == "foreign-publication":
+        overrides["store_root"] = tmp_path / "snapshots"
+    elif case == "absent-selection":
+        overrides["startup_selection"] = None
+    elif case == "borrowed-encoder":
+        overrides["encoder"] = object()
+
+    calls = []
+    real_load = cfg.load_config
+
+    def load(path):
+        calls.append(path)
+        config = real_load(path)
+        if case == "foreign-roots":
+            return config.model_copy(update={"serving_store_roots": object()})
+        if case == "partial-roots":
+            model = cfg.ServingStoreRootsConfig.model_construct(originals=roots["originals"])
+            return config.model_copy(update={"serving_store_roots": model})
+        if case == "malformed-roots":
+            model = cfg.ServingStoreRootsConfig.model_construct(**(roots | {"derived": "/a/.."}))
+            return config.model_copy(update={"serving_store_roots": model})
+        return config
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("the bounded startup resource input refusal reached a later owner")
+
+    monkeypatch.setattr(cfg, "load_config", load)
+    monkeypatch.setattr(pse.ServingResidentEncoder, "acquire", unexpected)
+    monkeypatch.setattr(stores.ExistingStorePair, "acquire", unexpected)
+    monkeypatch.setattr(encoder_input, "load_approved", unexpected)
+    monkeypatch.setattr(psop, "observe_startup_snapshot_policy", unexpected)
+    monkeypatch.setattr(pol, "bootstrap_private_listener", unexpected)
+    _fixed_refusal(_entry(str(fixture), _StopState(), **overrides), str(fixture))
+    assert calls == [str(fixture)]
+
+
+def _owned_startup_fixture(world, tmp_path):
+    payload = _configured_gateway_payload()
+    payload["serving_store_roots"] = {
+        "originals": world["original_root"], "derived": world["derived_root"],
+        "snapshots": str(world["root"]),
+    }
+    fixture = _write_fixture(tmp_path, "configured-startup-resources.json", payload)
+    policy_root = _make_root(tmp_path / "startup-policy", GENERATION, _PAYLOAD)
+    reader = ppc.PolicyCaptureReader(str(policy_root))
+    d = world["d"]
+    kwargs = dict(
+        reader=reader, originals=d["store"], derived=d["derived"],
+        store_root=str(world["root"]), expected_snapshot_id=world["final_id"],
+        expected_generation=1, owners=_owners(d), grants=GRANTS_OK,
+        template_id=TEMPLATE_ID, policy=POLICY, policy_observation=lambda: POLICY,
+    )
+    return payload, fixture, kwargs
+
+
+@pytest.mark.parametrize("case", [
+    "ready", "spent", "refused-observation", "late-lease", "pending-store-close",
+    "late-gateway", "late-rerank",
+])
+def test_owned_startup_resources_reach_configured_loopback(
+        lease_world, configured_rerank_inputs, tmp_path, monkeypatch, case):  # noqa: F811
+    w = lease_world
+    payload, fixture, context = _owned_startup_fixture(w, tmp_path)
+    if case == "refused-observation":
+        context["expected_generation"] = 2
+    startup_gateway, _, effects = _gateway_inputs(monkeypatch, payload, w["final_id"])
+    startup_rerank, worker, worker_effects = configured_rerank_inputs
+    assert worker.warm() is True
+    loads, declaration_reads, observations, leases, selections = [], [], [], [], []
+    gateway_runs, rerank_runs, policy_runs, processes, turns = [], [], [], [], []
+    direct, connected, exchanges, fixed_readiness_calls = [], [], [], []
+    bootstraps, listeners, peers, events = [], [], [], []
+    captures = {}
+    original_opens, derived_opens = lease_test._spy_existing_opens(monkeypatch, captures)
+    lease_test._record_closes(monkeypatch, captures, events)
+    encoded = _count_encode(monkeypatch)
+    stop = _StopState()
+    real_load = cfg.load_config
+    real_declaration = encoder_input.load_approved
+    real_acquire = pse.ServingResidentEncoder.acquire
+    real_release = pse.ServingResidentEncoder.release
+    real_lease = startup_lease.lease_startup_observation
+    real_close_derived = derived_store.Store.close
+    real_select = pss.configured_online_selection
+    real_gateway = psg.prepare_serving_gateway
+    real_rerank = rsq._prepare_retained_rerank_runtime
+    real_policy = psop.observe_current_serving_policy
+    real_bootstrap = pol.bootstrap_private_listener
+    real_turn = turn.serve_private_serving_turn
+    real_listener_close = proc._close_listener_once
+
+    def load(path):
+        config = real_load(path)
+        loads.append((path, config))
+        return config
+
+    def declaration(path, end):
+        declaration_reads.append((path, end))
+        return real_declaration(path, end)
+
+    def acquire(owner):
+        assert owner is resources.resident
+        result = real_acquire(owner)
+        assert result is owner and owner.encoder._state == "open"
+        events.append("resident-acquired")
+        return result
+
+    def release(owner):
+        assert owner is resources.resident and owner.encoder._state == "open"
+        assert listeners and listeners[0].fileno() == -1
+        events.append("resident-release")
+        return real_release(owner)
+
+    def lease(*args, **kwargs):
+        assert resources.resident.encoder._state == "open"
+        leases.append((args, kwargs))
+        result = real_lease(*args, **kwargs)
+        leases[-1] += (result,)
+        return result
+
+    def release_derived(store):
+        if (case == "pending-store-close" and store is captures.get("derived")
+                and "derived-pending" not in events):
+            events.append("derived-pending")
+            raise OSError("bounded synthetic temporary close fault")
+        return real_close_derived(store)
+
+    def lease_monotonic():
+        return end if case == "late-lease" and "original" in events else time.monotonic()
+
+    def select(*args, **kwargs):
+        assert events[-2:] == ["derived", "original"]
+        assert not resources.pair.original._owner.fds and not resources.pair.derived._owner.fds
+        result = real_select(*args, **kwargs)
+        selections.append((args, result))
+        return result
+
+    def prepare_gateway(*args, **kwargs):
+        result = real_gateway(*args, **kwargs)
+        gateway_runs.append((args, kwargs, result))
+        return result
+
+    def prepare_rerank(*args, **kwargs):
+        result = real_rerank(*args, **kwargs)
+        rerank_runs.append((args, kwargs, result))
+        return result
+
+    def entry_monotonic():
+        if (case == "late-gateway" and gateway_runs) or (case == "late-rerank" and rerank_runs):
+            return end
+        return time.monotonic()
+
+    def observe_policy(reader, *, end):
+        result = real_policy(reader, end=end)
+        policy_runs.append((reader, end, result))
+        return result
+
+    def serve_turn(listener, **kwargs):
+        assert resources.pair.original is not kwargs["originals"]
+        assert resources.pair.derived is not kwargs["derived"]
+        assert kwargs["originals"] is w["d"]["store"] and kwargs["derived"] is w["d"]["derived"]
+        assert kwargs["encoder"] is resources.resident.encoder
+        if kwargs["encoder"] is not None:
+            assert kwargs["encoder"]._state == "open"
+        turns.append((listener, kwargs))
+        result = real_turn(listener, **kwargs)
+        assert result.kind == turn.KIND_SERVED
+        if len(turns) == len(peers):
+            stop.requested = True
+        return result
+
+    def close_listener(listener, failure):
+        assert listener is listeners[0]
+        if resources.resident.encoder is not None:
+            assert resources.resident.encoder._state == "open"
+        result = real_listener_close(listener, failure)
+        events.append("listener-closed")
+        return result
+
+    _observe_rerank_exchange(monkeypatch, startup_rerank.client, fixed_readiness_calls, exchanges)
+    monkeypatch.setattr(cfg, "load_config", load)
+    monkeypatch.setattr(encoder_input, "load_approved", declaration)
+    monkeypatch.setattr(pse.ServingResidentEncoder, "acquire", acquire)
+    monkeypatch.setattr(pse.ServingResidentEncoder, "release", release)
+    monkeypatch.setattr(startup_lease, "lease_startup_observation", lease)
+    monkeypatch.setattr(startup_lease, "time", types.SimpleNamespace(monotonic=lease_monotonic))
+    monkeypatch.setattr(derived_store.Store, "close", release_derived)
+    monkeypatch.setattr(pss, "configured_online_selection", select)
+    monkeypatch.setattr(psg, "prepare_serving_gateway", prepare_gateway)
+    monkeypatch.setattr(rsq, "_prepare_retained_rerank_runtime", prepare_rerank)
+    monkeypatch.setattr(entry, "time", types.SimpleNamespace(monotonic=entry_monotonic))
+    monkeypatch.setattr(psop, "observe_current_serving_policy", observe_policy)
+    monkeypatch.setattr(turn, "serve_private_serving_turn", serve_turn)
+    monkeypatch.setattr(proc, "_close_listener_once", close_listener)
+    _observation_spy(monkeypatch, observations)
+    _process_spy(monkeypatch, processes)
+    _owner_spy(monkeypatch, ssr, "serve_status_route", direct)
+    _owner_spy(monkeypatch, ssr, "serve_connected_status_route", connected)
+    before_publication = tree(w["root"])
+    with ExitStack() as cleanup:
+        def bootstrap(host, port, backlog):
+            bootstraps.append((host, port, backlog))
+            if case != "spent":
+                assert resources.resident.encoder._state == "open"
+                assert resources.pair.original._owner.fds == set()
+                assert bool(resources.pair.derived._owner.fds) == (case == "pending-store-close")
+            listener = real_bootstrap(host, port, backlog)
+            cleanup.callback(listener.close)
+            listeners.append(listener)
+            address = (pol.EXACT_LOOPBACK_HOST, listener.getsockname()[1])
+            requests = (_health_head(), _ready_head())
+            if case == "ready":
+                requests += (_ready_head(),)
+            for head in requests:
+                peer = cleanup.enter_context(socket.create_connection(address, timeout=5))
+                peers.append(peer)
+                peer.sendall(head)
+            return listener
+
+        monkeypatch.setattr(pol, "bootstrap_private_listener", bootstrap)
+        end = time.monotonic() + (-1.0 if case == "spent" else 25.0)
+        resources = _startup_resource_form(w["enc_path"], end)
+        try:
+            outcome = _entry(
+                str(fixture), stop, **context, startup_selection=_startup(startup_end=end),
+                startup_resources=resources, startup_gateway=startup_gateway,
+                startup_rerank=startup_rerank)
+            assert type(outcome) is proc.PrivateServingProcessOutcome
+            assert (outcome.kind, outcome.reason) == (proc.KIND_STOPPED, None)
+            assert bootstraps == [(pol.EXACT_LOOPBACK_HOST, 0, 64)]
+            assert len(listeners) == 1 and listeners[0].fileno() == -1
+            assert len(loads) == len(processes) == 1 and loads[0][0] == str(fixture)
+            loaded = loads[0][1]
+            config_roots = loaded.serving_store_roots
+            _, process_kwargs, process_result = processes[0]
+            assert process_result is outcome and len(turns) == len(peers)
+            assert process_kwargs["store_root"] is config_roots.snapshots
+            for field in ("originals", "derived", "reader"):
+                assert process_kwargs[field] is context[field]
+            assert process_kwargs["encoder"] is resources.resident.encoder
+            if case == "spent":
+                assert events == ["listener-closed"]
+                assert not resources.resident._claimed and not resources.pair._claimed
+                assert declaration_reads == original_opens == derived_opens == leases == []
+                assert observations == []
+            else:
+                assert events[0] == "resident-acquired"
+                assert events[1:3] == (
+                    ["derived-pending", "original"] if case == "pending-store-close"
+                    else ["derived", "original"])
+                assert events[3:] == ["listener-closed", "resident-release"]
+                assert declaration_reads == [(str(w["enc_path"]), end)]
+                assert declaration_reads[0][1] is end
+                assert original_opens == [(config_roots.originals, end)]
+                assert derived_opens == [(config_roots.derived, end)]
+                assert original_opens[0][1] is derived_opens[0][1] is end
+                assert len(leases) == len(observations) == 1
+                lease_args = leases[0][0]
+                assert lease_args[0] is resources.pair
+                assert lease_args[1] is config_roots.originals
+                assert lease_args[2] is config_roots.derived
+                assert lease_args[3] is context["reader"]
+                assert lease_args[4:6] == (
+                    context["expected_snapshot_id"], context["expected_generation"])
+                assert lease_args[6] is config_roots.snapshots
+                observed_args, observed_kwargs, observation = observations[0]
+                assert observed_kwargs["end"] is resources.pair.end is resources.resident.end is end
+                assert observed_args[0] is context["reader"]
+                assert observed_args[3] is resources.pair.original
+                assert observed_args[4] is resources.pair.derived
+                resident = resources.resident.encoder
+                assert lease_args[7] is observed_args[6] is resident
+                assert resident._fixed_end is end and resident._state == "closed"
+                assert not resources.pair.original._owner.fds
+                if case == "pending-store-close":
+                    assert len(leases[0]) == 2 and resources.pair.derived._owner.fds
+                    resources.pair.release()
+                assert not resources.pair.derived._owner.fds
+                if case == "refused-observation":
+                    assert type(observation) is psop.PrivatePolicyObservationRefusal
+                else:
+                    assert observation == pss.SnapshotObservation(w["final_id"], GENERATION, True)
+                if case == "late-lease":
+                    assert type(leases[0][2]) is psop.PrivatePolicyObservationRefusal
+
+            if case in ("ready", "late-gateway", "late-rerank"):
+                assert len(selections) == len(gateway_runs) == 1
+                select_args, (selection, route) = selections[0]
+                assert select_args[0] is loaded and select_args[1] is observations[0][2]
+                gateway_args, gateway_kwargs, gateway_result = gateway_runs[0]
+                assert gateway_args[0] is loaded.generator
+                assert gateway_args[1] is selection and gateway_args[2] is route
+                assert gateway_kwargs["end"] is end
+                if case == "late-gateway":
+                    assert rerank_runs == fixed_readiness_calls == exchanges == []
+                else:
+                    assert len(rerank_runs) == len(fixed_readiness_calls) == len(exchanges) == 1
+                    rerank_args, rerank_kwargs, rerank_result = rerank_runs[0]
+                    assert rerank_args[1] is loaded and rerank_kwargs["end"] is end
+                    assert rerank_kwargs["expected_epoch"] == selection.policy_epoch
+                    assert fixed_readiness_calls[0][0] is end
+                    assert rerank_result.worker is fixed_readiness_calls[0][1]
+            else:
+                assert selections == gateway_runs == rerank_runs == []
+                assert fixed_readiness_calls == exchanges == []
+
+            assert effects == encoded == worker_effects.starts == []
+            assert tree(w["root"]) == before_publication
+            assert direct[0][0][0].envelope.route is hpe.HTTPRouteKind.HEALTH
+            if case == "ready":
+                assert len(direct) == 3 and connected == []
+                assert process_kwargs["selection"] is selection
+                assert process_kwargs["snapshot"] is observations[0][2]
+                assert process_kwargs["composition"] is rerank_result
+                assert process_kwargs["profile"].report is rerank_result.profile
+                assert process_kwargs["gateway"] is gateway_result.observation
+                assert process_kwargs["generator"] is gateway_result.generator
+                ready_routes = direct[1:]
+            else:
+                assert len(direct) == len(connected) == 1
+                for field in (
+                    "selection", "snapshot", "gateway", "generator", "composition", "profile"
+                ):
+                    assert process_kwargs[field] is None
+                ready_routes = connected
+            assert len(policy_runs) == len(ready_routes)
+            for (args, kwargs), (reader, operation_end, result) in zip(
+                    ready_routes, policy_runs, strict=True):
+                assert args[0].end is kwargs["end"] is operation_end
+                assert operation_end != end and reader is context["reader"]
+                assert result == pss.PolicyObservation(GENERATION, True)
+            if case == "ready":
+                assert policy_runs[0][1] < policy_runs[1][1]
+            assert _read_all(peers[0]) == _head_bytes(200, hpr.CONTENT_STATUS, 5) + b"alive"
+            code, body = (200, b"ready") if case == "ready" else (503, b"unavailable")
+            for peer in peers[1:]:
+                assert _read_all(peer) == _head_bytes(code, hpr.CONTENT_STATUS, len(body)) + body
+        finally:
+            for store in (resources.pair.derived, resources.pair.original):
+                if store is not None and store._owner.fds:
+                    store.close()
+            resident = resources.resident.encoder
+            if resident is not None and resident._state == "open":
+                real_release(resources.resident)
+
+
+@pytest.mark.parametrize("case", [
+    "acquisition-pending", "cleanup-refusal", "process-refusal", "cleanup-interruption",
+    "first-interruption", "lease-interruption", "gateway-refusal",
+])
+def test_owned_startup_resident_preserves_cleanup_phase_and_identity(
+        lease_world, tmp_path, monkeypatch, case):  # noqa: F811
+    _, fixture, context = _owned_startup_fixture(lease_world, tmp_path)
+    acquisition_fault = OSError("bounded synthetic resident acquisition fault")
+    cleanup_fault = OSError("bounded synthetic resident cleanup fault")
+    first_interruption = KeyboardInterrupt("bounded synthetic process interruption")
+    cleanup_interruption = SystemExit("bounded synthetic cleanup interruption")
+    events, listeners, closes, releases, processes, leases = [], [], [], [], [], []
+    real_bootstrap = pol.bootstrap_private_listener
+    real_listener_close = proc._close_listener_once
+    real_enter = q.ResidentQueryEncoder.__enter__
+    real_close = q.ResidentQueryEncoder.close
+    real_release = pse.ServingResidentEncoder.release
+    real_observe = psop.observe_startup_snapshot_policy
+
+    def enter(encoder):
+        assert encoder is resources.resident.encoder
+        result = real_enter(encoder)
+        if case == "acquisition-pending":
+            raise acquisition_fault
+        return result
+
+    def close(encoder):
+        if encoder is resources.resident.encoder:
+            closes.append(encoder)
+            events.append("resident-close")
+            if len(closes) == 1:
+                if case in ("cleanup-interruption", "first-interruption", "lease-interruption"):
+                    raise cleanup_interruption
+                raise cleanup_fault
+        return real_close(encoder)
+
+    def release(owner):
+        assert owner is resources.resident
+        releases.append(owner)
+        return real_release(owner)
+
+    def bootstrap(host, port, backlog):
+        if case in ("gateway-refusal", "lease-interruption"):
+            pytest.fail("the bounded startup fault reached application bind")
+        listener = real_bootstrap(host, port, backlog)
+        listeners.append(listener)
+        events.append("listener-open")
+        return listener
+
+    def close_listener(listener, failure):
+        result = real_listener_close(listener, failure)
+        assert listener.fileno() == -1
+        events.append("listener-close")
+        return result
+
+    def stop():
+        if case == "process-refusal":
+            raise OSError("bounded synthetic process stop fault")
+        if case == "first-interruption":
+            raise first_interruption
+        return True
+
+    def observe(*args, **kwargs):
+        result = real_observe(*args, **kwargs)
+        if case == "lease-interruption":
+            assert type(result) is pss.SnapshotObservation
+            raise first_interruption
+        return result
+
+    monkeypatch.setattr(q.ResidentQueryEncoder, "__enter__", enter)
+    monkeypatch.setattr(q.ResidentQueryEncoder, "close", close)
+    monkeypatch.setattr(pse.ServingResidentEncoder, "release", release)
+    monkeypatch.setattr(psop, "observe_startup_snapshot_policy", observe)
+    monkeypatch.setattr(pol, "bootstrap_private_listener", bootstrap)
+    monkeypatch.setattr(proc, "_close_listener_once", close_listener)
+    _process_spy(monkeypatch, processes)
+    _owner_spy(monkeypatch, startup_lease, "lease_startup_observation", leases)
+    end = time.monotonic() + 25.0
+    resources = _startup_resource_form(lease_world["enc_path"], end)
+    kwargs = dict(
+        **context, startup_selection=_startup(startup_end=end), startup_resources=resources)
+    if case == "gateway-refusal":
+        kwargs["startup_gateway"] = entry.PrivateServingStartupGateway()
+
+    try:
+        if case in ("cleanup-interruption", "first-interruption", "lease-interruption"):
+            expected = (cleanup_interruption if case == "cleanup-interruption"
+                        else first_interruption)
+            with pytest.raises(type(expected)) as caught:
+                _entry(str(fixture), stop, **kwargs)
+            assert caught.value is expected
+            frames = [trace.frame.f_locals for trace in caught.traceback
+                      if trace.name == "serve_private_serving_entry"]
+            assert len(frames) == 1
+            locals_after = frames[0]
+            assert all(locals_after[field] is None for field in (
+                "startup_resources", "acquired_resident", "startup_encoder", "startup_roots"))
+            assert locals_after["originals"] is context["originals"]
+            assert locals_after["derived"] is context["derived"]
+            assert locals_after["encoder"] is None
+        else:
+            outcome = _entry(str(fixture), stop, **kwargs)
+            if case == "gateway-refusal":
+                _fixed_refusal(outcome, str(fixture))
+            elif case == "acquisition-pending":
+                assert (outcome.kind, outcome.reason) == (proc.KIND_STOPPED, None)
+            else:
+                assert type(outcome) is proc.PrivateServingProcessOutcome
+                assert (outcome.kind, outcome.reason) == (proc.KIND_REFUSED, proc.REASON_RUNTIME)
+                assert str(cleanup_fault) not in repr(outcome)
+                if case == "process-refusal":
+                    assert outcome is processes[0][2]
+                else:
+                    assert processes[0][2].kind == proc.KIND_STOPPED
+        if case == "acquisition-pending":
+            assert releases == leases == []
+            assert events == ["resident-close", "listener-open", "listener-close"]
+            process_kwargs = processes[0][1]
+            assert process_kwargs["selection"] is process_kwargs["snapshot"] is None
+            assert process_kwargs["encoder"] is None
+            assert not resources.pair._claimed
+        elif case in ("gateway-refusal", "lease-interruption"):
+            assert listeners == processes == []
+            assert len(leases) == 1 and releases == [resources.resident]
+            assert events == ["resident-close"]
+        else:
+            assert events == ["listener-open", "listener-close", "resident-close"]
+            assert len(leases) == 1 and releases == [resources.resident]
+        if case != "acquisition-pending":
+            assert resources.pair.original._owner.fds == resources.pair.derived._owner.fds == set()
+        resident = resources.resident.encoder
+        assert closes == [resident] and resident._state == "open"
+        resources.resident.release()
+        assert closes == [resident, resident] and resident._state == "closed"
+    finally:
+        for listener in listeners:
+            listener.close()
+        resident = resources.resident.encoder
+        if resident is not None and resident._state == "open":
+            real_close(resident)

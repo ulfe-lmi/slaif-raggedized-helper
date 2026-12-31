@@ -1,0 +1,54 @@
+{
+  "at": "2026-12-28T09:56:36.303263+00:00",
+  "identifier": "014-v",
+  "pr": 16,
+  "base": "1440e7aa27256fd9826503eafa0413a390f53a9c",
+  "main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "report_commit": "3d85f4c4b63d8b1cf7be309954673d1f0da23e0f",
+  "implementation": "3e6028c6f8afeec1a42bd22ecb1eb5d2f925684a",
+  "product_tree": "2c851c7535e17d60ccf06ce9e105050e1f5e003e",
+  "decision": "CLOSED_EXACT_014_V_RECEIVING_CONTINUATION",
+  "gate": "FULL_REQUIRED_HOSTED_VERIFICATION_SUCCEEDED_ON_EXACT_HEAD",
+  "exact_report_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-v-canonical-report-identity.json",
+    "bytes": 3505,
+    "sha256": "c4797e1662512a78e663d5613185fa23b6a6ae38cda9aba2977106961238faf5"
+  },
+  "independent_local_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-v-independent-exact-implementation-tests.json",
+    "bytes": 2626,
+    "sha256": "e82382274c6b70faec4ecae25d628c45cb24cf10e9bee6cfdd9d075473ed170f"
+  },
+  "hosted_run": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52259108401-attempt-1/run.json",
+    "bytes": 13871,
+    "sha256": "89b3f26f30ee7277cb3391b340acfd06ce2fce16ead0e2d936e8aedaa821ddbc"
+  },
+  "hosted_proof": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52259108401-attempt-1/exact-required-proof.json",
+    "bytes": 1339,
+    "sha256": "5273711a741fc73ef5189be9be85e9369516f9a51bec55d36b3779c1a6a7be31"
+  },
+  "exact_unit_proof": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52259108401-attempt-1/exact-unit-proof.json",
+    "bytes": 3461,
+    "sha256": "4e1d7b3f4d8bca632aedff893454ec6b19e3616cf2516c27f1258bdaac6f759d"
+  },
+  "hosted_checkout_and_integration": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52259108401-attempt-1/checkout-and-integration-reconciliation.json",
+    "bytes": 3241,
+    "sha256": "230adce0d305787728aae69da02f55139dde4ab8bbc723490c415dcc680a1bc2"
+  },
+  "previous_resolution": {
+    "path": "workorders/014-u-receiving-resolution.json",
+    "bytes": 2754,
+    "sha256": "80e43b537edc01a2ac751c0d9f704bd463835f48d6dd980de4be7824efdcf04c"
+  },
+  "reviewed_product_tree": "91847c8c02933d1fa7cfd8fe67607fab68203920",
+  "strongest_remaining_reason": "Normal configured operation resource supply and the installed serving entry remain open. Live qualification remains open.",
+  "rationale": "The exact configured startup transfer binds selected identity, the original cutoff and current readiness. Both hosted job legs completed their full locked suites. Independent synthetic and hosted checks completed for this development step.",
+  "qualification": "SOFTWARE_FIXTURES_ONLY",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE",
+  "next_round": "014-w"
+}

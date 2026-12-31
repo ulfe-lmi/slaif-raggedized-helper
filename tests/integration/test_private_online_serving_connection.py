@@ -14,7 +14,23 @@ refusal, the exact content length and body identity, one close and
 the original request identity and absolute end wherever each
 existing contract requires them - the known image route keeping
 the existing finite ready-for-delivery row with zero image work
-and zero source disclosure, and the real accepted owner regressions
+and zero source disclosure, and the search arm forwarding
+the connected server's existing trusted serving observations to
+the owned search owner, whose pre-slot readiness decision over the
+admitted input's own retained policy publication epoch, the
+trusted expected search snapshot identity and the separately
+trusted serving observations keeps the exact fixed
+profile-unavailable application response with zero slot or query
+work for the missing readiness, the mismatched expected search
+snapshot, the stale admitted policy epoch, the mode outside the
+ordinary online mode and the malformed trusted readiness, the
+incomplete nominal readiness result and the foreign
+readiness-shaped result with its property unobserved each keeping
+the fixed 503 row, the deterministic crossing of the original end
+after the readiness projection keeping the definite deadline
+account, and the malformed accepted body or changed bound handoff
+keeping the current input refusal before any readiness work -
+the real accepted owner regressions
 retained by the reviewed suite.  The bounded witnesses cover the
 typed input refusal without operation work, the stage that
 releases no bytes with nothing written to the accepted stream, the
@@ -118,6 +134,7 @@ PRINCIPAL_ID = "alpha-1"
 VERIFIER = hashlib.sha256(SUPPLIED).digest()
 OPERATIONS_SRC = ("sources:read",)
 _ANSWER_OPERATIONS = ("answer", "sources:read")
+_SEARCH_OPERATIONS = ("search", "sources:read")
 CORPORA = ("corpus-a",)
 VERSIONS = ("v1",)
 LABELS = ("label-a", "label-b")
@@ -696,6 +713,27 @@ def _plain_facts():
     return selection, facts
 
 
+def _search_principal():
+    # The search route's principal: the same trusted supplied
+    # evidence with the search route's exact granted operations.
+    return (PRINCIPAL_ID, VERIFIER, _SEARCH_OPERATIONS, CORPORA,
+            VERSIONS, LABELS)
+
+
+def _search_request_body(retrieval_mode=None):
+    # The exact synthetic connected search request body of the
+    # reviewed application admission fixture; the retrieval-mode
+    # value conveys no server readiness authority.
+    doc = {
+        "question": "what is the retained source",
+        "corpus_ids": ["corpus-a"],
+        "limit": 2,
+    }
+    if retrieval_mode is not None:
+        doc["retrieval_mode"] = retrieval_mode
+    return json.dumps(doc).encode("utf-8")
+
+
 def _answer_principal():
     # The answer route's principal: the same trusted supplied
     # evidence with the answer route's exact granted operations.
@@ -737,6 +775,29 @@ def _admitted_answer_handoff(tmp_path, end, generation=EPOCH):
     assert type(admission) is pra.OnlineRouteAdmission
     return sio.ServingInputHandoff(
         _envelope(hpe.HTTPRouteKind.ANSWER, "POST", body_length=2),
+        end, admission, 2, None, b"")
+
+
+def _admitted_search_handoff(tmp_path, end, generation=EPOCH,
+                             retrieval_mode=None):
+    # The real reviewed application admission under the original
+    # operation end over the disposable synthetic search policy,
+    # bound into the exact accepted input handoff of the search
+    # body route at the same original end.
+    root, payload = _install_policy(tmp_path, "search-policy-a",
+                                    [_search_principal()], [])
+    _publish_selection(root, generation, payload)
+    reader = capture.PolicyCaptureReader(str(root))
+    admission = pra._admit_online_route_request_fixed_end(
+        _search_request_body(retrieval_mode), REQUEST_ID,
+        route=prb.OnlineRoute.SEARCH, end=end, reader=reader,
+        supplied_bytes=SUPPLIED, body_ceiling_bytes=CEILING,
+        max_result_count=_MAX_RESULT_COUNT,
+        supported_retrieval_modes=_MODES,
+        supported_response_languages=_LANGUAGES)
+    assert type(admission) is pra.OnlineRouteAdmission
+    return sio.ServingInputHandoff(
+        _envelope(hpe.HTTPRouteKind.SEARCH, "POST", body_length=2),
         end, admission, 2, None, b"")
 
 
@@ -1227,11 +1288,15 @@ def _assert_witness_wire(peer, payload):
 
 
 def test_search_dispatch_witness(monkeypatch):
-    # The synthetic exact search dispatch: the owner receives the
-    # exact handoff by identity with the original request identity
-    # and the same caller-owned end and operator slots, the owner
-    # result reaches the common stage and the delivery by identity,
-    # and the exact JSON document is delivered with one owned close.
+    # The synthetic exact search dispatch over the private
+    # connected entry: the owner receives the exact handoff by
+    # identity with the original request identity, the same
+    # caller-owned end and operator slots and this entry's
+    # existing trusted serving observations by identity, the
+    # direct trusted export is never used on the connected path,
+    # the owner result reaches the common stage and the delivery
+    # by identity, and the exact JSON document is delivered with
+    # one owned close.
     owner, peer = _pair()
     owner.settimeout(1.25)
     end = _end()
@@ -1240,17 +1305,28 @@ def test_search_dispatch_witness(monkeypatch):
     payload = b'{"results":[]}'
     result = psr.OnlineSearchRouteResult(REQUEST_ID, psr.STATUS_SUCCESS,
                                          payload)
+    selection = _selection()
+    snapshot = _snapshot_observation()
+    gateway = _ready_gateway()
+    profile = _ready_profile()
     calls = []
     monkeypatch.setattr(
-        pssr, "execute_serving_search_operation",
+        pssr, "_execute_connected_serving_search_operation",
         lambda *args, **kwargs: calls.append((args, kwargs)) or result)
+    direct = []
+    monkeypatch.setattr(
+        pssr, "execute_serving_search_operation",
+        lambda *args, **kwargs: direct.append((args, kwargs)) or result)
     _stub_input(monkeypatch, handoff)
     stage_calls = []
     _stage_spy(monkeypatch, stage_calls)
     delivery_calls = []
     _delivery_spy(monkeypatch, delivery_calls)
     closes = _counting_close(monkeypatch)
-    outcome = _call(owner, end, slots=slots)
+    outcome = _call(
+        owner, end, slots=slots, expected_snapshot_id=SNAPSHOT_ID,
+        selection=selection, snapshot=snapshot, gateway=gateway,
+        profile=profile)
     assert outcome.kind == conn.KIND_COMPLETE
     assert len(calls) == 1
     args, kwargs = calls[0]
@@ -1259,6 +1335,12 @@ def test_search_dispatch_witness(monkeypatch):
     assert args[1] == REQUEST_ID
     assert kwargs["end"] is end
     assert kwargs["slots"] is slots
+    assert kwargs["selection"] is selection
+    assert kwargs["snapshot"] is snapshot
+    assert kwargs["gateway"] is gateway
+    assert kwargs["profile"] is profile
+    # The connected path never uses the direct trusted export.
+    assert direct == []
     assert len(stage_calls) == 1
     stage_id, stage_outcome, stage_kwargs = stage_calls[0]
     assert stage_id == REQUEST_ID
@@ -1273,6 +1355,359 @@ def test_search_dispatch_witness(monkeypatch):
     assert kwargs["end"] is end
     assert kwargs["send_chunk_bytes"] == CHUNK
     _assert_witness_wire(peer, payload)
+    assert closes["close"] == 1
+
+
+@pytest.mark.parametrize(
+    "retrieval_mode",
+    [None, "hybrid"],
+    ids=["retrieval-mode-omitted", "retrieval-mode-configured-label"],
+)
+def test_search_readiness_ready_dispatches_the_admitted_handoff(
+        tmp_path, monkeypatch, retrieval_mode):
+    # The real synthetic connected search input over the reviewed
+    # application admission under the original operation end: the
+    # exact matching trusted status facts pass the pre-slot
+    # readiness decision before any slot or query work, the
+    # admitted search entry receives the very same nominal route
+    # admission and identity under the same original end, the
+    # owner result reaches the common stage and the delivery by
+    # identity, the exact JSON document is delivered with one
+    # owned close, and the gate keeps zero repeated policy
+    # capture.
+    owner, peer = _pair()
+    owner.settimeout(1.25)
+    end = _end()
+    root, payload = _install_policy(tmp_path, "search-policy-a",
+                                    [_search_principal()], [])
+    _publish_selection(root, EPOCH, payload)
+    reader, captures = _counting_reader(
+        capture.PolicyCaptureReader(str(root)))
+    body = _search_request_body(retrieval_mode)
+    peer.sendall(_raw_head("POST", "/v1/search", [
+        (b"Host", b"synthetic-014"),
+        (b"Authorization", AUTH),
+        (b"Content-Length", str(len(body)).encode("ascii")),
+    ]) + body)
+    handoffs = []
+    real_input = sio.read_online_serving_input
+
+    def recording_input(*args, **kwargs):
+        handoff = real_input(*args, **kwargs)
+        handoffs.append(handoff)
+        return handoff
+
+    monkeypatch.setattr(sio, "read_online_serving_input",
+                        recording_input)
+    slots = sots.ServingOperationSlots(2, 1)
+    result = psr.OnlineSearchRouteResult(REQUEST_ID, psr.STATUS_SUCCESS,
+                                         b'{"results":[]}')
+    admitted_calls = []
+
+    def stubbed_admitted(admission, request_id, **kwargs):
+        admitted_calls.append((admission, request_id, kwargs))
+        return result
+
+    monkeypatch.setattr(
+        psr, "_execute_admitted_online_search_route_admitted",
+        stubbed_admitted)
+    readiness_active = []
+    real_readiness = pss.project_readiness
+
+    def counting_readiness(selection, **kwargs):
+        readiness_active.append(slots._active)
+        return real_readiness(selection, **kwargs)
+
+    monkeypatch.setattr(pss, "project_readiness", counting_readiness)
+    stage_calls = []
+    _stage_spy(monkeypatch, stage_calls)
+    delivery_calls = []
+    _delivery_spy(monkeypatch, delivery_calls)
+    closes = _counting_close(monkeypatch)
+    outcome = _call(
+        owner, end, slots=slots, reader=reader,
+        expected_snapshot_id=SNAPSHOT_ID, selection=_selection(),
+        snapshot=_snapshot_observation(), gateway=_ready_gateway(),
+        profile=_ready_profile())
+    assert outcome.kind == conn.KIND_COMPLETE
+    assert len(handoffs) == 1
+    admitted = handoffs[0]
+    assert type(admitted) is sio.ServingInputHandoff
+    assert type(admitted.route_admission) is pra.OnlineRouteAdmission
+    assert admitted.route_admission.request_id == REQUEST_ID
+    assert admitted.route_admission.end is end
+    assert admitted.route_admission.route is prb.OnlineRoute.SEARCH
+    assert (admitted.route_admission.operation.required_operations
+            == ("search", "sources:read"))
+    # The pre-slot readiness decision: one projection over the
+    # retained admitted publication epoch, observed before the
+    # slot cut.
+    assert readiness_active == [0]
+    # The admitted search entry receives the very same nominal
+    # route admission and identity under the same original end.
+    assert len(admitted_calls) == 1
+    admitted_adm, admitted_id, admitted_kwargs = admitted_calls[0]
+    assert admitted_adm is admitted.route_admission
+    assert admitted_id == REQUEST_ID
+    assert admitted_kwargs["end"] is end
+    # The owned slot was released exactly once after the work,
+    # with the capacity recovered.
+    assert slots._active == 0
+    assert slots._principals == {}
+    assert len(stage_calls) == 1
+    stage_id, stage_outcome, stage_kwargs = stage_calls[0]
+    assert stage_id == REQUEST_ID
+    assert stage_outcome is result
+    assert stage_kwargs["end"] is end
+    assert stage_kwargs["body_ceiling_bytes"] == CAP
+    assert len(delivery_calls) == 1
+    staged, stream, kwargs = delivery_calls[0]
+    assert type(staged) is hpr.HTTPResponseStaged
+    assert staged.body == b'{"results":[]}'
+    assert stream is owner
+    assert kwargs["end"] is end
+    _assert_witness_wire(peer, b'{"results":[]}')
+    assert closes["close"] == 1
+    # Zero repeated policy capture at the readiness boundary: the
+    # only trusted reader operations observed through the
+    # connected entry are the reviewed application admission's
+    # own one capture and one selected reread plus the slot
+    # cut's one recheck.
+    assert captures == {"read_selection": 2, "capture": 1}
+
+
+@pytest.mark.parametrize(
+    "control",
+    [
+        dict(snapshot=None, id="missing-readiness"),
+        dict(expected_snapshot_id=OTHER_SNAPSHOT_ID,
+             id="mismatched-expected-snapshot"),
+        dict(generation=EPOCH + 1, id="stale-admitted-policy-epoch"),
+        dict(selection_overrides=dict(
+            serving_mode=pss.SERVING_MODE_LEXICAL_ONLY),
+            id="mode-outside-ordinary-online"),
+        dict(snapshot=_snapshot_observation(
+            snapshot_id="not-a-fingerprint"),
+            id="malformed-trusted-readiness"),
+    ],
+)
+def test_search_readiness_refusals_keep_the_fixed_profile_unavailable_row(
+        tmp_path, monkeypatch, control):
+    # The pre-slot readiness decision keeps the exact fixed 503
+    # profile-unavailable application response under the original
+    # operation end for each bounded control - the missing
+    # readiness, the mismatched expected search snapshot, the
+    # stale admitted policy epoch, the mode outside the ordinary
+    # online mode and the malformed trusted readiness - with the
+    # admitted search entry never called and the slot counters
+    # remaining zero.
+    owner, peer = _pair()
+    owner.settimeout(1.25)
+    end = _end()
+    handoff = _admitted_search_handoff(
+        tmp_path, end, generation=control.get("generation", EPOCH))
+    _stub_input(monkeypatch, handoff)
+    selection = _selection(**control.get("selection_overrides", {}))
+    slots = sots.ServingOperationSlots(2, 1)
+    calls = _zero_owner_work(monkeypatch)
+    admitted_calls = []
+    monkeypatch.setattr(
+        psr, "_execute_admitted_online_search_route_admitted",
+        lambda *args, **kwargs: admitted_calls.append((args, kwargs)))
+    closes = _counting_close(monkeypatch)
+    outcome = _call(
+        owner, end, slots=slots,
+        expected_snapshot_id=control.get(
+            "expected_snapshot_id", SNAPSHOT_ID),
+        selection=selection,
+        snapshot=control.get("snapshot", _snapshot_observation()),
+        gateway=_ready_gateway(), profile=_ready_profile())
+    assert outcome.kind == conn.KIND_COMPLETE
+    assert calls == {"search": [], "answer": [], "span": [],
+                     "revision": [], "status": []}
+    assert admitted_calls == []
+    assert slots._active == 0
+    document = _refusal_document(503, "profile-unavailable",
+                                 "serving profile unavailable")
+    wire = _head_bytes(503, hpr.CONTENT_JSON, len(document)) + document
+    assert _read_all(peer) == wire
+    assert closes["close"] == 1
+
+
+@pytest.mark.parametrize(
+    "control",
+    [dict(value="incomplete", id="incomplete-result"),
+     dict(value="foreign", id="foreign-result")],
+)
+def test_search_incomplete_or_foreign_readiness_result_keeps_the_fixed_row(
+        tmp_path, monkeypatch, control):
+    # The incomplete nominal readiness result - the exact type
+    # with its status member unobserved - and the foreign
+    # readiness-shaped result - whose status property would
+    # record any observation - keep the exact fixed 503
+    # profile-unavailable application response under the original
+    # operation end, with the admitted search entry never called,
+    # the slot counters remaining zero, no ordinary exception
+    # escaping the gate and the foreign result's property never
+    # observed.
+    owner, peer = _pair()
+    owner.settimeout(1.25)
+    end = _end()
+    handoff = _admitted_search_handoff(tmp_path, end)
+    _stub_input(monkeypatch, handoff)
+    observed = {"status": 0}
+    if control["value"] == "incomplete":
+        result = object.__new__(pss.ReadinessOutcome)
+    else:
+        class _ForeignReadiness:
+            @property
+            def status(self):
+                observed["status"] += 1
+                return "ready"
+        result = _ForeignReadiness()
+    monkeypatch.setattr(pss, "project_readiness",
+                        lambda *args, **kwargs: result)
+    slots = sots.ServingOperationSlots(2, 1)
+    calls = _zero_owner_work(monkeypatch)
+    admitted_calls = []
+    monkeypatch.setattr(
+        psr, "_execute_admitted_online_search_route_admitted",
+        lambda *args, **kwargs: admitted_calls.append((args, kwargs)))
+    closes = _counting_close(monkeypatch)
+    outcome = _call(
+        owner, end, slots=slots,
+        expected_snapshot_id=SNAPSHOT_ID, selection=_selection(),
+        snapshot=_snapshot_observation(), gateway=_ready_gateway(),
+        profile=_ready_profile())
+    assert outcome.kind == conn.KIND_COMPLETE
+    assert calls == {"search": [], "answer": [], "span": [],
+                     "revision": [], "status": []}
+    assert admitted_calls == []
+    assert slots._active == 0
+    document = _refusal_document(503, "profile-unavailable",
+                                 "serving profile unavailable")
+    wire = _head_bytes(503, hpr.CONTENT_JSON, len(document)) + document
+    assert _read_all(peer) == wire
+    assert closes["close"] == 1
+    # The foreign readiness-shaped result's property was never
+    # observed: the exact nominal readiness result type is
+    # checked before any status observation.
+    assert observed["status"] == 0
+
+
+@pytest.mark.parametrize(
+    "status",
+    [pss.READINESS_READY, pss.READINESS_UNAVAILABLE],
+    ids=["ready-crossing", "unavailable-crossing"],
+)
+def test_search_deterministic_crossing_after_projection_keeps_the_deadline_account(
+        tmp_path, monkeypatch, status):
+    # A definite crossing of the same original end after the
+    # readiness evaluation is fully complete - the projection
+    # released its exact bounded value - keeps the existing
+    # definite deadline account for every outcome: no admitted
+    # search dispatch, zero slot or query work, nothing written
+    # to the accepted stream and one owned close.
+    owner, peer = _pair()
+    owner.settimeout(1.25)
+    end = _end()
+    handoff = _admitted_search_handoff(tmp_path, end)
+    real_monotonic = time.monotonic
+    offset = {"shift": 0.0}
+
+    def fake_monotonic():
+        return real_monotonic() + offset["shift"]
+
+    def crossing_projection(*args, **kwargs):
+        # The deterministic crossing: the readiness evaluation
+        # completes and releases its exact bounded value after
+        # the original end has definitely passed.
+        offset["shift"] = end - real_monotonic() + 0.25
+        return pss.ReadinessOutcome(status)
+
+    monkeypatch.setattr(time, "monotonic", fake_monotonic)
+    monkeypatch.setattr(pss, "project_readiness", crossing_projection)
+    _stub_input(monkeypatch, handoff)
+    slots = sots.ServingOperationSlots(2, 1)
+    calls = _zero_owner_work(monkeypatch)
+    admitted_calls = []
+    monkeypatch.setattr(
+        psr, "_execute_admitted_online_search_route_admitted",
+        lambda *args, **kwargs: admitted_calls.append((args, kwargs)))
+    closes = _counting_close(monkeypatch)
+    outcome = _call(
+        owner, end, slots=slots,
+        expected_snapshot_id=SNAPSHOT_ID, selection=_selection(),
+        snapshot=_snapshot_observation(), gateway=_ready_gateway(),
+        profile=_ready_profile())
+    assert outcome.kind == conn.KIND_WITHHELD
+    assert outcome.reason == pooa._DEADLINE_EXPIRED
+    assert calls == {"search": [], "answer": [], "span": [],
+                     "revision": [], "status": []}
+    assert admitted_calls == []
+    assert slots._active == 0
+    assert _read_all(peer) == b""
+    assert closes["close"] == 1
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["altered-record-end", "changed-prefix-count",
+     "short-prefix-with-suffix"],
+)
+def test_search_input_refusals_precede_the_readiness_decision(
+        tmp_path, monkeypatch, case):
+    # The malformed accepted body or changed bound handoff - the
+    # altered retained policy record end, the changed accepted
+    # prefix count and the shorter consumed prefix carrying a
+    # retained nonempty suffix - keeps the current input refusal
+    # before any readiness decision, admitted search dispatch or
+    # slot work, with the slot counters remaining zero.
+    owner, peer = _pair()
+    owner.settimeout(1.25)
+    end = _end()
+    handoff = _admitted_search_handoff(tmp_path, end)
+    if case == "altered-record-end":
+        record = handoff.route_admission.operation.admission
+        object.__setattr__(record, "_end", end + 1.0)
+    elif case == "changed-prefix-count":
+        object.__setattr__(handoff, "consumed_prefix_bytes", 3)
+    else:
+        handoff = dataclasses.replace(
+            handoff, consumed_prefix_bytes=1,
+            unconsumed_suffix=b"after")
+    _stub_input(monkeypatch, handoff)
+    readiness_calls = []
+    real_readiness = pss.project_readiness
+
+    def counting_readiness(selection, **kwargs):
+        readiness_calls.append(1)
+        return real_readiness(selection, **kwargs)
+
+    monkeypatch.setattr(pss, "project_readiness", counting_readiness)
+    slots = sots.ServingOperationSlots(2, 1)
+    calls = _zero_owner_work(monkeypatch)
+    admitted_calls = []
+    monkeypatch.setattr(
+        psr, "_execute_admitted_online_search_route_admitted",
+        lambda *args, **kwargs: admitted_calls.append((args, kwargs)))
+    closes = _counting_close(monkeypatch)
+    outcome = _call(
+        owner, end, slots=slots,
+        expected_snapshot_id=SNAPSHOT_ID, selection=_selection(),
+        snapshot=_snapshot_observation(), gateway=_ready_gateway(),
+        profile=_ready_profile())
+    assert outcome.kind == conn.KIND_COMPLETE
+    assert calls == {"search": [], "answer": [], "span": [],
+                     "revision": [], "status": []}
+    assert admitted_calls == []
+    # No readiness decision: the input refusal precedes it.
+    assert readiness_calls == []
+    assert slots._active == 0
+    document = _refusal_document(500, "route-internal",
+                                 "internal route failure")
+    wire = _head_bytes(500, hpr.CONTENT_JSON, len(document)) + document
+    assert _read_all(peer) == wire
     assert closes["close"] == 1
 
 
@@ -1829,8 +2264,9 @@ def test_stage_shaped_owner_result_never_reaches_delivery(monkeypatch):
         200, hpr.CONTENT_JSON, marker_body,
         end=end, body_cap_bytes=2048)
     assert type(marker_stage) is hpr.HTTPResponseStaged
-    monkeypatch.setattr(pssr, "execute_serving_search_operation",
-                        lambda *args, **kwargs: marker_stage)
+    monkeypatch.setattr(
+        pssr, "_execute_connected_serving_search_operation",
+        lambda *args, **kwargs: marker_stage)
     _stub_input(monkeypatch, handoff)
     closes = _counting_close(monkeypatch)
     outcome = _call(owner, end)
@@ -1861,8 +2297,9 @@ def test_foreign_stage_result_keeps_a_bounded_outcome(monkeypatch, foreign):
     handoff = _search_handoff(end)
     result = psr.OnlineSearchRouteResult(REQUEST_ID, psr.STATUS_SUCCESS,
                                          b"{}")
-    monkeypatch.setattr(pssr, "execute_serving_search_operation",
-                        lambda *args, **kwargs: result)
+    monkeypatch.setattr(
+        pssr, "_execute_connected_serving_search_operation",
+        lambda *args, **kwargs: result)
     monkeypatch.setattr(psrv, "stage_serving_route_response",
                         lambda *args, **kwargs: foreign)
     _stub_input(monkeypatch, handoff)

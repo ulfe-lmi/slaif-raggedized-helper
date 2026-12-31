@@ -46,6 +46,7 @@ import json
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -62,7 +63,17 @@ from test_evidence_original_support import (  # noqa: E402
     support_world,  # noqa: F401
 )
 import test_private_online_answer_route as tar  # noqa: E402
+import test_private_online_serving_connection as tconn  # noqa: E402
 import test_private_online_serving_input as sir  # noqa: E402
+from test_rerank_local_transport import ControlledCollaborator  # noqa: E402
+from test_rerank_normal_composition import (  # noqa: E402
+    LIMIT,
+    MODEL_FP,
+    OWNER,
+    UID,
+    _profile_inputs,
+)
+from test_rerank_pair_request import expected_fingerprint  # noqa: E402
 
 from slaif_raggedized_helper import (  # noqa: E402
     citation_registry as cr,
@@ -112,6 +123,12 @@ from slaif_raggedized_helper import (  # noqa: E402
 from slaif_raggedized_helper import (  # noqa: E402
     private_online_serving_slots as sots,
 )
+from slaif_raggedized_helper import (  # noqa: E402
+    raw_snapshot_query as query,
+)
+from slaif_raggedized_helper import (  # noqa: E402
+    rerank_local_transport as rlt,
+)
 
 
 def _world_and_pool(retained_proof_world, tmp_path, monkeypatch,  # noqa: F811
@@ -130,16 +147,19 @@ def _world_and_pool(retained_proof_world, tmp_path, monkeypatch,  # noqa: F811
             runtime, root, payload, counts, entries, pool)
 
 
-def _owned_answer_input(reader, end):
-    # One ordinary synthetic answer request through the real input
-    # owner over the owned connected socketpair: the exact admitted
-    # head and body in one owned send under the same original end,
-    # with the complete body buffered in the one read.
+def _answer_stream():
     body = json.dumps(tar._answer_doc()).encode("utf-8")
     owner, peer = sir._pair()
     owner.settimeout(1.25)
     peer.sendall(
         sir._answer_head(body, auth=b"Bearer " + tar.SUPPLIED) + body)
+    return owner, peer, body
+
+
+def _owned_answer_input(reader, end):
+    # One ordinary synthetic answer request through the real input
+    # owner with the complete head and body in one owned send.
+    owner, peer, body = _answer_stream()
     handoff = sio.read_online_serving_input(
         owner,
         end=end,
@@ -230,6 +250,23 @@ def _arm_zero_admission(monkeypatch):
         pra, "_admit_online_route_request_fixed_end",
         counting_admit)
     return admission_calls
+
+
+def _observe_borrowed_answer(monkeypatch, composition):
+    route_calls = []
+    real_route = par._execute_admitted_online_answer_route_admitted
+
+    def observe(admission, request_id, **kwargs):
+        assert kwargs["composition"] is composition
+        route_calls.append(admission)
+        return real_route(admission, request_id, **kwargs)
+
+    def unexpected_bind(*args):
+        pytest.fail("the borrowed composition reached the runtime binder")
+
+    monkeypatch.setattr(par, "_execute_admitted_online_answer_route_admitted", observe)
+    monkeypatch.setattr(query, "_bind_retained_rerank_composition", unexpected_bind)
+    return route_calls
 
 
 def test_positive_answered_reaches_the_slot_and_the_admitted_entry(
@@ -323,6 +360,7 @@ def test_positive_answered_reaches_the_slot_and_the_admitted_entry(
         tar._bind_support_authority(monkeypatch, d["owners"],
                                     admission)
         admission_calls = _arm_zero_admission(monkeypatch)
+        borrowed_calls = _observe_borrowed_answer(monkeypatch, composition_b)
         c_hold = len(holds)
         c_srv = srv.count(tar.RESPONSES_PATH)
         # The bounded serving answer operation over the exact
@@ -345,6 +383,7 @@ def test_positive_answered_reaches_the_slot_and_the_admitted_entry(
         # run, and zero raw admission inside it.
         assert srv.count(tar.RESPONSES_PATH) == c_srv + 1
         assert admission_calls == []
+        assert len(borrowed_calls) == 1 and borrowed_calls[0] is admission
         # The complete server-assigned address batch under the
         # guarded registry: the exact previously registered address
         # and the unrelated address retain their values byte for
@@ -458,6 +497,7 @@ def test_real_insufficient_releases_the_complete_no_answer_result(
         tar._bind_support_authority(monkeypatch, d["owners"],
                                     admission)
         admission_calls = _arm_zero_admission(monkeypatch)
+        borrowed_calls = _observe_borrowed_answer(monkeypatch, composition_b)
         c_hold = len(holds)
         # The bounded serving answer operation over the exact
         # accepted handoff and the same original end.
@@ -478,6 +518,7 @@ def test_real_insufficient_releases_the_complete_no_answer_result(
         # composed run and no new address.
         assert srv.count(tar.RESPONSES_PATH) == 0
         assert admission_calls == []
+        assert len(borrowed_calls) == 1 and borrowed_calls[0] is admission
         assert address_owner.remaining == 2
         # The same policy work as the direct owner run, plus the
         # input owner's one raw application admission and the slot
@@ -508,6 +549,438 @@ def test_real_insufficient_releases_the_complete_no_answer_result(
             owner.close()
         if peer is not None:
             peer.close()
+
+
+def test_connected_answer_binds_one_prepared_runtime_for_two_guarded_answers(
+        retained_proof_world, tmp_path, monkeypatch, server):  # noqa: F811
+    (fx, d, reader, plan, annotation, definition, runtime,
+     _, _, counts, _, pool) = _world_and_pool(
+        retained_proof_world, tmp_path, monkeypatch)
+    gateway, generator, _, _ = tar._generator(
+        server, tar.ANSWERED_JSON, tar.RENDER_CAPACITY)
+    registry = osa.SourceAddressOwner(4)
+    fingerprint = "sha256:" + expected_fingerprint(definition)
+    private = tmp_path / "prepared"
+    private.mkdir(mode=0o700)
+    holder = {}
+    collaborator = ControlledCollaborator(holder)
+    transport = rlt.RerankLocalTransport(
+        private, UID, collaborator, model_fingerprint=MODEL_FP,
+        tokenizer_fingerprint=fingerprint, clock=time.monotonic)
+    transport.open()
+    holder["transport"] = transport
+    client = rlt.RerankLocalClient(
+        private, expected_model_fingerprint=MODEL_FP,
+        expected_tokenizer_fingerprint=fingerprint, deadline_seconds=15.0)
+    try:
+        assert transport.warm() is True
+        setup = []
+        real_readiness = client._readiness_fixed_end
+
+        def observe_worker(end):
+            setup.append(end)
+            return real_readiness(end)
+
+        monkeypatch.setattr(client, "_readiness_fixed_end", observe_worker)
+        config, manifest, worker, scope, facts = _profile_inputs(fingerprint)
+        startup_end = time.monotonic() + 30.0
+        prepared = query._prepare_retained_rerank_runtime(
+            client, config, manifest, worker, end=startup_end,
+            expected_epoch=worker.epoch, gate_evidence=facts,
+            serving_scope=scope, definition=definition, runtime=runtime,
+            limit=LIMIT)
+        assert type(prepared) is query.RetainedRerankRuntime
+        assert setup == [startup_end]
+
+        phases, handoffs, bindings, dispatches = [], [], [], []
+        staged, registered, policy_reads, delivered, pin_owners = [], [], [], [], []
+        real_read_input = sio.read_online_serving_input
+        real_gate = tconn.pss.project_readiness
+        real_admit = sots.admit_serving_operation
+        real_answer = psa.execute_online_serving_answer
+        real_bind = query._bind_retained_rerank_composition
+        real_pin = pao.pin.PinOwner._acquire_admitted_online_route
+        real_rerank = client.rerank
+        real_stage = tar.paw.stage_answer_response_wire
+        real_register = osa.register_answer_citations_guarded_at_end
+        real_recheck = ppr.PolicyRequestAdmission.recheck
+        real_release = sots.ServingOperationSlot.release
+
+        def read_input(*args, **kwargs):
+            handoff = real_read_input(*args, **kwargs)
+            handoffs.append(handoff)
+            return handoff
+
+        def gate(*args, **kwargs):
+            phases.append(("readiness", pool._answer_active))
+            return real_gate(*args, **kwargs)
+
+        def admit(admission, slots):
+            assert admission is handoffs[-1].route_admission
+            assert slots is pool
+            phases.append(("admit", pool._answer_active))
+            return real_admit(admission, slots)
+
+        def answer(handoff, **kwargs):
+            assert handoff is handoffs[-1]
+            assert kwargs["composition"] is prepared
+            admission = handoff.route_admission
+            # The retained fixture's trusted support builders follow
+            # the accepted operation's actual checked grants.
+            with monkeypatch.context() as support:
+                tar._bind_support_authority(support, d["owners"], admission)
+                kwargs["grants"] = admission.operation.admission.grants
+                return real_answer(handoff, **kwargs)
+
+        def bind(value, request_id, end):
+            phases.append(("bind", pool._answer_active))
+            assert value is prepared
+            admission = handoffs[-1].route_admission
+            assert request_id == admission.request_id
+            assert end is admission.end
+            started = len(collaborator.starts)
+            composition = real_bind(value, request_id, end)
+            assert type(composition) is query.RetainedRerankComposition
+            assert composition.request_id == request_id
+            assert composition.client is client
+            assert composition.profile is prepared.profile
+            assert composition.worker is prepared.worker
+            assert setup == [startup_end]
+            assert len(collaborator.starts) == started == len(bindings)
+            assert gateway.count(tar.RESPONSES_PATH) == started
+            assert transport.live_operations() == ()
+            bindings.append(composition)
+            return composition
+
+        def acquire_pin(pin_owner, admission, *args, **kwargs):
+            phases.append(("pin", pool._answer_active))
+            assert admission is handoffs[-1].route_admission
+            assert bindings[-1].request_id == admission.request_id
+            pin_owners.append(pin_owner)
+            return real_pin(pin_owner, admission, *args, **kwargs)
+
+        def rerank(request, end):
+            phases.append(("worker", pool._answer_active))
+            dispatches.append((request.request_id, end))
+            return real_rerank(request, end)
+
+        def stage(candidate, ceiling):
+            phases.append(("stage", pool._answer_active))
+            assert pin_owners[-1].state == "CLOSED"
+            wire = real_stage(candidate, ceiling)
+            staged.append((candidate, wire))
+            return wire
+
+        def register(owner, response, pack, request_id, admission, operation,
+                     policy, citation_ids, end):
+            phases.append(("registry", pool._answer_active))
+            assert owner is registry
+            assert admission is handoffs[-1].route_admission
+            assert operation is admission.operation
+            assert policy is operation.admission
+            assert request_id == admission.request_id and end is admission.end
+            assert citation_ids == ("E1",)
+            out = real_register(owner, response, pack, request_id, admission,
+                                operation, policy, citation_ids, end)
+            registered.append(out)
+            return out
+
+        def recheck(record, *, deadline_ms):
+            policy_reads.append((record, pool._answer_active, len(staged)))
+            return real_recheck(record, deadline_ms=deadline_ms)
+
+        def release(slot):
+            phases.append(("release", pool._answer_active))
+            return real_release(slot)
+
+        monkeypatch.setattr(sio, "read_online_serving_input", read_input)
+        monkeypatch.setattr(tconn.pss, "project_readiness", gate)
+        monkeypatch.setattr(sots, "admit_serving_operation", admit)
+        monkeypatch.setattr(psa, "execute_online_serving_answer", answer)
+        monkeypatch.setattr(query, "_bind_retained_rerank_composition", bind)
+        monkeypatch.setattr(pao.pin.PinOwner, "_acquire_admitted_online_route", acquire_pin)
+        monkeypatch.setattr(client, "rerank", rerank)
+        monkeypatch.setattr(tar.paw, "stage_answer_response_wire", stage)
+        monkeypatch.setattr(osa, "register_answer_citations_guarded_at_end", register)
+        monkeypatch.setattr(ppr.PolicyRequestAdmission, "recheck", recheck)
+        monkeypatch.setattr(sots.ServingOperationSlot, "release", release)
+        tconn._delivery_spy(monkeypatch, delivered)
+
+        ends = []
+        for index, suffix in enumerate(("a", "b")):
+            request_id = tar.REQUEST_ID + "-runtime-" + suffix
+            before = counts.copy()
+            prior_reads = len(policy_reads)
+            end = time.monotonic() + 30.0
+            ends.append(end)
+            owner, peer, _ = _answer_stream()
+            try:
+                outcome = tconn._call(
+                    owner, end, request_id, reader=reader, slots=pool,
+                    max_result_count=tar.MAX_RESULT_COUNT,
+                    supported_retrieval_modes=tar.MODES,
+                    supported_response_languages=tar.LANGUAGES,
+                    originals=d["store"], derived=d["derived"],
+                    store_root=str(fx["root"]), encoder=fx["encoder"],
+                    composition=prepared, expected_snapshot_id=fx["final"],
+                    expected_generation=2, owners=d["owners"],
+                    template_id=TEMPLATE_ID, policy=v2.POLICY,
+                    policy_observation=lambda: v2.POLICY,
+                    count=1, budget=10000, count_sequence=tar._character_count,
+                    generator=generator, output_reserve=16,
+                    deadline_seconds=tar.DEADLINE, support_plan=plan,
+                    annotation_owner=annotation, address_owner=registry,
+                    byte_ceiling=tar.BYTE_CEILING, body_cap_bytes=tar.BYTE_CEILING,
+                    selection=tconn._selection(snapshot_id=fx["final"], policy_epoch=1),
+                    snapshot=tconn._snapshot_observation(
+                        snapshot_id=fx["final"], policy_epoch=1),
+                    gateway=replace(tconn._ready_gateway(), policy_epoch=1),
+                    profile=replace(tconn._ready_profile(), epoch=1))
+                assert outcome.kind == tconn.conn.KIND_COMPLETE
+                assert len(staged) == index + 1, (phases, delivered[-1][0].status)
+                candidate, wire = staged[index]
+                assert type(wire) is tar.paw.AnswerWireStaged
+                assert candidate.request_id == request_id
+                assert candidate.snapshot_id == fx["final"]
+                assert candidate.answer == "synthetic answer"
+                assert candidate.stage_kind == tar.ordering.KIND_RERANKED
+                assert wire.payload == tar._expected_answered_bytes(candidate)
+                tconn._assert_witness_wire(peer, wire.payload)
+            finally:
+                owner.close()
+                peer.close()
+            assert len(handoffs) == len(bindings) == len(delivered) == index + 1
+            assert len(dispatches) == len(staged) == len(registered) == index + 1
+            assert type(handoffs[index]) is sio.ServingInputHandoff
+            assert handoffs[index].end is end
+            admission = handoffs[index].route_admission
+            assert admission.request_id == request_id
+            assert admission.operation.admission._end is end
+            assert dispatches[index][0] == request_id and dispatches[index][1] is end
+            assert delivered[index][0].body is wire.payload
+            assert delivered[index][1] is owner and delivered[index][2]["end"] is end
+            assert len(collaborator.starts) == index + 1
+            started = collaborator.starts[index].wire
+            assert started.request_id == request_id
+            assert all(pair.query == tar.DOC for pair in started.pairs)
+            observed = transport.results(OWNER)[request_id]
+            assert set(observed["scores"]) == {pair.pair_id for pair in started.pairs}
+            assert transport.live_operations() == ()
+            assert gateway.count(tar.RESPONSES_PATH) == index + 1
+            assert type(registered[index]) is osa.SourceAddressRegistration
+            binding, = registered[index].bindings
+            citation, = json.loads(wire.payload)["citations"]
+            assert citation["id"] == "E1"
+            assert binding == registered[0].bindings[0]
+            assert citation["source_path"] == cr.source_path(binding.selector)
+            assert osa.read_source_address(
+                registry, binding.revision_id, binding.span_id) is registered[0].bindings[0]
+            assert registry.remaining == 3
+            assert phases == [
+                ("readiness", 0), ("admit", 0), ("bind", 1), ("pin", 1),
+                ("worker", 1), ("stage", 1), ("registry", 1), ("release", 1),
+            ] * (index + 1)
+            reads = policy_reads[prior_reads:]
+            assert all(record is admission.operation.admission for record, _, _ in reads)
+            assert reads[0][1:] == (0, index)
+            assert all(item[1:] == (1, index) for item in reads[1:-1])
+            assert reads[-1][1:] == (1, index + 1)
+            for key in ("capture", "admit", "match"):
+                assert counts[key] == before[key] + 1
+            assert counts["match_operations"] == [tar.ANSWER_OPERATIONS] * (index + 1)
+            assert pool._active == pool._answer_active == 0
+            assert pool._live == set() and pool._principals == {}
+        assert ends[1] > ends[0]
+        assert bindings[0] is not bindings[1]
+        assert set(transport.results(OWNER)) == {rid for rid, _ in dispatches}
+        assert setup == [startup_end]
+    finally:
+        client.close()
+        transport.close()
+
+
+def test_connected_unready_answer_retains_zero_runtime_work(
+        retained_proof_world, tmp_path, monkeypatch):  # noqa: F811
+    (fx, _, reader, _, _, _, _, _, _, _, _, pool) = _world_and_pool(
+        retained_proof_world, tmp_path, monkeypatch)
+    prepared = object.__new__(query.RetainedRerankRuntime)
+
+    def unexpected_work(*args, **kwargs):
+        pytest.fail("the unready answer reached owned answer work")
+
+    monkeypatch.setattr(sots, "admit_serving_operation", unexpected_work)
+    monkeypatch.setattr(query, "_bind_retained_rerank_composition", unexpected_work)
+    monkeypatch.setattr(psa, "execute_online_serving_answer", unexpected_work)
+    end = time.monotonic() + 30.0
+    owner, peer, _ = _answer_stream()
+    try:
+        outcome = tconn._call(
+            owner, end, tar.REQUEST_ID, reader=reader, slots=pool,
+            max_result_count=tar.MAX_RESULT_COUNT,
+            supported_retrieval_modes=tar.MODES,
+            supported_response_languages=tar.LANGUAGES,
+            composition=prepared, expected_snapshot_id=fx["final"],
+            selection=tconn._selection(snapshot_id=fx["final"], policy_epoch=1),
+            gateway=replace(tconn._ready_gateway(), policy_epoch=1),
+            profile=replace(tconn._ready_profile(), epoch=1))
+        assert outcome.kind == tconn.conn.KIND_COMPLETE
+        document = tconn._refusal_document(
+            503, "profile-unavailable", "serving profile unavailable",
+            tar.REQUEST_ID)
+        assert tconn._read_all(peer) == (
+            tconn._head_bytes(503, tconn.hpr.CONTENT_JSON, len(document))
+            + document)
+        assert pool._active == pool._answer_active == 0
+    finally:
+        owner.close()
+        peer.close()
+
+
+@pytest.mark.parametrize("control", [
+    "rejected", "occupied", "malformed", "foreign", "cutoff-before",
+    "cutoff-complete", "cutoff-refused", "changed-admission", "interrupted",
+])
+def test_answer_runtime_binding_keeps_owning_boundary_refusals(
+        retained_proof_world, tmp_path, monkeypatch, control):  # noqa: F811
+    (fx, d, reader, plan, annotation, _, _, _, _, _, _, pool) = (
+        _world_and_pool(retained_proof_world, tmp_path, monkeypatch))
+    registry = osa.SourceAddressOwner(2)
+    prepared = object.__new__(query.RetainedRerankRuntime)
+    interruption = KeyboardInterrupt("synthetic runtime binding interruption")
+    end = time.monotonic() + 30.0
+    owner, peer, handoff, _ = _owned_answer_input(reader, end)
+    held = None
+    try:
+        admission = handoff.route_admission
+        record = admission.operation.admission
+        if control == "rejected":
+            handoff = replace(handoff, end=end + 0.5)
+        elif control == "occupied":
+            held = sots.admit_serving_operation(admission, pool)
+            assert type(held) is sots.ServingOperationSlot
+        allocations, bindings, releases = [], [], []
+        real_admit = sots.admit_serving_operation
+        real_release = sots.ServingOperationSlot.release
+        real_bind = query._bind_retained_rerank_composition
+        crossed = False
+
+        def monotonic():
+            return end if crossed else time.monotonic()
+
+        def admit(value, slots):
+            nonlocal crossed
+            assert value is admission and slots is pool
+            allocated = real_admit(value, slots)
+            allocations.append(allocated)
+            crossed = control == "cutoff-before"
+            return allocated
+
+        def bind(value, request_id, operation_end):
+            nonlocal crossed
+            assert value is prepared
+            bindings.append((request_id, operation_end, pool._answer_active))
+            if control == "interrupted":
+                raise interruption
+            if control == "foreign":
+                return object()
+            if control == "changed-admission":
+                object.__setattr__(record, "_end", end + 0.5)
+                return object.__new__(query.RetainedRerankComposition)
+            if control in ("cutoff-complete", "cutoff-refused"):
+                crossed = True
+                if control == "cutoff-complete":
+                    return object.__new__(query.RetainedRerankComposition)
+            return real_bind(value, request_id, operation_end)
+
+        def release(slot):
+            releases.append((slot, pool._answer_active))
+            return real_release(slot)
+
+        def unexpected_answer(*args, **kwargs):
+            pytest.fail("the binding control reached the admitted answer route")
+
+        clock = SimpleNamespace(monotonic=monotonic)
+        monkeypatch.setattr(psa, "time", clock)
+        monkeypatch.setattr(query, "time", clock)
+        monkeypatch.setattr(tconn.hpr, "time", clock)
+        monkeypatch.setattr(sots, "admit_serving_operation", admit)
+        monkeypatch.setattr(sots.ServingOperationSlot, "release", release)
+        monkeypatch.setattr(query, "_bind_retained_rerank_composition", bind)
+        monkeypatch.setattr(
+            par, "_execute_admitted_online_answer_route_admitted", unexpected_answer)
+
+        def execute():
+            return _run_operation(
+                handoff, fx, d, pool, composition=prepared, stable=record.grants,
+                generator=None, plan=plan, annotation_owner=annotation,
+                address_owner=registry)
+
+        if control in ("rejected", "changed-admission"):
+            with pytest.raises(sio.ServingInputRefused) as refused:
+                execute()
+            assert refused.value.reason == sio._REFUSED
+            assert refused.value.__context__ is None
+        elif control.startswith("cutoff-"):
+            with pytest.raises(pra.OnlineRouteRefused) as refused:
+                execute()
+            assert refused.value.reason == pooa._DEADLINE_EXPIRED
+            assert prw.project_route_refusal(refused.value, tar.REQUEST_ID) == (
+                prw.RouteRefusalWire(
+                    504, "deadline-exceeded", "deadline exceeded",
+                    tar.REQUEST_ID, None))
+            assert tconn.psrv.stage_serving_route_response(
+                tar.REQUEST_ID, refused.value, end=end,
+                body_ceiling_bytes=tar.BYTE_CEILING) == (
+                    tconn.hpr.HTTPResponseStagingRefused(
+                        tconn.hpr.KIND_REFUSED, pooa._DEADLINE_EXPIRED))
+        elif control == "interrupted":
+            with pytest.raises(KeyboardInterrupt) as caught:
+                execute()
+            assert caught.value is interruption
+            frames = []
+            trace = caught.value.__traceback__
+            while trace is not None:
+                frame = trace.tb_frame
+                if frame.f_globals.get("__name__") == psa.__name__:
+                    frames.append(frame.f_locals)
+                trace = trace.tb_next
+            assert frames
+            assert all(frame["composition"] is None for frame in frames)
+            assert all(value is not prepared for frame in frames for value in frame.values())
+        elif control == "occupied":
+            assert execute() is sots._LIMIT_OUTCOME
+        else:
+            assert execute() == prw.RouteRefusalWire(
+                500, "route-internal", "internal route failure",
+                tar.REQUEST_ID, None)
+
+        if control in ("rejected", "occupied", "cutoff-before"):
+            assert bindings == []
+        else:
+            assert bindings == [(tar.REQUEST_ID, end, 1)]
+            assert bindings[0][1] is end
+        if control == "rejected":
+            assert allocations == releases == []
+        elif control == "occupied":
+            assert allocations == [sots._LIMIT_OUTCOME]
+            assert releases == []
+        else:
+            assert len(allocations) == 1
+            assert type(allocations[0]) is sots.ServingOperationSlot
+            assert releases == [(allocations[0], 1)]
+        if held is None:
+            assert pool._active == pool._answer_active == 0
+            assert pool._live == set() and pool._principals == {}
+        else:
+            assert pool._active == pool._answer_active == 1
+            assert pool._live == {held}
+        assert registry.remaining == 2
+        assert registry._entries == {}
+    finally:
+        owner.close()
+        peer.close()
+        if held is not None:
+            held.release()
 
 
 @pytest.mark.parametrize("case", ("end-mismatch", "end-shape",
