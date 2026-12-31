@@ -254,6 +254,139 @@ The supervisor owns provenance and
 against the original page before any later use. The helper neither persists
 nor indexes the result and does not release it through a service.
 
+#### Retain, inspect and project a reviewed page
+
+`observe_page` returns one provisional observation in memory. An operator
+can separately approve private retention and inspect the reopened lines
+against the exact original page image. Where the private visual-block
+projection helper is included, a further approval can project one retained
+page into provenance records for offline use.
+
+Prepare the work key from the verified original PDF, page binding and
+canonical source scope before dispatch. Independently approve the backend,
+model, projector and producer pins. The producer pin covers the actual
+build or checkpoint, quantization, template and preprocessing, output limit
+and decoding policy. The work key also binds the renderer, original and PNG
+digests, page, fixed prompt and parser contract. Request, job and chunk IDs
+do not affect it.
+
+Use this example in trusted Python with an approved original store, a
+private Derived Store root and operator-held inputs. `check_current` verifies
+the current original bytes, exact derivative access, retention rights and
+actual producer for the supplied work and manifest. `review_approves` checks
+the external, positive human fidelity review for that exact original revision,
+manifest, work key and projection purpose. These cooperative checks must
+finish within the supplied absolute monotonic end and return exact `True`.
+Keep their policy inputs and the trusted manifest ID outside the store.
+
+```python
+from slaif_raggedized_helper.derived_store import Store
+from slaif_raggedized_helper.private_page_observation_record import PageWork, page_work_key
+from slaif_raggedized_helper.private_page_observation_store import (
+    publish_observation,
+    read_observation,
+)
+from slaif_raggedized_helper.provenance_records import catalog
+from slaif_raggedized_helper.schema import fingerprint
+
+
+def prepare_work(
+    originals, binding, *, model, backend_fingerprint, projector_fingerprint,
+    producer_fingerprint, max_original_bytes,
+):
+    revision, _ = originals.read_verified(
+        binding.source_revision, max_bytes=max_original_bytes,
+    )
+    (scope,) = catalog((revision,))
+    if (
+        revision.revision_id != binding.source_revision
+        or revision.blob != binding.original_sha256
+        or revision.source.media_type != "application/pdf"
+        or not scope.processing_approved
+        or scope.redistribution_rights != "allowed"
+    ):
+        raise ValueError("review source refused")
+    scope_fingerprint = fingerprint({
+        "kind": "embedding-source-scope-v1", "scope": scope.model_dump(mode="json"),
+    })
+    work = PageWork(
+        binding=binding, model=model, backend_fingerprint=backend_fingerprint,
+        projector_fingerprint=projector_fingerprint,
+        producer_fingerprint=producer_fingerprint, scope_fingerprint=scope_fingerprint,
+    )
+    return revision, work, page_work_key(work)
+
+
+def retain_for_review(root, work, observation):
+    # The supervisor has approved retention of this exact work and observation.
+    with Store(root) as store:
+        return publish_observation(store, work, observation)
+
+
+def inspect_for_review(root, manifest_id, work, *, check_current, end):
+    key = page_work_key(work)
+
+    def authorize(current, cutoff):
+        return check_current(manifest_id, key, current, cutoff) is True
+
+    return read_observation(root, manifest_id, work, authorize=authorize, end=end)
+
+
+def project_after_review(
+    root, manifest_id, work, *, revision, review, check_current, review_approves, end,
+):
+    # Supply the independently approved review after comparing the exact page and lines.
+    from slaif_raggedized_helper.private_page_visual_blocks import read_reviewed_page_blocks
+
+    key = page_work_key(work)
+
+    def authorize(current, cutoff):
+        return (
+            check_current(manifest_id, key, current, cutoff) is True
+            and review_approves(review, manifest_id, key, revision, "visual-blocks", cutoff)
+            is True
+        )
+
+    return read_reviewed_page_blocks(
+        root, manifest_id, work, revision=revision, authorize=authorize, end=end,
+    )
+```
+
+Use the work key to serialize dispatch externally. The store keeps immutable
+manifests and has no current-record alias, dispatch lock or replay mechanism.
+Reopen an approved retained result before considering a new observation.
+Keep provider attempts with unknown completion unresolved until an operator
+reconciles them. A refused or interrupted observation may already have incurred
+usage. Preserve available usage, including zero, and retain missing counts as
+unknown. Reconcile ambiguous store publication before retrying and apply the
+operator's retention policy to the manifest and original. Changed source or
+producer pins require a new work key and review. Permission withdrawal prevents
+reuse even when all stored pins still match.
+
+Retain only with explicit approval. Keep the returned manifest ID as a trusted
+locator and check current authority on each reopen. Inspect the literal lines
+and unreadable markers privately against the original. Establish an independent
+review record before calling the projection function. Start each reopen or
+projection with its own finite absolute monotonic end, at most 30 seconds ahead.
+Projection uses a single authorized observation read and checks authority again
+after validating the new provenance records. The locator and a matching work key
+carry no approval by themselves.
+
+Projection returns a dependency and visual transcription blocks in literal line
+order, with anchors such as `page:2:line:1` and no inferred geometry or crop.
+It preserves the unreadable markers and records uncertainty. An empty unreadable
+observation can remain private in the store and yields no usable projection.
+Keep the blocks separate from verified native text. The
+[native ingestion and retrieval paths](../ingestion.md#supported-formats-and-bounded-subset)
+retain their existing admission rules. Projection does not publish to those paths,
+activate an index, enable serving or release images or text. Any downstream
+chunking or use requires its own compatible contract, verified provenance and
+current authorization.
+
+[Work record](../../src/slaif_raggedized_helper/private_page_observation_record.py)
+· [Private retention and reopen](../../src/slaif_raggedized_helper/private_page_observation_store.py)
+· [Provenance records](../../src/slaif_raggedized_helper/provenance_records.py)
+
 ## Office import profile
 
 The Office import profile requires system-wide LibreOffice Writer for DOCX,
