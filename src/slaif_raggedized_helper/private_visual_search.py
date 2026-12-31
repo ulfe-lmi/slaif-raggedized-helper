@@ -103,7 +103,11 @@ def stage_owned_visual_search(
         for path in roles:
             ServingStoreRootsConfig._check_path(path)
         root = Path(roles[0])
-        roster = tuple(_page_identity(page) for page in pages)
+        from .private_visual_lookup import _pin_reviewed_pages
+
+        for page in pages:
+            _page_identity(page)
+        roster_matches = _pin_reviewed_pages(pages)
         revisions = revision_bindings.copy()
         cap = min(byte_ceiling, body_cap_bytes)
         bound = bind_visual_search(
@@ -150,7 +154,7 @@ def stage_owned_visual_search(
                 and inventory._pages is index and inventory._span_pages is spans
                 and revision_bindings.keys() == revisions.keys()
                 and all(revision_bindings[key] is value for key, value in revisions.items())
-                and tuple(_page_identity(page) for page in pages) == roster
+                and roster_matches() is True
                 and all(
                     inventory.lookup(image) is prepared and prepared == saved[2]
                     and revision == saved[4]
@@ -209,12 +213,20 @@ def stage_owned_visual_search(
             held_pair = custody.pair
             verify_originals(eligible, originals)
 
+            checked_candidates = None
+            candidates_match = None
+
             def lookup_approved(candidates, cutoff):
-                return (
-                    cutoff is end
-                    and tuple(_page_identity(page) for page in candidates) == eligible_identities
-                    and approved(eligible, "lookup", originals)
-                )
+                nonlocal checked_candidates, candidates_match
+                if cutoff is not end:
+                    return False
+                if candidates is not checked_candidates:
+                    if tuple(_page_identity(page) for page in candidates) != eligible_identities:
+                        return False
+                    candidates_match = _pin_reviewed_pages(candidates)
+                    checked_candidates = candidates
+                # Retain structure only. Each invocation still checks live approval.
+                return candidates_match() is True and approved(eligible, "lookup", originals)
 
             hits = search_reviewed_pages(
                 roles[1], eligible, question, grants=grants, restrictions=effective,

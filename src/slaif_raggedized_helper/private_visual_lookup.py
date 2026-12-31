@@ -2,17 +2,19 @@
 
 from collections.abc import Callable
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from math import isfinite
 import re
 from time import monotonic
 
+from .private_online_page_image import OriginalPageImageBinding
 from .private_page_observation_record import PageWork, page_work_key
 from .private_page_visual_blocks import _check_revision, read_reviewed_page_blocks
 from .private_policy_capture import _root_path_ok
 from .provenance_records import Block, Grants, Restrictions, Scope, catalog, reader_allows
 from .raw_lexical_search import _authority
-from .source_admission import Revision
+from .schema import Capability, ModelIdentity
+from .source_admission import Revision, Source
 
 _FAILURE = "private visual lookup refused"
 _MANIFEST = re.compile(r"[0-9a-f]{64}")
@@ -47,6 +49,92 @@ def _page_identity(page: ReviewedPage) -> tuple[Scope, str, str]:
         raise ValueError
     scope, = catalog((page.revision,))
     return scope, page.manifest_id, page_work_key(page.work)
+
+
+def _pin_reviewed_pages(pages: tuple[ReviewedPage, ...]) -> Callable[[], bool]:
+    """Capture validated page inputs for structural checks within one operation."""
+    slotted = []
+    records = []
+    capabilities = []
+    try:
+        if type(pages) is not tuple or not 1 <= len(pages) <= 32:
+            raise ValueError
+        for page in pages:
+            if type(page) is not ReviewedPage or type(page.work) is not PageWork:
+                raise ValueError
+            work, revision = page.work, page.revision
+            if type(revision) is not Revision or type(work.binding) is not OriginalPageImageBinding:
+                raise ValueError
+            model, source = work.model, revision.source
+            if type(model) is not ModelIdentity or type(source) is not Source:
+                raise ValueError
+            labels, declared = source.access_labels, model.declared_capabilities
+            if (
+                type(labels) is not tuple or any(type(label) is not str for label in labels)
+                or type(declared) is not frozenset
+                or any(type(capability) is not Capability for capability in declared)
+            ):
+                raise ValueError
+            capabilities.extend(
+                (capability, capability.name, capability.value) for capability in declared
+            )
+            for value, children in (
+                (page, {"work": PageWork, "revision": Revision}),
+                (work, {"binding": OriginalPageImageBinding, "model": ModelIdentity}),
+                (work.binding, {"page_number": int, "width": int, "height": int}),
+            ):
+                names = tuple(field.name for field in fields(value))
+                saved = tuple(getattr(value, name) for name in names)
+                if any(type(leaf) is not children.get(name, str)
+                       for name, leaf in zip(names, saved, strict=True)):
+                    raise ValueError
+                slotted.append((value, type(value), names, saved))
+            for value, special_fields in (
+                (revision, {"schema_version": (int,), "source": (Source,)}),
+                (source, {"access_labels": (tuple,), "size": (int,),
+                          "processing_approved": (bool,)}),
+                (model, {"declared_capabilities": (frozenset,)}),
+            ):
+                data = vars(value)
+                if (
+                    type(data) is not dict or data.keys() != type(value).model_fields.keys()
+                    or value.__pydantic_extra__ is not None
+                    or any(type(name) is not str
+                           or type(leaf) not in special_fields.get(name, (str, type(None)))
+                           for name, leaf in data.items())
+                ):
+                    raise ValueError
+                # Keep the dictionary reference and a separate snapshot of its entries.
+                records.append((value, type(value), data, tuple(data.items())))
+    except (AttributeError, TypeError, ValueError):
+        raise ValueError from None
+
+    def unchanged() -> bool:
+        try:
+            return (
+                all(
+                    type(value) is expected
+                    and all(getattr(value, name) is leaf for name, leaf in zip(names, saved))
+                    for value, expected, names, saved in slotted
+                )
+                and all(
+                    type(value) is expected and vars(value) is data
+                    and value.__pydantic_extra__ is None and len(data) == len(saved)
+                    and all(
+                        name is before_name and leaf is before_leaf
+                        for (name, leaf), (before_name, before_leaf) in zip(
+                            data.items(), saved, strict=True,
+                        )
+                    )
+                    for value, expected, data, saved in records
+                )
+                and all(capability.name is name and capability.value is value
+                        for capability, name, value in capabilities)
+            )
+        except (AttributeError, RuntimeError, TypeError, ValueError):
+            return False
+
+    return unchanged
 
 
 def _checked_ranks(ranks: object, size: int) -> tuple[tuple[int, float], ...]:
@@ -114,19 +202,20 @@ def search_reviewed_pages(
         if not eligible_indices:
             return ()
 
+        original_current = _pin_reviewed_pages(pages)
         eligible = deepcopy(tuple(pages[index] for index in eligible_indices))
         callback_pages = deepcopy(eligible)
         eligible_identities = tuple(identities[index] for index in eligible_indices)
         for page in eligible:
             _check_revision(page.revision, page.work)
+        if tuple(_page_identity(page) for page in callback_pages) != eligible_identities:
+            raise ValueError
+        callback_current = _pin_reviewed_pages(callback_pages)
 
         def unchanged() -> bool:
             return (
                 monotonic() < end and _authority(grants, restrictions) == authority
-                and all(_page_identity(page) == identity
-                        for page, identity in zip(pages, identities, strict=True))
-                and all(_page_identity(page) == identity
-                        for page, identity in zip(callback_pages, eligible_identities, strict=True))
+                and original_current() and callback_current()
                 and monotonic() < end
             )
 
