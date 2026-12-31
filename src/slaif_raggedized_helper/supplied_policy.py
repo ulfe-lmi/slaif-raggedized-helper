@@ -82,6 +82,17 @@ class _OperationDenied(Exception):
         super().__init__()
 
 
+class _NoSuppliedMatch(Exception):
+    """Internal observation: a definite invalid supplied shape
+    (missing bytes, wrong type, outside the admitted length bound or
+    alphabet) or an unambiguous absence of a verified match over the
+    complete scan.  Carries no supplied or matched material and never
+    escapes a public boundary."""
+
+    def __init__(self) -> None:
+        super().__init__()
+
+
 @dataclass(frozen=True, slots=True)
 class PrincipalSpec:
     """Declaration DTO for one principal; not admitted authority on its own."""
@@ -428,19 +439,28 @@ def _match_admitted(policy, credential, required_operations):
     Private owner-phase helper shared by the public matcher and the
     observed variant, so the matching algorithm, its private functional
     behavior and its timing contract stay exact.
+
+    The definite invalid supplied shape (missing bytes, wrong type,
+    outside the admitted length bound or alphabet) and the unambiguous
+    absence of a verified match over the complete scan raise the
+    private :class:`_NoSuppliedMatch` owner-phase observation; the
+    invalid policy, the ambiguous multiple verified match and the
+    ordinary matcher fault keep the :class:`_Invalid` rejection.
     """
     if (
         type(policy) is not SuppliedPolicy
         or getattr(policy, "_admitted", None) is not _ADMITTED_MARKER
     ):
         raise _Invalid()
+    # The definite invalid supplied shape: the one private
+    # authentication observation at the matcher boundary.
     if (
         type(credential) is not bytes
         or not _CREDENTIAL_MIN_BYTES <= len(credential) <= _CREDENTIAL_MAX_BYTES
     ):
-        raise _Invalid()
+        raise _NoSuppliedMatch()
     if any(byte not in _CREDENTIAL_ALPHABET for byte in credential):
-        raise _Invalid()
+        raise _NoSuppliedMatch()
     if (
         type(required_operations) is not tuple
         or not 1 <= len(required_operations) <= _MAX_OPERATIONS
@@ -459,7 +479,14 @@ def _match_admitted(policy, credential, required_operations):
         if hmac.compare_digest(digest, admitted.verifier):
             match_count += 1
             matched_index = index
+    if match_count == 0:
+        # Unambiguous absence of a verified match over the complete
+        # scan: the other half of the one private authentication
+        # observation.  The scan still ran to completion.
+        raise _NoSuppliedMatch()
     if match_count != 1:
+        # Ambiguous: two or more verified matches stay the internal
+        # rejection, never a permission or authentication signal.
         raise _Invalid()
     return policy.principals[matched_index]
 
@@ -484,13 +511,17 @@ def _match_inner(policy, credential, required_operations) -> SuppliedMatch:
 
 def _match_supplied_observed(policy, credential, required_operations) -> SuppliedMatch:
     """Same exact admission, genuine fullscan and admitted operation
-    check as the public matcher, with the one owned positive internal
-    observation at the actual owner phase: exactly one verified match
+    check as the public matcher, with the owned positive internal
+    observations at the actual owner phase: exactly one verified match
     followed by insufficient required operations raises the private
-    :class:`_OperationDenied` carrying no matched record.  Every other
-    condition raises the same internal marker as before, so the public
-    :func:`match_supplied` keeps its exact fixed error contract and the
-    matching algorithm and timing are unchanged.
+    :class:`_OperationDenied`, and the definite invalid supplied shape
+    or the unambiguous absence of a verified match over the complete
+    scan raises the private :class:`_NoSuppliedMatch`, each carrying
+    no matched record.  The invalid policy, the ambiguous multiple
+    verified match and the ordinary matcher fault keep the same
+    internal rejection as the public path, so the public
+    :func:`match_supplied` keeps its exact fixed error contract and
+    the matching algorithm and timing are unchanged.
     """
     admitted = _match_admitted(policy, credential, required_operations)
     if not set(required_operations) <= set(admitted.operations):
@@ -503,7 +534,7 @@ def match_supplied(policy, credential, required_operations) -> SuppliedMatch:
     error = None
     try:
         result = _match_inner(policy, credential, required_operations)
-    except _Invalid:
+    except (_Invalid, _NoSuppliedMatch):
         error = PolicyError(_POLICY_ERROR_MESSAGE)
     except Exception:
         error = PolicyError(_POLICY_ERROR_MESSAGE)

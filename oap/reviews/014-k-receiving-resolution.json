@@ -1,0 +1,117 @@
+{
+  "at": "2026-12-24T05:34:19.273589+00:00",
+  "identifier": "014-k",
+  "pr": 16,
+  "base": "4f076c7ac6722c3e5567206caec88b887a074b90",
+  "main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "report_commit": "25a5fe44792668b3624e36ae5c8b4398b579f78c",
+  "decision": "CONTINUE_SAME_014_PR_WITH_PROVEN_HOSTED_TIME_LIMIT",
+  "gate": "REQUIRED_HOSTED_VERIFICATION_INCOMPLETE_AT_50_MINUTE_LIMIT",
+  "exact_report_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-k-canonical-report-identity.json",
+    "bytes": 3782,
+    "sha256": "470c55020bb05caa06301488ba3cfb872400af74b64691d7c8904b35c6edb0ff"
+  },
+  "hosted_run": {
+    "path": "audit/contextualization-order-preparation/014-hosted-51511196742-attempt-1-nonpass/run.json",
+    "bytes": 13921,
+    "sha256": "1da5e557f41d464f71d49eeec745f479fffce6d5e9f2e05883472f8cdfe678ed"
+  },
+  "hosted_jobs": {
+    "path": "audit/contextualization-order-preparation/014-hosted-51511196742-attempt-1-nonpass/jobs.json",
+    "bytes": 18047,
+    "sha256": "24d25e0524682d8a67bf7e79c552c3480586894fc57a5719ff61af7eb47817f4"
+  },
+  "hosted_analysis": {
+    "path": "audit/contextualization-order-preparation/014-hosted-51511196742-attempt-1-nonpass/nonpass-analysis.json",
+    "bytes": 2477,
+    "sha256": "ed51f6ae8b3f2a6308c07b28e3fd08b3ec0777a7664b0d510af29bb91204a8ad"
+  },
+  "hosted_timeout_annotation": {
+    "path": "audit/contextualization-order-preparation/014-hosted-51511196742-attempt-1-nonpass/product-312-annotations.json",
+    "bytes": 636,
+    "sha256": "90c0075669ca6c60cdd93b7ea93c4ee49d1d7ce1ec942700f55e67222e8595cb"
+  },
+  "exact_unit_proof": {
+    "path": "audit/contextualization-order-preparation/014-hosted-51511196742-attempt-1-nonpass/exact-unit-proof.json",
+    "bytes": 3477,
+    "sha256": "598a7050b867048fa9f1dbd1167163a3d716de32e1b57c28b4838a8f642a91c3"
+  },
+  "verified_product": {
+    "3.12": {
+      "id": 159192768454,
+      "conclusion": "cancelled",
+      "started": "2026-12-24T04:41:35Z",
+      "completed": "2026-12-24T05:31:49Z",
+      "integration": {
+        "name": "Integration test suite (owned loopback HTTP/SSE)",
+        "status": "completed",
+        "conclusion": "cancelled",
+        "number": 17,
+        "started_at": "2026-12-24T04:44:18Z",
+        "completed_at": "2026-12-24T05:31:48Z"
+      },
+      "log": {
+        "path": "audit/contextualization-order-preparation/014-hosted-51511196742-attempt-1-nonpass/product-312-job-159192768454.log",
+        "bytes": 1017058,
+        "sha256": "382734394c2c72733bedaa2eebcf6c4dcd2dfaa7177ec74f756a32a8f259e2cb"
+      },
+      "marks": 1584,
+      "counts": {
+        ".": 1584
+      },
+      "last_progress": {
+        "at": "2026-12-24T05:29:16.8323387Z",
+        "percent": 86
+      },
+      "last_completed_node": "tests/integration/test_raw_hybrid_trace_composition.py::test_actual_same_call_and_guard_control",
+      "first_node_after_complete_output": "tests/integration/test_raw_hybrid_trace_composition.py::test_actual_caps_with_both_trace_modes[capped]",
+      "summaries": [],
+      "terminal": [
+        "##[error]The operation was canceled."
+      ]
+    },
+    "3.14": {
+      "id": 159192768706,
+      "conclusion": "success",
+      "started": "2026-12-24T04:41:35Z",
+      "completed": "2026-12-24T05:31:20Z",
+      "integration": {
+        "name": "Integration test suite (owned loopback HTTP/SSE)",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 17,
+        "started_at": "2026-12-24T04:44:15Z",
+        "completed_at": "2026-12-24T05:30:23Z"
+      },
+      "log": {
+        "path": "audit/contextualization-order-preparation/014-hosted-51511196742-attempt-1-nonpass/product-314-job-159192768706.log",
+        "bytes": 1058253,
+        "sha256": "8cb5932e4251397a54bc63cc5460dc6633456301b07e23d47690415783397e40"
+      },
+      "marks": 1838,
+      "counts": {
+        ".": 1838
+      },
+      "last_progress": {
+        "at": "2026-12-24T05:30:22.6310133Z",
+        "percent": 100
+      },
+      "last_completed_node": "tests/integration/test_vector_codec_composition.py::test_numpy_writer_and_codec_consumer",
+      "first_node_after_complete_output": null,
+      "summaries": [],
+      "terminal": []
+    }
+  },
+  "workflow": {
+    "path": ".github/workflows/oap.yml",
+    "prior_product_job_minutes": 50,
+    "successor_product_job_minutes": 65
+  },
+  "rationale": "The exact Python 3.14 product job passed with 1838 integration marks. The Python 3.12 leg passed both complete ordered unit groups and emitted 1584 integration pass marks before the GitHub-hosted 50-minute job limit. The checked annotation explicitly attributes the cancellation to the job limit. The matching 86% to 100% segment on Python 3.14 took about seven minutes. Allow a bounded 65-minute product job to cover the observed cumulative suite and normal runner variance while retaining all existing checks and the same in-process integration selection.",
+  "strongest_remaining_reason": "The current exact head has an incomplete Python 3.12 integration result. Require all five checks on the successor head with both complete ordered unit inventories and both complete integration inventories before any further canonical disposition.",
+  "qualification": "SOFTWARE_FIXTURES_ONLY",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE",
+  "next_round": "014-l"
+}

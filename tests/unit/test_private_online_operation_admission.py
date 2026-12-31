@@ -513,18 +513,22 @@ def test_missing_required_operation_specific_denied(tmp_path, monkeypatch):
 # ------------------------------------------------- generic and ambiguous outcomes
 
 
-def test_absent_supplied_bytes_generic_refusal(tmp_path, monkeypatch):
+def test_absent_supplied_bytes_authentication_outcome(tmp_path, monkeypatch):
+    # Missing supplied bytes: the one private authentication outcome,
+    # attributed only after the exact reread equality, content-free.
     payload = _payload()
     root = _make_root(tmp_path / "root", 1, payload)
     reader = _reader(root)
     counts = _counts()
     _install_counting(monkeypatch, reader, counts)
-    with pytest.raises(ppr.PolicyRequestError) as excinfo:
-        _entry(reader, None, time.monotonic() + 20.0)
-    _fixed_error(excinfo.value)
+    outcome = _entry(reader, None, time.monotonic() + 20.0)
+    assert type(outcome) is pooa.OnlineOperationOutcome
+    assert outcome.kind == pooa._UNAUTHENTICATED
     assert counts["capture"] == 1 and counts["admit"] == 1 and counts["match"] == 1
-    assert counts["read_selection"] == 0  # no final reread after a match refusal
+    assert counts["read_selection"] == 1  # the reread equality precedes attribution
     assert reader._latched is False
+    assert not isinstance(outcome, ppr.PolicyRequestAdmission)
+    assert not isinstance(outcome, pooa.OnlineOperationAdmission)
     # A separate new request on the clean owner admits the same view.
     fresh = _entry(_reader(root), CREDENTIAL, time.monotonic() + 20.0)
     assert type(fresh) is pooa.OnlineOperationAdmission
@@ -540,18 +544,25 @@ def test_absent_supplied_bytes_generic_refusal(tmp_path, monkeypatch):
         CREDENTIAL_OTHER,  # well-formed bytes with no verified match
     ],
 )
-def test_invalid_or_unmatched_supplied_bytes_generic_refusal(tmp_path, monkeypatch, credential):
+def test_invalid_or_unmatched_supplied_bytes_authentication_outcome(
+    tmp_path, monkeypatch, credential
+):
+    # The definite invalid supplied shape and the unambiguous absence
+    # of a verified match: the same one private authentication
+    # outcome, attributed only after the exact reread equality.
     payload = _payload()
     root = _make_root(tmp_path / "root", 1, payload)
     reader = _reader(root)
     counts = _counts()
     _install_counting(monkeypatch, reader, counts)
-    with pytest.raises(ppr.PolicyRequestError) as excinfo:
-        _entry(reader, credential, time.monotonic() + 20.0)
-    _fixed_error(excinfo.value)
+    outcome = _entry(reader, credential, time.monotonic() + 20.0)
+    assert type(outcome) is pooa.OnlineOperationOutcome
+    assert outcome.kind == pooa._UNAUTHENTICATED
     assert counts["capture"] == 1 and counts["admit"] == 1 and counts["match"] == 1
-    assert counts["read_selection"] == 0
+    assert counts["read_selection"] == 1
     assert reader._latched is False
+    assert not isinstance(outcome, ppr.PolicyRequestAdmission)
+    assert not isinstance(outcome, pooa.OnlineOperationAdmission)
 
 
 def test_changed_selection_generic_not_specific(tmp_path, monkeypatch):
@@ -813,19 +824,20 @@ def test_no_content_in_any_refusal(tmp_path, monkeypatch):
             assert marker not in str(error)
             assert marker not in repr(error)
 
-    # Absent bytes.
+    def check_outcome(outcome):
+        assert dataclasses.asdict(outcome) == {"kind": pooa._UNAUTHENTICATED}
+        for marker in markers:
+            assert marker not in str(outcome)
+
+    # Absent bytes: the one private authentication outcome.
     root = _make_root(tmp_path / "root", 1, _payload())
     reader = _reader(root)
     _install_counting(monkeypatch, reader, _counts())
-    with pytest.raises(ppr.PolicyRequestError) as excinfo:
-        _entry(reader, None, time.monotonic() + 20.0)
-    check(excinfo)
-    # Unmatched well-formed bytes.
+    check_outcome(_entry(reader, None, time.monotonic() + 20.0))
+    # Unmatched well-formed bytes: the same fixed outcome.
     reader2 = _reader(root)
     _install_counting(monkeypatch, reader2, _counts())
-    with pytest.raises(ppr.PolicyRequestError) as excinfo:
-        _entry(reader2, CREDENTIAL_OTHER, time.monotonic() + 20.0)
-    check(excinfo)
+    check_outcome(_entry(reader2, CREDENTIAL_OTHER, time.monotonic() + 20.0))
     # The ambiguous changed-selection case.
     full_payload = _payload()
     root3 = _make_root(tmp_path / "root-3", 1, _payload(operations=("search",)))

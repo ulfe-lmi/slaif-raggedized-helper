@@ -36,7 +36,30 @@ cannot overwrite the established exact binding - and insufficient
 capacity for a batch result in bounded refusals without partial
 registration or replacement, concurrent observed transactions
 produce consistent results, and an unknown or malformed pair
-returns one stable content-free miss.  All synthetic and offline;
+returns one stable content-free miss.  The fixed-end read of the
+same registration reuses the same address type, the same known read
+lock, the identical stored object and the same stable miss: the one
+original absolute end bounds the actual registry lock wait itself,
+the same strict cutoff is rechecked on lock acquisition and after
+the complete immutable registration is retrieved, and an invalid
+end, a spent end or lock timeout returns the fixed request-end
+refusal, the invalid end refusing before any registry wait, while
+the lock is released on every path.  The guarded serving entry
+commits the exact complete address batch for an already validated
+answer and approved pack over the same bounded registry
+transaction: it checks the exact live binding of the original
+exact server request identity, the admitted answer route request
+and the route's own nominal admitted answer request, its exact
+bounded policy operation admission and the nominal bound policy
+record to the same original absolute end held by the enclosing
+serving owner, and immediately before publication under
+the held lock it observes the original live admission and remaining
+end, performs one genuine terminal current-policy recheck through
+the nominal bound policy record, and confirms the same live
+references and the original end before the staged publication with
+the same bounded rollback; the genuine policy selection reader has
+no registry access, so the finite lock order is maintained.  All
+synthetic and offline;
 no representative measurement, deployed service, GPU, precision or
 installed-service qualification is established.
 """
@@ -50,7 +73,14 @@ from dataclasses import dataclass
 
 from . import citation_registry as cr
 from . import private_citation_source as pcs
-from .private_policy_request import _MAX_DEADLINE_MS
+from .private_online_operation_admission import OnlineOperationAdmission
+from .private_online_request import OnlineAnswerRequest
+from .private_online_request_body import OnlineRoute
+from .private_online_route_admission import (
+    ROUTE_OPERATIONS,
+    OnlineRouteAdmission,
+)
+from .private_policy_request import _MAX_DEADLINE_MS, PolicyRequestAdmission
 
 # The trusted monotonic clock: one module-level reference so the
 # focused witnesses can control the implementation's monotonic
@@ -308,6 +338,117 @@ def _commit_at_end(owner, entries, unique, end):
     exception, a genuine expiry is attributed to the request-end
     refusal, and a non-Exception interruption propagates by
     identity after the cleanup."""
+
+    # The ungated fixed-end caller shares the bounded transaction
+    # without the private nominal binding: no terminal policy
+    # observation and no guarded live-binding recheck.
+    return _commit_transaction(owner, entries, unique, end, None)
+
+
+
+def _bound_live_references(
+    route, operation, policy, request, request_id, end
+):
+    """The exact live binding of the carried original references:
+    the admitted answer route request of the trusted ANSWER route
+    and its own nominal admitted answer request - the captured
+    exact original object, whose identity the live route must still
+    hold - the exact bounded policy operation admission bound to
+    that route admission with the trusted route's exact required
+    operations, the nominal bound policy record bound to that exact
+    operation, the route's own original exact server request
+    identity, and the same original absolute end held by the
+    enclosing serving owner - which the policy record's own stored
+    end must equal.  A detached, swapped, drifted or mismatched
+    reference - including a malformed or substituted route request,
+    or a record whose stored end is no longer the original end -
+    refuses the whole guarded registration at the join, with no
+    registry wait and no reader call, and without latching the
+    record."""
+    return (
+        type(route) is OnlineRouteAdmission
+        and route.route is OnlineRoute.ANSWER
+        and type(route.request) is OnlineAnswerRequest
+        and route.request is request
+        and type(operation) is OnlineOperationAdmission
+        and operation is route.operation
+        and type(policy) is PolicyRequestAdmission
+        and policy is operation.admission
+        and operation.required_operations
+        == ROUTE_OPERATIONS[OnlineRoute.ANSWER]
+        and type(request_id) is str
+        and 1 <= len(request_id) <= cr.MAX_REQUEST_ID
+        and request_id == route.request_id
+        and type(route.end) is float
+        and route.end == end
+        and type(policy._end) is float
+        and policy._end == end
+    )
+
+
+
+@dataclass(frozen=True, slots=True)
+class _NominalBinding:
+    """The private nominal binding that selects the guarded branch's
+    one genuine terminal current-policy observation inside the shared
+    bounded transaction: the exact carried original references - the
+    admitted answer route request, the route's own nominal admitted
+    answer request (the exact original object captured at entry),
+    its exact bounded policy operation admission, the nominal bound
+    policy record and the original exact server request identity -
+    bound to the same original absolute end, with the observation
+    selected internally and no caller-defined callback."""
+
+    route: OnlineRouteAdmission
+    operation: OnlineOperationAdmission
+    policy: PolicyRequestAdmission
+    request: OnlineAnswerRequest
+    request_id: str
+
+
+def _commit_transaction(owner, entries, unique, end, nominal):
+    """The shared bounded commit under the owner lock for the
+    fixed-end callers: the one original absolute end bounds the lock
+    wait itself, and the same strict cutoff is rechecked in the
+    locked state before the batch work, after the complete result is
+    assembled, and again as the final observation after every
+    prospective change while the lock still prevents readers from
+    observing it, so a completion past the end publishes no entry
+    and consumes no slots.  The complete immutable registration is
+    assembled before any publish, and it is committed only after the
+    successful final observation; the complete bounded staged insert
+    loop and that final observation stay under one rollback boundary,
+    so an unsuccessful staging, a late final cutoff, an ordinary
+    write fault and a non-Exception interruption all roll back the
+    preclassified new keys while the registry lock is held, leaving
+    the entire new batch absent and prior or unrelated bindings
+    identical: an ordinary write fault yields the one fixed generic
+    registry refusal without the underlying exception, a genuine
+    expiry is attributed to the request-end refusal, and a
+    non-Exception interruption propagates by identity after the
+    cleanup.
+
+    When the private nominal binding is present, the guarded branch
+    selects its one genuine terminal observation through it, inside
+    this same transaction and under the same held lock: the exact
+    live binding of the carried original references - including the
+    nominal bound policy record's own stored end - is reconfirmed in
+    the locked state immediately before the observation, with no
+    reader call, so a drift there leaves zero new entries and makes
+    no terminal observation; the observation then runs through the
+    nominal bound policy record; and the same live binding is
+    confirmed again after the observation, before publication, so a
+    drift after the genuine observation leaves zero new entries and
+    preserves all prior addresses.  The genuine policy selection
+    reader has no registry access, so the registry lock is the first
+    lock of the finite lock order when the recheck reads the
+    selection, and the registry lock is never taken from it.  A
+    changed terminal selection preserves the genuine policy
+    record's existing latch on the observed policy change and
+    refuses at the join with nothing published, while a structural
+    binding refusal - a detached, swapped or drifted reference, a
+    stored-end drift, or a substituted route request - refuses at
+    the join without attributing any latch to the record."""
     remaining = end - _monotonic()
     if remaining <= 0.0:
         return _refused(REASON_END)
@@ -339,12 +480,59 @@ def _commit_at_end(owner, entries, unique, end):
         result = SourceAddressRegistration(
             KIND_REGISTERED, tuple(binding for _, binding in entries))
         # The same original cutoff after the result assembly, before
-        # the bounded publication.
+        # the bounded publication and, for the guarded branch, before
+        # the terminal policy observation.
         if not _monotonic() < end:
             return _refused(REASON_END)
+        if nominal is not None:
+            # The guarded branch's private nominal binding: the exact
+            # live binding of the carried original references is
+            # reconfirmed in the locked state immediately before the
+            # genuine observation, with no reader call.
+            if not _bound_live_references(
+                nominal.route, nominal.operation, nominal.policy,
+                nominal.request, nominal.request_id, end
+            ):
+                return _refused(REASON_JOIN)
+            # Observe the original live admission and the remaining
+            # end: the remaining original end must still cover the
+            # recheck's 1 ms floor, with strict time < end.
+            remaining_ms = (end - _monotonic()) * 1000.0
+            if remaining_ms < 1.0:
+                # The remaining original end cannot cover the
+                # recheck's 1 ms floor: a genuine expiry, attributed
+                # to the request-end refusal, with no reader call.
+                return _refused(REASON_END)
+            # One genuine terminal current-policy recheck through the
+            # nominal bound policy record, bounded by the remaining
+            # original end; the guarded branch selects the existing
+            # nominal policy recheck internally, with no
+            # caller-defined callback.
+            if not nominal.policy.recheck(
+                deadline_ms=min(int(remaining_ms), _MAX_DEADLINE_MS)
+            ):
+                # The terminal current-policy observation no longer
+                # holds the exact captured selected publication: the
+                # live binding to the original references is broken,
+                # with nothing published and no slot.
+                return _refused(REASON_JOIN)
+            # Confirm the same live binding after the genuine
+            # terminal observation, before publication: a drift
+            # observed now refuses at the join, with nothing
+            # published.
+            if not _bound_live_references(
+                nominal.route, nominal.operation, nominal.policy,
+                nominal.request, nominal.request_id, end
+            ):
+                return _refused(REASON_JOIN)
+            if not _monotonic() < end:
+                # A late cutoff at the commit boundary after the
+                # terminal observation: nothing is published, with no
+                # entry and no slot.
+                return _refused(REASON_END)
         # The staged bounded publication: the new inserts stay
-        # unobservable to readers, which take the same lock, and
-        # the final original-end observation stays under the same
+        # unobservable to readers, which take the same lock, and the
+        # final original-end observation stays under the same
         # rollback boundary.
         try:
             for key, binding in new:
@@ -379,6 +567,7 @@ def _commit_at_end(owner, entries, unique, end):
         return result
     finally:
         owner._lock.release()
+
 
 
 def register_answer_citations(owner, answer, pack, request_id, citation_ids):
@@ -503,3 +692,176 @@ def read_source_address(owner, revision_id, span_id):
     if binding is None:
         return _miss()
     return binding
+
+
+def read_source_address_at_end(owner, revision_id, span_id, end):
+    """Read the exact complete registration by the bounded pair,
+    bounded by the original already established absolute monotonic
+    request end.
+
+    ``end`` is the original already established absolute monotonic
+    request end received from its serving owner, under the trusted
+    monotonic clock: one finite float within the established
+    whole-request bound, with strict ``time < end``, as in
+    ``register_answer_citations_at_end``.  The same address type,
+    the same known read lock, the identical stored object and the
+    same stable content-free miss for an unknown or malformed pair
+    are preserved; the difference is that the wait for the registry
+    lock itself is bounded by the remaining original end, the same
+    strict cutoff is rechecked in the locked state on lock
+    acquisition and again after the complete immutable registration
+    is retrieved, and an invalid end, a spent end or a lock timeout
+    returns the fixed request-end refusal, the invalid end refusing
+    before any registry wait, while the lock is released on every
+    path.
+    """
+    # The one original absolute end under the trusted monotonic
+    # clock: a finite float within the established whole-request
+    # bound, so a spent or over-long end refuses before any work,
+    # with strict time < end.
+    if type(end) is not float or not math.isfinite(end):
+        return _refused(REASON_END)
+    if not 0.0 < end - _monotonic() <= _MAX_DEADLINE_MS / 1000.0:
+        return _refused(REASON_END)
+    # The same bounded pair shape as the legacy read: one stable
+    # content-free miss, with no lock and no end work for it.
+    if (
+        type(owner) is not SourceAddressOwner
+        or type(revision_id) is not str
+        or type(span_id) is not str
+        or _CANONICAL_ID_RE.fullmatch(revision_id) is None
+        or _DIGEST_RE.fullmatch(span_id) is None
+    ):
+        return _miss()
+    remaining = end - _monotonic()
+    if remaining <= 0.0:
+        return _refused(REASON_END)
+    if not owner._lock.acquire(timeout=remaining):
+        # The registry lock was held beyond the remaining original
+        # end: stop waiting at the end, with no registration read.
+        return _refused(REASON_END)
+    try:
+        # The same original cutoff, in the locked state, on lock
+        # acquisition.
+        if not _monotonic() < end:
+            return _refused(REASON_END)
+        binding = owner._entries.get((revision_id, span_id))
+        # The same original cutoff after the complete immutable
+        # registration is retrieved.
+        if not _monotonic() < end:
+            return _refused(REASON_END)
+    finally:
+        owner._lock.release()
+    if binding is None:
+        return _miss()
+    return binding
+
+
+def register_answer_citations_guarded_at_end(
+    owner, answer, pack, request_id, route, operation, policy,
+    citation_ids, end
+):
+    """Register the released normal answer's verified citations as
+    exact server-owned source addresses, guarded by the original
+    live answer route admission under the original already
+    established absolute monotonic request end.
+
+    ``route`` is the admitted answer route request (the exact
+    ``OnlineRouteAdmission`` of the trusted ANSWER route),
+    ``operation`` its exact bounded policy operation admission,
+    ``policy`` the nominal bound policy record (the exact legacy
+    ``PolicyRequestAdmission``), ``request_id`` the original exact
+    server request identity, and ``end`` the same original absolute
+    end already held by the enclosing serving owner.  The exact
+    live binding to those original references is checked before any
+    work: the ANSWER route, the route's own nominal admitted answer
+    request - admitted at entry and captured as the exact original
+    object - the operation bound to that exact route admission with
+    the trusted route's exact required operations, the policy
+    record bound to that exact operation with its own stored
+    original end, the route's own request identity and end, and the
+    trusted request identity's bounded shape, so a detached,
+    swapped, drifted or mismatched reference - including a malformed
+    or substituted route request, or a record whose stored end is
+    no longer the original end - refuses at the join before any
+    registry wait, with no reader call and without latching the
+    record.  Every other argument has the same
+    meaning as ``register_answer_citations_at_end``: the released
+    answer, the exact trusted approved pack, the exact complete
+    released citation proposal and its order, the valid repeated
+    associations and the existing address conflict and capacity
+    rules are preserved unchanged.
+
+    Under the existing registry lock the prospective new entries
+    stay hidden from readers, which take the same lock, so a
+    bounded competing reader sees the full committed batch or the
+    established miss.  The entry shares the bounded transaction of
+    the ungated fixed-end caller, and the guarded branch selects its
+    one genuine terminal current-policy recheck through the private
+    nominal binding - selected internally, with no caller-defined
+    callback: the exact live binding - including the route's own
+    nominal admitted answer request and the record's own stored end
+    - is reconfirmed in the locked state immediately before the
+    observation, the observation runs through the nominal bound
+    policy record, and the same live binding is confirmed again
+    after the observation, before publication; a drift at entry or
+    before the observation leaves zero new entries and makes no
+    terminal observation, and a drift after the genuine observation
+    leaves zero new entries and preserves all prior addresses.  The
+    genuine policy selection reader has no registry access, so the
+    finite lock order is maintained.  A refusal,
+    an ordinary fault, an expired end, or
+    a non-Exception interruption leaves preceding registrations
+    intact and all prospective new entries absent: a broken live
+    binding (a changed terminal selection, or an identity drift
+    observed after the genuine terminal observation) refuses at the
+    join, a genuine expiry is attributed to the request-end
+    refusal, an ordinary write fault yields the one fixed generic
+    registry refusal without the underlying exception, and a
+    non-Exception interruption propagates by identity after
+    cleanup.  This boundary commits the exact complete address
+    batch for an already validated answer and approved pack; the
+    enclosing route still stages and checks the full outgoing bytes
+    and matches them to this exact proposal before admission to the
+    transaction.  No route listening, external delivery, generated
+    answer alteration or model selection.  The existing ungated
+    fixed-end caller and the ordinary registration stay available
+    under their established contracts.
+    """
+    # The one original absolute end under the trusted monotonic
+    # clock: a finite float within the established whole-request
+    # bound, so a spent or over-long end refuses before any work,
+    # with strict time < end.
+    if type(end) is not float or not math.isfinite(end):
+        return _refused(REASON_END)
+    if not 0.0 < end - _monotonic() <= _MAX_DEADLINE_MS / 1000.0:
+        return _refused(REASON_END)
+    # The nominal admitted answer request: the route's own admitted
+    # request member, admitted at entry and captured as the exact
+    # original object for the private nominal binding; a detached
+    # or wrong-typed route admits nothing and captures None.
+    request = route.request if type(route) is OnlineRouteAdmission else None
+    # The exact live binding of the carried original references,
+    # checked before any registry wait, with no reader call.
+    if not _bound_live_references(
+        route, operation, policy, request, request_id, end
+    ):
+        return _refused(REASON_JOIN)
+    built = _build(owner, answer, pack, request_id, citation_ids)
+    if isinstance(built, SourceAddressRefused):
+        return built
+    entries, unique = built
+    # The guarded serving entry registers the released answer's
+    # exact complete citation set: a strict incomplete proposed
+    # tuple (omitting a released citation) releases no new address,
+    # while the legacy caller retains its supported subsets.
+    released = _released_citation_ids(answer)
+    if released is not None and set(citation_ids) != set(released):
+        return _refused(REASON_JOIN)
+    # The private nominal binding selects the guarded branch's one
+    # genuine terminal observation inside the shared bounded
+    # transaction.
+    binding = _NominalBinding(
+        route, operation, policy, request, request_id
+    )
+    return _commit_transaction(owner, entries, unique, end, binding)

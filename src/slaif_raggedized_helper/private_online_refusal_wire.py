@@ -13,10 +13,15 @@ ceiling to 413 before any model work, the parser's malformed body
 causes to 400, the typed validator's caller-field shape causes to
 422 with the exact allowlisted field the cause establishes, the
 policy owner's concrete operation denial to 403 without disclosing
-private resource existence, the definite deadline expiry against
-the one original end to 504, the exact source span refusal to the
-one private-resource unavailable 404, and the established typed
-provider failure to 502, only from its existing bounded outcome.
+private resource existence, the policy owner's one fixed private
+authentication result (a definite invalid supplied shape or an
+unambiguous absence of a verified match under the current
+selected-policy equality) to the one fixed content-free 401 without
+disclosing credential, policy or identity detail, the definite deadline
+expiry against the one original end to 504, the exact source span
+refusal to the one private-resource unavailable 404, and the
+established typed provider failure to 502, only from its existing
+bounded outcome.
 The other ordinary route failures emit the bounded generic 500
 result: the policy owner's one generic policy refusal stays a
 fixed generic server-side response, and the trusted
@@ -35,9 +40,10 @@ allowlisted field matches its established reason.  No raw
 exception text, no private source identity, no caller field name
 and no backend detail enter the wire value, and the request ID is
 bounded exactly as the trusted owners bound it.
-This slice introduces no 401 attribution, no queue management, no
-response bodies for successful routes, no service startup and no
-external exposure.  Baseline NOT_RUN. DHA NONE.
+This slice introduces the one fixed content-free 401 attribution for
+the private authentication outcome; it introduces no queue
+management, no response bodies for successful routes, no service
+startup and no external exposure.  Baseline NOT_RUN. DHA NONE.
 """
 
 from __future__ import annotations
@@ -53,7 +59,7 @@ from . import private_online_source_read as psr
 
 # The finite wire statuses this projection can emit: the fixed rows
 # of the external error contract for the attributable causes.
-WIRE_STATUSES = frozenset({400, 403, 404, 413, 422, 500, 502, 504})
+WIRE_STATUSES = frozenset({400, 401, 403, 404, 413, 422, 500, 502, 504})
 
 # The fixed content-free refusal-to-project kind and reasons: the
 # bound request identity failed admission, the outcome is a distinct
@@ -95,6 +101,12 @@ _ROUTE_WIRES = {
     "history": (422, "request-history", "request field invalid"),
     "response_language": (422, "request-response-language",
                           "request field invalid"),
+    # The one fixed content-free authentication refusal: the private
+    # authentication outcome under the current selected-policy
+    # equality, without disclosing credential, policy or identity
+    # detail.
+    pooa._UNAUTHENTICATED: (401, "unauthenticated",
+                             "request unauthenticated"),
     pooa._OPERATION_DENIED: (403, "operation-denied", "request refused"),
     pooa._DEADLINE_EXPIRED: (504, "deadline-exceeded",
                              "deadline exceeded"),
