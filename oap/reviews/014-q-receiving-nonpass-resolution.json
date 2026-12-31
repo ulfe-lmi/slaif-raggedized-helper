@@ -1,0 +1,74 @@
+{
+  "at": "2026-12-28T03:43:25.122354+00:00",
+  "identifier": "014-q",
+  "pr": 16,
+  "base": "b1a5396cd6992ebbd6e5d24318f06c2686082645",
+  "main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "report_commit": "3299b07bd678e11755f31c82ed91c038ecee0690",
+  "implementation": "994d1c5dfcc4980056348b712c953667e71e9359",
+  "decision": "CLOSED_EXACT_014_Q_HOSTED_NONPASS_FOR_FIXTURE_REMEDIATION",
+  "gate": "HOSTED_REQUIRED_CHECKS_FAILED",
+  "hosted_run": {
+    "path": "audit/contextualization-order-preparation/014-q-hosted-52212881686-attempt-1/run.json",
+    "bytes": 13880,
+    "sha256": "f9a107fe2da02d05ceb7f87d3bbfa2e2f161c74f2ccded3f6ad7d269a14b33d0"
+  },
+  "jobs": {
+    "path": "audit/contextualization-order-preparation/014-q-hosted-52212881686-attempt-1/jobs-terminal.json",
+    "bytes": 18043,
+    "sha256": "93140b08034c86abe747a6d4c9bf71eaa32a51cc3438e6ba3db68ed458a9d896"
+  },
+  "results": {
+    "3.12": {
+      "job": 161460642870,
+      "passed": 2315,
+      "failed": 1,
+      "case": "tests/integration/test_private_online_answer_route.py::test_route_withdrawn_policy_after_staging_refuses_generically",
+      "log": {
+        "path": "audit/contextualization-order-preparation/014-q-hosted-52212881686-attempt-1/product-312-job-161460642870.log",
+        "bytes": 1102507,
+        "sha256": "77d1f9dbca0e9151d31881bb9c6a0df776cb3169e9ff77c5fa27d2c53a5a54bd"
+      },
+      "ordered_units": {
+        "path": "audit/contextualization-order-preparation/014-q-hosted-52212881686-attempt-1/exact-312-unit-proof.json",
+        "bytes": 1734,
+        "sha256": "7acab828716e77e205f3fd10c5dd416d6795eafb31c09c728d72b51c7096b8c6"
+      }
+    },
+    "3.14": {
+      "job": 161460642486,
+      "passed": 2315,
+      "failed": 1,
+      "case": "tests/integration/test_private_online_answer_route.py::test_route_withdrawn_policy_after_staging_refuses_generically",
+      "log": {
+        "path": "audit/contextualization-order-preparation/014-q-hosted-52212881686-attempt-1/product-314-job-161460642486.log",
+        "bytes": 1102501,
+        "sha256": "fb6773e106380b6b5a9cec1329681158a728cee49732fbdbc4a887095d04ccbb"
+      },
+      "ordered_units": {
+        "path": "audit/contextualization-order-preparation/014-q-hosted-52212881686-attempt-1/exact-314-unit-proof.json",
+        "bytes": 1734,
+        "sha256": "a2b3f14c6ca3b8e2e31e3babc09b63eec054f7dbf5d76e666127475494553d87"
+      }
+    }
+  },
+  "initial_finding": {
+    "path": "audit/contextualization-order-preparation/Root-014-q-hosted-3.12-withdrawal-expiry-failure.json",
+    "bytes": 1543,
+    "sha256": "7f3222a855053ddbd6c6b4407807edef2f562696848c83485e000998ff88b5aa"
+  },
+  "exact_report_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-q-canonical-report-identity.json",
+    "bytes": 3309,
+    "sha256": "49cd5c016d8e455a5114de63bc93707e7249248903591892606913fdd04d818c"
+  },
+  "remediation": {
+    "path": "audit/contextualization-order-preparation/Root-014-q-withdrawal-expiry-remediation-preparation.json",
+    "bytes": 1558,
+    "sha256": "59d6e058b2c6b91385f579c6fe3520a8b352be2e080f5923d2853706b8f912a9"
+  },
+  "next_round": "014-r",
+  "rationale": "Both jobs passed the locked unit groups and reached the real staged withdrawal. The manual recheck of the independent earlier direct record entered its live branch when the fixture expected expiry. Correct the fixture clock control and require the complete hosted gates again on the resulting head.",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}

@@ -1,5 +1,7 @@
-"""Private content-free route refusal wire projection evidence
-(objective 014, PAR-014-ROUTE-REFUSAL-WIRE-A).
+"""Private content-free route refusal wire projection and complete
+JSON document evidence (objective 014,
+PAR-014-ROUTE-REFUSAL-WIRE-A, PAR-014-SERVING-REFUSAL-DOCUMENT-A
+and PAR-014-SERVING-INPUT-REFUSAL-MAP-A).
 
 Offline and fully synthetic: every root is a private temporary
 directory owned by the test and every byte is generated here; no
@@ -12,8 +14,10 @@ the existing explicit source span refusal, the trusted provider
 failure outcome, the bounded server request identity, the normal
 allowlisted field, the ambiguous or foreign typed values and the
 reviewed HTTP envelope refusal, serving slot outcome and fixed
-body read refusal owners are witnessed directly, with the nominal
-incomplete, changed,
+body read refusal and serving input owners are witnessed
+directly, the actual input owner on a test socket producing the
+finite refusal for the malformed authorization framing and the
+over-cap body declaration, with the nominal incomplete, changed,
 inconsistent and malformed field controls, the foreign objects
 with observable methods and the ordinary exceptions carrying a
 marker refusing without payload and without an ordinary
@@ -38,11 +42,15 @@ from slaif_raggedized_helper import citation_registry as cr
 from slaif_raggedized_helper import private_evidence_generation as pegen
 from slaif_raggedized_helper import private_online_http_body_read as pbod
 from slaif_raggedized_helper import private_online_http_envelope as phe
+from slaif_raggedized_helper import private_online_http_response as resp
 from slaif_raggedized_helper import private_online_operation_admission as pooa
 from slaif_raggedized_helper import private_online_request as por
 from slaif_raggedized_helper import private_online_request_body as rob
 from slaif_raggedized_helper import private_online_refusal_wire as wire
 from slaif_raggedized_helper import private_online_route_admission as pra
+from slaif_raggedized_helper import private_online_serving_input as psin
+from slaif_raggedized_helper import (
+    private_online_serving_request_handoff as hsrf)
 from slaif_raggedized_helper import private_online_serving_slots as psl
 from slaif_raggedized_helper import private_online_source_read as psr
 from slaif_raggedized_helper import private_policy_capture as capture
@@ -278,7 +286,7 @@ def test_module_origin_is_assigned_worktree():
     # CI keeps the same fail-closed origin check.
     src = Path(__file__).resolve().parents[2] / "src"
     for module in (cr, pegen, pbod, phe, pooa, por, rob, wire, pra,
-                   psl, psr, capture):
+                   psin, hsrf, psl, psr, capture, resp):
         path = Path(module.__file__).resolve()
         assert path.is_relative_to(src), "module origin outside assigned worktree"
 
@@ -448,13 +456,77 @@ def test_public_api_surface():
     # by the body read table.
     for entry in wire._BODY_READ_WIRES.values():
         assert entry[0] not in (401, 403, 404)
+    # The fixed serving input table covers exactly the reviewed
+    # owner's cause vocabulary, with one finite status, one
+    # stable code and one fixed safe message per cause.
+    assert set(wire._INPUT_WIRES) == set(psin.SERVING_INPUT_REASONS)
+    for cause, entry in wire._INPUT_WIRES.items():
+        status, code, message = entry
+        assert cause in psin.SERVING_INPUT_REASONS
+        assert type(status) is int and status in wire.WIRE_STATUSES
+        assert type(code) is str and code and " " not in code
+        assert type(message) is str and message
+    # The input rows reuse the established wire values: the
+    # declared body excess keeps the route 413 value, the definite
+    # short read keeps the body read 400 value, the transport
+    # unknown target keeps the one non-disclosing 404 value, the
+    # definite original deadline keeps the route 504 value, the
+    # trusted configured-input and ceiling failures keep the fixed
+    # server-side result, the trusted request identity fault keeps
+    # the existing request-identity row, and the stream, read and
+    # inconsistent phase ownership faults, including the
+    # mismatched trusted body-handoff result, keep the bounded
+    # generic result.
+    assert wire._INPUT_WIRES["body-length-exceeds-cap"] == (
+        wire._ROUTE_WIRES["body-too-large"])
+    assert wire._INPUT_WIRES["short-read"] == (
+        wire._BODY_READ_WIRES["short-read"])
+    assert wire._INPUT_WIRES["unknown-route"] == (
+        wire._ENVELOPE_WIRES["unknown-route"])
+    assert wire._INPUT_WIRES["unknown-route"] == (
+        404, "source-unavailable", "resource unavailable")
+    for cause in ("body-ceiling", "ceiling", "bound"):
+        assert wire._INPUT_WIRES[cause] == (
+            wire._ROUTE_WIRES["config"])
+    assert wire._INPUT_WIRES[pooa._DEADLINE_EXPIRED] == (
+        wire._ROUTE_WIRES[pooa._DEADLINE_EXPIRED])
+    for cause in ("scheme", "supplied-value"):
+        assert wire._INPUT_WIRES[cause] == (
+            wire._ROUTE_WIRES[pooa._UNAUTHENTICATED])
+    assert wire._INPUT_WIRES["request-id"] == (
+        wire._ROUTE_WIRES["request-id"])
+    for cause in ("stream", "read-refused", "envelope", "refused",
+                  "result", "identity-mismatch", "end-mismatch",
+                  "route-mismatch"):
+        assert wire._INPUT_WIRES[cause] == (
+            wire._ROUTE_WIRES["route"])
+    # The mismatched trusted body-handoff result stays with the
+    # generic phase ownership faults, distinct from the transport
+    # unknown target.
+    assert wire._INPUT_WIRES["route-mismatch"] != (
+        wire._ENVELOPE_WIRES["unknown-route"])
+    for cause in ("head-incomplete", "head-oversized",
+                  "request-line", "field-syntax",
+                  "transfer-framing", "continuation",
+                  "authorization"):
+        assert wire._INPUT_WIRES[cause] == wire._HEAD_INVALID_WIRE
+    # 401 stays reserved for the bounded authentication-field and
+    # supplied-byte conversion refusals, 404 for the transport
+    # unknown target, and no input row emits a denial, a shape or
+    # a capacity status.
+    for cause, entry in wire._INPUT_WIRES.items():
+        if cause not in ("scheme", "supplied-value"):
+            assert entry[0] != 401
+        if cause != "unknown-route":
+            assert entry[0] != 404
+        assert entry[0] not in (403, 422, 429)
     # 429 is reserved for the full pool limit: no other wire value
     # emits it.
     for kind, entry in wire._SLOT_WIRES.items():
         if entry[0] == 429:
             assert kind == psl._SLOT_LIMIT
     for table in (wire._ROUTE_WIRES, wire._ENVELOPE_WIRES,
-                  wire._BODY_READ_WIRES):
+                  wire._BODY_READ_WIRES, wire._INPUT_WIRES):
         for entry in table.values():
             assert entry[0] != 429
     # The new stable codes stay distinct from the established
@@ -469,6 +541,7 @@ def test_public_api_surface():
     ]
     new_codes.append(wire._SLOT_WIRES[psl._SLOT_LIMIT][1])
     new_codes.append(wire._BODY_READ_WIRES["short-read"][1])
+    new_codes.append(wire._HEAD_INVALID_WIRE[1])
     for code in new_codes:
         assert code not in route_codes
     assert len(set(new_codes)) == len(new_codes)
@@ -962,6 +1035,53 @@ _EXPECTED_BODY_READ_WIRES = {
     pooa._DEADLINE_EXPIRED: (504, "deadline-exceeded",
                              "deadline exceeded"),
     "refused": (500, "route-internal", "internal route failure"),
+}
+
+# The test-side fixed serving input wire expectations,
+# independently re-derived from the architecture error contract
+# and the established wire values the reviewed owner re-issues
+# (the module table is never its own oracle).
+_EXPECTED_INPUT_WIRES = {
+    "authorization": (400, "request-invalid", "request invalid"),
+    "body-ceiling": (500, "config-invalid", "internal route failure"),
+    "body-framing-ambiguous": (400, "body-framing-ambiguous",
+                               "request body invalid"),
+    "body-framing-missing": (400, "body-framing-missing",
+                             "request body invalid"),
+    "body-length-exceeds-cap": (413, "body-too-large",
+                                "request body too large"),
+    "bound": (500, "config-invalid", "internal route failure"),
+    "ceiling": (500, "config-invalid", "internal route failure"),
+    "continuation": (400, "request-invalid", "request invalid"),
+    pooa._DEADLINE_EXPIRED: (504, "deadline-exceeded",
+                             "deadline exceeded"),
+    "end-mismatch": (500, "route-internal", "internal route failure"),
+    "envelope": (500, "route-internal", "internal route failure"),
+    "field-syntax": (400, "request-invalid", "request invalid"),
+    "head-incomplete": (400, "request-invalid", "request invalid"),
+    "head-oversized": (400, "request-invalid", "request invalid"),
+    "identity-mismatch": (500, "route-internal",
+                          "internal route failure"),
+    "malformed-target": (400, "target-malformed", "request invalid"),
+    "method-not-allowed": (400, "method-not-allowed",
+                           "request invalid"),
+    "read-refused": (500, "route-internal", "internal route failure"),
+    "refused": (500, "route-internal", "internal route failure"),
+    "request-id": (500, "request-identity",
+                   "internal route failure"),
+    "request-line": (400, "request-invalid", "request invalid"),
+    "result": (500, "route-internal", "internal route failure"),
+    "route-mismatch": (500, "route-internal", "internal route failure"),
+    "scheme": (401, "unauthenticated", "request unauthenticated"),
+    "short-read": (400, "body-incomplete", "request body invalid"),
+    "stream": (500, "route-internal", "internal route failure"),
+    "supplied-value": (401, "unauthenticated",
+                       "request unauthenticated"),
+    "transfer-framing": (400, "request-invalid", "request invalid"),
+    "unknown-method": (400, "method-unknown", "request invalid"),
+    "unknown-route": (404, "source-unavailable",
+                      "resource unavailable"),
+    "unexpected-body": (400, "body-unexpected", "request body invalid"),
 }
 
 
@@ -1486,3 +1606,766 @@ def test_wire_body_read_content_free():
     ):
         assert private not in repr(value)
     client.close()
+
+
+# --------------------------- reviewed serving input owner
+
+
+def _serving_input_head(auth, declared):
+    # The exact route-consistent search head the reviewed serving
+    # input owner re-admits over the disposable test socket.
+    return (
+        b"POST /v1/search HTTP/1.1\r\nHost: synthetic-014\r\n"
+        b"Authorization: " + auth +
+        b"\r\nContent-Length: " + str(declared).encode("ascii") +
+        b"\r\n\r\n"
+    )
+
+
+def _serving_input_call(client, root):
+    return psin.read_online_serving_input(
+        client,
+        end=time.monotonic() + 5.0,
+        head_bound_bytes=8192,
+        read_bound_bytes=1024,
+        body_ceiling_bytes=4096,
+        request_id=REQUEST_ID,
+        reader=_reader(root),
+        max_result_count=MAX_RESULT_COUNT,
+        supported_retrieval_modes=MODES,
+        supported_response_languages=LANGUAGES,
+    )
+
+
+def test_wire_serving_input_auth_framing_via_reviewed_owner(tmp_path):
+    # The malformed authorization framing from the reviewed
+    # serving input owner: the genuine bounded entry over a
+    # disposable connected socket pair, the strict Bearer single-
+    # space field form refused before any body read.
+    root = _make_root(tmp_path / "input-auth", 1, _payload())
+    client, server = socket.socketpair(socket.AF_UNIX,
+                                       socket.SOCK_STREAM)
+    server.sendall(_serving_input_head(b"Bearer" + SUPPLIED, 64))
+    server.close()
+    with pytest.raises(psin.ServingInputRefused) as caught:
+        _serving_input_call(client, root)
+    outcome = caught.value
+    assert type(outcome) is psin.ServingInputRefused
+    assert outcome.reason == "scheme"
+    value = _wire(outcome)
+    assert dataclasses.asdict(value) == _full_wire(
+        401, "unauthenticated", "request unauthenticated")
+    document = wire.render_refusal_document(value, REQUEST_ID, 8192)
+    assert type(document) is wire.RefusalDocument
+    assert document.status == 401
+    assert json.loads(document.body)["request_id"] == REQUEST_ID
+    assert SUPPLIED not in document.body
+    client.close()
+
+
+def test_wire_serving_input_body_cap_via_reviewed_owner(tmp_path):
+    # The over-cap body declaration from the reviewed serving
+    # input owner: the genuine bounded entry over a disposable
+    # connected socket pair, the bounded declaration refused
+    # before any body read.
+    root = _make_root(tmp_path / "input-cap", 1, _payload())
+    client, server = socket.socketpair(socket.AF_UNIX,
+                                       socket.SOCK_STREAM)
+    server.sendall(_serving_input_head(b"Bearer " + SUPPLIED, 5000))
+    server.close()
+    with pytest.raises(psin.ServingInputRefused) as caught:
+        _serving_input_call(client, root)
+    outcome = caught.value
+    assert type(outcome) is psin.ServingInputRefused
+    assert outcome.reason == "body-length-exceeds-cap"
+    value = _wire(outcome)
+    assert dataclasses.asdict(value) == _full_wire(
+        413, "body-too-large", "request body too large")
+    document = wire.render_refusal_document(value, REQUEST_ID, 8192)
+    assert type(document) is wire.RefusalDocument
+    assert document.status == 413
+    assert json.loads(document.body)["request_id"] == REQUEST_ID
+    assert SUPPLIED not in document.body
+    client.close()
+
+
+@pytest.mark.parametrize("cause", sorted(_EXPECTED_INPUT_WIRES))
+def test_wire_serving_input_finite_table(cause):
+    # Every reviewed serving input cause keeps its fixed
+    # content-free wire value, with no field on any serving input
+    # wire value.
+    outcome = psin.ServingInputRefused(cause)
+    assert type(outcome) is psin.ServingInputRefused
+    value = _wire(outcome)
+    status, code, message = _EXPECTED_INPUT_WIRES[cause]
+    assert dataclasses.asdict(value) == _full_wire(
+        status, code, message)
+    assert value.field is None
+
+
+class _ServingInputSubclass(psin.ServingInputRefused):
+    # A subclass of the reviewed owner: the exact-type dispatch
+    # refuses it.
+    def __init__(self):
+        super().__init__("scheme")
+
+
+class _ServingInputLookalike(ValueError):
+    # A foreign exception with the owner's admitted cause: the
+    # exact-type dispatch refuses it.
+    def __init__(self):
+        super().__init__("serving input refused")
+        self.reason = "scheme"
+
+
+def test_wire_serving_input_foreign_and_nominal_refuse_to_project():
+    # A foreign, ambiguous or unbounded typed value releases
+    # nothing, even when it carries the reviewed owner's admitted
+    # cause, and the nominal cause re-admits the exact str cause
+    # before any comparison or lookup.
+    for foreign in (5, ["synthetic"], None,
+                    "synthetic arbitrary reason"):
+        with pytest.raises(ValueError):
+            psin.ServingInputRefused(foreign)
+    for foreign in (
+        _ServingInputSubclass(),
+        _ServingInputLookalike(),
+        ValueError("serving input refused"),
+        ValueError("scheme"),
+        hsrf.ServingRequestHandoffRefused("route-mismatch"),
+    ):
+        value = _refused(foreign, reason=wire.REASON_UNKNOWN)
+        assert not isinstance(value, wire.RouteRefusalWire)
+    # The incomplete nominal value -- the exact type with its
+    # nominal field never initialized -- releases the established
+    # fixed refusal to project with no public payload.
+    missing = psin.ServingInputRefused.__new__(
+        psin.ServingInputRefused)
+    assert not hasattr(missing, "reason")
+    value = _refused(missing, reason=wire.REASON_UNKNOWN)
+    assert not isinstance(value, wire.RouteRefusalWire)
+    # The nominal cause re-admits the exact str cause: a changed,
+    # inconsistent or malformed typed value refuses without
+    # payload and without an ordinary exception.
+    mutated = psin.ServingInputRefused("scheme")
+    for foreign in (5, ["synthetic"], None, _ObservableForeign(),
+                    "synthetic arbitrary reason"):
+        mutated.reason = foreign
+        value = _refused(mutated, reason=wire.REASON_UNKNOWN)
+        assert not isinstance(value, wire.RouteRefusalWire)
+    _ObservableForeign.observed.clear()
+    _ObservableStr.observed.clear()
+    mutated.reason = _ObservableStr("scheme")
+    _refused(mutated, reason=wire.REASON_UNKNOWN)
+    assert _ObservableStr.observed == []
+    assert _ObservableForeign.observed == []
+    # The consistent nominal outcome keeps its fixed wire, and an
+    # exception-carried marker in the args never replaces the
+    # admitted cause.
+    mutated.reason = "scheme"
+    mutated.args = ("synthetic marker: supplied-value",)
+    value = _wire(mutated)
+    assert dataclasses.asdict(value) == _full_wire(
+        401, "unauthenticated", "request unauthenticated")
+    assert "synthetic marker" not in repr(value)
+
+
+def test_wire_serving_input_content_free():
+    # The supplied byte and the owner's exception text stay
+    # outside the wire value and the complete document bytes.
+    outcome = psin.ServingInputRefused("supplied-value")
+    value = _wire(outcome)
+    assert dataclasses.asdict(value) == _full_wire(
+        401, "unauthenticated", "request unauthenticated")
+    assert SUPPLIED.decode() not in repr(value)
+    assert "serving input refused" not in repr(value)
+    document = wire.render_refusal_document(value, REQUEST_ID, 8192)
+    assert type(document) is wire.RefusalDocument
+    assert document.body == _document_bytes(
+        "unauthenticated", "request unauthenticated")
+    assert SUPPLIED not in document.body
+
+
+# ---------------------- complete JSON document for the serving owner
+# The complete document step is witnessed through the real typed
+# refusal projection for each owned outcome family (the module
+# table is never its own oracle): the test-side expected bytes are
+# independently re-derived from the architecture error contract
+# (16.4: the stable code, the safe message and the request ID, the
+# bounded field-level explanation only for the 422 shape rows), and
+# the staged synthetic fixture passes the released bytes through the
+# existing stage for the exact fixed HTTP framing.
+
+# A multibyte request identifier: its UTF-8 encoded byte count
+# exceeds its character count.
+MULTIBYTE_REQUEST_ID = "req-\u017e-\u010d-\u0161"  # z, c, s
+
+
+def _document_bytes(code, message, request_id=REQUEST_ID, field=None):
+    # The test-side complete ordered document bytes, independently
+    # re-derived from the architecture error contract.
+    document = {"code": code, "message": message,
+                "request_id": request_id}
+    if field is not None:
+        document["field"] = field
+    return json.dumps(
+        document, ensure_ascii=False, separators=(",", ":")
+    ).encode("utf-8", errors="strict")
+
+
+def _refused_document(value, request_id, body_cap_bytes,
+                      reason=wire.REASON_UNKNOWN):
+    document = wire.render_refusal_document(
+        value, request_id, body_cap_bytes)
+    assert type(document) is wire.RefusalToProject
+    assert (document.kind, document.reason) == (
+        wire.KIND_REFUSED, reason)
+    assert not isinstance(document, wire.RefusalDocument)
+    return document
+
+
+def test_document_public_api_surface():
+    assert [
+        field.name for field in dataclasses.fields(wire.RefusalDocument)
+    ] == ["status", "body"]
+    parameters = inspect.signature(
+        wire.render_refusal_document).parameters
+    assert list(parameters) == ["value", "request_id", "body_cap_bytes"]
+    for parameter in parameters.values():
+        assert parameter.kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
+    # The exact document rows are built once from the current
+    # projection tables and the special exact rows, with the
+    # established field association per row: the 422 shape rows
+    # keep the exact allowlisted field their cause establishes, and
+    # every other row carries no field.
+    expected_rows = {}
+    for reason, entry in wire._ROUTE_WIRES.items():
+        expected_rows[entry] = wire._SHAPE_FIELDS.get(reason)
+    for table in (wire._ENVELOPE_WIRES, wire._SLOT_WIRES,
+                      wire._BODY_READ_WIRES, wire._INPUT_WIRES):
+        for entry in table.values():
+            assert entry[0] != 422
+            expected_rows[entry] = None
+    expected_rows[(404, "source-unavailable",
+                   "resource unavailable")] = None
+    expected_rows[(502, "provider-failure",
+                   "downstream service unavailable")] = None
+    assert wire._DOCUMENT_ROWS == expected_rows
+    for (status, code, message), field in wire._DOCUMENT_ROWS.items():
+        assert status in wire.WIRE_STATUSES
+        if status == 422 and field is not None:
+            assert field in por.FIELD_NAMES
+        else:
+            assert field is None
+    # The document value is frozen and slotted: no later mutation
+    # and no instance dictionary.
+    value = wire.RefusalDocument(404, b"{}")
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        value.status = 200
+    assert not hasattr(value, "__dict__")
+
+
+# The test-side complete document bytes per owned route outcome
+# family, independently re-derived from the architecture error
+# contract: the complete ordered document carries code, message and
+# request_id, with the established field only for the 422 shape
+# row.
+_EXPECTED_DOCUMENT_ROUTE_FAMILIES = {
+    "body-too-large": (
+        413,
+        b'{"code":"body-too-large",'
+        b'"message":"request body too large",'
+        b'"request_id":"req-route-1"}'),
+    "malformed": (
+        400,
+        b'{"code":"body-malformed",'
+        b'"message":"request body invalid",'
+        b'"request_id":"req-route-1"}'),
+    "limit": (
+        422,
+        b'{"code":"request-limit",'
+        b'"message":"request field invalid",'
+        b'"request_id":"req-route-1",'
+        b'"field":"limit"}'),
+    "operation-denied": (
+        403,
+        b'{"code":"operation-denied",'
+        b'"message":"request refused",'
+        b'"request_id":"req-route-1"}'),
+    "unauthenticated": (
+        401,
+        b'{"code":"unauthenticated",'
+        b'"message":"request unauthenticated",'
+        b'"request_id":"req-route-1"}'),
+    "deadline": (
+        504,
+        b'{"code":"deadline-exceeded",'
+        b'"message":"deadline exceeded",'
+        b'"request_id":"req-route-1"}'),
+    "route": (
+        500,
+        b'{"code":"route-internal",'
+        b'"message":"internal route failure",'
+        b'"request_id":"req-route-1"}'),
+    "config": (
+        500,
+        b'{"code":"config-invalid",'
+        b'"message":"internal route failure",'
+        b'"request_id":"req-route-1"}'),
+}
+
+
+def _document_route_outcome(tmp_path, case):
+    # The genuine fixed-end admitted route outcome for the owned
+    # route outcome family.
+    payload = _payload(
+        operations=(
+            SOURCE_ONLY_OPERATIONS
+            if case == "operation-denied" else SEARCH_OPERATIONS))
+    root = _make_root(tmp_path / case, 1, payload)
+    if case == "body-too-large":
+        big = dict(_search_doc())
+        big["question"] = "a" * 20000
+        raw = _raw(big)
+    elif case == "malformed":
+        raw = b'{"question": '
+    elif case == "limit":
+        raw = _raw(dict(_search_doc(), limit=0))
+    else:
+        raw = _raw(_search_doc())
+    kwargs = {}
+    if case == "unauthenticated":
+        kwargs["supplied_bytes"] = SUPPLIED_OTHER
+    if case == "deadline":
+        kwargs["end"] = time.monotonic() - 0.01
+    if case == "route":
+        kwargs["route"] = "bogus"
+    if case == "config":
+        kwargs["max_result_count"] = 0
+    return _route_call(raw, reader=_reader(root), **kwargs)
+
+
+def test_document_route_wire_families_via_genuine_route(tmp_path):
+    # The real typed refusal projection for each owned route
+    # outcome family: the complete ordered document bytes with the
+    # established field only when the exact finite row defines it,
+    # and the projected status with no separate body field.
+    for case in sorted(_EXPECTED_DOCUMENT_ROUTE_FAMILIES):
+        outcome = _document_route_outcome(tmp_path, case)
+        assert type(outcome) is pra.OnlineRouteRefused
+        status, expected = _EXPECTED_DOCUMENT_ROUTE_FAMILIES[case]
+        value = _wire(outcome)
+        assert value.status == status
+        document = wire.render_refusal_document(
+            value, REQUEST_ID, 8192)
+        assert type(document) is wire.RefusalDocument
+        assert document.status == status
+        assert document.body == expected
+
+
+@pytest.mark.parametrize(
+    ("outcome", "expected"),
+    [
+        pytest.param(
+            phe.HTTPEnvelopeRefused(cause),
+            _EXPECTED_ENVELOPE_WIRES[cause],
+            id="envelope-" + cause)
+        for cause in sorted(_EXPECTED_ENVELOPE_WIRES)
+    ]
+    + [
+        pytest.param(
+            psl.ServingSlotOutcome(kind),
+            _EXPECTED_SLOT_WIRES[kind],
+            id="slot-" + kind)
+        for kind in sorted(_EXPECTED_SLOT_WIRES)
+    ]
+    + [
+        pytest.param(
+            pbod.FixedBodyReadRefused(reason),
+            _EXPECTED_BODY_READ_WIRES[reason],
+            id="body-read-" + reason)
+        for reason in sorted(_EXPECTED_BODY_READ_WIRES)
+    ]
+    + [
+        pytest.param(
+            psr._refused(),
+            (404, "source-unavailable", "resource unavailable"),
+            id="source-span"),
+    ]
+    + [
+        pytest.param(
+            pegen.EvidenceProviderFailure(reason),
+            (502, "provider-failure", "downstream service unavailable"),
+            id="provider-" + reason)
+        for reason in pegen.PROVIDER_REASONS
+    ]
+    + [
+        pytest.param(
+            psin.ServingInputRefused(cause),
+            _EXPECTED_INPUT_WIRES[cause],
+            id="serving-input-" + cause)
+        for cause in sorted(_EXPECTED_INPUT_WIRES)
+    ],
+)
+def test_document_owner_wire_families(outcome, expected):
+    # The real typed refusal projection for each reviewed owner
+    # family retains its published value on the complete document
+    # bytes, with no field on any non-422 row.
+    value = _wire(outcome)
+    status, code, message = expected
+    assert (value.status, value.code, value.message, value.field) == (
+        status, code, message, None)
+    document = wire.render_refusal_document(value, REQUEST_ID, 8192)
+    assert type(document) is wire.RefusalDocument
+    assert document.status == status
+    assert document.body == _document_bytes(code, message)
+
+
+def test_document_multibyte_request_identity_counts_encoded_bytes():
+    # The exact byte cap and the one-byte-over control count the
+    # encoded bytes, including multibyte request identifiers: the
+    # UTF-8 byte count of the identifier, not its character count,
+    # is what the trusted cap admits.
+    identifier = MULTIBYTE_REQUEST_ID.encode("utf-8")
+    assert len(MULTIBYTE_REQUEST_ID) < len(identifier)
+    value = _wire(psr._refused(), request_id=MULTIBYTE_REQUEST_ID)
+    assert value.request_id == MULTIBYTE_REQUEST_ID
+    expected = _document_bytes(
+        "source-unavailable", "resource unavailable",
+        request_id=MULTIBYTE_REQUEST_ID)
+    assert identifier in expected
+    document = wire.render_refusal_document(
+        value, MULTIBYTE_REQUEST_ID, len(expected))
+    assert type(document) is wire.RefusalDocument
+    assert document.status == 404
+    assert document.body == expected
+    characters = len(expected.decode("utf-8"))
+    assert len(expected) > characters
+    # A cap at the complete document's character count, below the
+    # encoded byte count, and the one-byte-over cap each withhold
+    # the document.
+    _refused_document(value, MULTIBYTE_REQUEST_ID, characters)
+    _refused_document(value, MULTIBYTE_REQUEST_ID, len(expected) - 1)
+
+
+class _DocumentLookalike:
+    # A foreign value with the nominal wire fields and observable
+    # comparison methods: it must never enter a comparison,
+    # hashing or formatting.
+    observed = []
+
+    def __init__(self):
+        self.status = 404
+        self.code = "source-unavailable"
+        self.message = "resource unavailable"
+        self.request_id = REQUEST_ID
+        self.field = None
+
+    def __eq__(self, other):
+        self.observed.append("eq")
+        return False
+
+    def __hash__(self):
+        self.observed.append("hash")
+        return 0
+
+    def __str__(self):
+        self.observed.append("str")
+        return "synthetic document lookalike"
+
+
+class _WireSubclass(wire.RouteRefusalWire):
+    # A subclass of the nominal wire type: the exact-type
+    # admission refuses it.
+    def __init__(self):
+        super().__init__(
+            404, "source-unavailable", "resource unavailable",
+            REQUEST_ID, None)
+
+
+def test_document_foreign_and_incomplete_values_refuse():
+    # A foreign, ambiguous or unbounded value releases no document
+    # bytes, even when it carries the nominal wire fields, and its
+    # observable methods are never entered.
+    _DocumentLookalike.observed.clear()
+    _ObservableStr.observed.clear()
+    _ObservableForeign.observed.clear()
+    for foreign in (
+        object(),
+        {},
+        ["malformed"],
+        "malformed",
+        b"malformed",
+        _DocumentLookalike(),
+        _WireSubclass(),
+    ):
+        _refused_document(foreign, REQUEST_ID, 8192)
+    assert _DocumentLookalike.observed == []
+    assert _ObservableStr.observed == []
+    assert _ObservableForeign.observed == []
+    # The existing fixed inability-to-project result is a synthetic
+    # projection failure: it carries no usable bytes.
+    for reason in (wire.REASON_REQUEST_ID, wire.REASON_SUCCESS,
+                   wire.REASON_UNKNOWN):
+        _refused_document(
+            wire.RefusalToProject(wire.KIND_REFUSED, reason),
+            REQUEST_ID, 8192)
+    # An incomplete nominal value -- the exact type with its
+    # nominal fields never initialized -- releases the fixed
+    # content-free refusal with no ordinary exception.
+    incomplete = wire.RouteRefusalWire.__new__(wire.RouteRefusalWire)
+    assert not hasattr(incomplete, "status")
+    _refused_document(incomplete, REQUEST_ID, 8192)
+    # A changed or malformed primitive field releases nothing, and
+    # no ordinary exception escapes the renderer; the nominal value
+    # is frozen, so each changed field is witnessed on a fresh
+    # instance of the exact type.
+    for foreign in (5, ["synthetic"], None, _ObservableForeign(),
+                    _ObservableStr("resource unavailable")):
+        _refused_document(
+            wire.RouteRefusalWire(
+                404, "source-unavailable", foreign, REQUEST_ID, None),
+            REQUEST_ID, 8192)
+    for foreign in (5, ["synthetic"], None, True,
+                    _ObservableForeign()):
+        _refused_document(
+            wire.RouteRefusalWire(
+                404, foreign, "resource unavailable", REQUEST_ID, None),
+            REQUEST_ID, 8192)
+    for foreign in (5, ["synthetic"], None,
+                    _ObservableStr("source-unavailable")):
+        _refused_document(
+            wire.RouteRefusalWire(
+                404, "source-unavailable", foreign, REQUEST_ID, None),
+            REQUEST_ID, 8192)
+    for foreign in (5, ["synthetic"], None, b"req"):
+        _refused_document(
+            wire.RouteRefusalWire(
+                404, "source-unavailable", "resource unavailable",
+                foreign, None),
+            REQUEST_ID, 8192)
+    for foreign in (5, ["synthetic"], b"question",
+                    _ObservableForeign()):
+        _refused_document(
+            wire.RouteRefusalWire(
+                404, "source-unavailable", "resource unavailable",
+                REQUEST_ID, foreign),
+            REQUEST_ID, 8192)
+    _ObservableStr.observed.clear()
+    _ObservableForeign.observed.clear()
+    document = wire.render_refusal_document(
+        _wire(psr._refused()), REQUEST_ID, 8192)
+    assert type(document) is wire.RefusalDocument
+    assert document.body == _document_bytes(
+        "source-unavailable", "resource unavailable")
+    assert _ObservableStr.observed == []
+    assert _ObservableForeign.observed == []
+
+
+def test_document_mismatched_row_and_field_association():
+    # The projection's complete finite status, code, message and
+    # field associations are the sole admission source: a
+    # mismatched row or an inconsistent optional field yields the
+    # existing content-free shape.
+    for mismatched in (
+        # A foreign status outside the finite wire set.
+        wire.RouteRefusalWire(200, "ok", "fine", REQUEST_ID, None),
+        # A known triple with a changed status.
+        wire.RouteRefusalWire(
+            503, "provider-failure", "downstream service unavailable",
+            REQUEST_ID, None),
+        # A known triple with a changed code.
+        wire.RouteRefusalWire(
+            502, "changed-code", "downstream service unavailable",
+            REQUEST_ID, None),
+        # A known triple with a changed message.
+        wire.RouteRefusalWire(
+            404, "source-unavailable", "changed message", REQUEST_ID,
+            None),
+        # Established rows carrying a field they do not define.
+        wire.RouteRefusalWire(
+            403, "operation-denied", "request refused", REQUEST_ID,
+            "question"),
+        wire.RouteRefusalWire(
+            429, "capacity-exhausted", "capacity unavailable",
+            REQUEST_ID, "limit"),
+        wire.RouteRefusalWire(
+            504, "deadline-exceeded", "deadline exceeded", REQUEST_ID,
+            "history"),
+        # The 422 shape rows with the wrong allowlisted field or
+        # missing their established field.
+        wire.RouteRefusalWire(
+            422, "request-question", "request field invalid",
+            REQUEST_ID, "limit"),
+        wire.RouteRefusalWire(
+            422, "request-question", "request field invalid",
+            REQUEST_ID, None),
+        # The closed body-shape row keeps no field.
+        wire.RouteRefusalWire(
+            422, "request-body", "request field invalid", REQUEST_ID,
+            "body"),
+    ):
+        _refused_document(mismatched, REQUEST_ID, 8192)
+    # The consistent rows keep their documents: the 422 shape row
+    # with its established field, the body-shape row without.
+    question = wire.RouteRefusalWire(
+        422, "request-question", "request field invalid", REQUEST_ID,
+        "question")
+    document = wire.render_refusal_document(question, REQUEST_ID, 8192)
+    assert type(document) is wire.RefusalDocument
+    assert document.body == _document_bytes(
+        "request-question", "request field invalid", field="question")
+    body_row = wire.RouteRefusalWire(
+        422, "request-body", "request field invalid", REQUEST_ID, None)
+    document = wire.render_refusal_document(body_row, REQUEST_ID, 8192)
+    assert document.body == _document_bytes(
+        "request-body", "request field invalid")
+
+
+@pytest.mark.parametrize(
+    ("request_id", "valid"),
+    [
+        pytest.param(REQUEST_ID, True, id="normal"),
+        pytest.param(MULTIBYTE_REQUEST_ID, True, id="multibyte"),
+        pytest.param("r" * 128, True, id="bound-128"),
+        pytest.param("", False, id="empty"),
+        pytest.param("r" * 129, False, id="over-128"),
+        pytest.param(b"req", False, id="bytes"),
+        pytest.param(5, False, id="int"),
+        pytest.param(None, False, id="none"),
+        pytest.param("\ud800", False, id="unencodable"),
+    ],
+)
+def test_document_request_identity_binding(request_id, valid):
+    # The matching bounded server identity is bound before
+    # serialization: a mismatched or unbounded identity yields the
+    # existing content-free shape.
+    bound = request_id if valid else REQUEST_ID
+    value = _wire(psr._refused(), request_id=bound)
+    document = wire.render_refusal_document(value, request_id, 8192)
+    if valid:
+        assert type(document) is wire.RefusalDocument
+        assert document.body == _document_bytes(
+            "source-unavailable", "resource unavailable",
+            request_id=request_id)
+    else:
+        assert (document.kind, document.reason) == (
+            wire.KIND_REFUSED, wire.REASON_REQUEST_ID)
+    # A mismatched identity on the otherwise consistent value
+    # withholds the document as well.
+    document = wire.render_refusal_document(value, "req-other", 8192)
+    assert (document.kind, document.reason) == (
+        wire.KIND_REFUSED, wire.REASON_REQUEST_ID)
+
+
+@pytest.mark.parametrize(
+    "cap",
+    [
+        pytest.param(0, id="zero"),
+        pytest.param(-1, id="negative"),
+        pytest.param(True, id="bool"),
+        pytest.param(1.0, id="float"),
+        pytest.param("8192", id="str"),
+        pytest.param(None, id="none"),
+    ],
+)
+def test_document_untrusted_cap_refuses(cap):
+    value = _wire(psr._refused())
+    _refused_document(value, REQUEST_ID, cap)
+
+
+def test_document_exact_byte_cap_and_one_byte_over():
+    value = _wire(psr._refused())
+    expected = _document_bytes(
+        "source-unavailable", "resource unavailable")
+    exact = len(expected)
+    document = wire.render_refusal_document(value, REQUEST_ID, exact)
+    assert type(document) is wire.RefusalDocument
+    assert document.body == expected
+    document = wire.render_refusal_document(value, REQUEST_ID, exact + 1)
+    assert type(document) is wire.RefusalDocument
+    # The one-byte-over control withholds the document.
+    _refused_document(value, REQUEST_ID, exact - 1)
+
+
+def test_document_staged_through_existing_stage():
+    # The staged synthetic fixture: the complete UTF-8 JSON bytes
+    # and the exact fixed HTTP framing through the existing stage,
+    # with the projected status and no separate body field.
+    value = _wire(psl.ServingSlotOutcome(psl._SLOT_LIMIT))
+    expected = _document_bytes(
+        "capacity-exhausted", "capacity unavailable")
+    document = wire.render_refusal_document(
+        value, REQUEST_ID, len(expected))
+    assert type(document) is wire.RefusalDocument
+    assert document.status == 429
+    assert document.body == expected
+    staged = resp.stage_http_response(
+        document.status, resp.CONTENT_JSON, document.body,
+        end=time.monotonic() + 20.0, body_cap_bytes=len(expected))
+    assert type(staged) is resp.HTTPResponseStaged
+    assert staged.status == 429
+    assert staged.body is document.body
+    assert staged.head == (
+        b"HTTP/1.1 429 Too Many Requests\r\n"
+        b"Content-Type: application/json\r\n"
+        b"Content-Length: " + str(len(expected)).encode("ascii")
+        + b"\r\nConnection: close\r\n\r\n")
+    # The multibyte request identifier: the declared length is the
+    # encoded byte count of the complete body.
+    value = _wire(psr._refused(), request_id=MULTIBYTE_REQUEST_ID)
+    expected = _document_bytes(
+        "source-unavailable", "resource unavailable",
+        request_id=MULTIBYTE_REQUEST_ID)
+    document = wire.render_refusal_document(
+        value, MULTIBYTE_REQUEST_ID, len(expected))
+    staged = resp.stage_http_response(
+        document.status, resp.CONTENT_JSON, document.body,
+        end=time.monotonic() + 20.0, body_cap_bytes=len(expected))
+    assert type(staged) is resp.HTTPResponseStaged
+    assert staged.status == 404
+    assert staged.body is document.body
+    assert staged.head == (
+        b"HTTP/1.1 404 Not Found\r\n"
+        b"Content-Type: application/json\r\n"
+        b"Content-Length: " + str(len(expected)).encode("ascii")
+        + b"\r\nConnection: close\r\n\r\n")
+    # The stage's own cap withholds the over-cap document.
+    refused = resp.stage_http_response(
+        document.status, resp.CONTENT_JSON, document.body,
+        end=time.monotonic() + 20.0,
+        body_cap_bytes=len(expected) - 1)
+    assert type(refused) is resp.HTTPResponseStagingRefused
+
+
+def test_document_content_free(tmp_path):
+    # The supplied body content, the private principal, grant and
+    # operation material and the owner's exception text stay
+    # outside the document bytes, and the refusal to project
+    # carries no usable bytes.
+    payload = _payload(operations=SOURCE_ONLY_OPERATIONS)
+    root = _make_root(tmp_path / "root", 1, payload)
+    reader = _reader(root)
+    big = dict(_search_doc())
+    big["question"] = "a" * 20000
+    outcome = _route_call(_raw(big), reader=reader)
+    document = wire.render_refusal_document(
+        _wire(outcome), REQUEST_ID, 8192)
+    assert type(document) is wire.RefusalDocument
+    text = document.body.decode("utf-8")
+    assert "a" * 20000 not in text
+    assert QUESTION not in text
+    denial = _route_call(_raw(_search_doc()), reader=reader)
+    document = wire.render_refusal_document(
+        _wire(denial), REQUEST_ID, 8192)
+    text = document.body.decode("utf-8")
+    for private in (PRINCIPAL_ID, "sources:read", VERIFIER.hex(),
+                    "http envelope refused"):
+        assert private not in text
+    refused = wire.render_refusal_document(
+        wire.RefusalToProject(wire.KIND_REFUSED, wire.REASON_UNKNOWN),
+        REQUEST_ID, 8192)
+    assert type(refused) is wire.RefusalToProject
+    assert (refused.kind, refused.reason) == (
+        wire.KIND_REFUSED, wire.REASON_UNKNOWN)
+    assert REQUEST_ID not in repr(refused)

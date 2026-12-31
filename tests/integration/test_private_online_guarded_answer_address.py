@@ -1,5 +1,6 @@
 """Bounded guarded answer-serving address registration witnesses
-(objective 014, PAR-014-GUARDED-ANSWER-ADDRESS-COMMIT-A).
+(objective 014, PAR-014-GUARDED-ANSWER-ADDRESS-COMMIT-A and
+PAR-014-GUARDED-ADDRESS-LIVE-IDENTITY-A).
 
 The guarded serving entry
 (``private_online_source_address.register_answer_citations_guarded_at_end``)
@@ -21,8 +22,10 @@ produced private route admission of the trusted ANSWER route over
 the same trusted reader, and verifies: success for the complete
 matching ordered addresses with the exact idempotent retry, refusal
 for an incomplete or detached proposal and for a broken live
-binding, a changed terminal selection, an expired lookup or commit
-end, and an identity drift after the genuine terminal observation;
+binding, including the live request identity in an equal-valued
+string-subtype shape, a changed terminal selection, an expired
+lookup or commit end, and an identity drift after the genuine
+terminal observation;
 bounded fault and interruption controls show the rollback with the
 prior addresses unchanged; and a bounded competing reader sees the
 full committed batch or the established miss through the actual
@@ -581,6 +584,16 @@ def test_guarded_refusals_incomplete_detached_and_broken_binding(
         _refused(guarded(request_id=REQUEST_ID_ALT), osa.REASON_JOIN)
         # An empty request identity.
         _refused(guarded(request_id=""), osa.REASON_JOIN)
+        # The live route's server request identity as an
+        # equal-valued string subtype: the exact primitive shape
+        # admitted before the comparison with the originally
+        # captured identity refuses at the join.
+        class _SubRequestID(str):
+            pass
+
+        _refused(guarded(route=dataclasses.replace(
+            admission, request_id=_SubRequestID(REQUEST_ID))),
+            osa.REASON_JOIN)
         # An end the live route admission does not hold.
         _refused(guarded(end_=end + 1.0), osa.REASON_JOIN)
         # A wrong reference type.

@@ -1,0 +1,69 @@
+{
+  "at": "2026-12-28T03:44:05.659084+00:00",
+  "identifier": "014-r",
+  "expected_active": "014-q",
+  "base": "3299b07bd678e11755f31c82ed91c038ecee0690",
+  "accepted_main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "branch": "oap/014-authenticated-answer-api",
+  "pr": 16,
+  "prior": {
+    "path": "workorders/014-q-receiving-nonpass-resolution.json",
+    "bytes": 3502,
+    "sha256": "07c9d5739474d6e836cb1277cb3308c70ddc7bbbaa8e3f6c79d70356e8d5d49f"
+  },
+  "canonical": {
+    "path": "audit/contextualization-order-preparation/Root-014-q-canonical-report-identity.json",
+    "bytes": 3309,
+    "sha256": "49cd5c016d8e455a5114de63bc93707e7249248903591892606913fdd04d818c"
+  },
+  "source_review": {
+    "path": "audit/contextualization-order-preparation/Root-014-q-withdrawal-expiry-remediation-preparation.json",
+    "bytes": 1558,
+    "sha256": "59d6e058b2c6b91385f579c6fe3520a8b352be2e080f5923d2853706b8f912a9"
+  },
+  "exact_local_boundary_tests": {
+    "path": "audit/contextualization-order-preparation/Root-014-q-independent-exact-implementation-tests.json",
+    "bytes": 5122,
+    "sha256": "e253b4bb323cf090af7d55fb0869a3ae9f7bc3ae1fd84b1ef36f56651c86743b"
+  },
+  "runtime": {
+    "path": "workorders/runtime-014-r-clean-receiving-native.json",
+    "bytes": 1568,
+    "sha256": "93bef00610d17beccb171f9c5c91ebc4f0ceff2d8e32de10aa6b2ed5a7be6b6b"
+  },
+  "fixture": {
+    "path": "tests/integration/test_private_online_answer_route.py",
+    "preimage": "522860c340b74800ba6f2ce270d466463a0cce37",
+    "bytes": 127189,
+    "sha256": "6cc446200e29b853b007c4ebe6dfd824bdce45d0afd559a7ddee9939bc6444cd",
+    "function": "test_route_withdrawn_policy_after_staging_refuses_generically"
+  },
+  "collections": {
+    "3.12": "audit/contextualization-order-preparation/014-prospective-answer-source-inventory-312",
+    "3.14": "audit/contextualization-order-preparation/014-prospective-answer-source-inventory-314"
+  },
+  "expected_hosted_inventories": {
+    "A": {
+      "count": 1701,
+      "sha256": "b5464640d1858609d6a49a9f4eb24d0afd2813716cf774f24b4ac838cc8d4190",
+      "added": 0,
+      "removed": 0
+    },
+    "B": {
+      "count": 2918,
+      "sha256": "8bc6018ef3187f513c21995236a19848266517ab7b3aa06ad7bd863be5282b44",
+      "added": 114,
+      "removed": 0
+    },
+    "integration": {
+      "count": 2316,
+      "sha256": "c109f571353cf35b06feb862f2dd2d4bc713b29ec70dddbd8a97d3f5163ba83b",
+      "added": 97,
+      "removed": 0
+    }
+  },
+  "architecture_sha256": "4b41905396a3838269fd6cf372614cd23cb2c3b6a37be09f29ed752803c0983a",
+  "governance_sha256": "27bde59cd3618a8bb82d979da1b2abedfd172c62dc3ae219dc5972e38c0b61bc",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}
