@@ -1,8 +1,10 @@
 """Trusted scan-answer opt-in for one supervised connected stream.
 
-The supervisor owns the reviewed roster, the borrowed original store and
-the local usage observer. The profile only stages a response. It neither
-registers a listener nor authorizes a later image request.
+The supervisor owns the reviewed roster and the local usage observer.
+Staging can borrow an original store or lease one through the serving page
+holder, with separate roots for originals and derived observations.
+The profile stages a response without creating a listener or authorizing
+a later image request.
 """
 
 from collections.abc import Callable
@@ -14,7 +16,7 @@ from pathlib import Path
 from stat import S_ISDIR
 from time import monotonic
 
-from .config import GeneratorConfig
+from .config import GeneratorConfig, ServingStoreRootsConfig
 from .model_clients.gateway import (
     GatewayRenderedBudgetObserverWithEnd,
     GatewayRenderedBudgetRoute,
@@ -27,9 +29,11 @@ from .private_online_page_image import (
     _MAX_PNG_BYTES,
 )
 from .private_online_page_inventory import PageInventory
-from .private_online_page_read import OriginalPageReadRecord
+from .private_online_page_read import OriginalPageReadRecord, _verify_owned_page
 from .private_online_revision_binding import RevisionBinding
+from .private_online_serving_pages import ServingPages
 from .private_online_serving_slots import ServingOperationSlots, ServingSlotOutcome, _SLOT_LIMIT
+from .private_online_serving_stores import PageStoreCustody
 from .private_page_visual_blocks import _check_revision
 from .private_policy_request import _call_deadline_ms
 from .private_scan_handoff import bind_scan_handoff
@@ -86,7 +90,7 @@ def _roster_rows(pages, inventory, page_records, revision_bindings, byte_ceiling
             raise ValueError
         image_id = binding.image_ref.image_id
         record = inventory.lookup(image_id)
-        borrowed = page_records.get(image_id)
+        borrowed = record if page_records is None else page_records.get(image_id)
         revision = revision_bindings.get(scope.revision_id)
         if (
             type(record) is not OriginalPageReadRecord
@@ -123,8 +127,41 @@ def stage_profile_answer(
     handoff, *, scan_profile, reader, request_id, restrictions, end, pool, originals,
     page_records, revision_bindings, byte_ceiling, body_cap_bytes,
 ) -> HTTPResponseStaged | HTTPResponseStagingRefused:
-    """Stage one private reviewed-scan answer under the original admission."""
-    bound = admission = request = operation = record = envelope = snapshot = None
+    """Stage one private reviewed-scan answer with a borrowed original store."""
+    try:
+        return _stage_profile_answer(
+            handoff, scan_profile=scan_profile, reader=reader, request_id=request_id,
+            restrictions=restrictions, end=end, pool=pool, originals=originals,
+            page_records=page_records, revision_bindings=revision_bindings,
+            byte_ceiling=byte_ceiling, body_cap_bytes=body_cap_bytes,
+        )
+    finally:
+        handoff = None
+
+
+def stage_owned_profile_answer(
+    handoff, *, scan_profile, reader, request_id, restrictions, end, pool, store_roots,
+    store_root, page_records, revision_bindings, byte_ceiling, body_cap_bytes,
+) -> HTTPResponseStaged | HTTPResponseStagingRefused:
+    """Stage a reviewed-scan answer after the owned original store settles."""
+    try:
+        return _stage_profile_answer(
+            handoff, scan_profile=scan_profile, reader=reader, request_id=request_id,
+            restrictions=restrictions, end=end, pool=pool, originals=None,
+            page_records=page_records, revision_bindings=revision_bindings,
+            byte_ceiling=byte_ceiling, body_cap_bytes=body_cap_bytes,
+            owned=True, store_roots=store_roots, store_root=store_root,
+        )
+    finally:
+        handoff = None
+
+
+def _stage_profile_answer(
+    handoff, *, scan_profile, reader, request_id, restrictions, end, pool, originals,
+    page_records, revision_bindings, byte_ceiling, body_cap_bytes,
+    owned=False, store_roots=None, store_root=None,
+):
+    bound = admission = request = operation = record = envelope = snapshot = released = None
     try:
         bound = bind_scan_handoff(
             handoff, reader=reader, request_id=request_id, restrictions=restrictions, end=end,
@@ -137,7 +174,7 @@ def stage_profile_answer(
             or type(profile.root) is not str or not Path(profile.root).is_absolute()
             or type(profile.pages) is not tuple or not 1 <= len(profile.pages) <= 32
             or type(profile.inventory) is not PageInventory
-            or type(page_records) is not dict or type(revision_bindings) is not dict
+            or type(revision_bindings) is not dict
             or type(byte_ceiling) is not int or byte_ceiling < 1
             or type(body_cap_bytes) is not int or body_cap_bytes < 1
             or type(profile.model) is not ModelIdentity
@@ -151,7 +188,27 @@ def stage_profile_answer(
 
         root_text = profile.root
         root = Path(root_text)
-        if not _store_matches(originals, root):
+        original_root = root
+        serving_pages = custody = reservation = span_index = roles = None
+        if owned:
+            if (
+                type(store_roots) is not ServingStoreRootsConfig or type(store_root) is not str
+                or type(page_records) is not ServingPages
+                or page_records.inventory is not profile.inventory
+                or type(page_records.custody) is not PageStoreCustody
+                or not page_records.custody._initialized()
+            ):
+                raise ValueError
+            roles = (store_roots.originals, store_roots.derived, store_roots.snapshots)
+            for path in roles:
+                ServingStoreRootsConfig._check_path(path)
+            if roles[1:] != (root_text, store_root):
+                raise ValueError
+            original_root = Path(roles[0])
+            serving_pages, custody = page_records, page_records.custody
+            reservation, span_index = custody._reservation, profile.inventory._span_pages
+            page_records = None
+        elif type(page_records) is not dict or not _store_matches(originals, root):
             raise ValueError
         admission = bound.admission
         request, operation = admission.request, admission.operation
@@ -181,6 +238,8 @@ def stage_profile_answer(
         snapshot = deepcopy(fields())
         rows = _roster_rows(pages, inventory, page_records, revision_bindings,
                             byte_ceiling, body_cap_bytes)
+        if owned:
+            page_records = {image_id: prepared for image_id, _, prepared, _, _ in rows}
         row_snapshot = deepcopy(rows)
         page_index = inventory._pages
 
@@ -198,7 +257,17 @@ def stage_profile_answer(
                 in zip(pages, rows, row_snapshot, strict=True)
             )
 
-        def unchanged():
+        def owned_unchanged():
+            live_roles = (store_roots.originals, store_roots.derived, store_roots.snapshots)
+            return (
+                all(type(path) is str for path in live_roles) and live_roles == roles
+                and type(profile.root) is str and profile.root == roles[1]
+                and serving_pages.inventory is inventory and inventory._span_pages is span_index
+                and serving_pages.custody is custody and custody._reservation is reservation
+                and custody._initialized()
+            )
+
+        def unchanged(held):
             live_callbacks = (profile.authorize, profile.allow_image, profile.approve_citation,
                               profile.record_usage, observer.callback)
             return (
@@ -216,52 +285,74 @@ def stage_profile_answer(
                 and profile.transport is transport and profile.budget is budget
                 and budget.observe is observer
                 and all(a is b for a, b in zip(callbacks, live_callbacks, strict=True))
-                and fields() == snapshot and _store_matches(originals, root) and roster_unchanged()
+                and fields() == snapshot and roster_unchanged()
+                and (not owned or owned_unchanged())
+                and (held is None or _store_matches(held, original_root))
             )
 
-        def current():
+        def current(held=None):
             return (
-                monotonic() < end and unchanged()
+                monotonic() < end and unchanged(held)
                 and record.recheck(deadline_ms=_call_deadline_ms(end)) is True
-                and unchanged() and monotonic() < end
+                and unchanged(held) and monotonic() < end
             )
 
-        def with_question(callback):
-            def approve(value, cutoff):
-                if not monotonic() < cutoff <= end or not unchanged():
-                    return False
-                accepted = callback(value, question, cutoff) is True
-                return unchanged() and monotonic() < cutoff and accepted
+        def stage(held):
+            def with_question(callback):
+                def approve(value, cutoff):
+                    if not monotonic() < cutoff <= end or not unchanged(held):
+                        return False
+                    accepted = callback(value, question, cutoff) is True
+                    return unchanged(held) and monotonic() < cutoff and accepted
 
-            return approve
+                return approve
 
-        if not current():
-            raise ValueError
-        cap = min(byte_ceiling, body_cap_bytes)
-        result = execute_scan_answer(
-            handoff, reader=reader, request_id=request_id, restrictions=restrictions,
-            end=end, pool=pool, root=profile.root, pages=pages,
-            authorize=with_question(callbacks[0]), allow_image=with_question(callbacks[1]),
-            approve_citation=with_question(callbacks[2]), inventory=inventory,
-            originals=originals, model=model, projector_fingerprint=profile.projector_fingerprint,
-            config=config, transport=transport, budget=budget, byte_ceiling=cap,
-            image_ceiling=body_cap_bytes,
-        )
-        if not current():
-            raise ValueError
-        if type(result) is ServedScan:
-            outcome_snapshot = deepcopy(result)
-            accepted = callbacks[3](request_id, result.status, result.usage, end) is True
-            if not current() or not accepted or result != outcome_snapshot:
+            if not current(held):
                 raise ValueError
-        elif type(result) is not ServingSlotOutcome or result.kind != _SLOT_LIMIT:
+            cap = min(byte_ceiling, body_cap_bytes)
+            result = execute_scan_answer(
+                handoff, reader=reader, request_id=request_id, restrictions=restrictions,
+                end=end, pool=pool, root=profile.root, pages=pages,
+                authorize=with_question(callbacks[0]), allow_image=with_question(callbacks[1]),
+                approve_citation=with_question(callbacks[2]), inventory=inventory,
+                originals=held, model=model, projector_fingerprint=profile.projector_fingerprint,
+                config=config, transport=transport, budget=budget, byte_ceiling=cap,
+                image_ceiling=body_cap_bytes,
+            )
+            if not current(held):
+                raise ValueError
+            if type(result) is ServedScan:
+                outcome_snapshot = deepcopy(result)
+                accepted = callbacks[3](request_id, result.status, result.usage, end) is True
+                if not current(held) or not accepted or result != outcome_snapshot:
+                    raise ValueError
+            elif type(result) is not ServingSlotOutcome or result.kind != _SLOT_LIMIT:
+                raise ValueError
+
+            staged = _stage_response(result, request_id=request_id, end=end, byte_ceiling=cap)
+            if type(staged) in (HTTPResponseStaged, HTTPResponseStagingRefused) and current(held):
+                return staged
             raise ValueError
 
-        staged = _stage_response(result, request_id=request_id, end=end, byte_ceiling=cap)
-        if type(staged) in (HTTPResponseStaged, HTTPResponseStagingRefused) and current():
-            return staged
+        if not owned:
+            return stage(originals)
+        if not current():
+            raise ValueError
+        def verify(held):
+            nonlocal released
+            if type(held) is not OriginalStore:
+                raise ValueError
+            released = stage(held)
+            return True
+
+        if (
+            _verify_owned_page(roles[0], custody, end, verify)
+            and custody.pair is None and current()
+        ):
+            return released
     except Exception:
         pass
     finally:
         handoff = bound = admission = request = operation = record = envelope = snapshot = None
+        released = None
     raise ValueError(_FAILURE) from None
