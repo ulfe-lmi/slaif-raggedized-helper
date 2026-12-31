@@ -1534,17 +1534,20 @@ def test_authority_real_retained_projection_pack_guard(
     # first current evidence observation is kept unchanged, and the
     # admission keeps its genuine detached nominal authority value.
     base_owner = fixture["annotation_owner"]
-    scoped_annotation_owner = enriched_snapshot_partitions.OwnerDeclaration(
-        base_owner.chunk_id,
-        base_owner.journal_root,
-        base_owner.plan_bytes,
-        make_builder(
-            base_owner.builder._registry,
-            grants=operation.admission.grants,
-            restrictions=None,
-            model=v2.MODEL_ROUTE,
-        ),
-    )
+    def annotation_owner_for(admission):
+        return enriched_snapshot_partitions.OwnerDeclaration(
+            base_owner.chunk_id,
+            base_owner.journal_root,
+            base_owner.plan_bytes,
+            make_builder(
+                base_owner.builder._registry,
+                grants=admission.grants,
+                restrictions=None,
+                model=v2.MODEL_ROUTE,
+            ),
+        )
+
+    scoped_annotation_owner = annotation_owner_for(operation.admission)
     # The revoked evidence: the exact current policy minus the real
     # retained pair of the selected document.
     doc0 = key[0]
@@ -1596,12 +1599,6 @@ def test_authority_real_retained_projection_pack_guard(
         observations.append((boundary, identity))
         return target(boundary, adm, identity)
 
-    def authorize_revoke_after(boundary, adm, identity):
-        observations.append((boundary, identity))
-        if boundary == "after_completion":
-            return revoked_provider(boundary, adm, identity)
-        return provider(boundary, adm, identity)
-
     def authorize_revoke(boundary, adm, identity):
         observations.append((boundary, identity))
         return revoked_provider(boundary, adm, identity)
@@ -1637,10 +1634,13 @@ def test_authority_real_retained_projection_pack_guard(
         dict(status="answered", answer="synthetic answer", citations=["E1"])
     )
     support_kwargs = _support_kwargs(fixture)
-    support_kwargs["annotation_owner"] = scoped_annotation_owner
 
-    def invoke(authorizer, budget):
-        peer = loopback_scenario(server, answer_text=response)
+    def invoke(
+        authorizer, budget, *, end=fixture["end"], annotation_owner=scoped_annotation_owner,
+        peer=None,
+    ):
+        if peer is None:
+            peer = loopback_scenario(server, answer_text=response)
         config = make_config(peer.url)
         exact_payload = expected_payload(expected_request, config)
         capacity = count_units(exact_payload) + RESERVE
@@ -1656,7 +1656,7 @@ def test_authority_real_retained_projection_pack_guard(
             fixture["owner"],
             authorizer,
             count=1,
-            end=fixture["end"],
+            end=end,
             request_id=request_id,
             budget=budget,
             count_sequence=_character_count,
@@ -1665,7 +1665,7 @@ def test_authority_real_retained_projection_pack_guard(
             generator=generator,
             output_reserve=RESERVE,
             deadline_seconds=DEADLINE,
-            **support_kwargs,
+            **(support_kwargs | {"annotation_owner": annotation_owner}),
         )
         return result, peer, exact_payload, attempts
 
@@ -1726,11 +1726,40 @@ def test_authority_real_retained_projection_pack_guard(
     # The revoked evidence at after_completion: a successful peer
     # response followed by a fresh refusal at the after-completion guard
     # releases neither answer nor citations, with one POST.
+    # This independent request starts a new lifetime before either
+    # witness admission. Earlier requests keep their original cutoff.
+    final_end = time.monotonic() + 30.0
+    _, _final_reader, final_operation = _witness_admission(
+        tmp_path, "policy-root-final", payload, end=final_end
+    )
+    _, _final_revoked_reader, final_revoked_operation = _witness_admission(
+        tmp_path, "policy-root-final-revoked", _witness_payload(revoked_pairs), end=final_end
+    )
+    final_provider = poea.prepare_online_evidence_authority(final_operation, fixture["owner"])
+    final_revoked_provider = poea.prepare_online_evidence_authority(
+        final_revoked_operation, fixture["owner"]
+    )
+    final_annotation_owner = annotation_owner_for(final_operation.admission)
+
+    def authorize_revoke_after(boundary, adm, identity):
+        observations.append((boundary, identity))
+        if boundary == "after_completion":
+            return final_revoked_provider(boundary, adm, identity)
+        return final_provider(boundary, adm, identity)
+
     observations.clear()
+    final_peer = loopback_scenario(server, answer_text=response)
     with pytest.raises(generation.EvidenceGenerationRefused) as exc:
-        invoke(authorize_revoke_after, source_budget)
+        invoke(
+            authorize_revoke_after, source_budget, end=final_end,
+            annotation_owner=final_annotation_owner, peer=final_peer,
+        )
     assert exc.value.reason == "release"
     assert [stage for stage, _identity in observations[-1:]] == ["after_completion"]
+    assert observations[-2:] == [("before_exposure", key), ("after_completion", key)]
+    assert final_peer.count(RESPONSES_PATH) == 1
+    assert final_peer.paths == [RESPONSES_PATH]
+    assert time.monotonic() < final_end
 
     # The verified original citation semantics: the later cited-original
     # reopen entry resolves the same server-owned registry association
