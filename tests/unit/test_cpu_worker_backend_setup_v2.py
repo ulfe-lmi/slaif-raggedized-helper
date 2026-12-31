@@ -5,8 +5,11 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import resource
+import signal
 import sys
 import tempfile
+from types import SimpleNamespace
 
 import pytest
 
@@ -127,6 +130,33 @@ def test_runtime_facts_refused_before_install(tmp_path, monkeypatch, facts):
     python.write_text("stub")
     python.chmod(0o700)
     target = Path("/tmp") / ("slaif-test-" + tmp_path.name)
+    limits = {
+        resource.RLIMIT_AS: (1024**3, 1024**3),
+        resource.RLIMIT_CPU: (30, 30),
+        resource.RLIMIT_FSIZE: (32 * 1024**2, 32 * 1024**2),
+    }
+    initial_limits = {kind: resource.getrlimit(kind) for kind in limits}
+    initial_handler = signal.getsignal(signal.SIGALRM)
+    requests = []
+    monkeypatch.setattr(
+        setup,
+        "signal",
+        SimpleNamespace(
+            SIGALRM=signal.SIGALRM,
+            signal=lambda signum, handler: requests.append(("signal", signum, handler)),
+            alarm=lambda seconds: requests.append(("alarm", seconds)),
+        ),
+    )
+    monkeypatch.setattr(
+        setup,
+        "resource",
+        SimpleNamespace(
+            RLIMIT_AS=resource.RLIMIT_AS,
+            RLIMIT_CPU=resource.RLIMIT_CPU,
+            RLIMIT_FSIZE=resource.RLIMIT_FSIZE,
+            setrlimit=lambda kind, bounds: requests.append(("limit", kind, bounds)),
+        ),
+    )
     calls = []
     monkeypatch.setattr(setup.shutil, "which", lambda _: "/usr/bin/true")
     monkeypatch.setattr(setup.os, "access", lambda *a: True)
@@ -136,4 +166,15 @@ def test_runtime_facts_refused_before_install(tmp_path, monkeypatch, facts):
     monkeypatch.setattr(sys, "argv", ["setup", "--runtime-dir", str(root), "--target", str(target)])
     with pytest.raises(ValueError, match="runtime facts"):
         setup.main()
+    assert {kind: resource.getrlimit(kind) for kind in limits} == initial_limits
+    assert signal.getsignal(signal.SIGALRM) == initial_handler
+    disposition, alarm, *limit_requests = requests
+    assert disposition[:2] == ("signal", signal.SIGALRM)
+    with pytest.raises(TimeoutError, match="wall limit"):
+        disposition[2](signal.SIGALRM, None)
+    assert alarm == ("alarm", 120)
+    assert limit_requests == [("limit", kind, bounds) for kind, bounds in limits.items()]
     assert len(calls) == 1 and not target.exists()
+    argv, _, timeout = calls[0]
+    assert argv[:4] == [str(python), "-I", "-S", "-c"]
+    assert timeout == 10
