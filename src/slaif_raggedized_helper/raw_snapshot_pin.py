@@ -551,6 +551,191 @@ class PinOwner(_Capture):
         finally:
             self.guard.release()
 
+    def _start_admitted_source_span(
+        self,
+        admission,
+        originals,
+        derived,
+        root,
+        generation,
+        owners,
+        grants,
+        restrictions,
+        template_id,
+        policy,
+        runtime,
+        policy_observation,
+    ):
+        # The admitted source-span route requires the exact factory-
+        # owned pre-acquisition source-span admission before any
+        # namespace resource: the factory-only admission type with
+        # the exact fresh source-only authorization, created in this
+        # process and not latched invalid, under the authorization's
+        # one original absolute monotonic end with at most 30
+        # seconds remaining, and a registered context consistent
+        # with that authority.  The admitted registered snapshot ID
+        # is the expected immutable target; the trusted owner
+        # supplies the exact selected generation and the existing
+        # bounded admitted resource configuration, which the fixed
+        # enriched directory route carries as its explicit trusted
+        # in-process declarations.  The source admission supplies
+        # the one original monotonic end; no separate end is taken.
+        from . import citation_registry
+        from . import private_citation_source as citation_source
+        from . import private_online_source_read as span_read
+        from . import private_source_read as source_read
+
+        directory._check(type(admission) is span_read.SourceSpanAdmission)
+        authorization = admission.authorization
+        directory._check(
+            type(authorization) is source_read.SourceReadAuthorization)
+        directory._check(
+            authorization.operations == source_read._SOURCE_READ_OPERATIONS)
+        directory._check(os.getpid() == authorization._owner_pid)
+        directory._check(authorization._invalid is False)
+        end = authorization._end
+        directory._check(type(end) is float and math.isfinite(end))
+        directory._check(0 < end - time.monotonic() <= 30.0)
+        # The registered context is consistent with the exact
+        # authority: the exact typed selector's canonical scope
+        # bytes are the authorization's own bound scope bytes, the
+        # held snapshot is the admission's immutable target, the
+        # retained catalog is a complete canonical identity, the
+        # record's precise document and revision are the
+        # selector's own, and the registration's verified span
+        # identifiers are present.
+        selector = admission.selector
+        directory._check(
+            type(selector) is citation_registry.CitationSpanSelector)
+        directory._check(
+            citation_source._scope_bytes(selector.scope)
+            == authorization.scope_bytes)
+        directory._check(selector.snapshot_id == admission.snapshot_id)
+        directory._check(
+            type(admission.catalog_id) is str
+            and re.fullmatch(r"sha256:[0-9a-f]{64}", admission.catalog_id)
+            is not None
+        )
+        directory._check(
+            authorization.document_id == selector.document_id
+            and authorization.revision_id == selector.revision_id
+        )
+        directory._check(
+            type(admission.chunk_id) is str
+            and admission.chunk_id != ""
+            and type(admission.representation_id) is str
+            and admission.representation_id != ""
+        )
+        self._start_expected(
+            originals,
+            derived,
+            root,
+            admission.snapshot_id,
+            generation,
+            end,
+            selection._enriched_directory(
+                owners,
+                grants,
+                restrictions,
+                template_id,
+                policy,
+                runtime,
+                policy_observation,
+            ),
+        )
+
+    def _acquire_admitted_source_span(
+        self,
+        admission,
+        originals,
+        derived,
+        store_root,
+        *,
+        generation,
+        owners,
+        grants,
+        restrictions,
+        template_id,
+        policy,
+        runtime=None,
+        policy_observation=None,
+    ):
+        """Bounded private owned enriched pin start from the exact
+        factory-owned pre-acquisition source-span admission, over
+        already opened, approved stores.
+
+        Takes the factory-owned admission, the current exact store
+        types and root, the exact selected generation and the
+        existing bounded admitted resource configuration of the
+        enriched route; the admitted registered snapshot ID is the
+        expected immutable target and the exact fresh source-only
+        authorization supplies the one original monotonic end.  The
+        admission's exact type, source-only operations, creator and
+        owner state, the authorization's original end with at most
+        30 seconds remaining, the exact typed selector whose
+        canonical scope bytes are the authorization's own bound
+        scope bytes, and the registered context consistency are
+        required before any namespace resource, and the fixed
+        expected enriched start then fixes the working operation to
+        that same original end.  Reuses the one actual
+        acquisition body: the genuine shared selection lock and the
+        exact selected-pointer comparison precede the first full
+        load, the bounded genuine recheck of the same source
+        authorization runs after that locked pointer comparison and
+        immediately before the protected start of the first full
+        load, the same authorization is observed again at the second
+        existing full-load boundary and once more at the final
+        handoff, in every case under the preserved original end and
+        exact owner, with the final cooperative cut at that end
+        refusing a late result before the open state becomes usable,
+        so a different current pointer or generation releases no
+        usable pin.  On success the exact owned PinData and
+        operation are retained with the unchanged original absolute
+        end and the factory-owned source authority is preserved for
+        the next owner to consume: the pin start performs no source
+        excerpt release, no consume and no latch.  The existing
+        independent finite cleanup, truthful pending ownership and
+        non-Exception interruption propagation apply.  No
+        authorization, alternate loader, callback, clock or new
+        public API is added.
+        """
+        self._enter()
+        try:
+            if self.state != "NEW":
+                raise PinError("snapshot lifetime refused")
+            try:
+                self._start_admitted_source_span(
+                    admission,
+                    originals,
+                    derived,
+                    store_root,
+                    generation,
+                    owners,
+                    grants,
+                    restrictions,
+                    template_id,
+                    policy,
+                    runtime,
+                    policy_observation,
+                )
+                op = self.op
+                # The existing open may open namespace descriptors
+                # before its own first deadline check, so the
+                # admitted source-span route checks the fixed
+                # original end immediately before it; the first
+                # genuine observation then runs in the shared
+                # acquisition body after the locked pointer
+                # comparison and immediately before the first full
+                # load.
+                op.deadline()
+                return self._selected_acquisition(
+                    op, originals, derived,
+                    (admission.snapshot_id, generation), admission.authorization)
+            except BaseException as exc:
+                self._failure(exc)
+        finally:
+            self.guard.release()
+
     def check(self, *, deadline_ms=30000):
         self._enter()
         try:

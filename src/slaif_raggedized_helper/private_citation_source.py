@@ -122,7 +122,7 @@ class CitedOriginalSpan:
 
 def open_cited_original_source(originals, derived, store_root, owner, reader,
                                supplied, selector, *, end, chunk_id,
-                               representation_id):
+                               representation_id, catalog_id=None):
     """Reopen one exact cited original span for one server-owned
     citation association over the actual held enriched snapshot.
 
@@ -137,7 +137,14 @@ def open_cited_original_source(originals, derived, store_root, owner, reader,
     retained row identifiers taken from the approved original excerpt
     associated with the validated selector (validated at entry in the
     retained catalog's canonical row identity form; no public client
-    input field is added).  The selector's validated Scope is
+    input field is added), and ``catalog_id`` the optional
+    server-owned retained catalog identity bound by the caller to the
+    same retained context: when supplied it must be the held
+    snapshot's actual retained catalog in the canonical retained
+    form, checked only after the genuine separate current
+    sources:read admission and its retained catalog load, never ahead
+    of them as a substitute for the check, and the existing callers
+    omit it unchanged.  The selector's validated Scope is
     re-admitted through the existing provenance validation with its
     retained checksum, and one fresh ``("sources:read",)`` request
     under the same one exact end requires the current per-document
@@ -168,7 +175,7 @@ def open_cited_original_source(originals, derived, store_root, owner, reader,
         try:
             result = _open_cited_original_source(
                 originals, derived, store_root, owner, reader, supplied,
-                selector, end, chunk_id, representation_id
+                selector, end, chunk_id, representation_id, catalog_id
             )
         except Exception:
             error = CitationSourceError("cited original source refused")
@@ -321,7 +328,7 @@ def _resolve_answer_citation_source(answer, pack, request_id, citation_id):
 
 def _open_cited_original_source(originals, derived, store_root, owner, reader,
                                 supplied, selector, end, chunk_id,
-                                representation_id):
+                                representation_id, catalog_id):
     # The one owner-established absolute end, carried with no relative
     # reset and within the existing whole-request ceiling.
     if type(end) is not float or not math.isfinite(end):
@@ -407,6 +414,17 @@ def _open_cited_original_source(originals, derived, store_root, owner, reader,
         owner, originals, derived, store_root, deadline_ms=_remaining_ms(end)
     )
     if source.snapshot_id != captured.pointer.snapshot_id:
+        raise ValueError
+    # The caller-bound retained catalog identity: when supplied, it
+    # must be the held snapshot's actual retained catalog in the
+    # canonical retained form; the check runs only after the genuine
+    # source admission and its retained catalog load, never ahead of
+    # them as a substitute for the check.
+    if catalog_id is not None and (
+        type(catalog_id) is not str
+        or re.fullmatch(r"sha256:[0-9a-f]{64}", catalog_id) is None
+        or source.catalog_id != catalog_id
+    ):
         raise ValueError
     # The server-owned row binding of the validated selector in the
     # held snapshot's retained catalog: the approved retained row
