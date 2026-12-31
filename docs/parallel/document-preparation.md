@@ -226,6 +226,41 @@ generation for startup. Current withdrawals and rights still apply
 when a prior snapshot is retained.
 [Selection and reopen test](../../tests/integration/test_private_enriched_selection_journey.py)
 
+### Replace one revision and withdraw another
+
+1. Install and [select the current reader policy](../../src/slaif_raggedized_helper/private_policy_selection.py)
+   before rebuilding. Remove the withdrawn revision's exact revision ID and
+   source-scope digest pair. Decide separately whether the superseded revision
+   retains approved historical access. Any grant for the replacement uses its
+   own exact pair. Reader policy governs access. Current annotation authority
+   governs which journal evidence the serving inventory can accept.
+2. Verify the replacement against its original source. Remove the superseded
+   and withdrawn bundles from the active roster and add the replacement.
+   [Publish a candidate](../../src/slaif_raggedized_helper/private_enriched_batch_publication.py)
+   with the exact active bundle IDs, the explicit `withdrawn_revisions` and
+   verified original records, owners and batches. Check current annotation authority
+   and accepted `COMPLETE` evidence for the candidate rows. Keep the prior
+   verified snapshot available and approve the candidate's exact ordered
+   serving inventory with one approved job per row.
+3. Call `compare_and_select_enriched_data` with the exact previously read
+   pointer bytes. If the compare fails or the result is uncertain, call
+   `read_selected_enriched_data` with the owners for the actual selection.
+   Review the selected snapshot and
+   generation before deciding whether to retry with newly verified expected
+   bytes. To recover using a retained snapshot, validate and select it through
+   the same compare to get a new generation. Keep the current reader policy
+   in force. Run fresh checked startup with the selected snapshot and
+   generation, current annotation authority and exact approved owner batch.
+
+A withdrawal can block a [whole retained partition](../../src/slaif_raggedized_helper/private_online_query_authority.py).
+A scope that still reaches an authorized neighbor in that partition can stay
+unavailable. An authorized scope disjoint from the blocked partition can
+proceed when its own checks pass.
+[Withdrawal test](../../tests/integration/test_private_online_retained_request_query.py#L949)
+For exact original evidence, [source reads](../../src/slaif_raggedized_helper/private_source_read.py)
+independently check current access to the stored revision and source scope,
+including on historical reads.
+
 ## 5. Verify the startup inventory
 
 Checked startup reads the authority and batch and rebuilds the owner
@@ -239,6 +274,25 @@ stable through these checks. Follow the [checked serving plan](serving-plan-run.
 for independent answer counters, current Gateway and reranker evidence, and
 ongoing readiness. [Inventory tests](../../tests/integration/test_private_online_serving_owner_inventory.py) ·
 [Checked native PDF serving tests](../../tests/integration/test_private_online_serving_native_page.py)
+
+### Recover from a changed CPU execution identity
+
+The [CPU worker](../../src/slaif_raggedized_helper/cpu_embedding_worker.py)
+includes `native_tokenizers.py` in its code identity. A change to that file
+can make checked startup refuse a previously selected snapshot even when
+an example vector matches.
+[Startup identity tests](../../tests/integration/test_private_online_startup_query_identity.py#L364)
+
+Use the approved compatible worker with a verified selected snapshot, or
+qualify the intended worker and obtain genuine observed query embedding
+evidence from it. Use that evidence to publish and select a compatible
+candidate, then run fresh checked startup with the approved plan. Reuse
+stored batches where current owner and annotation checks and recorded
+embedding space, encoder and tokenizer checks still pass. Regenerate
+batches whose checks require it. Keep the last verified snapshot and
+compatible worker artifacts available for reselection under the current
+reader policy and annotation authority. Keep recorded pins and readiness
+evidence intact.
 
 The linked tests cover bounded synthetic paths. The loopback peer and
 fixture counts show request-byte parity and zero-call reuse, and the
