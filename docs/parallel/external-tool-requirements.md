@@ -192,19 +192,67 @@ row order and literal quantities.
 }
 ```
 
-A future supervised caller owns the provenance binding between the source
-revision, exact page image, renderer, model/projector and prompt. Recheck
-current rights, including permission for inference, before materializing the
-image and before each dispatch. Use the approved Gateway route without
-fallback. Keep the original deadline and account for the actual rendered
-image budget. Match a successful terminal result to the original request and approved
-route, then review fidelity against the page under the
-[visual provenance and authorization requirements](../../ARCHITECTURE.md#18-visual-documents-and-visual-answers).
+The builder and parser perform no inference, current authorization,
+provenance storage or indexing. The result is a model observation for human
+review, never verified native text or authorization. Partial or unreadable
+results remain review-only.
 
-The helpers perform no inference, current authorization, provenance storage
-or indexing. The result is a model observation for human review, never
-verified native text or authorization. Partial or unreadable results remain
-review-only.
+#### Observe one page under supervision
+
+In a build that includes the private observation helper, trusted supervisor
+code can use `private_page_transcription.observe_page` for one specifically
+approved full page. Supply the verified `OriginalPageImageBinding` and PNG
+from the approved renderer, a request ID, a `ModelIdentity` whose name matches
+the route and whose adapter is `None` or `gateway-responses`, and the approved
+projector fingerprint (`sha256:` followed by 64 lowercase hex digits).
+
+Use an exact `GeneratorConfig` with the approved Gateway route, a positive
+`output_reserve_tokens`, `max_retries=0`, and fallback and degradation
+disabled. The exact `GatewayTransport` uses the `v1-responses` contract and
+the same normalized endpoint. Supply a `GatewayRenderedBudgetRoute` with a
+`GatewayRenderedBudgetObserverWithEnd`. The observer must measure the
+actual rendered input, including image tokens, under the approved profile.
+The budget check includes the requested output reserve.
+
+Use the original absolute monotonic end, a finite float with positive time
+remaining of at most 30 seconds. The request uses the lesser of the remaining time and the
+configured deadline. The trusted `authorize(binding, cutoff)` callback must
+cooperatively check the exact source, image, model use, current selection
+and inference rights under that cutoff. Only `True` permits continuation.
+Reader grants and inventory membership convey no inference permission.
+Authorization is checked before and after image materialization, after
+budget admission immediately before dispatch at the clipped end, and
+after parsing immediately before return within the original end.
+
+```python
+def observe_approved_page(
+    binding, png, *, request_id, model, projector_fingerprint,
+    config, transport, budget, authorize, end,
+):
+    from slaif_raggedized_helper.private_page_transcription import observe_page
+
+    return observe_page(
+        binding, png, request_id=request_id, model=model,
+        projector_fingerprint=projector_fingerprint, config=config,
+        transport=transport, budget=budget, authorize=authorize, end=end,
+    )
+```
+
+The observation requires a successful terminal result for the same request
+and Gateway backend, exactly one attempt and no error. The immutable
+`PageObservation` binds the page and parsed transcription to the request ID,
+backend, model, projector and the schema fingerprint of the fixed first
+request text item. It preserves actual nullable usage and has a content-free
+representation. Ordinary failures return
+no observation and raise `ValueError("private page observation refused")`.
+Interruptions propagate. A refusal after possible dispatch or an unknown
+completion may still incur charges. Keep known Gateway usage and leave
+unknown usage unknown. The helper performs no automatic replay.
+
+The supervisor owns provenance and
+[fidelity review](../../ARCHITECTURE.md#18-visual-documents-and-visual-answers)
+against the original page before any later use. The helper neither persists
+nor indexes the result and does not release it through a service.
 
 ## Office import profile
 
