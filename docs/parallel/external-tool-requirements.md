@@ -163,6 +163,49 @@ Pass an approved inventory to the checked serving entry as described there.
 Preparation confers no access. Each page release requires a fresh authorized
 original read and current scope checks.
 
+### Literal transcription of an approved page
+
+The private transcription contracts are under separate review for offline,
+operator-supervised preparation.
+
+- `private_page_transcription_request.build_page_transcription_request(binding, *, request_id, model, max_output_tokens, deadline_seconds)`
+  produces a [`GeneratorRequest`](../../src/slaif_raggedized_helper/schema.py)
+  carrying one exact reference from the approved page binding. The route
+  must support `TEXT`, `VISION` and `JSON_MODE`.
+- `private_page_transcription_output.parse_page_transcription(text)` admits
+  one JSON object with exactly `lines` and `unreadable` and returns immutable
+  `PageTranscription(lines, unreadable)`. The wire limit is 65,536 UTF-8 bytes.
+  `lines` contains 0–256 nonblank strings, up to 1,024 characters per line and
+  8,192 UTF-8 bytes in total. Decoded lines may contain no control characters.
+  `unreadable` is a strict JSON boolean. An empty array requires `true`.
+
+Copy visible text in reading order, preserving literal quantities and units.
+Use `[unreadable]` for illegible portions and set `unreadable` to `true`.
+Partial unreadability may set `true` without a marker. Keep the output literal,
+without summary, guesses or interpretation. This synthetic example preserves
+row order and literal quantities.
+
+```json
+{
+  "lines": ["Inlet pressure: 2.50 bar", "Outlet pressure: 1.75 bar", "Valve torque: [unreadable] N·m"],
+  "unreadable": true
+}
+```
+
+A future supervised caller owns the provenance binding between the source
+revision, exact page image, renderer, model/projector and prompt. Recheck
+current rights, including permission for inference, before materializing the
+image and before each dispatch. Use the approved Gateway route without
+fallback. Keep the original deadline and account for the actual rendered
+image budget. Match a successful terminal result to the original request and approved
+route, then review fidelity against the page under the
+[visual provenance and authorization requirements](../../ARCHITECTURE.md#18-visual-documents-and-visual-answers).
+
+The helpers perform no inference, current authorization, provenance storage
+or indexing. The result is a model observation for human review, never
+verified native text or authorization. Partial or unreadable results remain
+review-only.
+
 ## Office import profile
 
 The Office import profile requires system-wide LibreOffice Writer for DOCX,
