@@ -187,7 +187,11 @@ def test_normal_composition(
     expected_parts = [native_blocks[b].text[start:end] for b, start, end, _ in expected_spans]
     items = [TextItem(text=QUESTION)]
     items.extend(TextItem(text=f"[history:{role}] {text}") for role, text in HISTORY)
-    rendered = "\n".join(f"[E{index}] {text}" for index, text in enumerate(expected_parts, 1))
+    version = world["scope_b"].version
+    rendered = "\n".join(
+        f"[E{index}] version {json.dumps(version, ensure_ascii=True)} "
+        f"{text}"
+        for index, text in enumerate(expected_parts, 1))
     items.append(TextItem(text="Evidence:\n" + rendered))
     expected_request = GeneratorRequest(
         request_id=request_id, purpose=GeneratorPurpose.ANSWER, items=items,

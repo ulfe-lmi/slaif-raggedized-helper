@@ -73,6 +73,15 @@ class _Invalid(Exception):
         super().__init__()
 
 
+class _OperationDenied(Exception):
+    """Internal observation: exactly one verified match, the required
+    operations insufficient.  Carries no matched material and never
+    escapes a public boundary."""
+
+    def __init__(self) -> None:
+        super().__init__()
+
+
 @dataclass(frozen=True, slots=True)
 class PrincipalSpec:
     """Declaration DTO for one principal; not admitted authority on its own."""
@@ -413,7 +422,13 @@ def admit_policy(principals, documents) -> SuppliedPolicy:
     return result
 
 
-def _match_inner(policy, credential, required_operations) -> SuppliedMatch:
+def _match_admitted(policy, credential, required_operations):
+    """Exact input admission and the existing genuine fullscan over the
+    admitted principals: return the unique verified admitted principal.
+    Private owner-phase helper shared by the public matcher and the
+    observed variant, so the matching algorithm, its private functional
+    behavior and its timing contract stay exact.
+    """
     if (
         type(policy) is not SuppliedPolicy
         or getattr(policy, "_admitted", None) is not _ADMITTED_MARKER
@@ -446,10 +461,10 @@ def _match_inner(policy, credential, required_operations) -> SuppliedMatch:
             matched_index = index
     if match_count != 1:
         raise _Invalid()
-    admitted = policy.principals[matched_index]
-    if not set(required_operations) <= set(admitted.operations):
-        raise _Invalid()
+    return policy.principals[matched_index]
 
+
+def _build_match(admitted, policy) -> SuppliedMatch:
     match = object.__new__(SuppliedMatch)
     object.__setattr__(match, "principal_id", admitted.principal_id)
     object.__setattr__(match, "grants", _snapshot_grants(admitted.grants))
@@ -458,6 +473,29 @@ def _match_inner(policy, credential, required_operations) -> SuppliedMatch:
     object.__setattr__(match, "authorization_status", _SUPPLIED_POLICY_MATCH_ONLY)
     object.__setattr__(match, "_admitted", _ADMITTED_MARKER)
     return match
+
+
+def _match_inner(policy, credential, required_operations) -> SuppliedMatch:
+    admitted = _match_admitted(policy, credential, required_operations)
+    if not set(required_operations) <= set(admitted.operations):
+        raise _Invalid()
+    return _build_match(admitted, policy)
+
+
+def _match_supplied_observed(policy, credential, required_operations) -> SuppliedMatch:
+    """Same exact admission, genuine fullscan and admitted operation
+    check as the public matcher, with the one owned positive internal
+    observation at the actual owner phase: exactly one verified match
+    followed by insufficient required operations raises the private
+    :class:`_OperationDenied` carrying no matched record.  Every other
+    condition raises the same internal marker as before, so the public
+    :func:`match_supplied` keeps its exact fixed error contract and the
+    matching algorithm and timing are unchanged.
+    """
+    admitted = _match_admitted(policy, credential, required_operations)
+    if not set(required_operations) <= set(admitted.operations):
+        raise _OperationDenied()
+    return _build_match(admitted, policy)
 
 
 def match_supplied(policy, credential, required_operations) -> SuppliedMatch:

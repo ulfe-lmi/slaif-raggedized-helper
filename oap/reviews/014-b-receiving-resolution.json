@@ -1,0 +1,23 @@
+{
+  "at": "2026-12-23T11:38:08.984917+00:00",
+  "identifier": "014-b",
+  "decision": "EXACT_CANCELLED_INTERIM_ROUND_REPLANNED_WITH_BOUNDED_CI_CORRECTIONS",
+  "pr": 16,
+  "main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "report_commit": "0dce215ef44a5e5af137cedf608fa6dcd2c8914e",
+  "exact_report_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-b-canonical-report-identity.json",
+    "bytes": 2149,
+    "sha256": "388d18b7b9c035a0e2df2e081dbfad1b40e82ae626929b03a74e907fde497ae6"
+  },
+  "hosted": {
+    "path": "audit/contextualization-order-preparation/Root-014-b-hosted-cancellation-resolution.json",
+    "bytes": 1912,
+    "sha256": "9d92013593cd473d3713957c211cdbfcbb5bfa29d52049108967b688a311210d"
+  },
+  "prior_hosted_pass": false,
+  "next_round": "014-c",
+  "qualification": "SOFTWARE_FIXTURES_ONLY",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}

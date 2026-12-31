@@ -1,0 +1,155 @@
+{
+  "at": "2026-12-23T09:43:50.933855+00:00",
+  "base": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "product_tree": "c49e53268ceccdfab8b64ad73aaaece254c55c75",
+  "donors": [
+    {
+      "lane": "online-request-body-admission",
+      "report_commit": "c8ee22d91e9c060678549d5cde4a68f984061ae1",
+      "implementation": "6b2585eddb48ca392b1da6e3aabe1e26f60c4282",
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-online-request-body-admission-local-resolution.json",
+        "bytes": 1736,
+        "sha256": "f6e1eb74d2f466f146278069dc482732dce96ee53ae641d3fba1c36f297a670b"
+      },
+      "receipt": {
+        "path": "parallel/online-request-body-admission/response-consumed.json",
+        "bytes": 700,
+        "sha256": "0d6ae55332f13262ab5fe8fa1f435bf7b6626f10433bdf6b94baf964e389cdd8"
+      }
+    },
+    {
+      "lane": "online-request-shape-admission",
+      "report_commit": "9edef6aab35c0b5903c1487ffc5405837fc13574",
+      "implementation": "f8fd6b6ff4695183d2dd620e922ffb4dd252ad24",
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-online-request-shape-admission-local-resolution.json",
+        "bytes": 1734,
+        "sha256": "b88c7272f8025110f33deee8e442d00ed7080917bd1a9e7a33bc6e3393947d58"
+      },
+      "receipt": {
+        "path": "parallel/online-request-shape-admission/response-consumed.json",
+        "bytes": 693,
+        "sha256": "3e7b11e7d324071f574e79428a900822d0be4e35a418186bfc6c20bef5366065"
+      }
+    },
+    {
+      "lane": "online-search-response-projection",
+      "report_commit": "5951647229d7a58b5cc2cab578028c10a6be654f",
+      "implementation": "599c790c097927b510c4cf9e6289a6e6a4463231",
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-online-search-response-projection-local-resolution.json",
+        "bytes": 1777,
+        "sha256": "d5e7f905e0af57bdb77d7645e89ac018ee13d2a9ec4352816a44e9f5a13347f7"
+      },
+      "receipt": {
+        "path": "parallel/online-search-response-projection/response-consumed.json",
+        "bytes": 721,
+        "sha256": "ecce5418f559c4d21325a3d6cfc46d12f2b467b666e6b0cd9bf90553a39b90bb"
+      }
+    },
+    {
+      "lane": "online-operation-admission-evidence",
+      "report_commit": "965da16eea8eae5510252ceab24bf50977198ef2",
+      "implementation": "bb783675284166bc9a5cd4586ddaa491adacb7ac",
+      "resolution": {
+        "path": "audit/contextualization-order-preparation/Root-online-operation-admission-evidence-local-resolution.json",
+        "bytes": 1852,
+        "sha256": "21b06be0ca2dad32aaf59c7234218c58f932c4697af2bd2909224ab7666c17b5"
+      },
+      "receipt": {
+        "path": "parallel/online-operation-admission-evidence/response-consumed.json",
+        "bytes": 786,
+        "sha256": "e5106c9c49f5484dbc1829c15d43f6348eea496db6bcc501790e252f41744cff"
+      }
+    }
+  ],
+  "objects": {
+    "src/slaif_raggedized_helper/private_online_request_body.py": {
+      "donor_lane": "online-request-body-admission",
+      "donor_report": "c8ee22d91e9c060678549d5cde4a68f984061ae1",
+      "blob": "168ba4f740493d7a87c5709edb64b214a764de89",
+      "preimage": "ABSENT",
+      "bytes": 6596,
+      "sha256": "e3547f08ee0fd1103d817a8a2e5272117be52320216a8dfda3f1767df79d7193"
+    },
+    "tests/unit/test_private_online_request_body.py": {
+      "donor_lane": "online-request-body-admission",
+      "donor_report": "c8ee22d91e9c060678549d5cde4a68f984061ae1",
+      "blob": "23e822c464dd1501dc829f37ed8fc06f9ae6fada",
+      "preimage": "ABSENT",
+      "bytes": 6893,
+      "sha256": "ccb86cbaea80ba9e4b7da22e2739e5004c0c63f8322ecc38c6474f4a240d1fed"
+    },
+    "src/slaif_raggedized_helper/private_online_request.py": {
+      "donor_lane": "online-request-shape-admission",
+      "donor_report": "9edef6aab35c0b5903c1487ffc5405837fc13574",
+      "blob": "d6f991762c9e0e38e4024cc5fb8287cefa7c5355",
+      "preimage": "ABSENT",
+      "bytes": 11042,
+      "sha256": "b0ac2034af97dab65f7a48999bc12c773dffef832e9e1a69f13c266ece19c1a3"
+    },
+    "tests/unit/test_private_online_request.py": {
+      "donor_lane": "online-request-shape-admission",
+      "donor_report": "9edef6aab35c0b5903c1487ffc5405837fc13574",
+      "blob": "f58d9fe994bac2b93297899dc697b710ae56922a",
+      "preimage": "ABSENT",
+      "bytes": 14547,
+      "sha256": "8b84a256cc3ee87f17d54a34be647557a6ebcf83f5deae7d42d61e58430c8a16"
+    },
+    "src/slaif_raggedized_helper/private_online_search_result.py": {
+      "donor_lane": "online-search-response-projection",
+      "donor_report": "5951647229d7a58b5cc2cab578028c10a6be654f",
+      "blob": "fc50f5276fc240b12dd5a63edebddd08a0adc545",
+      "preimage": "ABSENT",
+      "bytes": 25058,
+      "sha256": "78cb7b958a9bc896ee5f44dd36bc026c23d93cdd9c4bd435c683b99cd0690608"
+    },
+    "tests/integration/test_private_online_search_result.py": {
+      "donor_lane": "online-search-response-projection",
+      "donor_report": "5951647229d7a58b5cc2cab578028c10a6be654f",
+      "blob": "dc39829ed3b3c29ea7066d0d0ff9b4bd8ad3de07",
+      "preimage": "ABSENT",
+      "bytes": 28769,
+      "sha256": "044755a7e37d64f0a8b504c3a7fb63e90ab6fe6f7fa6a3cf3d2fbd091c1d1f25"
+    },
+    "src/slaif_raggedized_helper/private_online_operation_admission.py": {
+      "donor_lane": "online-operation-admission-evidence",
+      "donor_report": "965da16eea8eae5510252ceab24bf50977198ef2",
+      "blob": "3dc3d7edd9d534f12a1e4fa62ec207f0a8d2b42b",
+      "preimage": "ABSENT",
+      "bytes": 15152,
+      "sha256": "9abed1389c6c4e6fad8bd90c8a873bd01fcf00f0af4440aa4ac2e6af525d66d2"
+    },
+    "src/slaif_raggedized_helper/supplied_policy.py": {
+      "donor_lane": "online-operation-admission-evidence",
+      "donor_report": "965da16eea8eae5510252ceab24bf50977198ef2",
+      "blob": "c1555b341ffe0500cd7cb6eaf55b143bc7b51ad0",
+      "preimage": "f003704389a90e021cd40eef3a723194e2585b77",
+      "bytes": 18409,
+      "sha256": "6371a24dc5c2231fe6ed1ad536b173d8959702a4864309e9a09f773d24d8510c"
+    },
+    "tests/unit/test_private_online_operation_admission.py": {
+      "donor_lane": "online-operation-admission-evidence",
+      "donor_report": "965da16eea8eae5510252ceab24bf50977198ef2",
+      "blob": "9067893226b73a5356c613b0601aa75583440764",
+      "preimage": "ABSENT",
+      "bytes": 38342,
+      "sha256": "2d379c7ddcdb3f83ea6218633ee48edcc92a9aeb940131ff5e7a6017538eb434"
+    }
+  },
+  "identifier": "014-a",
+  "branch": "oap/014-authenticated-answer-api",
+  "prior": {
+    "path": "workorders/013-resolution.json",
+    "bytes": 2571,
+    "sha256": "33ea22c08ff8c9315a6976eee659197ad29ad653d743a05bcce035b5919b6d25"
+  },
+  "exact_receiving_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-a-exact-receiving-proof.json",
+    "bytes": 1217,
+    "sha256": "654ac1d688fb81a549eca7c12bbadf111324e2d4dac1ee5e67b674f2d0d24588"
+  },
+  "architecture_sha256": "4b41905396a3838269fd6cf372614cd23cb2c3b6a37be09f29ed752803c0983a",
+  "governance_sha256": "27bde59cd3618a8bb82d979da1b2abedfd172c62dc3ae219dc5972e38c0b61bc"
+}

@@ -1,0 +1,26 @@
+{
+  "at": "2026-12-23T10:16:51.909586+00:00",
+  "identifier": "014-a",
+  "decision": "HOSTED_FAILED_REQUIRES_EXACT_CORRECTIVE_CONTINUATION",
+  "pr": 16,
+  "main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "report_commit": "ca906eed6b1aeba58d4fdecfc7c551fedb7a0053",
+  "exact_report_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-a-canonical-report-identity.json",
+    "bytes": 2479,
+    "sha256": "a70e0de0c98db89b666d7ac8354848afa4151d42e05c8c2f0ca3cb5b90301ff6"
+  },
+  "hosted_failure": {
+    "path": "audit/contextualization-order-preparation/Root-014-a-hosted-failure-resolution.json",
+    "bytes": 2236,
+    "sha256": "084785dec8d917c3fb0442c2c1bdb6742aaa5f1a06a538dd25c03b313f05c760"
+  },
+  "independent_correction": {
+    "path": "audit/contextualization-order-preparation/Root-014-b-anchor-correction-proof.json",
+    "bytes": 933,
+    "sha256": "e5d4cb364d0b06a0f1acda6021079b271efc0077bc44e0011a6adb485afdb265"
+  },
+  "next_round": "014-b",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}

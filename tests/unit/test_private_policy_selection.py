@@ -396,7 +396,7 @@ _FROZEN_OBJECTS = {
         "eda878a12af9f141b6f9cd48ccec5601932201f9b36baa31fa17fe28659bde87"
     ),
     "src/slaif_raggedized_helper/supplied_policy.py": (
-        "7e59a94b98ee9b58af53bd4f350b992dbb0b91c547fd428b31b43b7009927195"
+        "6371a24dc5c2231fe6ed1ad536b173d8959702a4864309e9a09f773d24d8510c"
     ),
     "src/slaif_raggedized_helper/supplied_policy_wire.py": (
         "d18a93996baa36ea88b538f439994e9d658eb1fe4de32fb6daac15068ec4805a"

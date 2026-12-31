@@ -14,9 +14,12 @@ staged-enriched world, the actual held pin and the real bounded
 original excerpt seam, reused unchanged from the reviewed original
 excerpt and citation pack suites), the approved pack and the owned
 gateway recorder, and independently asserts the exact
-question/history/ordered original evidence text and IDs, the
-configured output reserve, one observed guarded dispatch, and a
-response whose cited reference is the exact original registry record.
+question/history/ordered original evidence text, IDs and validated
+scope version metadata (a record version field detached from the
+validated scope version refuses the pack before exposure), the
+optional response-language data item, the configured output reserve,
+one observed guarded dispatch, and a response whose cited reference
+is the exact original registry record.
 The same payload with rendered capacity one unit lower produces zero
 POSTs; admission changing before exposure produces zero POSTs with no
 guard-after stage; a guard change after the scoped read or model
@@ -33,6 +36,7 @@ native fixture are the only execution; the consumer starts no worker
 and loads no model package or weights.  Baseline NOT_RUN. DHA NONE.
 """
 import json
+import dataclasses
 import sys
 import time as _time
 from pathlib import Path
@@ -69,6 +73,9 @@ from slaif_raggedized_helper import (  # noqa: E402
     evidence_citation_pack as ecp,
 )
 from slaif_raggedized_helper import (  # noqa: E402
+    source_evidence as se,
+)
+from slaif_raggedized_helper import (  # noqa: E402
     private_evidence_generation as pegen,
 )
 from slaif_raggedized_helper import (  # noqa: E402
@@ -93,6 +100,17 @@ ANSWERED_JSON = json.dumps(
 )
 INSUFFICIENT_JSON = json.dumps(
     {"status": "insufficient-evidence", "citations": []},
+    separators=(",", ":"),
+)
+
+
+CONFLICT_ANSWER = (
+    "The supplied evidence is contradictory: the two selected records "
+    "disagree, and the conflict is disclosed without resolving it."
+)
+CONFLICT_JSON = json.dumps(
+    {"status": "answered", "answer": CONFLICT_ANSWER,
+     "citations": ["E1", "E2"]},
     separators=(",", ":"),
 )
 
@@ -128,15 +146,26 @@ def _make_guard(refuse_stage=None):
     return guard
 
 
-def _rendered_request(question, history, ex_tail, ex_full):
+def _rendered_request(question, history, ex_tail, ex_full,
+                      response_language=None):
     """The fixture's independent re-render of the consumer request."""
     tail = ex_tail.excerpt_bytes.decode("utf-8", errors="strict")
     full = ex_full.excerpt_bytes.decode("utf-8", errors="strict")
-    evidence = f"Evidence:\n[E1] {tail}\n[E2] {full}"
+    evidence = (
+        "Evidence:\n"
+        f"[E1] version {json.dumps(ex_tail.scope.version, ensure_ascii=True)} "
+        f"{tail}\n"
+        f"[E2] version {json.dumps(ex_full.scope.version, ensure_ascii=True)} "
+        f"{full}"
+    )
     items = [TextItem(text=question)]
     items.extend(
         TextItem(text=f"[history:{role}] {text}")
         for role, text in history)
+    if response_language is not None:
+        items.append(TextItem(text=(
+            f"[response_language] "
+            f"{json.dumps(response_language, ensure_ascii=True)}")))
     items.append(TextItem(text=evidence))
     return GeneratorRequest(
         request_id=REQUEST_ID,
@@ -149,11 +178,13 @@ def _rendered_request(question, history, ex_tail, ex_full):
     ), evidence
 
 
-def _gateway(srv, question, history, ex_tail, ex_full, *, delta=0, clock=None):
+def _gateway(srv, question, history, ex_tail, ex_full, *, delta=0, clock=None,
+             response_language=None):
     """One owned recorder + guarded generator at the exact-fit rendered
     capacity (plus the stated delta), on the owner's clock when given."""
     config = make_config(srv.url)
-    request, _ = _rendered_request(question, history, ex_tail, ex_full)
+    request, _ = _rendered_request(
+        question, history, ex_tail, ex_full, response_language)
     expected = expected_payload(request, config)
     units = count_units(expected)
     capacity = units + RESERVE + delta
@@ -283,6 +314,16 @@ def test_answered_releases_exact_registry_records_and_single_dispatch(
         "[history:user] First tell me the general rule.",
         evidence,
     ]
+    # The two selected approved version identities, each rendered as
+    # a separately escaped literal value with its exact literal
+    # excerpt (the unchanged source text), in the POSTed payload.
+    tail_text = ex_tail.excerpt_bytes.decode("utf-8", errors="strict")
+    full_text = ex_full.excerpt_bytes.decode("utf-8", errors="strict")
+    evidence_item = [part["text"] for part in content][2]
+    assert (f"[E1] version {json.dumps(ex_tail.scope.version, ensure_ascii=True)} "
+            f"{tail_text}") in evidence_item
+    assert (f"[E2] version {json.dumps(ex_full.scope.version, ensure_ascii=True)} "
+            f"{full_text}") in evidence_item
     # One fresh observation bound to this exact render attempt.
     assert len(calls) == 1
     assert calls[0][0] == expected
@@ -295,6 +336,274 @@ def test_answered_releases_exact_registry_records_and_single_dispatch(
     ]
     owner.close()
     assert owner.state == "CLOSED"
+
+
+class _OracleScope:
+    def __init__(self, version):
+        self.version = version
+
+
+class _OracleSelector:
+    def __init__(self, scope):
+        self.scope = scope
+
+
+class _OracleAssociation:
+    def __init__(self, short_id, scope):
+        self.short_id = short_id
+        self.selector = _OracleSelector(scope)
+
+
+class _OracleExcerpt:
+    def __init__(self, version, text):
+        self.version = version
+        self.excerpt_bytes = text.encode("utf-8", errors="strict")
+
+
+class _OraclePack:
+    """A minimal pack stand-in for the ordered original-evidence
+    render: allocated short IDs, the validated association scope
+    version and the selected records' literal excerpts."""
+
+    def __init__(self, records, scope_versions=None):
+        self.excerpts = tuple(records)
+        self._scope_versions = scope_versions
+
+    def allocate(self):
+        versions = (self._scope_versions if self._scope_versions is not None
+                    else tuple(r.version for r in self.excerpts))
+        return tuple(
+            _OracleAssociation(f"E{index}", _OracleScope(versions[index - 1]))
+            for index in range(1, len(self.excerpts) + 1))
+
+
+def test_explicit_response_language_payload_assembly(
+    excerpt_world, tmp_path, server  # noqa: F811
+):
+    d = excerpt_world
+    root = tmp_path / "enriched-root"
+    root.mkdir(mode=0o700)
+    owner, final, cat, ex_tail, ex_full, pack = _setup(d, root, tmp_path)
+
+    guard = _make_guard()
+    srv = loopback_scenario(server, answer_text=ANSWERED_JSON)
+    generator, calls, counts, units, expected = _gateway(
+        srv, QUESTION, HISTORY, ex_tail, ex_full, response_language="sl")
+    _, evidence = _rendered_request(
+        QUESTION, HISTORY, ex_tail, ex_full, response_language="sl")
+    language_item = (
+        f"[response_language] {json.dumps('sl', ensure_ascii=True)}")
+
+    result = pegen.generate_evidence_answer(
+        question=QUESTION,
+        history=HISTORY,
+        pack=pack,
+        request_id=REQUEST_ID,
+        generator=generator,
+        release_guard=guard,
+        operation_end=owner_end(30.0),
+        output_reserve=RESERVE,
+        deadline_seconds=DEADLINE,
+        response_language="sl",
+    )
+    assert type(result) is pegen.EvidenceAnswer
+    assert result.answer == ANSWER_TEXT
+    # One POST with the exact payload: the bounded escaped-literal
+    # language data item between the history and the evidence, and the
+    # fixed instructions unchanged.
+    assert srv.count(RESPONSES_PATH) == 1
+    assert srv.requests[0].body == expected
+    doc = json.loads(srv.requests[0].body)
+    assert doc["instructions"] == pegen.EVIDENCE_INSTRUCTIONS
+    assert [part["text"] for part in doc["input"][0]["content"]] == [
+        QUESTION,
+        "[history:user] First tell me the general rule.",
+        language_item,
+        evidence,
+    ]
+    assert len(calls) == 1
+    assert counts == [(units, 0)]
+    assert [(stage, p is pack) for stage, p in guard.stages] == [
+        ("before_exposure", True),
+        ("after_completion", True),
+    ]
+    owner.close()
+    assert owner.state == "CLOSED"
+
+
+def test_response_language_admission_controls():
+    # Bounded literal data admission: the fixed content-free refusal
+    # for non-str, empty, over-bound and non-encodable input, before
+    # any binding, guard call or dispatch.
+    guard = _make_guard()
+    for bad in (7, "", "sl" * 65, "s\ud800l"):
+        with pytest.raises(pegen.EvidenceGenerationRefused) as error:
+            pegen.generate_evidence_answer(
+                question=QUESTION,
+                history=HISTORY,
+                pack=None,
+                request_id=REQUEST_ID,
+                generator=object(),
+                release_guard=guard,
+                operation_end=owner_end(30.0),
+                output_reserve=RESERVE,
+                deadline_seconds=DEADLINE,
+                response_language=bad,
+            )
+        assert error.value.reason == "request"
+        assert error.value.__cause__ is None
+        assert error.value.__context__ is None
+    assert guard.stages == []
+    # The exact character bound is admitted as bounded data.
+    pegen._admit_response_language("sl" * 64)
+
+
+def test_synthetic_conflict_disclosure_releases_exact_citations(
+    excerpt_world, tmp_path, server  # noqa: F811
+):
+    d = excerpt_world
+    root = tmp_path / "enriched-root"
+    root.mkdir(mode=0o700)
+    owner, final, cat, ex_tail, ex_full, pack = _setup(d, root, tmp_path)
+
+    guard = _make_guard()
+    srv = loopback_scenario(server, answer_text=CONFLICT_JSON)
+    generator, calls, counts, units, expected = _gateway(
+        srv, QUESTION, HISTORY, ex_tail, ex_full)
+
+    result = pegen.generate_evidence_answer(
+        question=QUESTION,
+        history=HISTORY,
+        pack=pack,
+        request_id=REQUEST_ID,
+        generator=generator,
+        release_guard=guard,
+        operation_end=owner_end(30.0),
+        output_reserve=RESERVE,
+        deadline_seconds=DEADLINE,
+    )
+    # The synthetic disclosure is released verbatim with both
+    # verified citations; the disclosure names the conflict and does
+    # not resolve it.
+    assert type(result) is pegen.EvidenceAnswer
+    assert result.answer == CONFLICT_ANSWER
+    alloc = pack.allocate()
+    assert len(result.citations) == 2
+    assert result.citations[0].association == alloc[0]
+    assert result.citations[1].association == alloc[1]
+    assert [c.association.short_id for c in result.citations] == ["E1", "E2"]
+    assert result.citations[0].evidence is ex_tail
+    assert result.citations[1].evidence is ex_full
+    assert srv.count(RESPONSES_PATH) == 1
+    assert srv.requests[0].body == expected
+    assert len(calls) == 1
+    assert counts == [(units, 0)]
+    owner.close()
+    assert owner.state == "CLOSED"
+
+
+def test_dual_scope_version_disclosure_gateway_witness(
+    excerpt_world, tmp_path, server  # noqa: F811
+):
+    d = excerpt_world
+    root = tmp_path / "enriched-root"
+    root.mkdir(mode=0o700)
+    owner, final, cat, ex_tail, ex_full, pack = _setup(d, root, tmp_path)
+
+    # A compact synthetic pack over the real admitted records with two
+    # distinct approved scope versions: the second record carries the
+    # same admitted scope re-versioned, its own version field and
+    # retained scope checksum recomputed for the bound scope, the
+    # literal excerpt unchanged.
+    scope_v2 = ex_full.scope.model_copy(update={"version": "2"})
+    ex_full_v2 = dataclasses.replace(
+        ex_full, scope=scope_v2,
+        scope_sha256=se._scope_digest(scope_v2), version="2")
+    dual_pack = ecp.build_evidence_citation_pack(
+        (ex_tail, ex_full_v2), final, cat, REQUEST_ID)
+
+    guard = _make_guard()
+    srv = loopback_scenario(server, answer_text=CONFLICT_JSON)
+    generator, calls, counts, units, expected = _gateway(
+        srv, QUESTION, HISTORY, ex_tail, ex_full_v2)
+    _, evidence = _rendered_request(
+        QUESTION, HISTORY, ex_tail, ex_full_v2)
+
+    result = pegen.generate_evidence_answer(
+        question=QUESTION,
+        history=HISTORY,
+        pack=dual_pack,
+        request_id=REQUEST_ID,
+        generator=generator,
+        release_guard=guard,
+        operation_end=owner_end(30.0),
+        output_reserve=RESERVE,
+        deadline_seconds=DEADLINE,
+    )
+    # Two distinct approved scope versions, independently asserted
+    # against the POSTed payload with the exact literal text and the
+    # exact released association per short ID.
+    assert type(result) is pegen.EvidenceAnswer
+    assert result.answer == CONFLICT_ANSWER
+    tail_text = ex_tail.excerpt_bytes.decode("utf-8", errors="strict")
+    full_text = ex_full.excerpt_bytes.decode("utf-8", errors="strict")
+    assert ex_full_v2.excerpt_bytes == ex_full.excerpt_bytes
+    doc = json.loads(srv.requests[0].body)
+    evidence_item = [part["text"] for part in doc["input"][0]["content"]][2]
+    assert evidence_item == evidence
+    assert (f"[E1] version {json.dumps(ex_tail.scope.version, ensure_ascii=True)} "
+            f"{tail_text}") in evidence_item
+    assert (f"[E2] version {json.dumps(scope_v2.version, ensure_ascii=True)} "
+            f"{full_text}") in evidence_item
+    alloc = dual_pack.allocate()
+    assert len(result.citations) == 2
+    assert result.citations[0].association == alloc[0]
+    assert result.citations[1].association == alloc[1]
+    assert [c.association.short_id for c in result.citations] == ["E1", "E2"]
+    assert result.citations[0].evidence is ex_tail
+    assert result.citations[1].evidence is ex_full_v2
+    assert result.citations[0].association.selector.scope.version == "1"
+    assert result.citations[1].association.selector.scope.version == "2"
+    assert srv.count(RESPONSES_PATH) == 1
+    assert srv.requests[0].body == expected
+    assert len(calls) == 1
+    assert counts == [(units, 0)]
+    owner.close()
+    assert owner.state == "CLOSED"
+
+
+def test_version_metadata_renders_separately_escaped_literal():
+    # The approved version may carry Unicode or delimiter punctuation:
+    # the render keeps it inside the separately escaped literal
+    # metadata field, independently re-rendered by the fixture oracle.
+    text = "the literal excerpt text"
+    cases = [
+        "1",
+        "1.2.3-rc.1",
+        'v"1] \\rc',
+        "v]ersion [2]",
+        "v\u00e9r\u00e9 2.0",
+        "a\tb c",
+    ]
+    for version in cases:
+        pack = _OraclePack((_OracleExcerpt(version, text),))
+        expected_line = (
+            f"[E1] version {json.dumps(version, ensure_ascii=True)} {text}")
+        assert pegen._evidence_text(pack) == "Evidence:\n" + expected_line
+    # A record version field detached from the validated association
+    # scope version is a fixed pack refusal, and a scope without an
+    # approved version cannot carry the metadata.
+    pack = _OraclePack((_OracleExcerpt("detached", text),),
+                       scope_versions=("1",))
+    with pytest.raises(pegen.EvidenceGenerationRefused) as error:
+        pegen._evidence_text(pack)
+    assert error.value.reason == "pack"
+    for missing in (None, ""):
+        pack = _OraclePack((_OracleExcerpt(missing, text),),
+                           scope_versions=(missing,))
+        with pytest.raises(pegen.EvidenceGenerationRefused) as error:
+            pegen._evidence_text(pack)
+        assert error.value.reason == "pack"
 
 
 def test_zero_dispatch_and_no_release_controls(
