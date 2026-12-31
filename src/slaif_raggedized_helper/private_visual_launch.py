@@ -20,6 +20,7 @@ from .private_scan_selection import ScanSelection, prepare_scan_selection, scan_
 from .private_scan_selection_profile import guard_selected_profile
 from .private_visual_dispatch import VisualDispatch
 from .private_visual_gateway import VisualGateway, prepare_visual_gateway
+from .private_visual_search_input import _MODE
 from .provenance_records import Restrictions
 
 __all__ = ("run_visual_serving",)
@@ -43,14 +44,15 @@ def run_visual_serving(
     selection, approval, *, config, reference, reader, code_scope, model_scope, runtime_scope,
     text_budget, page_records, store_roots, output_reserve, deadline_seconds, aggregate_read_cap,
     byte_ceiling, body_cap_bytes, port, backlog, accept_wait_seconds, operation_duration_seconds,
-    stop_requested, startup_end, restrictions=None, api_key=None,
+    stop_requested, startup_end, restrictions=None, api_key=None, authorize_search=None,
 ) -> process.PrivateServingProcessOutcome:
     """Prepare a pinned visual roster and serve serial turns on private loopback.
 
     The supervisor holds the exact page owner through shutdown and any explicit
     later release. The independent roster and Gateway association are checked
     under the startup end, then under each operation's own cutoff. Source
-    authorization stays with the existing connection owners. Synthetic setup
+    authorization stays with the existing connection owners. A trusted callable
+    opts into reviewed search with separate lookup and release approval. Synthetic setup
     tests exercise the composition and cleanup boundaries without a listener
     or a live Gateway.
     """
@@ -74,6 +76,7 @@ def run_visual_serving(
                 or type(store_roots) is not ServingStoreRootsConfig
                 or (restrictions is not None and type(restrictions) is not Restrictions)
                 or (api_key is not None and type(api_key) is not str)
+                or (authorize_search is not None and not callable(authorize_search))
                 or not _valid_aggregate_read_cap(aggregate_read_cap)
                 or type(byte_ceiling) is not int or byte_ceiling < 1
                 or type(body_cap_bytes) is not int or body_cap_bytes < 1
@@ -174,6 +177,7 @@ def run_visual_serving(
             dispatch = VisualDispatch(
                 profile=guarded, reader=reader, store_roots=store_roots,
                 page_records=page_records, revision_bindings=bindings, current=current,
+                authorize_search=authorize_search,
             )
             slots = ServingOperationSlots(1, 1)
             if (
@@ -194,13 +198,17 @@ def run_visual_serving(
                 operation_duration_seconds=operation_duration_seconds,
                 stop_requested=stop_requested,
                 head_bound_bytes=8192, read_bound_bytes=1024, body_ceiling_bytes=4096,
-                body_cap_bytes=body_cap_bytes, send_chunk_bytes=65536, max_result_count=1,
-                supported_retrieval_modes=frozenset({"hybrid"}),
+                body_cap_bytes=body_cap_bytes, send_chunk_bytes=65536,
+                max_result_count=32 if authorize_search is not None else 1,
+                supported_retrieval_modes=frozenset({
+                    _MODE if authorize_search is not None else "hybrid",
+                }),
                 supported_response_languages=frozenset({"en"}),
                 slots=slots, originals=None, derived=None, store_root=roots[2],
                 encoder=None, composition=None, expected_snapshot_id=None,
                 expected_generation=None, owners=None, grants=None, restrictions=restrictions,
-                template_id=None, policy=None, policy_observation=None, default_result_count=1,
+                template_id=None, policy=None, policy_observation=None,
+                default_result_count=5 if authorize_search is not None else 1,
                 count=None, budget=None, count_sequence=(), generator=None,
                 output_reserve=output_reserve, deadline_seconds=deadline_seconds, support_plan=None,
                 annotation_owner=None, address_owner=None, byte_ceiling=byte_ceiling,
@@ -230,7 +238,7 @@ def run_visual_serving(
             return outcome
         return process.PrivateServingProcessOutcome(process.KIND_REFUSED, process.REASON_RUNTIME)
     finally:
-        api_key = selection = approval = config = reference = reader = None
+        api_key = selection = approval = config = reference = reader = authorize_search = None
         text_budget = store_roots = page_records = None
         gateway = pinned = prepared_approval = prepared_reference = None
         guarded = dispatch = bindings = None
