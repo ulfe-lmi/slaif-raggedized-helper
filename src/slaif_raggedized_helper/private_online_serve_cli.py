@@ -20,10 +20,13 @@ if TYPE_CHECKING:
     from .private_online_serving_plan_run import ServingPlanRunOwner
 
 _HELP = """usage: raggedized serve --check-plan --plan PATH --plan-sha256 HEX
+       raggedized serve --check-epochs --plan PATH --plan-sha256 HEX
        raggedized serve --run-plan --plan PATH --plan-sha256 HEX
        raggedized serve [-h | --help]
 
 Inspect a pinned serving plan offline (plan only).
+Compare policy epochs offline using trusted operator-approved inputs.
+Epoch agreement does not establish readiness or grant permission.
 Run only under a trusted supervisor with an approved in-memory launch context.
 Supply each option once. PATH is absolute and HEX is lowercase SHA-256.
 """
@@ -76,6 +79,62 @@ def _result(checked: bool) -> int:
     status = "plan_checked" if checked else "plan_check_failed"
     print(json.dumps({"schema": 1, "status": status, "scope": "plan_only"}, separators=(",", ":")))
     return 0 if checked else 2
+
+
+def _epochs_match(path: str, pin: str, end: float) -> bool:
+    from .private_evaluate_input_file import read_serving_declaration
+    from .private_online_serving_gateway_current_file import read_approved_serving_gateway_current
+    from .private_online_serving_operator_input import admit
+    from .private_online_serving_plan import read_approved_serving_plan
+    from .private_online_serving_policy_observation import (
+        _budget,
+        _startup_policy_selection_matches,
+    )
+    from .private_online_serving_rerank_current_file import read_approved_serving_rerank_current
+    from .private_policy_capture import PolicyCaptureReader
+
+    if not monotonic() < end:
+        return False
+    plan = read_approved_serving_plan(path, pin, end)
+    if plan is None or not monotonic() < end:
+        return False
+    declaration = admit(read_serving_declaration(plan.declaration_path, end))
+    reader = PolicyCaptureReader(declaration.policy_root)
+    budget = _budget(end)
+    if budget is None:
+        return False
+    selected = reader.read_selection(deadline_ms=budget)
+    if not monotonic() < end:
+        return False
+    gateway = read_approved_serving_gateway_current(
+        plan.gateway_current.path, plan.gateway_current.sha256, end,
+    )
+    if gateway is None or not monotonic() < end:
+        return False
+    rerank = read_approved_serving_rerank_current(
+        plan.rerank_current.path, plan.rerank_current.sha256, end,
+    )
+    return (
+        rerank is not None
+        and rerank.worker is not None
+        and gateway.observation.policy_epoch == rerank.worker.epoch == selected.generation
+        and monotonic() < end
+        and _startup_policy_selection_matches(reader, selected, end)
+        and monotonic() < end
+    )
+
+
+def _check_epochs(argv: list[str]) -> int:
+    try:
+        end = monotonic() + 5.0
+        options = _plan_options(argv, "--check-epochs")
+        matched = options is not None and isfinite(end) and _epochs_match(*options, end)
+    except Exception:
+        matched = False
+    status = "epochs_match" if matched else "epochs_check_failed"
+    result = {"schema": 1, "status": status, "scope": "policy_epochs"}
+    print(json.dumps(result, separators=(",", ":")))
+    return 0 if matched else 2
 
 
 def _run_result(status: str, code: int) -> int:
@@ -141,6 +200,8 @@ def main(argv: list[str], *, serve_context: ServingLaunchContext | None = None) 
         return 0
     if "--run-plan" in argv:
         return _run_plan(argv, serve_context)
+    if "--check-epochs" in argv and "--check-plan" not in argv:
+        return _check_epochs(argv)
     try:
         end = monotonic() + 5.0
         options = _plan_options(argv, "--check-plan")
