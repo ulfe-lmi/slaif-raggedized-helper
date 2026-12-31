@@ -1,0 +1,795 @@
+"""Private content-free route refusal wire projection evidence
+(objective 014, PAR-014-ROUTE-REFUSAL-WIRE-A).
+
+Offline and fully synthetic: every root is a private temporary
+directory owned by the test and every byte is generated here; no
+real protected path, credential, network route, model or service is
+touched.  Every attributable wire branch is exercised through the
+genuine fixed-end admitted route over a disposable synthetic policy
+(the test-side wire emitter is an independent re-derivation of the
+typed component grammar, so the route is never its own oracle), and
+the existing explicit source span refusal, the trusted provider
+failure outcome, the bounded server request identity, the normal
+allowlisted field and the ambiguous or foreign typed values are
+witnessed directly, with the nominal changed, inconsistent and
+malformed field controls refusing without payload and without an
+ordinary exception.  Each projected wire value is asserted
+field-for-field against its fixed content-free form, and the raw
+exception text, private source identity, caller field names and
+backend details stay outside it.  Baseline NOT_RUN. DHA NONE.
+"""
+
+import dataclasses
+import hashlib
+import inspect
+import json
+import os
+from pathlib import Path
+import time
+
+import pytest
+
+from slaif_raggedized_helper import citation_registry as cr
+from slaif_raggedized_helper import private_evidence_generation as pegen
+from slaif_raggedized_helper import private_online_operation_admission as pooa
+from slaif_raggedized_helper import private_online_request as por
+from slaif_raggedized_helper import private_online_request_body as rob
+from slaif_raggedized_helper import private_online_refusal_wire as wire
+from slaif_raggedized_helper import private_online_route_admission as pra
+from slaif_raggedized_helper import private_online_source_read as psr
+from slaif_raggedized_helper import private_policy_capture as capture
+
+_KIND = "slaif-current-policy-selection-v1"
+_SELECTION = "current-policy.json"
+_MAGIC = b"slaif-supplied-policy-view-v1\n"
+CREDENTIAL = b"synthetic-credential-" + b"a" * 22  # exactly 43
+CREDENTIAL_OTHER = b"synthetic-credential-" + b"b" * 22  # exactly 43
+PRINCIPAL_ID = "alpha-1"
+VERIFIER = hashlib.sha256(CREDENTIAL).digest()
+SEARCH_OPERATIONS = ("search", "sources:read")
+SOURCE_ONLY_OPERATIONS = ("sources:read",)
+CORPORA = ("corpus-a",)
+LABELS = ("label-a",)
+DOC_ID = "doc-1"
+REVISION_ID = "sha256:" + "0" * 64
+SCOPE_DIGEST = "f" * 64
+REQUEST_ID = "req-route-1"
+QUESTION = "Kako podaljšam rezervacijo za različico 2?"
+SEARCH = rob.OnlineRoute.SEARCH
+ANSWER = rob.OnlineRoute.ANSWER
+MODES = frozenset({"contextual_hybrid_reranked", "lexical"})
+LANGUAGES = frozenset({"sl", "en"})
+MAX_RESULT_COUNT = 10
+CEILING = 16384
+
+
+def _digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def _render_selection(generation, wire_bytes, wire_sha256):
+    return json.dumps(
+        {
+            "generation": generation,
+            "kind": _KIND,
+            "schema": 1,
+            "wire_bytes": wire_bytes,
+            "wire_sha256": wire_sha256,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    ).encode("ascii")
+
+
+def _write_private(path, data, mode=0o400):
+    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        os.write(fd, data)
+    finally:
+        os.close(fd)
+    os.chmod(str(path), mode)
+
+
+def _make_root(
+    directory,
+    generation,
+    payload,
+    *,
+    selection_bytes=None,
+    write_payload=True,
+    write_selection=True,
+):
+    directory = Path(directory)
+    directory.mkdir(mode=0o700)
+    os.chmod(str(directory), 0o700)
+    digest = _digest(payload)
+    if write_selection:
+        if selection_bytes is None:
+            selection_bytes = _render_selection(generation, len(payload), digest)
+        _write_private(directory / _SELECTION, selection_bytes)
+    if write_payload:
+        _write_private(directory / (digest + ".bin"), payload)
+    return directory
+
+
+def _u32(value):
+    return value.to_bytes(4, "big")
+
+
+def _s(text):
+    raw = text.encode("utf-8")
+    return _u32(len(raw)) + raw
+
+
+def encode_principal(principal_id, verifier, operations, corpora=(), versions=(), labels=()):
+    parts = [_s(principal_id), _u32(32) + verifier, _u32(len(operations))]
+    for operation in operations:
+        parts.append(_s(operation))
+    parts.append(_u32(1))
+    for values in (corpora, versions, labels):
+        parts.append(_u32(len(values)))
+        for value in values:
+            parts.append(_s(value))
+    return b"".join(parts)
+
+
+def encode_policy(principals, documents):
+    """Independent test-side wire framing per the typed component grammar."""
+    parts = [_MAGIC, _u32(1), _u32(len(principals))]
+    for principal in principals:
+        parts.append(encode_principal(*principal))
+    parts.append(_u32(len(documents)))
+    for document_id, pairs in documents:
+        parts.append(_s(document_id))
+        parts.append(_u32(len(pairs)))
+        for revision_id, scope_digest in pairs:
+            parts.append(_s(revision_id))
+            parts.append(_s(scope_digest))
+    return b"".join(parts)
+
+
+def _payload(
+    operations=SEARCH_OPERATIONS,
+    principal_id=PRINCIPAL_ID,
+    verifier=VERIFIER,
+    corpora=CORPORA,
+    versions=(),
+    labels=LABELS,
+    doc_id=DOC_ID,
+    revision_id=REVISION_ID,
+    scope_digest=SCOPE_DIGEST,
+):
+    principals = [(principal_id, verifier, operations, corpora, versions, labels)]
+    documents = [(doc_id, [(revision_id, scope_digest)])]
+    return encode_policy(principals, documents)
+
+
+def _reader(root):
+    return capture.PolicyCaptureReader(str(root))
+
+
+def _search_doc():
+    return {
+        "question": QUESTION,
+        "corpus_ids": ["operator-manuals"],
+        "product": "reservation-service",
+        "product_version": "2",
+        "limit": 5,
+        "retrieval_mode": "contextual_hybrid_reranked",
+    }
+
+
+def _answer_doc():
+    return {
+        "question": QUESTION,
+        "corpus_ids": ["operator-manuals"],
+        "product": "reservation-service",
+        "product_version": "2",
+        "limit": 5,
+        "retrieval_mode": "contextual_hybrid_reranked",
+        "history": [
+            ["user", "Kako podaljšam rezervacijo?"],
+            ["assistant", "V meniju Nastavitve."],
+        ],
+        "response_language": "sl",
+    }
+
+
+def _raw(doc):
+    return json.dumps(doc).encode("utf-8")
+
+
+def _entry(
+    raw,
+    request_id=REQUEST_ID,
+    *,
+    route=SEARCH,
+    end=None,
+    reader,
+    credential=CREDENTIAL,
+    ceiling=CEILING,
+    max_result_count=MAX_RESULT_COUNT,
+    supported_retrieval_modes=MODES,
+    supported_response_languages=LANGUAGES,
+):
+    return pra._admit_online_route_request_fixed_end(
+        raw,
+        request_id,
+        route=route,
+        end=time.monotonic() + 20.0 if end is None else end,
+        reader=reader,
+        credential=credential,
+        body_ceiling_bytes=ceiling,
+        max_result_count=max_result_count,
+        supported_retrieval_modes=supported_retrieval_modes,
+        supported_response_languages=supported_response_languages,
+    )
+
+
+def _route_call(raw, request_id=REQUEST_ID, **kwargs):
+    """Run the genuine fixed-end admitted route and return its
+    outcome: the refusal, or the success envelope."""
+    try:
+        return _entry(raw, request_id, **kwargs)
+    except pra.OnlineRouteRefused as outcome:
+        return outcome
+
+
+def _wire(outcome, request_id=REQUEST_ID):
+    value = wire.project_route_refusal(outcome, request_id)
+    assert type(value) is wire.RouteRefusalWire
+    return value
+
+
+def _refused(outcome, request_id=REQUEST_ID, reason=None):
+    value = wire.project_route_refusal(outcome, request_id)
+    assert type(value) is wire.RefusalToProject
+    assert value.kind == wire.KIND_REFUSED
+    if reason is not None:
+        assert value.reason == reason
+    return value
+
+
+def _full_wire(status, code, message, request_id=REQUEST_ID, field=None):
+    return {
+        "status": status,
+        "code": code,
+        "message": message,
+        "request_id": request_id,
+        "field": field,
+    }
+
+
+# ------------------------------------------------------------- origins/API
+
+
+def test_module_origin_is_assigned_worktree():
+    # Derived from this test file's resolved physical location
+    # (tests/unit/... -> worktree root / src), so a canonical transfer or
+    # CI keeps the same fail-closed origin check.
+    src = Path(__file__).resolve().parents[2] / "src"
+    for module in (cr, pegen, pooa, por, rob, wire, pra, psr, capture):
+        path = Path(module.__file__).resolve()
+        assert path.is_relative_to(src), "module origin outside assigned worktree"
+
+
+def test_public_api_surface():
+    assert [
+        field.name for field in dataclasses.fields(wire.RouteRefusalWire)
+    ] == ["status", "code", "message", "request_id", "field"]
+    assert [
+        field.name for field in dataclasses.fields(wire.RefusalToProject)
+    ] == ["kind", "reason"]
+    assert wire.WIRE_STATUSES == frozenset(
+        {400, 403, 404, 413, 422, 500, 502, 504})
+    assert wire.KIND_REFUSED == "REFUSED"
+    assert wire.REASON_REQUEST_ID == "request identity refused"
+    assert wire.REASON_SUCCESS == "success outcome refused"
+    assert wire.REASON_UNKNOWN == "unknown outcome refused"
+    parameters = inspect.signature(wire.project_route_refusal).parameters
+    assert list(parameters) == ["outcome", "request_id"]
+    for parameter in parameters.values():
+        assert parameter.kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
+    # The fixed table covers exactly the route owner's cause
+    # vocabulary, with one finite status, one stable code and one
+    # fixed safe message per cause.
+    assert set(wire._ROUTE_WIRES) == set(pra.ROUTE_REFUSAL_REASONS)
+    for cause, entry in wire._ROUTE_WIRES.items():
+        status, code, message = entry
+        assert cause in pra.ROUTE_REFUSAL_REASONS
+        assert type(status) is int and status in wire.WIRE_STATUSES
+        assert type(code) is str and code and " " not in code
+        assert type(message) is str and message
+    # Stable code per cause: distinct, with the one intended
+    # exception of the bounded generic server-side result shared by
+    # the ordinary route, ceiling and generic policy refusal causes.
+    generic = ("route", "ceiling", "refused")
+    others = [
+        entry[1] for cause, entry in wire._ROUTE_WIRES.items()
+        if cause not in generic
+    ]
+    others.append(wire._ROUTE_WIRES["route"][1])
+    assert len(set(others)) == len(others)
+    for cause in generic:
+        assert wire._ROUTE_WIRES[cause][1] == wire._ROUTE_WIRES["route"][1]
+    assert wire._ROUTE_WIRES["body-too-large"][0] == 413
+    for cause in rob.REQUEST_BODY_REASONS:
+        if cause == "body-too-large":
+            continue
+        expected = 500 if cause in ("route", "ceiling") else 400
+        assert wire._ROUTE_WIRES[cause][0] == expected
+    for cause in por.REQUEST_SHAPE_REASONS:
+        expected = 500 if cause == "config" else 422
+        assert wire._ROUTE_WIRES[cause][0] == expected
+    # 403 is reserved for the established operation denial: no
+    # other cause emits it.
+    assert wire._ROUTE_WIRES[pooa._OPERATION_DENIED][0] == 403
+    for cause, entry in wire._ROUTE_WIRES.items():
+        if cause != pooa._OPERATION_DENIED:
+            assert entry[0] != 403
+    assert wire._ROUTE_WIRES[pooa._DEADLINE_EXPIRED][0] == 504
+    assert wire._ROUTE_WIRES["request-id"][0] == 500
+    assert wire._ROUTE_WIRES["refused"][0] == 500
+    assert wire._ROUTE_WIRES["config"][0] == 500
+    assert wire._SHAPE_FIELDS == {
+        "body": None,
+        "question": "question",
+        "corpus_ids": "corpus_ids",
+        "product": "product",
+        "product_version": "product_version",
+        "limit": "limit",
+        "retrieval_mode": "retrieval_mode",
+        "history": "history",
+        "response_language": "response_language",
+    }
+    # The wire values are frozen and slotted: no later mutation and
+    # no instance dictionary.  The exception class for an unknown
+    # attribute varies by Python version, so the slotted absence is
+    # witnessed positively.
+    value = wire.RouteRefusalWire(
+        404, "source-unavailable", "resource unavailable", REQUEST_ID, None)
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        value.status = 200
+    assert not hasattr(value, "__dict__")
+
+
+# ------------------------------------- genuine fixed-end route branches
+
+
+def test_wire_body_too_large_via_genuine_route(tmp_path):
+    # The parser's definite body ceiling before any decode.
+    payload = _payload()
+    root = _make_root(tmp_path / "root", 1, payload)
+    reader = _reader(root)
+    big = dict(_search_doc())
+    big["question"] = "a" * 20000
+    outcome = _route_call(_raw(big), reader=reader)
+    assert type(outcome) is pra.OnlineRouteRefused
+    assert outcome.reason == "body-too-large" and outcome.field is None
+    value = _wire(outcome)
+    assert dataclasses.asdict(value) == _full_wire(
+        413, "body-too-large", "request body too large")
+
+
+@pytest.mark.parametrize(
+    ("raw", "cause"),
+    [
+        pytest.param(
+            b"\xff\xfe" + b'{"question": "a"}', "utf-8", id="utf-8"),
+        pytest.param(b'{"question": ', "malformed", id="malformed"),
+        pytest.param(b'["a"]', "not-object", id="not-object"),
+        pytest.param(
+            b'{"question": "a", "question": "b"}',
+            "duplicate-key", id="duplicate-key"),
+        pytest.param(
+            _raw({"question": QUESTION, "system_prompt": "x"}),
+            "authority-field", id="authority-field"),
+        pytest.param(
+            _raw({"question": QUESTION, "bogus": 1}),
+            "unknown-field", id="unknown-field"),
+    ],
+)
+def test_wire_malformed_body_causes_via_genuine_route(
+    tmp_path, raw, cause
+):
+    payload = _payload()
+    root = _make_root(tmp_path / "root", 1, payload)
+    reader = _reader(root)
+    outcome = _route_call(raw, reader=reader)
+    assert type(outcome) is pra.OnlineRouteRefused
+    assert outcome.reason == cause and outcome.field is None
+    value = _wire(outcome)
+    code = "body-utf8" if cause == "utf-8" else "body-" + cause
+    assert dataclasses.asdict(value) == _full_wire(
+        400, code, "request body invalid")
+
+
+@pytest.mark.parametrize(
+    ("doc", "configured", "route", "reason", "field", "code"),
+    [
+        pytest.param(
+            dict(_search_doc(), limit=0), {}, SEARCH, "limit", "limit",
+            "request-limit", id="limit-zero"),
+        pytest.param(
+            dict(_search_doc(), question=""), {}, SEARCH,
+            "question", "question", "request-question",
+            id="question-empty"),
+        pytest.param(
+            dict(_search_doc(), retrieval_mode="bogus"), {}, SEARCH,
+            "retrieval_mode", "retrieval_mode",
+            "request-retrieval-mode", id="retrieval-mode-unsupported"),
+        pytest.param(
+            dict(_search_doc(), corpus_ids=[]), {}, SEARCH,
+            "corpus_ids", "corpus_ids", "request-corpus-ids",
+            id="corpus-ids-empty"),
+        pytest.param(
+            dict(_answer_doc(), history=[["bot", "a"]]), {}, ANSWER,
+            "history", "history", "request-history",
+            id="history-bad-role"),
+    ],
+)
+def test_wire_typed_shape_causes_via_genuine_route(
+    tmp_path, doc, configured, route, reason, field, code
+):
+    payload = _payload()
+    root = _make_root(tmp_path / "root", 1, payload)
+    reader = _reader(root)
+    outcome = _route_call(_raw(doc), reader=reader, route=route, **configured)
+    assert type(outcome) is pra.OnlineRouteRefused
+    assert outcome.reason == reason and outcome.field == field
+    value = _wire(outcome)
+    assert dataclasses.asdict(value) == _full_wire(
+        422, code, "request field invalid", field=field)
+
+
+def test_wire_concrete_operation_denial_via_genuine_route(tmp_path):
+    # A source-only principal: the one specific bounded denial.
+    payload = _payload(operations=SOURCE_ONLY_OPERATIONS)
+    root = _make_root(tmp_path / "root", 1, payload)
+    reader = _reader(root)
+    outcome = _route_call(_raw(_search_doc()), reader=reader)
+    assert type(outcome) is pra.OnlineRouteRefused
+    assert outcome.reason == pooa._OPERATION_DENIED
+    assert outcome.field is None
+    value = _wire(outcome)
+    assert dataclasses.asdict(value) == _full_wire(
+        403, "operation-denied", "request refused")
+
+
+def test_wire_generic_policy_refusal_via_genuine_route(tmp_path):
+    # An ambiguous or ordinary policy refusal: the fixed generic
+    # server-side response, with 403 reserved for the established
+    # operation denial.
+    payload = _payload()
+    root = _make_root(tmp_path / "root", 1, payload)
+    reader = _reader(root)
+    outcome = _route_call(
+        _raw(_search_doc()), reader=reader, credential=CREDENTIAL_OTHER)
+    assert type(outcome) is pra.OnlineRouteRefused
+    assert outcome.reason == "refused" and outcome.field is None
+    value = _wire(outcome)
+    assert dataclasses.asdict(value) == _full_wire(
+        500, "route-internal", "internal route failure")
+    assert value.status != 403
+    # A malformed selection is likewise ambiguous and generic.
+    malformed = _make_root(
+        tmp_path / "malformed", 1, payload, selection_bytes=b'{"generation":')
+    outcome = _route_call(_raw(_search_doc()), reader=_reader(malformed))
+    assert type(outcome) is pra.OnlineRouteRefused
+    assert outcome.reason == "refused"
+    value = _wire(outcome)
+    assert dataclasses.asdict(value) == _full_wire(
+        500, "route-internal", "internal route failure")
+    assert value.status != 403
+
+
+def test_wire_trusted_config_failure_via_genuine_route(tmp_path):
+    # The trusted configured-input failure: the fixed server-side
+    # response, which the request cannot correct.
+    payload = _payload()
+    root = _make_root(tmp_path / "root", 1, payload)
+    reader = _reader(root)
+    outcome = _route_call(
+        _raw(_search_doc()), reader=reader, max_result_count=0)
+    assert type(outcome) is pra.OnlineRouteRefused
+    assert outcome.reason == "config" and outcome.field is None
+    value = _wire(outcome)
+    assert dataclasses.asdict(value) == _full_wire(
+        500, "config-invalid", "internal route failure")
+
+
+def test_wire_deadline_expiry_via_genuine_route(tmp_path):
+    # A definite expiry against the one original end.
+    payload = _payload()
+    root = _make_root(tmp_path / "root", 1, payload)
+    reader = _reader(root)
+    outcome = _route_call(
+        _raw(_search_doc()), reader=reader, end=time.monotonic() - 0.01)
+    assert type(outcome) is pra.OnlineRouteRefused
+    assert outcome.reason == pooa._DEADLINE_EXPIRED
+    assert outcome.field is None
+    value = _wire(outcome)
+    assert dataclasses.asdict(value) == _full_wire(
+        504, "deadline-exceeded", "deadline exceeded")
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "request_id", "cause", "code"),
+    [
+        pytest.param(
+            {"route": "bogus"}, REQUEST_ID, "route", "route-internal",
+            id="route"),
+        pytest.param(
+            {"ceiling": 0}, REQUEST_ID, "ceiling", "route-internal",
+            id="ceiling"),
+    ],
+)
+def test_wire_bounded_generic_via_genuine_route(
+    tmp_path, kwargs, request_id, cause, code
+):
+    # The other ordinary route failures: the bounded generic result.
+    payload = _payload()
+    root = _make_root(tmp_path / "root", 1, payload)
+    reader = _reader(root)
+    outcome = _route_call(
+        _raw(_search_doc()), request_id, reader=reader, **kwargs)
+    assert type(outcome) is pra.OnlineRouteRefused
+    assert outcome.reason == cause and outcome.field is None
+    value = _wire(outcome, request_id)
+    assert dataclasses.asdict(value) == _full_wire(
+        500, code, "internal route failure", request_id=request_id)
+
+
+def test_wire_request_identity_cause_via_owner_outcome():
+    # The request-identity cause: the owner's exact fixed refusal,
+    # witnessed under the bounded valid identity.  A genuine route
+    # refusal under an invalid identity cannot be re-bound to a
+    # valid one, so the cause is witnessed from the owner outcome.
+    outcome = pra.OnlineRouteRefused("request-id")
+    assert outcome.reason == "request-id" and outcome.field is None
+    value = _wire(outcome)
+    assert dataclasses.asdict(value) == _full_wire(
+        500, "request-identity", "internal route failure")
+
+
+def test_wire_success_envelope_refuses_to_project(tmp_path):
+    # The route success envelope releases no wire value.
+    payload = _payload()
+    root = _make_root(tmp_path / "root", 1, payload)
+    reader = _reader(root)
+    outcome = _route_call(_raw(_search_doc()), reader=reader)
+    assert type(outcome) is pra.OnlineRouteAdmission
+    value = wire.project_route_refusal(outcome, REQUEST_ID)
+    assert type(value) is wire.RefusalToProject
+    assert (value.kind, value.reason) == (
+        wire.KIND_REFUSED, wire.REASON_SUCCESS)
+
+
+# -------------------------------------- owned outcomes, trusted and exact
+
+
+def test_wire_source_span_refusal():
+    # The existing explicit source span refusal: the one
+    # private-resource unavailable 404 outcome.
+    outcome = psr._refused()
+    assert type(outcome) is psr.SourceSpanRefused
+    assert (outcome.kind, outcome.reason) == (
+        psr.KIND_REFUSED, psr.REASON_REFUSED)
+    value = _wire(outcome)
+    assert dataclasses.asdict(value) == _full_wire(
+        404, "source-unavailable", "resource unavailable")
+    # A value outside the owner's exact fixed pair is not the
+    # explicit source outcome.
+    for tampered in (
+        psr.SourceSpanRefused("OTHER", psr.REASON_REFUSED),
+        psr.SourceSpanRefused(psr.KIND_REFUSED, "other"),
+        psr.SourceSpanRefused("OTHER", "other"),
+    ):
+        value = _refused(tampered, reason=wire.REASON_UNKNOWN)
+        assert not isinstance(value, wire.RouteRefusalWire)
+
+
+@pytest.mark.parametrize("reason", pegen.PROVIDER_REASONS)
+def test_wire_provider_failure(reason):
+    # The established typed provider failure maps only from its
+    # existing bounded outcome.
+    outcome = pegen.EvidenceProviderFailure(reason)
+    value = _wire(outcome)
+    assert dataclasses.asdict(value) == _full_wire(
+        502, "provider-failure", "downstream service unavailable")
+    # A reason outside the bounded outcome vocabulary is not the
+    # trusted provider outcome.
+    for foreign in ("synthetic arbitrary reason", ["synthetic"], 1, None):
+        value = _refused(
+            pegen.EvidenceProviderFailure(foreign),
+            reason=wire.REASON_UNKNOWN)
+        assert not isinstance(value, wire.RouteRefusalWire)
+
+
+def test_wire_insufficient_stays_success():
+    # The explicit insufficient-evidence outcome stays a distinct
+    # success for its existing owner; it is never projected as a
+    # failure.
+    outcome = pegen.EvidenceInsufficient()
+    value = _refused(outcome, reason=wire.REASON_SUCCESS)
+    assert not isinstance(value, wire.RouteRefusalWire)
+    # A reason outside the owner's fixed default is not its value.
+    for foreign in ("synthetic arbitrary reason", ["synthetic"]):
+        value = _refused(
+            pegen.EvidenceInsufficient(foreign), reason=wire.REASON_UNKNOWN)
+        assert not isinstance(value, wire.RouteRefusalWire)
+
+
+@pytest.mark.parametrize(
+    ("request_id", "valid"),
+    [
+        pytest.param(REQUEST_ID, True, id="normal"),
+        pytest.param("r" * 128, True, id="bound-128"),
+        pytest.param("", False, id="empty"),
+        pytest.param("r" * 129, False, id="over-128"),
+        pytest.param(b"req", False, id="bytes"),
+        pytest.param(5, False, id="int"),
+        pytest.param(None, False, id="none"),
+        pytest.param("\ud800", False, id="unencodable"),
+    ],
+)
+def test_wire_bounded_request_identity(request_id, valid):
+    outcome = psr._refused()
+    value = wire.project_route_refusal(outcome, request_id)
+    if valid:
+        assert type(value) is wire.RouteRefusalWire
+        assert value.request_id == request_id
+    else:
+        assert type(value) is wire.RefusalToProject
+        assert (value.kind, value.reason) == (
+            wire.KIND_REFUSED, wire.REASON_REQUEST_ID)
+    # Even an attributable owned failure cannot be projected under
+    # an invalid bound identity.
+    failure = pra.OnlineRouteRefused("malformed")
+    value = wire.project_route_refusal(failure, request_id)
+    if valid:
+        assert type(value) is wire.RouteRefusalWire
+        assert value.request_id == request_id
+    else:
+        assert (value.kind, value.reason) == (
+            wire.KIND_REFUSED, wire.REASON_REQUEST_ID)
+
+
+def test_wire_foreign_and_ambiguous_outcomes():
+    # A foreign, ambiguous or unbounded typed value releases
+    # nothing.
+    for foreign in (
+        object(),
+        {},
+        ["malformed"],
+        "malformed",
+        b"malformed",
+        rob.OnlineRequestRefused("malformed"),
+        por.OnlineRequestShapeRefused("question", "question"),
+        pooa.OnlineOperationOutcome(pooa._OPERATION_DENIED),
+    ):
+        value = _refused(foreign, reason=wire.REASON_UNKNOWN)
+        assert not isinstance(value, wire.RouteRefusalWire)
+
+
+def test_wire_nominal_outcome_fields_refuse_to_project():
+    # A nominal owned outcome is re-admitted field for field before
+    # any comparison or lookup: a changed, inconsistent or malformed
+    # typed value releases no private value and no ordinary
+    # exception.
+    # The 422 wire carries a field only when the exact allowlisted
+    # field matches its established reason.
+    for outcome in (
+        pra.OnlineRouteRefused("limit", "question"),
+        pra.OnlineRouteRefused("limit"),
+        pra.OnlineRouteRefused("body", "question"),
+        pra.OnlineRouteRefused("question", "corpus_ids"),
+        pra.OnlineRouteRefused("malformed", "limit"),
+    ):
+        value = _refused(outcome, reason=wire.REASON_UNKNOWN)
+        assert not isinstance(value, wire.RouteRefusalWire)
+    # The consistent nominal outcomes keep their fixed wires.
+    value = _wire(pra.OnlineRouteRefused("body"))
+    assert (value.status, value.field) == (422, None)
+    value = _wire(pra.OnlineRouteRefused("limit", "limit"))
+    assert (value.status, value.field) == (422, "limit")
+    # A changed or malformed primitive field releases nothing, and
+    # no ordinary exception escapes the mapper.
+    mutated = pra.OnlineRouteRefused("malformed")
+    mutated.reason = ["bogus"]
+    _refused(mutated, reason=wire.REASON_UNKNOWN)
+    mutated.reason = 5
+    _refused(mutated, reason=wire.REASON_UNKNOWN)
+    mutated.reason = "malformed"
+    mutated.field = 5
+    _refused(mutated, reason=wire.REASON_UNKNOWN)
+    mutated.field = ["bogus"]
+    _refused(mutated, reason=wire.REASON_UNKNOWN)
+    mutated.field = None
+    assert type(_wire(mutated)) is wire.RouteRefusalWire
+    # The same nominal validation on the source and provider
+    # outcome fields.
+    for tampered in (
+        psr.SourceSpanRefused(5, psr.REASON_REFUSED),
+        psr.SourceSpanRefused(psr.KIND_REFUSED, 5),
+        psr.SourceSpanRefused(["REFUSED"], ["source span refused"]),
+    ):
+        value = _refused(tampered, reason=wire.REASON_UNKNOWN)
+        assert not isinstance(value, wire.RouteRefusalWire)
+    for foreign in (5, ["synthetic"], None):
+        value = _refused(
+            pegen.EvidenceProviderFailure(foreign),
+            reason=wire.REASON_UNKNOWN)
+        assert not isinstance(value, wire.RouteRefusalWire)
+    value = _refused(
+        pegen.EvidenceInsufficient(5), reason=wire.REASON_UNKNOWN)
+    assert not isinstance(value, wire.RouteRefusalWire)
+
+
+def test_wire_content_free(tmp_path):
+    # The raw exception text, private source identity, caller field
+    # names and backend details stay outside the wire value.
+    payload = _payload(operations=SOURCE_ONLY_OPERATIONS)
+    root = _make_root(tmp_path / "root", 1, payload)
+    reader = _reader(root)
+    big = dict(_search_doc())
+    big["question"] = "a" * 20000
+    outcome = _route_call(_raw(big), reader=reader)
+    assert type(outcome) is pra.OnlineRouteRefused
+    value = _wire(outcome)
+    assert dataclasses.asdict(value) == _full_wire(
+        413, "body-too-large", "request body too large")
+    # The supplied body content never enters the wire value.
+    assert "a" * 20000 not in repr(value)
+    assert QUESTION not in repr(value)
+    # The concrete denial discloses no principal, grant or
+    # operation material.
+    denial = _route_call(_raw(_search_doc()), reader=_reader(root))
+    assert type(denial) is pra.OnlineRouteRefused
+    value = _wire(denial)
+    assert dataclasses.asdict(value) == _full_wire(
+        403, "operation-denied", "request refused")
+    assert PRINCIPAL_ID not in repr(value)
+    assert "sources:read" not in repr(value)
+    assert VERIFIER.hex() not in repr(value)
+    # The refusal to project carries only its fixed kind and reason.
+    refused = _refused(object(), reason=wire.REASON_UNKNOWN)
+    assert (refused.kind, refused.reason) == (
+        wire.KIND_REFUSED, wire.REASON_UNKNOWN)
+    assert repr(refused) == (
+        "RefusalToProject(kind='REFUSED', "
+        "reason='unknown outcome refused')")
+
+
+def test_wire_field_only_for_typed_shape():
+    # The normal allowlisted field enters the 422 wire value only
+    # when the typed validation established it, and never any other
+    # wire value.
+    for reason, field in (
+        ("limit", "limit"),
+        ("question", "question"),
+        ("response_language", "response_language"),
+        ("body", None),
+    ):
+        outcome = pra.OnlineRouteRefused(reason, field)
+        value = _wire(outcome)
+        assert value.status == 422
+        assert value.field == field
+        if field is not None:
+            assert field in por.FIELD_NAMES
+    # The server-side shape cause keeps its fixed response without
+    # a field.
+    value = _wire(pra.OnlineRouteRefused("config"))
+    assert (value.status, value.field) == (500, None)
+    for outcome in (
+        pra.OnlineRouteRefused("malformed"),
+        pra.OnlineRouteRefused(pooa._OPERATION_DENIED),
+        pra.OnlineRouteRefused(pooa._DEADLINE_EXPIRED),
+        pra.OnlineRouteRefused("refused"),
+        pra.OnlineRouteRefused("request-id"),
+        psr._refused(),
+        pegen.EvidenceProviderFailure(pegen.PROVIDER_REASONS[0]),
+    ):
+        value = _wire(outcome)
+        assert value.field is None

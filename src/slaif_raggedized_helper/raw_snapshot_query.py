@@ -24,6 +24,7 @@ from . import rerank_wire as rw
 from .config import DegradationPolicy, RaggedizedConfig
 from .schema import ModelManifest
 from .source_admission import OriginalStore
+from .private_online_request import MAX_PRODUCT_CHARS
 
 
 class PinnedQueryError(ValueError):
@@ -157,6 +158,27 @@ def _hex(value, prefix=""):
     return (
         type(value) is str and re.fullmatch(re.escape(prefix) + r"[0-9a-f]{64}", value) is not None
     )
+
+
+def _strict_utf8(value):
+    try:
+        value.encode("utf-8", "strict")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _check_product(product):
+    """The exact strict UTF-8 product bound established by the typed
+    request owner: the admitted product is a nonempty str within the
+    retained metadata narrowing's 256 character bound (the request
+    owner's MAX_PRODUCT_CHARS) that is strictly UTF-8 encodable; an
+    omitted product stays None.  The refusal is content-free and
+    retains no original exception."""
+    _check(product is None or (
+        type(product) is str
+        and 1 <= len(product) <= MAX_PRODUCT_CHARS
+        and _strict_utf8(product)))
 
 
 def search_pinned_data(
@@ -472,6 +494,7 @@ def _search_retained_rerank_data(
     pair_cap=projection.DEFAULT_PAIR_CAP,
     controls,
     end=None,
+    product=None,
 ):
     """Fixed private retained query with the bounded rerank kernel; the
     same held pin, selected original candidate prefix and current
@@ -480,9 +503,17 @@ def _search_retained_rerank_data(
     response and the ordered per-request result.  The trusted controls
     supply the native tokenizer identity, the protected expected model
     identity, the request identity and the private dispatch effect;
-    request data supplies no collaborator.  The one absolute query end
-    is carried through the native pair admission and the rerank
-    request; the full held pin and the same current policy revalidate
+    request data supplies no collaborator.  The typed owner's optional
+    exact product, admitted earlier through the exact strict UTF-8
+    product bound established by the typed request owner, is carried
+    unchanged through the same owned end into the reviewed private
+    product hybrid path over the same held catalog when present; a
+    failed product composition refuses and cannot select the
+    unfiltered path, and an omitted product preserves the existing
+    normal call shape, the established unfiltered query identity and
+    the shared lifecycle.  The one absolute query end is carried
+    through the native pair admission and the rerank request; the full
+    held pin and the same current policy revalidate
     before the native pair exposure, immediately before the actual
     nonempty dispatch effect and after the last full pin revalidation
     before the detached result is released; the strict response
@@ -510,6 +541,7 @@ def _search_retained_rerank_data(
             pair_cap=pair_cap,
             rerank=controls,
             end=end,
+            product=product,
         )
     except _Unavailable:
         raise ScopeUnavailableError("query scope unavailable") from None
@@ -533,6 +565,7 @@ def _search_retained_rerank_data_fixed_end(
     k=60,
     pair_cap=projection.DEFAULT_PAIR_CAP,
     composition,
+    product=None,
 ):
     """Bounded internal caller-owned absolute end for the existing
     normal retained rerank query: the caller pre-establishes the exact
@@ -540,7 +573,16 @@ def _search_retained_rerank_data_fixed_end(
     exact finite float end and the remaining budget within the
     existing whole-request ceiling are admitted before the bound-state
     validation and any kernel observation, so an expired or malformed
-    end starts no work.  The same exact end is carried unchanged
+    end starts no work.  The typed owner's optional exact product is
+    admitted here, before the bound-state validation and any policy,
+    model or catalog work, through the exact strict UTF-8 product
+    bound established by the typed request owner, and is carried
+    unchanged with the same exact end into the reviewed private
+    product hybrid path over the same held catalog when present; a
+    failed product composition refuses and cannot select the
+    unfiltered path, and an omitted product preserves the existing
+    normal call shape, the established unfiltered query identity and
+    the shared lifecycle.  The same exact end is carried unchanged
     through the real current policy observations, the retained
     catalog, the CPU query encoding, the native pair admission, the
     rerank transport and the final release, with no relative reset:
@@ -549,17 +591,18 @@ def _search_retained_rerank_data_fixed_end(
     detached success.  The same nominal pin, observed policy, staged
     candidate and returned query contract are retained, and the
     current relative entry keeps its supported bounds and behavior.
-    The fixed-end and bound-state input admission completes before
-    the delegation; the shared entry's existing typed result or
-    refusal - the typed scope-unavailable outcome or the content-free
-    refusal - is preserved unchanged.  The caller retains exclusive
-    lifetime ownership; this grants no
+    The fixed-end, product and bound-state input admission completes
+    before the delegation; the shared entry's existing typed result
+    or refusal - the typed scope-unavailable outcome or the
+    content-free refusal - is preserved unchanged.  The caller
+    retains exclusive lifetime ownership; this grants no
     query authority."""
     try:
         if type(end) is not float or not math.isfinite(end):
             raise ValueError
         if not 0.0 < end - time.monotonic() <= 120000 / 1000.0:
             raise ValueError
+        _check_product(product)
         controls = _normal_rerank_controls(composition)
     except Exception:
         raise PinnedQueryError("pinned query refused") from None
@@ -578,6 +621,7 @@ def _search_retained_rerank_data_fixed_end(
         pair_cap=pair_cap,
         controls=controls,
         end=end,
+        product=product,
     )
     return RetainedRerankCompositionResult(result.query, result.ordered)
 
@@ -782,7 +826,7 @@ def _normal_rerank_controls(composition):
 
 def _search_retained_enriched(
     originals, derived, root, owner, encoder, text, provider, dk, lk, cap, k, deadline_ms,
-    *, project=False, pair_cap=None, rerank=None, end=None,
+    *, project=False, pair_cap=None, rerank=None, end=None, product=None,
 ):
     if end is None:
         _check(type(deadline_ms) is int and 1 <= deadline_ms <= 120000)
@@ -822,6 +866,14 @@ def _search_retained_enriched(
     if rerank is not None:
         _check(project and type(pair_cap) is int
                and 1 <= pair_cap <= projection.MAX_PAIR_CAP)
+    # The typed owner's optional exact product is admitted here,
+    # before any policy, model or catalog work, through the exact
+    # strict UTF-8 product bound established by the typed request
+    # owner; when present it selects the reviewed private product
+    # hybrid path over the same held catalog below, and a failed
+    # product composition refuses - it cannot select the unfiltered
+    # path.
+    _check_product(product)
     query_embedding._query(text)
     question_sha = hashlib.sha256(text.encode("utf-8")).hexdigest()
     remaining()
@@ -919,10 +971,13 @@ def _search_retained_enriched(
 
     check_pin()
     same_policy("before_retrieval")
-    result = hybrid.search_enriched(
-        source,
-        text,
-        encoded.payload,
+    # The shared validated ranking arguments: the same query
+    # identity block, grants, restrictions, caps and remaining
+    # budget for both hybrid dispatches; the two dispatches differ
+    # only where the product and catalog binding require it.
+    ranking = dict(
+        text=text,
+        query_payload=encoded.payload,
         query_space_id=encoded.space_id,
         query_definition_fingerprint=encoded.definition_fingerprint,
         query_policy_id=encoded.query_policy_id,
@@ -935,6 +990,16 @@ def _search_retained_enriched(
         k=k,
         deadline_ms=remaining(),
     )
+    if product is None:
+        result = hybrid.search_enriched(source, **ranking)
+    else:
+        # The reviewed private product hybrid path over the same
+        # held catalog: the exact validated product narrows the
+        # candidate set before either engine, and a failed product
+        # composition refuses here - it cannot select the unfiltered
+        # path.
+        result = hybrid._search_enriched_product(
+            source, source.catalog_id, product, **ranking)
     remaining()
     _check(
         type(result) is hybrid.HybridResult
