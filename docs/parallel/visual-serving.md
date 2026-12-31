@@ -96,6 +96,27 @@ header, row and unit association against the original, including any title
 that carries units. For each arrow, verify both printed labels, the visible
 connection and which label the arrowhead points to.
 
+### Private provisional layout choices
+
+A trusted private integration can derive a bounded list of choices from an
+exact reviewed layout and pass it with the approved question and original
+page to `choose_page`. A choice describes one table cell, one source with
+its directed destinations, or one complete literal line. Each entry refers
+to exact positions in the reviewed lines. The request uses one approved
+page image, at most 64 choices, and at most 16,384 UTF-8 bytes for the choice
+list. The guarded result is a one-based index in that list or `null`.
+One attributed attempt is accounted for before parsing, including a result
+that later fails review. The operation has no fallback or retry.
+
+Separately approve the exact page, question and choices for inference.
+Before any use of an index, independently verify its relevance, the exact
+literal values and units, the table headings and row association, or the
+complete directed connections against that page. Recheck current review
+and source rights before any separately authorized interpretation citation.
+A selection is provisional and establishes neither relevance nor a
+quotation. This private helper leaves the served answer and search routes
+unchanged.
+
 ### Recover mixed reviewed pages
 
 On restart, the supervisor's `resolve_approved_work(row, end)` returns
