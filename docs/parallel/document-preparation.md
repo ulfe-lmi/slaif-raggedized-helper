@@ -120,6 +120,48 @@ spans or approved native page evidence.
 
 ## 3. Produce and publish an enriched candidate
 
+Before preparing owners, list the intended chunk IDs from each verified
+bundle and count them. Group preparation accepts up to 128 distinct targets
+per bundle. The default worker wire policy allows eight rows, so a group
+of nine targets is refused by the enriched plan before token counting or encoding
+with that policy. `publish_enriched_corpus` takes one produced batch per
+active bundle. All intended rows for a bundle must fit one approved batch.
+Repeated entries for the same bundle are refused and cannot concatenate.
+
+For a new, independently approved launch for nine targets, prepare a copy
+of the intended `LaunchInputs` with an explicit row bound. This example
+only constructs inputs.
+
+```python
+from dataclasses import replace
+
+nine_row_inputs = replace(
+    launch_inputs,
+    wire_policy=replace(launch_inputs.wire_policy, max_rows=9),
+)
+```
+
+This changes one field for that launch and preserves the other settings,
+including any existing `batch_first_idle_seconds_v1`. Recheck and approve
+the resulting launch policy and identity before use. Frame sizes, time,
+call and cumulative I/O limits, resource bounds, reservation, current
+authority and cleanup checks still apply. The row bound grants no capacity
+or launch approval.
+
+Keep the intended chunk IDs, approvals and requests in the same order.
+Compare the produced batch's ordered chunk IDs and owner declarations with
+that list. For full-bundle coverage, require the intended set to equal all
+chunk IDs in the verified bundle. At checked reopen, compare the selected
+membership with the expected bundle and chunk IDs. Snapshot rows may be
+sorted into canonical order, so check the retained batch positions against
+the original batch order.
+
+Publication admits up to 4,096 rows, while a single serving inventory
+admits at most 128 rows across the whole corpus. Before selection, check
+the serving inventory's aggregate limits of 8,388,608 bytes of plans and
+33,554,432 characters of verified original blocks, counting a shared
+parent again for each row.
+
 1. Use `prepare_document_batch_owner` for one target or
    `prepare_document_batch_group` for 1–128 distinct targets of one bundle.
    Pair targets with exact approvals in caller order and keep the borrowed
