@@ -20,13 +20,24 @@ def main():
     print('{"ready":"0.21.4"}', flush=True)
     for line in sys.stdin.buffer:
         request = json.loads(line)
+        pair_ids = 'pair_id_limit' in request
+        if pair_ids:
+            limit = request['pair_id_limit']
+            if (request['role'] != 'reranker_pair' or type(request['text']) is not str or
+                    type(request['pair']) is not str or type(limit) is not int or
+                    not 1 <= limit <= 1280):
+                raise ValueError
         inputs = json.dumps([request['text'], request['pair']], ensure_ascii=True,
                             separators=(',', ':')).encode()
         digest = hashlib.sha256(inputs).hexdigest()
-        count = len(tokenizers[request['artifact']].encode(
-            request['text'], request['pair'], add_special_tokens=True).ids)
+        ids = tokenizers[request['artifact']].encode(
+            request['text'], request['pair'], add_special_tokens=True).ids
         response = {key: request[key] for key in ('nonce', 'role', 'artifact')}
-        response.update(count=count, digest=digest, version='0.21.4')
+        response.update(count=len(ids), digest=digest, version='0.21.4')
+        if pair_ids:
+            if len(ids) > limit or any(type(x) is not int or not 0 <= x <= 2**31 - 1 for x in ids):
+                raise ValueError
+            response['ids'] = ids
         print(json.dumps(response, separators=(',', ':')), flush=True)
 
 

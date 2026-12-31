@@ -62,6 +62,7 @@ controlled collaborator stands in for the future process.
 """
 
 from collections import Counter, OrderedDict
+from concurrent.futures import CancelledError
 from dataclasses import dataclass
 import math
 import threading
@@ -199,6 +200,11 @@ class RerankRequestOwner:
     even after its quiescence callback, a warm in flight, or a concurrent
     close whose terminal stop has not completed), and a warm that returns
     after close cannot report readiness.
+
+    Explicit drain withdraws readiness and shuts admission under the same
+    lock. Earlier admissions retain their normal lifecycle and accounting.
+    The external worker still settles admitted device work and calls close
+    after it resolves any uncertain completion.
     """
 
     def __init__(
@@ -245,7 +251,9 @@ class RerankRequestOwner:
         self._inflight: set[str] = set()
         self._effects: Counter = Counter()
         self._tombstones: OrderedDict[str, tuple[str, str]] = OrderedDict()
+        self._latest_warm_attempt: object | None = None
         self._warmed = False
+        self._draining = False
         self._closed = False
         self._stopped = False
         self._max_retained = max_retained_results
@@ -320,6 +328,13 @@ class RerankRequestOwner:
     # Explicit state transitions
     # ------------------------------------------------------------------ #
 
+    def begin_drain(self) -> None:
+        """Permanently withdraw readiness and refuse new admissions and warm attempts."""
+        with self._lock:
+            self._draining = True
+            self._warmed = False
+            self._latest_warm_attempt = None
+
     def admit(self, owner: str, request_id: str, budget: float) -> Request | Refused:
         """Admit one already-admitted opaque request under this owner.
 
@@ -337,7 +352,7 @@ class RerankRequestOwner:
         _check_id(request_id, "request_id")
         budget = _check_budget(budget)
         with self._lock:
-            if self._closed:
+            if self._closed or self._draining:
                 return Refused(REF_CLOSED)
             if self._id_in_use(request_id):
                 return Refused(REF_DUPLICATE)
@@ -599,29 +614,32 @@ class RerankRequestOwner:
     def warm(self) -> Refused | None:
         """Warm the collaborator; readiness is re-checked on every attempt.
 
-        The warm effect is accounted under the transition lock while the
-        collaborator is called outside it, so close stays busy until the
-        attempt settles.  A failed warm attempt, including a later re-warm of
-        an already warmed collaborator, leaves readiness truthfully false,
-        and a warm that returns after close cannot report readiness.
+        The latest started attempt owns readiness. While it runs, the owner
+        reports running. Only its success publishes warmth. Each attempt
+        settles readiness and effect accounting under the same lock, so
+        close stays busy until all outstanding callbacks have settled.
+        Drain invalidates the attempt's readiness publication. A successful
+        callback already in flight still returns None for that attempt.
         """
         with self._lock:
-            if self._closed:
+            if self._closed or self._draining:
                 return Refused(REF_CLOSED)
+            attempt = self._latest_warm_attempt = object()
+            self._warmed = False
             self._effects["warm"] += 1
-        warm_ok = True
+        warm_ok = False
         try:
             self._col.warm()
+            warm_ok = True
+        except (CancelledError, InterruptedError):
+            raise
         except Exception:
-            warm_ok = False
+            return Refused(REF_WARM_FAILED)
         finally:
             with self._lock:
+                if attempt is self._latest_warm_attempt:
+                    self._warmed = warm_ok
                 self._release_effect("warm")
-        with self._lock:
-            if not self._closed:
-                self._warmed = warm_ok
-        if not warm_ok:
-            return Refused(REF_WARM_FAILED)
         return None
 
     def close(self) -> Refused | None:
@@ -630,13 +648,14 @@ class RerankRequestOwner:
         In flight covers a start, cancel, warm or stop effect, an operation
         awaiting quiescence, and a concurrent close whose terminal stop has
         not completed, so close reports busy while any of them is
-        outstanding.  Repeated or concurrent close settles once: the
-        remaining pending operations are terminal CLOSED, the collaborator's
-        stop is invoked exactly once, and the collaborator call is made
+        outstanding. During explicit drain, pending operations also hold
+        close busy and retain their existing dispatch, cancellation and
+        expiry paths. Ordinary close settles remaining pending operations
+        as CLOSED. The collaborator's stop is invoked exactly once,
         without the lock held while the effect is accounted under it.
         """
         with self._lock:
-            if self._inflight or self._effects:
+            if self._inflight or self._effects or (self._draining and self._queue):
                 return Refused(REF_BUSY)
             if self._closed:
                 return None

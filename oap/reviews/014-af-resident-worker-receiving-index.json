@@ -1,0 +1,631 @@
+{
+  "at": "2026-12-30T12:16:20.215363+00:00",
+  "identifier": "014-af",
+  "pr": 16,
+  "state": "FINAL_RESIDENT_WORKER_RECEIVING_INDEX",
+  "branch": "oap/014-authenticated-answer-api",
+  "expected_active": "014-ae",
+  "accepted_main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "base": "73494d2c38401f891e517b295f91802679969c0e",
+  "prior_report_commit": "73494d2c38401f891e517b295f91802679969c0e",
+  "prior": {
+    "path": "workorders/014-ae-receiving-resolution.json",
+    "bytes": 2901,
+    "sha256": "5543a90cd8e2f004384d663b0e70a6484313fd9f4a3f71e885e09c76795b9603"
+  },
+  "source_review": {
+    "path": "logs/recovery-1230/worker-slice-review.json",
+    "bytes": 5463,
+    "sha256": "d12e6d53aab4a95b76a7d7bb41de477de4bf455ebb3f45eeb7464db11538f379"
+  },
+  "canonical": {
+    "path": "audit/contextualization-order-preparation/Root-014-ae-canonical-report-identity.json",
+    "bytes": 2655,
+    "sha256": "8444e1d962d1f34e934cbfd045b9947d3101b7346f1897c8168f3e38e65adb8c"
+  },
+  "exact_local_boundary_tests": {
+    "path": "logs/recovery-1230/worker-slice-tests/index.json",
+    "bytes": 308036,
+    "sha256": "2dbae422235fdffd22d8b665821536b99cb1ddb8b4a304ef4e8feda8d42097e8"
+  },
+  "tested_tree": "afc1deab0a4ec3814b16e9a8eaedd835e5a6b1d1",
+  "product_tree": "afc1deab0a4ec3814b16e9a8eaedd835e5a6b1d1",
+  "objects": {
+    "src/slaif_raggedized_helper/tokenizer_session.py": {
+      "donor": "c5626ef55d53eb9c35f79e5484c2bf9b21b33b56",
+      "mode": "100644",
+      "blob": "10196d8d05415a7505c3e9e142d3c41efa6364b5",
+      "preimage": "22e72ca3abc3fa04407a85196f991af4ef26740b",
+      "sha256": "b732506b468b017e2ef727e08229932a00badbf58c5d97e53717fc2f91e499b8",
+      "bytes": 11960,
+      "indexed_stages": [
+        {
+          "donor": "c5626ef55d53eb9c35f79e5484c2bf9b21b33b56",
+          "mode": "100644",
+          "blob": "10196d8d05415a7505c3e9e142d3c41efa6364b5",
+          "preimage": "22e72ca3abc3fa04407a85196f991af4ef26740b",
+          "sha256": "b732506b468b017e2ef727e08229932a00badbf58c5d97e53717fc2f91e499b8",
+          "bytes": 11960
+        }
+      ]
+    },
+    "src/slaif_raggedized_helper/tokenizer_session_worker.py": {
+      "donor": "c5626ef55d53eb9c35f79e5484c2bf9b21b33b56",
+      "mode": "100644",
+      "blob": "9cbb46c39ea35dc069d75feed1ef4e332c4ce8e9",
+      "preimage": "aa7ccbd4e683988b04c402b5f78930c5f41f6170",
+      "sha256": "be164a2b0416cd8a1262f3bb47e5ae6ec1f9b1a507876846e982a8199f4127cf",
+      "bytes": 1888,
+      "indexed_stages": [
+        {
+          "donor": "c5626ef55d53eb9c35f79e5484c2bf9b21b33b56",
+          "mode": "100644",
+          "blob": "9cbb46c39ea35dc069d75feed1ef4e332c4ce8e9",
+          "preimage": "aa7ccbd4e683988b04c402b5f78930c5f41f6170",
+          "sha256": "be164a2b0416cd8a1262f3bb47e5ae6ec1f9b1a507876846e982a8199f4127cf",
+          "bytes": 1888
+        }
+      ]
+    },
+    "tests/integration/test_private_rerank_pair_ids.py": {
+      "donor": "c5626ef55d53eb9c35f79e5484c2bf9b21b33b56",
+      "mode": "100644",
+      "blob": "df31de32b7bce79bb7b13d479cfa0030057b19d1",
+      "preimage": "ABSENT",
+      "sha256": "d41d922f86bd95542b2a823254a882aee62bf9d62511b0aad084909e2753f2d0",
+      "bytes": 10591,
+      "indexed_stages": [
+        {
+          "donor": "c5626ef55d53eb9c35f79e5484c2bf9b21b33b56",
+          "mode": "100644",
+          "blob": "df31de32b7bce79bb7b13d479cfa0030057b19d1",
+          "preimage": "ABSENT",
+          "sha256": "d41d922f86bd95542b2a823254a882aee62bf9d62511b0aad084909e2753f2d0",
+          "bytes": 10591
+        }
+      ]
+    },
+    "src/slaif_raggedized_helper/private_rerank_scoring.py": {
+      "donor": "a473c54140dc4329f7e4d616042a1d55df9ba541",
+      "mode": "100644",
+      "blob": "02fa1d42da78c833429e36b35406b68305e1ac45",
+      "preimage": "ABSENT",
+      "sha256": "151ea72ef136f029f69e9ee7529b1741783d79929d73c8bffba70828d0172d06",
+      "bytes": 8424,
+      "indexed_stages": [
+        {
+          "donor": "a473c54140dc4329f7e4d616042a1d55df9ba541",
+          "mode": "100644",
+          "blob": "02fa1d42da78c833429e36b35406b68305e1ac45",
+          "preimage": "ABSENT",
+          "sha256": "151ea72ef136f029f69e9ee7529b1741783d79929d73c8bffba70828d0172d06",
+          "bytes": 8424
+        }
+      ]
+    },
+    "tests/integration/test_private_rerank_scoring.py": {
+      "donor": "a473c54140dc4329f7e4d616042a1d55df9ba541",
+      "mode": "100644",
+      "blob": "735bdbacf3519c89470e21d4ce19772a7afa0856",
+      "preimage": "ABSENT",
+      "sha256": "9c11ca0eac5e30bd2263c29aeb8c21e3c2a762a26a4b62e31fc9bf88f2030cb9",
+      "bytes": 15723,
+      "indexed_stages": [
+        {
+          "donor": "a473c54140dc4329f7e4d616042a1d55df9ba541",
+          "mode": "100644",
+          "blob": "735bdbacf3519c89470e21d4ce19772a7afa0856",
+          "preimage": "ABSENT",
+          "sha256": "9c11ca0eac5e30bd2263c29aeb8c21e3c2a762a26a4b62e31fc9bf88f2030cb9",
+          "bytes": 15723
+        }
+      ]
+    },
+    "src/slaif_raggedized_helper/private_rerank_forward.py": {
+      "donor": "fe456f5ab9ec9d87a755918f0ef53f5b54c27462",
+      "mode": "100644",
+      "blob": "2fa1a086957fa47085b34e5ba8360de2176f8259",
+      "preimage": "ABSENT",
+      "sha256": "00b58a79896d574c7830a2a4bff0613dce21c166af650caed10f4602e8ff6eda",
+      "bytes": 6092,
+      "indexed_stages": [
+        {
+          "donor": "47f5be5aeef88fdece3c3eb09db5bb57ede327c2",
+          "mode": "100644",
+          "blob": "66bdb872812679885c0e2a5711240816d72988e6",
+          "preimage": "ABSENT",
+          "sha256": "24079380f0bf88bbe94734a89507b936607af653d8ebc2bc5b87c68627405b46",
+          "bytes": 6030
+        },
+        {
+          "donor": "fe456f5ab9ec9d87a755918f0ef53f5b54c27462",
+          "mode": "100644",
+          "blob": "2fa1a086957fa47085b34e5ba8360de2176f8259",
+          "preimage": "66bdb872812679885c0e2a5711240816d72988e6",
+          "sha256": "00b58a79896d574c7830a2a4bff0613dce21c166af650caed10f4602e8ff6eda",
+          "bytes": 6092
+        }
+      ]
+    },
+    "tests/integration/test_private_rerank_forward.py": {
+      "donor": "fe456f5ab9ec9d87a755918f0ef53f5b54c27462",
+      "mode": "100644",
+      "blob": "015ab18b091997d0aecbed6c37f3f8939a281722",
+      "preimage": "ABSENT",
+      "sha256": "fa193de283f862c8cd0cdc6caf2f4ec214aeddb8bf9cf5a61243deb173f125d9",
+      "bytes": 14214,
+      "indexed_stages": [
+        {
+          "donor": "47f5be5aeef88fdece3c3eb09db5bb57ede327c2",
+          "mode": "100644",
+          "blob": "cbd9b005bc4b2557accc83b0493a1299fc338009",
+          "preimage": "ABSENT",
+          "sha256": "f4be78b466445bd4ab2a13bb078bda585239a345243efb829ff87907a0ffe1f3",
+          "bytes": 14040
+        },
+        {
+          "donor": "fe456f5ab9ec9d87a755918f0ef53f5b54c27462",
+          "mode": "100644",
+          "blob": "015ab18b091997d0aecbed6c37f3f8939a281722",
+          "preimage": "cbd9b005bc4b2557accc83b0493a1299fc338009",
+          "sha256": "fa193de283f862c8cd0cdc6caf2f4ec214aeddb8bf9cf5a61243deb173f125d9",
+          "bytes": 14214
+        }
+      ]
+    },
+    "src/slaif_raggedized_helper/private_rerank_native_scoring.py": {
+      "donor": "c237eec8ff656618ffc9c4aac661493237070004",
+      "mode": "100644",
+      "blob": "ccf1bf7e815b5ade94596618afc4d83d983ea8a1",
+      "preimage": "ABSENT",
+      "sha256": "0571216f9d4655cef806aaa37055d275caa1b606208e4c0a39a0a4bf1006a404",
+      "bytes": 5543,
+      "indexed_stages": [
+        {
+          "donor": "c237eec8ff656618ffc9c4aac661493237070004",
+          "mode": "100644",
+          "blob": "ccf1bf7e815b5ade94596618afc4d83d983ea8a1",
+          "preimage": "ABSENT",
+          "sha256": "0571216f9d4655cef806aaa37055d275caa1b606208e4c0a39a0a4bf1006a404",
+          "bytes": 5543
+        }
+      ]
+    },
+    "tests/integration/test_private_rerank_native_scoring.py": {
+      "donor": "c237eec8ff656618ffc9c4aac661493237070004",
+      "mode": "100644",
+      "blob": "8bae36ff66b535e93dc220628bf23a7e6c0b9bff",
+      "preimage": "ABSENT",
+      "sha256": "c524be92d16770c956d1e8d420b4b99b2e46a3940b25b1574910a98800785588",
+      "bytes": 15233,
+      "indexed_stages": [
+        {
+          "donor": "c237eec8ff656618ffc9c4aac661493237070004",
+          "mode": "100644",
+          "blob": "8bae36ff66b535e93dc220628bf23a7e6c0b9bff",
+          "preimage": "ABSENT",
+          "sha256": "c524be92d16770c956d1e8d420b4b99b2e46a3940b25b1574910a98800785588",
+          "bytes": 15233
+        }
+      ]
+    },
+    "src/slaif_raggedized_helper/private_rerank_operation.py": {
+      "donor": "5f50ac63db70a69dfb42f762e12d180f18011960",
+      "mode": "100644",
+      "blob": "8679f26e7747890628c48e80ae01ad5ca18ed940",
+      "preimage": "ABSENT",
+      "sha256": "93a67bf7b60a05d0159786cab235f1eebbe5d05314faa07e5ff3b07f48f85825",
+      "bytes": 11752,
+      "indexed_stages": [
+        {
+          "donor": "334cf10e72e9f08794b77511454aa33bbf8380b6",
+          "mode": "100644",
+          "blob": "3ce443bbdec255e01a1a9ffe13ddba14e54ff2e4",
+          "preimage": "ABSENT",
+          "sha256": "eede4e1826f908d735823a7b3532de5d5da67fef6f41c33e9f1cb76447647b3a",
+          "bytes": 6068
+        },
+        {
+          "donor": "5f50ac63db70a69dfb42f762e12d180f18011960",
+          "mode": "100644",
+          "blob": "8679f26e7747890628c48e80ae01ad5ca18ed940",
+          "preimage": "3ce443bbdec255e01a1a9ffe13ddba14e54ff2e4",
+          "sha256": "93a67bf7b60a05d0159786cab235f1eebbe5d05314faa07e5ff3b07f48f85825",
+          "bytes": 11752
+        }
+      ]
+    },
+    "tests/integration/test_private_rerank_operation.py": {
+      "donor": "334cf10e72e9f08794b77511454aa33bbf8380b6",
+      "mode": "100644",
+      "blob": "ce630b3f478fee7e61fda8d0ebfea3080ba6fb64",
+      "preimage": "ABSENT",
+      "sha256": "903aa96e20fb822cc2070475b026f21a4e505eb0fc0c9da8610a9197f7992d21",
+      "bytes": 19509,
+      "indexed_stages": [
+        {
+          "donor": "334cf10e72e9f08794b77511454aa33bbf8380b6",
+          "mode": "100644",
+          "blob": "ce630b3f478fee7e61fda8d0ebfea3080ba6fb64",
+          "preimage": "ABSENT",
+          "sha256": "903aa96e20fb822cc2070475b026f21a4e505eb0fc0c9da8610a9197f7992d21",
+          "bytes": 19509
+        }
+      ]
+    },
+    "tests/integration/test_private_rerank_resident_operation.py": {
+      "donor": "5f50ac63db70a69dfb42f762e12d180f18011960",
+      "mode": "100644",
+      "blob": "29dd8ac8964b574871edacbbf3f31745ee9d4da6",
+      "preimage": "ABSENT",
+      "sha256": "5a42cf3405beafbe536a0fb8ac7f4235807fed9e1c354acd138873980a4eaccb",
+      "bytes": 14681,
+      "indexed_stages": [
+        {
+          "donor": "5f50ac63db70a69dfb42f762e12d180f18011960",
+          "mode": "100644",
+          "blob": "29dd8ac8964b574871edacbbf3f31745ee9d4da6",
+          "preimage": "ABSENT",
+          "sha256": "5a42cf3405beafbe536a0fb8ac7f4235807fed9e1c354acd138873980a4eaccb",
+          "bytes": 14681
+        }
+      ]
+    },
+    "src/slaif_raggedized_helper/rerank_request_ownership.py": {
+      "donor": "98fec6eb2c4192b5bb09a4a269bbc1f8ff3f30e9",
+      "mode": "100644",
+      "blob": "9d2047da3807c4fbe8d16a8928ce1dc53478e4d1",
+      "preimage": "1aa68b8862521cd5d8761a4fd53cd94b9ebfa66a",
+      "sha256": "2da228c83e7903e4d0eb0e01ba5575f7cd581e753beef89dafbd99f9f62988ad",
+      "bytes": 31362,
+      "indexed_stages": [
+        {
+          "donor": "c331792fc7c929b33a7678cc086cb123b9ae61b5",
+          "mode": "100644",
+          "blob": "4575c93438cc265271e41b340025d987126fffb7",
+          "preimage": "1aa68b8862521cd5d8761a4fd53cd94b9ebfa66a",
+          "sha256": "4b6120f37008b28f004fef338e5458374470e8c8819fb6b01930ea92a27e7e5e",
+          "bytes": 30506
+        },
+        {
+          "donor": "98fec6eb2c4192b5bb09a4a269bbc1f8ff3f30e9",
+          "mode": "100644",
+          "blob": "9d2047da3807c4fbe8d16a8928ce1dc53478e4d1",
+          "preimage": "4575c93438cc265271e41b340025d987126fffb7",
+          "sha256": "2da228c83e7903e4d0eb0e01ba5575f7cd581e753beef89dafbd99f9f62988ad",
+          "bytes": 31362
+        }
+      ]
+    },
+    "tests/unit/test_rerank_request_ownership.py": {
+      "donor": "c331792fc7c929b33a7678cc086cb123b9ae61b5",
+      "mode": "100644",
+      "blob": "9ad2f98f3e10a3b12535fcab033bb51cf00593e2",
+      "preimage": "d2bb82469bc406dd2109c763bbec7c99bcb59b18",
+      "sha256": "3484d9dd8a2c7cd6ceb08a2b8e749e3c660d1e7555bfd3b1f716d56346f4b5ae",
+      "bytes": 41137,
+      "indexed_stages": [
+        {
+          "donor": "c331792fc7c929b33a7678cc086cb123b9ae61b5",
+          "mode": "100644",
+          "blob": "9ad2f98f3e10a3b12535fcab033bb51cf00593e2",
+          "preimage": "d2bb82469bc406dd2109c763bbec7c99bcb59b18",
+          "sha256": "3484d9dd8a2c7cd6ceb08a2b8e749e3c660d1e7555bfd3b1f716d56346f4b5ae",
+          "bytes": 41137
+        }
+      ]
+    },
+    "src/slaif_raggedized_helper/private_rerank_warmup.py": {
+      "donor": "4204c02d80483f9813e34f1b936908fc62b7581c",
+      "mode": "100644",
+      "blob": "d848bf8504f04a32f18d99af4b2022fa43ca3aaa",
+      "preimage": "ABSENT",
+      "sha256": "721e8b71e0c00e7a2875b36800568504f48e7e86a5eb9638d081c9afec560699",
+      "bytes": 4262,
+      "indexed_stages": [
+        {
+          "donor": "4204c02d80483f9813e34f1b936908fc62b7581c",
+          "mode": "100644",
+          "blob": "d848bf8504f04a32f18d99af4b2022fa43ca3aaa",
+          "preimage": "ABSENT",
+          "sha256": "721e8b71e0c00e7a2875b36800568504f48e7e86a5eb9638d081c9afec560699",
+          "bytes": 4262
+        }
+      ]
+    },
+    "tests/integration/test_private_rerank_warmup.py": {
+      "donor": "4204c02d80483f9813e34f1b936908fc62b7581c",
+      "mode": "100644",
+      "blob": "bb4c99c8038b5ac8646e58899804da53a69347f6",
+      "preimage": "ABSENT",
+      "sha256": "24f53780d54742911e4d065d3452fbd40fe9938894d55782e314d8d8eae32766",
+      "bytes": 12748,
+      "indexed_stages": [
+        {
+          "donor": "4204c02d80483f9813e34f1b936908fc62b7581c",
+          "mode": "100644",
+          "blob": "bb4c99c8038b5ac8646e58899804da53a69347f6",
+          "preimage": "ABSENT",
+          "sha256": "24f53780d54742911e4d065d3452fbd40fe9938894d55782e314d8d8eae32766",
+          "bytes": 12748
+        }
+      ]
+    },
+    "src/slaif_raggedized_helper/private_rerank_handoff.py": {
+      "donor": "3dd5b8b5f01187d353e6f584df49bebc78a8910b",
+      "mode": "100644",
+      "blob": "34e3a710d337f57b849bd00e0bc3a41ee197ef57",
+      "preimage": "ABSENT",
+      "sha256": "473f0955b31a2a7794d0a99797989ae51725bc16346228a8c05dba8abd81db5b",
+      "bytes": 9200,
+      "indexed_stages": [
+        {
+          "donor": "3dd5b8b5f01187d353e6f584df49bebc78a8910b",
+          "mode": "100644",
+          "blob": "34e3a710d337f57b849bd00e0bc3a41ee197ef57",
+          "preimage": "ABSENT",
+          "sha256": "473f0955b31a2a7794d0a99797989ae51725bc16346228a8c05dba8abd81db5b",
+          "bytes": 9200
+        }
+      ]
+    },
+    "tests/integration/test_private_rerank_handoff.py": {
+      "donor": "3dd5b8b5f01187d353e6f584df49bebc78a8910b",
+      "mode": "100644",
+      "blob": "be0c26e9ce6b6d64c691462d20738fbf1b9d43ea",
+      "preimage": "ABSENT",
+      "sha256": "7c6ac7ba99e49828a80a149f56a067f656a0f761996c4eb9c7a87d52878e8a3d",
+      "bytes": 17330,
+      "indexed_stages": [
+        {
+          "donor": "3dd5b8b5f01187d353e6f584df49bebc78a8910b",
+          "mode": "100644",
+          "blob": "be0c26e9ce6b6d64c691462d20738fbf1b9d43ea",
+          "preimage": "ABSENT",
+          "sha256": "7c6ac7ba99e49828a80a149f56a067f656a0f761996c4eb9c7a87d52878e8a3d",
+          "bytes": 17330
+        }
+      ]
+    },
+    "src/slaif_raggedized_helper/private_rerank_resident.py": {
+      "donor": "f7d57e36a7090f462c849053077324564c3d0e07",
+      "mode": "100644",
+      "blob": "e63dd67b2bee936e9aeff4d1e33a0b9117d01c46",
+      "preimage": "ABSENT",
+      "sha256": "9212b980204f0fa3ef7a4030da2baaa1aa4faf98a3f3e94a97369979a69cbb48",
+      "bytes": 9918,
+      "indexed_stages": [
+        {
+          "donor": "f7d57e36a7090f462c849053077324564c3d0e07",
+          "mode": "100644",
+          "blob": "e63dd67b2bee936e9aeff4d1e33a0b9117d01c46",
+          "preimage": "ABSENT",
+          "sha256": "9212b980204f0fa3ef7a4030da2baaa1aa4faf98a3f3e94a97369979a69cbb48",
+          "bytes": 9918
+        }
+      ]
+    },
+    "tests/integration/test_private_rerank_resident.py": {
+      "donor": "f7d57e36a7090f462c849053077324564c3d0e07",
+      "mode": "100644",
+      "blob": "07f783702955fe84d3ef6c63f2370e824236eba2",
+      "preimage": "ABSENT",
+      "sha256": "25cac5471aee692bd3a75304be798ee9bd6e884e6109d7d01212f74bd2a4c451",
+      "bytes": 17303,
+      "indexed_stages": [
+        {
+          "donor": "f7d57e36a7090f462c849053077324564c3d0e07",
+          "mode": "100644",
+          "blob": "07f783702955fe84d3ef6c63f2370e824236eba2",
+          "preimage": "ABSENT",
+          "sha256": "25cac5471aee692bd3a75304be798ee9bd6e884e6109d7d01212f74bd2a4c451",
+          "bytes": 17303
+        }
+      ]
+    },
+    "src/slaif_raggedized_helper/rerank_local_transport.py": {
+      "donor": "98fec6eb2c4192b5bb09a4a269bbc1f8ff3f30e9",
+      "mode": "100644",
+      "blob": "3916b82e98824a7a9387fbf5549840b2fd26ada4",
+      "preimage": "f4c740d8c73df0e2fc93417c9428404865de8e68",
+      "sha256": "3d31c1040e20dfbf9800d5277c36fc04f96fd4cbf1e8ead0cdcf265d37e4ddeb",
+      "bytes": 84397,
+      "indexed_stages": [
+        {
+          "donor": "98fec6eb2c4192b5bb09a4a269bbc1f8ff3f30e9",
+          "mode": "100644",
+          "blob": "3916b82e98824a7a9387fbf5549840b2fd26ada4",
+          "preimage": "f4c740d8c73df0e2fc93417c9428404865de8e68",
+          "sha256": "3d31c1040e20dfbf9800d5277c36fc04f96fd4cbf1e8ead0cdcf265d37e4ddeb",
+          "bytes": 84397
+        }
+      ]
+    },
+    "tests/integration/test_private_rerank_drain.py": {
+      "donor": "98fec6eb2c4192b5bb09a4a269bbc1f8ff3f30e9",
+      "mode": "100644",
+      "blob": "1013c932f61fe78251cfd5680684b3b17f0be8d6",
+      "preimage": "ABSENT",
+      "sha256": "f6c01d97624f7a2e6136a5e4bffaf4567e1a857ede69c759a193c33497c6a998",
+      "bytes": 8912,
+      "indexed_stages": [
+        {
+          "donor": "98fec6eb2c4192b5bb09a4a269bbc1f8ff3f30e9",
+          "mode": "100644",
+          "blob": "1013c932f61fe78251cfd5680684b3b17f0be8d6",
+          "preimage": "ABSENT",
+          "sha256": "f6c01d97624f7a2e6136a5e4bffaf4567e1a857ede69c759a193c33497c6a998",
+          "bytes": 8912
+        }
+      ]
+    },
+    "src/slaif_raggedized_helper/private_rerank_worker.py": {
+      "donor": "e37aa9efa9ed619821606dd030b9f45d07bd9438",
+      "mode": "100644",
+      "blob": "c0c2673029b5272b52ea9e9e88ccdb6e11d2954f",
+      "preimage": "ABSENT",
+      "sha256": "19bd20cdbef2d9b002310dd6001c164a25e9d0369245c1271f6fbbc937f047a5",
+      "bytes": 8043,
+      "indexed_stages": [
+        {
+          "donor": "e37aa9efa9ed619821606dd030b9f45d07bd9438",
+          "mode": "100644",
+          "blob": "c0c2673029b5272b52ea9e9e88ccdb6e11d2954f",
+          "preimage": "ABSENT",
+          "sha256": "19bd20cdbef2d9b002310dd6001c164a25e9d0369245c1271f6fbbc937f047a5",
+          "bytes": 8043
+        }
+      ]
+    },
+    "tests/integration/test_private_rerank_worker.py": {
+      "donor": "e37aa9efa9ed619821606dd030b9f45d07bd9438",
+      "mode": "100644",
+      "blob": "cd0a44f166794b0b1fed3874b931c6596abe21ec",
+      "preimage": "ABSENT",
+      "sha256": "615c2be51993c4b3e866af2f03fd33ac032dfeb63f211718e0f8bf1df68f5284",
+      "bytes": 18893,
+      "indexed_stages": [
+        {
+          "donor": "e37aa9efa9ed619821606dd030b9f45d07bd9438",
+          "mode": "100644",
+          "blob": "cd0a44f166794b0b1fed3874b931c6596abe21ec",
+          "preimage": "ABSENT",
+          "sha256": "615c2be51993c4b3e866af2f03fd33ac032dfeb63f211718e0f8bf1df68f5284",
+          "bytes": 18893
+        }
+      ]
+    },
+    "docs/reranker.md": {
+      "donor": "2fb3833d20f207b0fabeafc2b2ccf5ec9d91febd",
+      "mode": "100644",
+      "blob": "cef302cc011775c1588377b5911bef88e41729d3",
+      "preimage": "6fab53e1ee2a1edb0a3930886d1a303eea4d8c5f",
+      "sha256": "1fdfa8800d87ec3b1d35ffe50c435cd9d34eebb1a0cc0fb7488f5f87e1b9c20c",
+      "bytes": 23052,
+      "indexed_stages": [
+        {
+          "donor": "2fb3833d20f207b0fabeafc2b2ccf5ec9d91febd",
+          "mode": "100644",
+          "blob": "cef302cc011775c1588377b5911bef88e41729d3",
+          "preimage": "6fab53e1ee2a1edb0a3930886d1a303eea4d8c5f",
+          "sha256": "1fdfa8800d87ec3b1d35ffe50c435cd9d34eebb1a0cc0fb7488f5f87e1b9c20c",
+          "bytes": 23052
+        }
+      ]
+    },
+    "src/slaif_raggedized_helper/private_rerank_process.py": {
+      "donor": "2a0c4e4ddd9eff30ed89f0b042537647860181cd",
+      "mode": "100644",
+      "blob": "93b712d8a4ab92784b99fad8d0cb8c445344e268",
+      "preimage": "ABSENT",
+      "sha256": "c47869bafd2f9674478e51233e3ff841ea0d84664ad4049a78cffbb4cd2eeaab",
+      "bytes": 3739,
+      "indexed_stages": [
+        {
+          "donor": "2a0c4e4ddd9eff30ed89f0b042537647860181cd",
+          "mode": "100644",
+          "blob": "93b712d8a4ab92784b99fad8d0cb8c445344e268",
+          "preimage": "ABSENT",
+          "sha256": "c47869bafd2f9674478e51233e3ff841ea0d84664ad4049a78cffbb4cd2eeaab",
+          "bytes": 3739
+        }
+      ]
+    },
+    "tests/integration/test_private_rerank_process.py": {
+      "donor": "2a0c4e4ddd9eff30ed89f0b042537647860181cd",
+      "mode": "100644",
+      "blob": "34c8c7fdb4f817a140630a0ac9f344a94a37f6fc",
+      "preimage": "ABSENT",
+      "sha256": "b79cd1b17e7dedf3a13c3c081b69b05eccc0819fae77cd5ec8ba5bd8f2fd1c42",
+      "bytes": 13794,
+      "indexed_stages": [
+        {
+          "donor": "2a0c4e4ddd9eff30ed89f0b042537647860181cd",
+          "mode": "100644",
+          "blob": "34c8c7fdb4f817a140630a0ac9f344a94a37f6fc",
+          "preimage": "ABSENT",
+          "sha256": "b79cd1b17e7dedf3a13c3c081b69b05eccc0819fae77cd5ec8ba5bd8f2fd1c42",
+          "bytes": 13794
+        }
+      ]
+    }
+  },
+  "inventories": {
+    "3.12": {
+      "path": "/home/janezp/codex-supervision/slaif-raggedized-helper/logs/restart-1229/ae-worker-slice-inventory-env/3.12/identity.json",
+      "bytes": 17853,
+      "sha256": "31fe7859a92ed682a900029064a803373434a55ba3e6d412bbf962a7648f5771"
+    },
+    "3.14": {
+      "path": "/home/janezp/codex-supervision/slaif-raggedized-helper/logs/restart-1229/ae-worker-slice-inventory-env/3.14/identity.json",
+      "bytes": 17856,
+      "sha256": "c93082222beff9fadf38b1f0e2babdf8c397d3ba323bdbd95ee95afcb7a9dd85"
+    }
+  },
+  "expected_hosted_inventories": {
+    "A": {
+      "count": 1762,
+      "sha256": "135e0533f8586d8f50da24120d078e5aaa70a17d418d00e4d21800b19c39e3da"
+    },
+    "B": {
+      "count": 3036,
+      "sha256": "a63d790459d9733c33902c733a63e44f4f676ea86bdc3179ddb297ad609ed8f7"
+    },
+    "integration": {
+      "count": 4027,
+      "sha256": "49c5d596a49d92967b3e29f529bb49a4abf1d0e6993562dcf49ee4b087f3d317"
+    }
+  },
+  "retained_withdrawal_fixture": {
+    "path": "tests/integration/test_private_online_answer_route.py",
+    "blob": "f3aa5abfb09f786d65827c33d2ac356ec62eb5ea"
+  },
+  "retained_unit_fixture": {
+    "path": "tests/unit/test_cpu_worker_backend_setup_v2.py",
+    "blob": "c59be20d06a2efc493c856e0d0d7cc2c45cddd2d"
+  },
+  "inherited_workflow": {
+    "path": ".github/workflows/oap.yml",
+    "blob": "0679cca88124db6d9bc4790cc9be76f4e249198b",
+    "sha256": "ff0ab974b4d5897563236415a2c535640ed927f6bc9adec023c999dbc98589c3",
+    "bytes": 14236
+  },
+  "architecture_sha256": "4b41905396a3838269fd6cf372614cd23cb2c3b6a37be09f29ed752803c0983a",
+  "governance_sha256": "27bde59cd3618a8bb82d979da1b2abedfd172c62dc3ae219dc5972e38c0b61bc",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE",
+  "receiving_test_ids": [
+    "tests/unit/test_rerank_request_ownership.py::test_interrupted_rewarm_preserves_identity_and_clears_readiness[keyboard]",
+    "tests/integration/test_private_rerank_drain.py::test_drain_withdraws_warmth_and_keeps_earlier_delivery_reachable",
+    "tests/integration/test_private_rerank_drain.py::test_drain_preserves_pending_settlement[dispatch-failure]",
+    "tests/integration/test_private_rerank_forward.py::test_uneven_partial_batch_preserves_order_and_attends_native_pad",
+    "tests/integration/test_private_rerank_forward.py::test_interruption_preserves_identity_and_unwinds_context[model-CancelledError]",
+    "tests/integration/test_private_rerank_handoff.py::test_overlapping_work_transfers_exact_objects_once_with_owner_backpressure",
+    "tests/integration/test_private_rerank_native_scoring.py::test_native_scoring_preserves_complete_ids_masks_and_raw_scores",
+    "tests/integration/test_private_rerank_operation.py::test_complete_native_scores_use_one_delivery_and_observed_times",
+    "tests/integration/test_private_rerank_pair_ids.py::test_native_ids_keep_full_pair_order_and_count_identity",
+    "tests/integration/test_private_rerank_pair_ids.py::test_maximum_complete_native_pair_exceeds_ordinary_frame",
+    "tests/integration/test_private_rerank_process.py::test_serial_requests_idle_wait_refusal_and_coordinated_stop",
+    "tests/integration/test_private_rerank_process.py::test_uncertain_turn_holds_until_explicit_caller_recovery[KeyboardInterrupt]",
+    "tests/integration/test_private_rerank_resident.py::test_warm_publishes_literal_true_and_scores_exact_original_handoff",
+    "tests/integration/test_private_rerank_resident.py::test_warm_hold_survives_transport_close_and_recovery_interruption",
+    "tests/integration/test_private_rerank_resident_operation.py::test_complete_native_scores_wait_for_physical_completion",
+    "tests/integration/test_private_rerank_resident_operation.py::test_unconfirmed_completion_holds_capacity_until_owner_recovery[false]",
+    "tests/integration/test_private_rerank_scoring.py::test_actual_transport_delivers_complete_scored_work[1-sizes0]",
+    "tests/integration/test_private_rerank_warmup.py::test_native_specials_fill_the_entire_batch_in_one_forward[1-768]",
+    "tests/integration/test_private_rerank_warmup.py::test_actual_owner_publishes_warmth_only_after_normal_completion[unconfirmed]",
+    "tests/integration/test_private_rerank_worker.py::test_warm_before_listener_and_reply_with_exact_acknowledged_work",
+    "tests/integration/test_private_rerank_worker.py::test_close_retries_incomplete_owned_socket_cleanup"
+  ],
+  "stage_record": {
+    "path": "/home/janezp/codex-supervision/slaif-raggedized-helper/logs/restart-1229/ae-worker-slice-verified.json",
+    "bytes": 25282,
+    "sha256": "fff26697dadc199abca1a12c298f4f27d42b4446a3c39c10d28fb77de880a56e"
+  },
+  "tested_tree_exceptions": [],
+  "worker_preflight": {
+    "path": "logs/recovery-1230/worker-24/preflight-af.md",
+    "bytes": 8462,
+    "sha256": "1bb82b62570f64f277937ade15a0505fc3328638c0a22455471d494f46c19008"
+  }
+}

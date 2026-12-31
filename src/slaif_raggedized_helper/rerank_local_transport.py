@@ -807,13 +807,27 @@ class RerankLocalTransport:
             with self._lock:
                 self._setup_identity = None
 
+    def begin_drain(self) -> None:
+        """Permanently withdraw readiness and admission for this transport.
+
+        While listening, readiness reports running and the private operation
+        routes remain available. Earlier admissions can still dispatch, and
+        the transport and owner retain their normal deadline, cancellation
+        and reply handling. The external worker settles acknowledged device
+        work through result, failure or stop acknowledgement, keeps device
+        custody through any uncertainty, and decides when to close.
+        """
+        self._owner.begin_drain()
+
     def close(self) -> bool:
         """Terminal release; refuses while the owner still holds work.
 
-        Closes the owner (pending terminal, stop exactly once); a busy
-        refusal keeps the running listener and leaves the terminal cleanup
-        retryable.  On a non-busy close the transport stops accepting (the
-        bounded-poll accept loop observes the terminal flag and is joined),
+        Closes the owner (stop exactly once); a busy refusal keeps the
+        running listener and leaves the terminal cleanup retryable.
+        Ordinary close settles pending work as closed. Explicit drain keeps
+        close busy while pending work remains. On a non-busy close the
+        transport stops accepting (the bounded-poll accept loop observes
+        the terminal flag and is joined),
         shuts down the registered handles, closes the listener, and
         bounded-drains the handler threads (including ones registered
         late).  The exact created socket file is unlinked under ownership
@@ -1405,7 +1419,12 @@ class RerankLocalTransport:
     # ------------------------------------------------------------------ #
 
     def warm(self) -> bool:
-        """Warm the collaborator; readiness is re-checked on every attempt."""
+        """Report callback success for this attempt; use readiness for current state.
+
+        After drain starts, new attempts return False without calling the
+        collaborator. An already started callback may still succeed and
+        return True while the transport remains unready.
+        """
         return self._owner.warm() is None
 
     def submit_result(self, operation: str, scores, queue_seconds: float, compute_seconds: float):

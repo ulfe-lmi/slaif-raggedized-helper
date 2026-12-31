@@ -1,4 +1,4 @@
-"""Explicit bounded sessions for isolated native tokenizer counts.
+"""Explicit bounded sessions for isolated native tokenizer counts and reranker pair IDs.
 
 An optional trusted monotonic operation end clips the existing startup,
 readiness, write, read and count deadlines to that same end, is
@@ -6,7 +6,7 @@ re-verified immediately before the worker starts and again before the
 warmed session is published, so preparation or readiness that crosses
 the end refuses with the fixed session refusal and the started worker is
 cleaned up; an elapsed or malformed end refuses before any worker
-process effect, and a valid count received after expiry cannot
+process effect, and a valid reply received after expiry cannot
 authorize a returned result.
 """
 from __future__ import annotations
@@ -21,9 +21,22 @@ import subprocess
 import tempfile
 import time
 import uuid
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import native_tokenizers as native
+
+
+_MAX_PAIR_IDS = 1280
+_MAX_TOKEN_ID = 2**31 - 1
+# Compact JSON for 1,280 ten-digit IDs, separators and correlation fields.
+_PAIR_ID_FRAME_BYTES = 16_384
+
+
+@dataclass(frozen=True, slots=True)
+class _PairEncoding:
+    count: native.Count
+    ids: tuple[int, ...] = field(repr=False)
 
 
 class Session:
@@ -124,21 +137,21 @@ class Session:
         return json.loads(data.decode('utf-8', 'strict'), object_pairs_hook=unique,
                           parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
 
-    def _read(self, deadline):
+    def _read(self, deadline, max_frame_bytes=4096):
         with selectors.DefaultSelector() as sel:
             sel.register(self._child.stdout, selectors.EVENT_READ)
             while True:
                 if b'\n' in self._buffer:
                     line, _, rest = self._buffer.partition(b'\n')
                     self._buffer = bytearray(rest)
-                    if rest or len(line) > 4096:
+                    if rest or len(line) > max_frame_bytes:
                         raise ValueError
                     return bytes(line)
-                if len(self._buffer) > 4096 or time.monotonic() >= deadline:
+                if len(self._buffer) > max_frame_bytes or time.monotonic() >= deadline:
                     raise ValueError
                 if not sel.select(deadline - time.monotonic()):
                     raise ValueError
-                data = os.read(self._child.stdout.fileno(), 4097 - len(self._buffer))
+                data = os.read(self._child.stdout.fileno(), max_frame_bytes + 1 - len(self._buffer))
                 if not data:
                     raise ValueError
                 self._buffer.extend(data)
@@ -147,6 +160,13 @@ class Session:
                     raise ValueError
 
     def count(self, role, text, pair=None):
+        return self._request(role, text, pair)
+
+    def _encode_reranker_pair(self, text: str, pair: str, *, limit: int) -> _PairEncoding:
+        """Return the complete native sequence and its count within the inference limit."""
+        return self._request('reranker_pair', text, pair, pair_ids=True, limit=limit)
+
+    def _request(self, role, text, pair, *, pair_ids=False, limit=None):
         try:
             if (self._child is None or self._child.poll() is not None or
                     type(role) is not str or role not in self._definitions or
@@ -154,11 +174,18 @@ class Session:
                     (role == 'reranker_pair') != (pair is not None) or
                     len(text) + (len(pair) if pair is not None else 0) > 100_000):
                 raise ValueError
+            if pair_ids and (role != 'reranker_pair' or type(limit) is not int
+                             or not 1 <= limit <= _MAX_PAIR_IDS):
+                raise ValueError
             inputs = json.dumps([text, pair], ensure_ascii=True, separators=(',', ':')).encode()
             digest = hashlib.sha256(inputs).hexdigest()
             d = self._definitions[role]
             request = {'text': text, 'pair': pair, 'nonce': uuid.uuid4().hex, 'role': role,
                        'artifact': self._indices[d.sha256]}
+            fields = {'nonce', 'role', 'artifact', 'count', 'digest', 'version'}
+            if pair_ids:
+                request['pair_id_limit'] = limit
+                fields.add('ids')
             wire = json.dumps(request, ensure_ascii=True, separators=(',', ':')).encode() + b'\n'
             self._calls += 1
             self._input += len(wire)
@@ -173,19 +200,29 @@ class Session:
                     if remaining <= 0 or not sel.select(remaining):
                         raise ValueError
                     sent += os.write(self._child.stdin.fileno(), wire[sent:])
-            result = self._parse(self._read(deadline))
-            if (type(result) is not dict or set(result) !=
-                    {'nonce', 'role', 'artifact', 'count', 'digest', 'version'} or
+            data = self._read(deadline, _PAIR_ID_FRAME_BYTES) if pair_ids else self._read(deadline)
+            result = self._parse(data)
+            if (type(result) is not dict or set(result) != fields or
                     result['nonce'] != request['nonce'] or result['role'] != role or
                     type(result['artifact']) is not int or
                     result['artifact'] != request['artifact'] or
                     result['digest'] != digest or result['version'] != '0.21.4' or
-                    type(result['count']) is not int or not 0 <= result['count'] <= 200_000 or
-                    time.monotonic() >= deadline):
+                    type(result['count']) is not int or not 0 <= result['count'] <= 200_000):
                 raise ValueError
-            return native.Count(result['count'], d.sha256, d.backend_version, role,
-                                d.model_revision, d.preprocessing, digest,
-                                'pair' if pair is not None else 'single')
+            count = native.Count(result['count'], d.sha256, d.backend_version, role,
+                                 d.model_revision, d.preprocessing, digest,
+                                 'pair' if pair is not None else 'single')
+            response = count
+            if pair_ids:
+                ids = result['ids']
+                if (type(ids) is not list or len(ids) != count.count or len(ids) > limit or
+                        any(type(token_id) is not int or not 0 <= token_id <= _MAX_TOKEN_ID
+                            for token_id in ids)):
+                    raise ValueError
+                response = _PairEncoding(count, tuple(ids))
+            if time.monotonic() >= deadline:
+                raise ValueError
+            return response
         except BaseException as error:
             self.close()
             if isinstance(error, (KeyboardInterrupt, SystemExit)):

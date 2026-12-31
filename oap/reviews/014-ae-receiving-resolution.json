@@ -1,0 +1,54 @@
+{
+  "at": "2026-12-30T12:08:02.099300+00:00",
+  "identifier": "014-ae",
+  "pr": 16,
+  "base": "fe49be977464a51e23c901bdf1ea59ef695a8e9a",
+  "main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "report_commit": "73494d2c38401f891e517b295f91802679969c0e",
+  "implementation": "244c08cb6148d73556bed7b36b1f2657e245c109",
+  "product_tree": "5e2e7f6bd3315838f65b3b4641724fb214cafa69",
+  "decision": "CLOSED_EXACT_014_AE_HOSTED_SUCCESS_FOR_CONTINUATION",
+  "gate": "PASSED",
+  "exact_report_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-ae-canonical-report-identity.json",
+    "bytes": 2655,
+    "sha256": "8444e1d962d1f34e934cbfd045b9947d3101b7346f1897c8168f3e38e65adb8c"
+  },
+  "independent_local_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-ae-independent-exact-implementation-tests.json",
+    "bytes": 18262,
+    "sha256": "46804bc189c59ac886f707ae296597685df2cfb7b06727655491b37e1c01ab7d"
+  },
+  "hosted_run": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52732561558-attempt-1/run.json",
+    "bytes": 15396,
+    "sha256": "086521c9bd83f547f9dc19bbc9f6f04447aae6e779653f6251260673c2f3df90"
+  },
+  "hosted_proof": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52732561558-attempt-1/exact-required-proof.json",
+    "bytes": 1339,
+    "sha256": "2f2b03b02fc99096d644b1b408de8d31a304f99ceaa68f6d3501601594dd7a4e"
+  },
+  "exact_unit_proof": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52732561558-attempt-1/exact-unit-proof.json",
+    "bytes": 3461,
+    "sha256": "675e9cf2ce889ad59919e104b681344485bdc3ca521f8b117075cafde66df98c"
+  },
+  "hosted_checkout_and_integration": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52732561558-attempt-1/checkout-and-integration-reconciliation.json",
+    "bytes": 3930,
+    "sha256": "e1984eb510293556fb7a5c86b83e172e27c3a147cbdd92ce7d4c9625770b1470"
+  },
+  "previous_resolution": {
+    "path": "workorders/014-ad-receiving-resolution.json",
+    "bytes": 2614,
+    "sha256": "d30e4c3b27e9ed219c1facd44701a739122caf70cab132933889cb16d3cef8b3"
+  },
+  "reviewed_product_tree": "5e2e7f6bd3315838f65b3b4641724fb214cafa69",
+  "strongest_remaining_reason": "The launch path still requires trusted caller inputs. Resident scoring, independent installed counters and service qualification remain open. Quiet output limits hosted integration evidence to totals.",
+  "rationale": "The ten exact paths preserve owner boundaries and enforce checked launch. The journal case covers verification expiry deterministically with the real store. Independent tests passed on 19 cases per interpreter. Two full product jobs and three OAP jobs passed on the recorded checkout. This resolves the transfer only. PR 16 stays open.",
+  "qualification": "SOFTWARE_FIXTURES_ONLY",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE",
+  "next_round": "014-af"
+}
