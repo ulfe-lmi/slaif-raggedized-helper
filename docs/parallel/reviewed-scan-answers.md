@@ -196,6 +196,8 @@ def inspect_current_scan_answer(
 
 ## Listen for supervised scan answers on loopback
 
+For an independently pinned visual-only roster, see the [visual serving guide](visual-serving.md).
+
 Use a build that joins the private scan profile, connected-stream dispatch,
 response staging, and listener forwarding. The supervisor opts in by passing
 a prepared `ScanProfile` to the [private serving process](../../src/slaif_raggedized_helper/private_online_serving_process.py).
