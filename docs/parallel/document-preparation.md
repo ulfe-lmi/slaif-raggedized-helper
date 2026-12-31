@@ -6,6 +6,11 @@ interfaces. The existing [ingestion operator](../ingestion-operator.md) covers
 `raggedized chunk`, `raggedized chunk inspect` and `raggedized chunk targets`. Use the
 [checked serving plan guide](serving-plan-run.md) for runtime inputs and startup.
 
+Use the [review](document-job-review.md), [count](document-job-count.md)
+and [approved run](document-job-run.md) guides for the operator sequence.
+Then [reopen completed jobs](document-job-reopen.md) for verified readback
+and the ordered owner handoff.
+
 ## 1. Verify the original and approve one target
 
 Keep the original revision, its original bytes and scope, and the derived
