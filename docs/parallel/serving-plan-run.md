@@ -268,7 +268,12 @@ release and `warmup.close()` has no encoder left to close.
 
 The launch temporarily owns `SIGINT` and `SIGTERM` in its stop scope. The
 handlers latch a cooperative stop for the process to observe at its next stop
-check. Scope exit restores the prior handlers. Keep the main-thread signal
+check. The checked process observes the latch again after accept and before
+assigning a request ID or starting connected handling. A latched stop at that
+boundary retires the provisional peer. Work already admitted drains within its
+original operation deadline. Stop is cooperative, so a signal after the final
+check does not preempt that work. Verify listener retirement separately from
+the stopped outcome. Scope exit restores the prior handlers. Keep the main-thread signal
 dispositions under the launch's control during that scope. Each owner permits
 one startup attempt after preflight delegates to it or the caller invokes
 `owner.run` directly. A startup refusal within that attempt spends it. Busy

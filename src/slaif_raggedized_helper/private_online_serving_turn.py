@@ -72,6 +72,7 @@ from dataclasses import dataclass
 from . import private_online_listener as pol
 from . import private_online_serving_connection as conn
 from .model_clients.guarded_completion import _GuardedCompletionScope, _UnknownCompletion
+from .private_online_serving_stop import _ServingStopLatch
 from .schema import CompletionOutcome
 
 _LOGGER = logging.getLogger(__name__)
@@ -84,6 +85,7 @@ __all__ = (
     "REASON_DURATION",
     "REASON_NO_PEER",
     "REASON_ACCEPT_REFUSED",
+    "REASON_STOP_AT_HANDOFF",
     "PrivateServingTurnOutcome",
     "serve_private_serving_turn",
 )
@@ -107,7 +109,10 @@ REASON_DURATION = "turn operation duration refused"
 # fault under the provisional peer.
 REASON_NO_PEER = "turn peer unavailable"
 REASON_ACCEPT_REFUSED = "turn accept refused"
-TURN_REFUSAL_REASONS = (REASON_DURATION, REASON_NO_PEER, REASON_ACCEPT_REFUSED)
+REASON_STOP_AT_HANDOFF = "turn stopped at handoff"
+TURN_REFUSAL_REASONS = (
+    REASON_DURATION, REASON_NO_PEER, REASON_ACCEPT_REFUSED, REASON_STOP_AT_HANDOFF,
+)
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -166,7 +171,7 @@ def _rollback_peer_once(peer, failure):
     except BaseException as cleanup_fault:
         if isinstance(cleanup_fault, Exception):
             return
-        if not isinstance(failure, Exception):
+        if failure is not None and not isinstance(failure, Exception):
             raise failure
         raise cleanup_fault
 
@@ -203,6 +208,7 @@ def serve_private_serving_turn(
     gateway=None, profile=None, fallback=None,
     store_custody=None, store_roots=None, answer_store_custody=None,
     span_store_custody=None, page_records=None, scan_profile=None,
+    stop_at_handoff: _ServingStopLatch | None = None,
 ) -> PrivateServingTurnOutcome:
     """Serve one private listener turn under one trusted accept end.
 
@@ -228,6 +234,12 @@ def serve_private_serving_turn(
     one bounded redacted account: the served peer carrying the
     redacted connection account, or the refused turn with one fixed
     content-free cause and zero connected operations.
+    The optional checked stop latch is observed after accepting a
+    provisional peer and before allocating its operation or identity.
+    A latched stop closes that peer and returns a distinct refusal.
+    A clear observation admits the peer under the original operation
+    duration. Later stop observations apply to subsequent turns.
+
     The independent search, answer and span holders and their typed
     serving-store roots forward unchanged. Their references clear from
     this frame through failure and interruption.
@@ -250,6 +262,8 @@ def serve_private_serving_turn(
             store_custody = store_roots = answer_store_custody = span_store_custody = None
             page_records = None
             return PrivateServingTurnOutcome(KIND_REFUSED, fault, None)
+        if stop_at_handoff is not None and type(stop_at_handoff) is not _ServingStopLatch:
+            return PrivateServingTurnOutcome(KIND_REFUSED, REASON_ACCEPT_REFUSED, None)
         try:
             accept = pol.accept_private_peer(listener, accept_end)
         except pol.PrivatePeerAcceptError:
@@ -278,16 +292,18 @@ def serve_private_serving_turn(
             return PrivateServingTurnOutcome(KIND_REFUSED, REASON_NO_PEER, None)
         peer = accept.peer
         try:
-            # The accepted operation starts with one new absolute end
-            # made from the trusted duration and the exact clock sample
-            # for that operation: the listener wait end and the accepted
-            # operation end stay separate, and one server-generated
-            # request identity is determined for the same operation.
-            operation_end = time.monotonic() + operation_duration_seconds
-            request_id = uuid.uuid4().hex
-            scope = _GuardedCompletionScope(request_id)
-            activation = ExitStack()
-            activation.enter_context(scope.activate())
+            stopped = stop_at_handoff is not None and stop_at_handoff()
+            if not stopped:
+                # The accepted operation starts with one new absolute end
+                # made from the trusted duration and the exact clock sample
+                # for that operation: the listener wait end and the accepted
+                # operation end stay separate, and one server-generated
+                # request identity is determined for the same operation.
+                operation_end = time.monotonic() + operation_duration_seconds
+                request_id = uuid.uuid4().hex
+                scope = _GuardedCompletionScope(request_id)
+                activation = ExitStack()
+                activation.enter_context(scope.activate())
         except Exception as failure:
             # An ordinary trusted setup fault under the provisional
             # peer: the turn closes it exactly once and keeps the one
@@ -309,6 +325,12 @@ def serve_private_serving_turn(
             page_records = None
             _rollback_peer_once(peer, failure)
             raise
+        if stopped:
+            store_custody = store_roots = answer_store_custody = span_store_custody = None
+            page_records = None
+            _rollback_peer_once(peer, None)
+            return PrivateServingTurnOutcome(KIND_REFUSED, REASON_STOP_AT_HANDOFF, None)
+
         interrupted = False
         try:
             connection = conn.serve_online_serving_connection(
