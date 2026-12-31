@@ -1,6 +1,6 @@
-"""Request-local observation for synchronous answer dispatch.
+"""Request-local peer observation for connection and answer dispatch.
 
-A zero-wait poll guards the next attempt against known local peer failure.
+A zero-wait poll detects known local peer failure before work starts.
 Write half-close remains admissible. An already transmitted POST keeps its
 existing completion accounting and has no active interruption guarantee.
 """
@@ -43,7 +43,10 @@ def _peer_allows_dispatch(request_id: str) -> bool:
     observation = _current.get()
     if observation is None or observation.request_id != request_id:
         return True
-    peer = observation.peer
+    return _peer_available(observation.peer)
+
+
+def _peer_available(peer: socket | None) -> bool:
     if peer is None:
         return True
     try:

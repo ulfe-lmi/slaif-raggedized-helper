@@ -895,6 +895,11 @@ def serve_online_serving_connection(
                 supported_retrieval_modes=supported_retrieval_modes,
                 supported_response_languages=supported_response_languages,
             )
+            # A terminal peer failure after admitted input withholds the
+            # request before any route work. A write half-close remains valid.
+            if (type(handoff) is psin.ServingInputHandoff
+                    and not pdp._peer_available(stream)):
+                return _withheld(phrd.REASON_STREAM)
             staged = _dispatch(
                 handoff, request_id, end,
                 max_result_count=max_result_count,
