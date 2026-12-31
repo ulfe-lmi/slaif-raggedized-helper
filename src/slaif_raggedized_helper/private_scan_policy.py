@@ -14,7 +14,7 @@ from .private_online_operation_admission import (
 from .private_online_page_inventory import PageInventory
 from .private_policy_capture import PolicyCaptureReader
 from .private_policy_request import _MAX_DEADLINE_MS, PolicyRequestAdmission
-from .private_scan_answer import ScanLineAnswer, answer_scan_line
+from .private_scan_answer import ScanLineAnswer, ScanLineOutcome, observe_scan_line
 from .private_visual_lookup import ReviewedPage, _page_identity
 from .provenance_records import Grants, Restrictions
 from .schema import ModelIdentity, fingerprint
@@ -43,14 +43,47 @@ def answer_current_scan_line(
     budget: GatewayRenderedBudgetRoute,
     end: float,
 ) -> ScanLineAnswer | None:
-    """Apply current answer and source-read grants under the original cutoff.
+    """Return only the exact reviewed answer from the current-policy operation."""
+    try:
+        return observe_current_scan_line(
+            root, pages, question, reader=reader, supplied_bytes=supplied_bytes,
+            restrictions=restrictions, authorize=authorize, inventory=inventory,
+            allow_image=allow_image, request_id=request_id, model=model,
+            projector_fingerprint=projector_fingerprint, config=config, transport=transport,
+            budget=budget, end=end,
+        ).answer
+    finally:
+        supplied_bytes = None
+
+
+def observe_current_scan_line(
+    root: str,
+    pages: tuple[ReviewedPage, ...],
+    question: str,
+    *,
+    reader: PolicyCaptureReader,
+    supplied_bytes: bytes,
+    restrictions: Restrictions | None = None,
+    authorize: Callable[[tuple[ReviewedPage, ...], float], bool],
+    inventory: PageInventory,
+    allow_image: Callable[[ReviewedPage, float], bool],
+    request_id: str,
+    model: ModelIdentity,
+    projector_fingerprint: str,
+    config: GeneratorConfig,
+    transport: GatewayTransport,
+    budget: GatewayRenderedBudgetRoute,
+    end: float,
+) -> ScanLineOutcome:
+    """Observe the private disposition and available usage under current grants.
 
     The trusted, cooperative callbacks independently approve the exact reviewed
     pages and the selected image, question and producer. Each approval is
     bracketed by rereads of the same policy selection. Restrictions can narrow
     the admitted grants. The policy must bind the exact revision and canonical
     source scope before it can enter lookup. A terminal reread also guards
-    misses. The result is private and carries no release authority.
+    misses and completed quotes with no usable line. The outcome carries no
+    release authority.
     """
     try:
         try:
@@ -116,15 +149,15 @@ def answer_current_scan_line(
         if not current(end):
             raise ValueError
         if not eligible:
-            return None
-        answer = answer_scan_line(
+            return ScanLineOutcome("no_hit", None, None)
+        outcome = observe_scan_line(
             root, tuple(eligible), question, grants=grants, restrictions=restrictions,
             authorize=checked(authorize), inventory=inventory, allow_image=checked(allow_image),
             request_id=request_id, model=model, projector_fingerprint=projector_fingerprint,
             config=config, transport=transport, budget=budget, end=end,
         )
-        if current(end):
-            return answer
+        if type(outcome) is ScanLineOutcome and current(end):
+            return outcome
     except Exception:
         pass
     raise ValueError(_FAILURE) from None
