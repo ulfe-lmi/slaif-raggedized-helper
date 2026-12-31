@@ -155,6 +155,7 @@ import socket
 import time
 from dataclasses import dataclass
 
+from . import private_dispatch_peer as pdp
 from . import private_online_http_envelope as hpe
 from . import private_online_http_response as phr
 from . import private_online_http_response_delivery as phrd
@@ -525,7 +526,7 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
               byte_ceiling, reader, revision_bindings, runtime,
               selection, snapshot, status_policy, gateway, profile,
               fallback, store_custody, store_roots, answer_store_custody,
-              span_store_custody, page_records=None):
+              span_store_custody, page_records=None, peer=None):
     # The exact nominal handoff re-admitted before any comparison:
     # the exact accepted input handoff type, the exact admitted
     # envelope with its fixed route enum, and the same exact
@@ -670,24 +671,25 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
                     original_root=getattr(store_roots, "originals", None),
                     derived_root=getattr(store_roots, "derived", None),
                 )
-            result = answer_entry(
-                handoff, pool=slots, store_root=store_root,
-                encoder=encoder, composition=composition,
-                expected_snapshot_id=expected_snapshot_id,
-                expected_generation=expected_generation,
-                owners=owners, grants=grants,
-                restrictions=restrictions,
-                template_id=template_id, policy=policy,
-                policy_observation=psaa._bind_operation_policy_observation(
-                    policy_observation, end),
-                count=count,
-                budget=budget, count_sequence=count_sequence,
-                generator=generator, output_reserve=output_reserve,
-                deadline_seconds=deadline_seconds,
-                support_plan=support_plan,
-                annotation_owner=annotation_owner,
-                address_owner=address_owner, byte_ceiling=byte_ceiling,
-                **answer_stores)
+            with pdp._observe_peer(request_id, peer):
+                result = answer_entry(
+                    handoff, pool=slots, store_root=store_root,
+                    encoder=encoder, composition=composition,
+                    expected_snapshot_id=expected_snapshot_id,
+                    expected_generation=expected_generation,
+                    owners=owners, grants=grants,
+                    restrictions=restrictions,
+                    template_id=template_id, policy=policy,
+                    policy_observation=psaa._bind_operation_policy_observation(
+                        policy_observation, end),
+                    count=count,
+                    budget=budget, count_sequence=count_sequence,
+                    generator=generator, output_reserve=output_reserve,
+                    deadline_seconds=deadline_seconds,
+                    support_plan=support_plan,
+                    annotation_owner=annotation_owner,
+                    address_owner=address_owner, byte_ceiling=byte_ceiling,
+                    **answer_stores)
             return psrv.stage_serving_route_response(
                 request_id, result, end=end,
                 body_ceiling_bytes=body_cap_bytes)
@@ -792,6 +794,7 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
         result = None
         answer_entry = answer_stores = None
         span_entry = span_stores = span_options = None
+        peer = None
         store_custody = store_roots = answer_store_custody = span_store_custody = None
         page_records = None
 
@@ -919,7 +922,8 @@ def serve_online_serving_connection(
                 gateway=gateway, profile=profile, fallback=fallback,
                 store_custody=store_custody, store_roots=store_roots,
                 answer_store_custody=answer_store_custody,
-                span_store_custody=span_store_custody, page_records=page_records)
+                span_store_custody=span_store_custody, page_records=page_records,
+                peer=stream)
         except (psin.ServingInputRefused, pra.OnlineRouteRefused) \
                 as refusal:
             # The existing typed refusal of any phase - the input
