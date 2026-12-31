@@ -210,6 +210,13 @@ answers identify the interpretation separately from each literal
 transcription. Following a cited image requires its own current access check.
 This is a private staging operation for a later trusted owner.
 
+The supervised reopen checks current source rights and independent citation
+approval under the original request deadline. It verifies the original and
+rereads the selected manifest before binding each supporting position to the
+current layout. Prior inference approval and the held selection carry no
+current citation authority. The caller retains ownership of the original
+store, and an image follow still requires its own access check.
+
 ## Rebuild a reviewed roster after restart
 
 Use the offline restart adapter in a build that includes it. Retain the
