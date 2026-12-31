@@ -15,6 +15,7 @@ from .model_clients.gateway import (
     GatewayRenderedBudgetObserverWithEnd,
     GatewayRenderedBudgetRoute,
 )
+from .private_layout_choices import LayoutChoice
 from .private_online_serving_slots import (
     ServingOperationSlot,
     ServingSlotOutcome,
@@ -32,9 +33,17 @@ _FAILURE = "private scan serving refused"
 
 
 @dataclass(frozen=True, slots=True, repr=False)
+class LayoutCitation:
+    """One reviewed choice and its ordered canonical literal support."""
+
+    choice: LayoutChoice
+    citations: tuple[bytes, ...]
+
+
+@dataclass(frozen=True, slots=True, repr=False)
 class ServedScan:
     status: str
-    citation: bytes | None
+    citation: bytes | LayoutCitation | None
     usage: UsageMetrics | None
 
 
