@@ -315,12 +315,14 @@ class _Operation:
             guard.release()
 
 
-def _run(path, deadline_ms, action, kind=_KIND, directory=None, end=None):
+def _run(path, deadline_ms, action, kind=_KIND, directory=None, end=None, retain=None):
     op = None
     error = None
     result = None
     try:
         op = _Operation(path, deadline_ms, kind=kind, directory=directory, end=end)
+        if retain is not None:
+            retain(op)
         result = action(op)
     except BaseException as exc:
         error = exc
@@ -360,7 +362,7 @@ def _read(op, originals, derived):
     return result
 
 
-def _stage_pointer(op, current, new):
+def _stage_pointer(op, current, new, authorize=None):
     """Stage the exact new pointer bytes and atomically replace the
     current pointer, returning the actual pointer after replacement."""
     op.namespace()
@@ -385,8 +387,15 @@ def _stage_pointer(op, current, new):
     reader._private(os.fstat(fd), 0o400, False)
     reader._check(os.fstat(fd).st_size == len(new.pointer_bytes))
     reader._linked(op.root, name, fd)
+    if authorize is not None:
+        staged = reader._signature(os.fstat(fd))
+        authorize()
+        reader._check(reader._signature(os.fstat(fd)) == staged)
+        reader._linked(op.root, name, fd)
     op.namespace()
     reader._check(op.pointer() == current)
+    if authorize is not None:
+        op.deadline()
     op.attempted = True
     os.replace(name, "current.json", src_dir_fd=op.root, dst_dir_fd=op.root)
     op.temp = None
@@ -408,6 +417,7 @@ def _select(
     encode,
     check_expected,
     verify_current,
+    authorize=None,
 ):
     reader._check(
         type(candidate_snapshot_id) is str
@@ -424,8 +434,13 @@ def _select(
     reader._check(generation <= _MAX_GENERATION)
     new = parse(encode(generation, candidate_snapshot_id))
     op.load(originals, derived, new)
-    actual = _stage_pointer(op, current, new)
+    if authorize is None:
+        actual = _stage_pointer(op, current, new)
+    else:
+        actual = _stage_pointer(op, current, new, authorize)
     result = op.load(originals, derived, actual)
+    if authorize is not None:
+        authorize()
     op.namespace()
     reader._check(op.pointer() == new)
     return result
@@ -447,18 +462,21 @@ def _final_enriched_core(core_bytes):
 
 
 def _enriched_directory(
-    owners, grants, restrictions, template_id, policy, runtime, policy_observation
+    owners, grants, restrictions, template_id, policy, runtime, policy_observation,
+    *, new_owner=None,
 ):
     # The fixed enriched reader receives only the explicit trusted
     # in-process owner declarations under the current policy and
     # scoped reader gate, and requires the exact admitted final
     # validation policy and passed identity of the loaded core.
     def directory(origins, derived_store, root, snapshot_id):
-        data = reader.load_enriched_directory(
-            origins,
-            derived_store,
-            root,
-            snapshot_id,
+        load = reader.load_enriched_directory
+        args = (origins, derived_store, root, snapshot_id)
+        if new_owner is not None:
+            load = reader._load_enriched_owned
+            args = (new_owner(), *args)
+        data = load(
+            *args,
             owners=owners,
             grants=grants,
             restrictions=restrictions,
