@@ -24,7 +24,7 @@ from .private_policy_request import _call_deadline_ms
 from .private_scan_answer import ScanLineAnswer, ScanLineOutcome
 from .private_scan_policy import observe_current_scan_line
 from .private_scan_reopen import reopen_scan_citation
-from .private_visual_lookup import _page_identity
+from .private_visual_lookup import _page_identity, _pin_reviewed_pages
 from .schema import UsageMetrics
 
 _FAILURE = "private scan serving refused"
@@ -76,6 +76,7 @@ def execute_scan_answer(
         observer = budget.observe
         budget_callback = observer.callback
         page_identities = tuple(_page_identity(page) for page in pages)
+        pages_match = _pin_reviewed_pages(pages)
 
         def fields():
             return (
@@ -102,7 +103,7 @@ def execute_scan_answer(
                 and bound.end == admission.end == record._end == end
                 and budget.observe is observer and observer.callback is budget_callback
                 and fields() == snapshot
-                and tuple(_page_identity(page) for page in pages) == page_identities
+                and pages_match() is True
             )
 
         def current(cutoff):

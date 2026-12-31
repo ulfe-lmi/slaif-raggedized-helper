@@ -1,11 +1,13 @@
 """Independent visual selection checks around the prepared profile callbacks."""
 
+from dataclasses import replace
 from hashlib import sha256
 from time import monotonic
 from types import SimpleNamespace
 
 import pytest
 
+from slaif_raggedized_helper import private_scan_selection as selection_owner
 from slaif_raggedized_helper import private_scan_selection_profile as owner
 from slaif_raggedized_helper.model_clients.gateway import (
     GatewayRenderedBudgetObserverWithEnd,
@@ -45,23 +47,37 @@ def selected(owned_scan, tmp_path, monkeypatch):  # noqa: F811
     changes = SimpleNamespace(handled=lambda: True, review=lambda: True)
     events = []
     calls = []
+    preparations = []
+    sweep = []
 
     def authorize_review(page, cutoff):
         assert any(page is expected for expected in pages)
         assert any(check[2] is cutoff for check in calls)
+        sweep.append(("review", page, cutoff))
         return changes.review()
 
     selection = ScanSelection(
         path=str(path), expected_sha256=sha256(initial).hexdigest(),
         generation=1, authorize_review=authorize_review,
     )
-    real_current = owner.scan_selection_current
+    real_hold = owner._hold_scan_selection
+    real_check_file = selection_owner._check_roster_file
 
-    def current(candidate, roster, *, end):
+    def hold(candidate, roster, *, end):
         assert roster is pages
-        events.append(("current", end))
-        calls.append((candidate, roster, end))
-        return real_current(candidate, roster, end=end)
+        preparations.append((candidate, roster, end))
+        held = real_hold(candidate, roster, end=end)
+
+        def current(cutoff):
+            events.append(("current", cutoff))
+            calls.append((candidate, roster, cutoff))
+            return held(cutoff)
+
+        return current
+
+    def check_file(roster_path, digest, canonical, cutoff):
+        sweep.append(("file", roster_path, cutoff))
+        return real_check_file(roster_path, digest, canonical, cutoff)
 
     def callback(name):
         def run(*args):
@@ -75,7 +91,8 @@ def selected(owned_scan, tmp_path, monkeypatch):  # noqa: F811
         _write_private(replacement, raw)
         replacement.replace(path)
 
-    monkeypatch.setattr(owner, "scan_selection_current", current)
+    monkeypatch.setattr(owner, "_hold_scan_selection", hold)
+    monkeypatch.setattr(selection_owner, "_check_roster_file", check_file)
     monkeypatch.setattr(GatewayTransport, "post_json", _unexpected)
     profile = ScanProfile(
         root=owned_scan.roots.derived, pages=pages, inventory=owned_scan.pages.inventory,
@@ -92,6 +109,7 @@ def selected(owned_scan, tmp_path, monkeypatch):  # noqa: F811
     return SimpleNamespace(
         profile=profile, selection=selection, end=end, pages=pages, events=events,
         calls=calls, publish=publish, changes=changes, initial=initial,
+        preparations=preparations, sweep=sweep,
     )
 
 
@@ -239,3 +257,38 @@ def test_accounting_interruption_preserves_identity(selected):
         guarded.record_usage(*args)
     assert caught.value is interruption
     assert selected.events == [("record_usage", args)]
+
+
+def test_repeated_decisions_reuse_preparation_but_recheck_current_inputs(selected):
+    guarded = owner.guard_selected_profile(selected.profile, selected.selection, end=selected.end)
+    (pinned, pages, setup_end), = selected.preparations
+    assert pinned is not selected.selection
+    assert pages is selected.pages and setup_end is selected.end
+
+    def expected_sweep(cutoff):
+        return [
+            ("file", pinned.path, cutoff),
+            *(("review", page, cutoff) for page in pages),
+            ("file", pinned.path, cutoff),
+        ]
+
+    assert selected.sweep == expected_sweep(setup_end)
+    for name in _APPROVALS:
+        selected.sweep.clear()
+        cutoff = monotonic() + 20.0
+        assert getattr(guarded, name)(*_args(selected, name, cutoff)) is True
+        assert selected.sweep == expected_sweep(cutoff) * 2
+        assert all(event[2] is cutoff for event in selected.sweep)
+
+    selected.events.clear()
+    selected.sweep.clear()
+    page = selected.pages[0]
+    original = page.work
+    object.__setattr__(page, "work", replace(original))
+    try:
+        assert guarded.authorize(*_args(selected, "authorize", cutoff)) is False
+    finally:
+        object.__setattr__(page, "work", original)
+    assert selected.events == [("current", cutoff)]
+    assert selected.sweep == []
+    assert len(selected.preparations) == 1

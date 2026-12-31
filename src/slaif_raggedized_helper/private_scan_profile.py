@@ -38,7 +38,7 @@ from .private_page_visual_blocks import _check_revision
 from .private_policy_request import _call_deadline_ms
 from .private_scan_handoff import bind_scan_handoff
 from .private_scan_serving import ServedScan, execute_scan_answer
-from .private_visual_lookup import ReviewedPage, _page_identity
+from .private_visual_lookup import ReviewedPage, _page_identity, _pin_reviewed_pages
 from .provenance_records import Scope
 from .schema import ModelIdentity, UsageMetrics
 from .source_admission import OriginalStore, Revision
@@ -240,15 +240,15 @@ def _stage_profile_answer(
                             byte_ceiling, body_cap_bytes)
         if owned:
             page_records = {image_id: prepared for image_id, _, prepared, _, _ in rows}
+        pages_match = _pin_reviewed_pages(pages)
         row_snapshot = deepcopy(rows)
         page_index = inventory._pages
 
         def roster_unchanged():
             # Recheck the approved identities and the two borrowed bindings,
             # without rerendering or hashing the same PNG on each callback.
-            return all(
-                _page_identity(page) == identity
-                and page.work.binding == prepared.binding and page.revision == prepared.revision
+            return pages_match() is True and all(
+                page.work.binding == prepared.binding and page.revision == prepared.revision
                 and prepared == saved[2] and borrowed == saved[3] and revision == saved[4]
                 and page_records.get(image_id) is borrowed
                 and revision_bindings.get(identity[0].revision_id) is revision
