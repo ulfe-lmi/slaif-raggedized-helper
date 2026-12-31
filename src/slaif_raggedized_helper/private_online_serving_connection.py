@@ -550,6 +550,23 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
         if handoff.end != end:
             raise pra.OnlineRouteRefused(pra._REFUSED)
         route = envelope.route
+        if scan_profile is not None:
+            from .private_visual_dispatch import VisualDispatch, _stage_visual_dispatch
+
+            if type(scan_profile) is VisualDispatch:
+                return _stage_visual_dispatch(
+                    handoff, request_id, end, visual=scan_profile, stage_image=_stage_image,
+                    native_absent=all(value is None for value in (
+                        originals, derived, selection, snapshot, composition, encoder, generator,
+                        expected_snapshot_id, expected_generation, gateway, profile, fallback,
+                        annotation_owner, address_owner, store_custody, answer_store_custody,
+                        span_store_custody,
+                    )),
+                    slots=slots, reader=reader, store_roots=store_roots, store_root=store_root,
+                    page_records=page_records, revision_bindings=revision_bindings,
+                    restrictions=restrictions, byte_ceiling=byte_ceiling,
+                    body_cap_bytes=body_cap_bytes,
+                )
         if (
             (route is hpe.HTTPRouteKind.READINESS
              or route is hpe.HTTPRouteKind.SEARCH
@@ -910,8 +927,9 @@ def serve_online_serving_connection(
     A trusted ``scan_profile`` opts the ready ANSWER arm into supervised
     visual-only staging with borrowed stores or the configured store holders
     and serving pages. The request cannot select this profile. Its stage
-    goes directly to the existing
-    response delivery, with no native fallback or listener change.
+    goes directly to the existing response delivery. An exact visual dispatch
+    in the same slot instead selects the supervised visual-only routes before
+    native dispatch, using the matching reader and owned page bindings.
     """
     if type(stream) is not socket.socket:
         # A foreign stream is never owned by this entry: the fixed
