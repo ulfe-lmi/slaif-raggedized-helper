@@ -59,9 +59,13 @@ job = prepare_serving_document_job(
 )
 ```
 
-For a native PDF, also require complete native coverage and the independently
-reviewed `native_page_sha256` described above. An ID from a partial PDF
-cannot make the bundle eligible.
+For a native PDF, use [chunk verify-pdf](../ingestion-operator.md#verify-a-native-pdf-bundle)
+to obtain the comparison digest for that same bundle. Record the returned
+`native_page_sha256` with the independently approved target and pass it
+in `approved_job_options`. The source still needs a nonblank title and
+version. The job still requires current grants, any narrower restrictions,
+and complete native coverage. An ID from a partial PDF cannot make the
+bundle eligible.
 
 Call `prepare_serving_document_job` with the two roots, bundle and target IDs,
 current grants and restrictions, approved model and sampling, output reserve,

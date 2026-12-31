@@ -1,4 +1,4 @@
-"""Installed private chunk preparation, inspection and target listing."""
+"""Installed private chunk preparation, inspection, target listing and PDF verification."""
 
 import argparse
 import json
@@ -23,10 +23,13 @@ def _decimal(value):
 def main(argv=None):
     args = sys.argv[1:] if argv is None else argv
     targets = bool(args) and args[0] == 'targets'
-    end = time.monotonic() + (30 if targets else 180)
+    verify_pdf = bool(args) and args[0] == 'verify-pdf'
+    read_only = targets or verify_pdf
+    end = time.monotonic() + (30 if read_only else 180)
     parser = Parser(
         prog='raggedized chunk',
-        epilog='Use targets --help to list private chunk IDs from a verified bundle.',
+        epilog=('Use targets --help to list private chunk IDs from a verified bundle. '
+                'Use verify-pdf --help to check native PDF agreement.'),
     )
     parser.add_argument('--original-store', required=True)
     parser.add_argument('--derived-store', required=True)
@@ -59,6 +62,22 @@ def main(argv=None):
                 parsed.original_store, parsed.derived_store, parsed.bundle,
                 offset=parsed.offset, limit=parsed.limit, end=end,
             )
+        elif verify_pdf:
+            from .private_chunk_targets import verify_pdf as check_pdf
+
+            verify_parser = Parser(
+                prog='raggedized chunk verify-pdf',
+                description='Check native PDF agreement for one private bundle.',
+                allow_abbrev=False,
+            )
+            verify_parser.add_argument('--original-store', required=True)
+            verify_parser.add_argument('--derived-store', required=True)
+            verify_parser.add_argument('--bundle', required=True, help='Bare lowercase SHA-256 ID')
+            verify_parser.add_argument('--profile', required=True)
+            parsed = verify_parser.parse_args(args[1:])
+            result = check_pdf(
+                parsed.original_store, parsed.derived_store, parsed.bundle, parsed.profile, end=end,
+            )
         elif args and args[0] == 'inspect':
             parsed = inspect_parser.parse_args(args[1:])
             result = ingestion_prepare.inspect(parsed.original_store, parsed.derived_store,
@@ -75,12 +94,12 @@ def main(argv=None):
         try:
             output = json.dumps(result, sort_keys=True)
         except (TypeError, ValueError, OverflowError):
-            published_id = None if targets else result.get('bundle_id')
+            published_id = None if read_only else result.get('bundle_id')
             raise ingestion_prepare.PrepareError(published_id) from None
         if len(output) > 65536 or time.monotonic() >= end:
-            raise ingestion_prepare.PrepareError(None if targets else result.get('bundle_id'))
+            raise ingestion_prepare.PrepareError(None if read_only else result.get('bundle_id'))
         print(output)
-        return 1 if not targets and result['status'] == 'no_native_chunks' else 0
+        return 1 if not read_only and result['status'] == 'no_native_chunks' else 0
     except (ValueError, UnicodeError, ingestion_profile.ProfileError) as exc:
         if isinstance(exc, ingestion_prepare.PrepareError):
             result = {'error': 'ingestion_failed'}

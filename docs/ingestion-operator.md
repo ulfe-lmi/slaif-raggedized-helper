@@ -84,3 +84,39 @@ evaluation or model work and grants no serving access. A partial PDF
 can have verified chunk IDs without qualifying for native serving. See
 [select a chunk for a private job](parallel/document-preparation.md#select-a-chunk-for-a-private-job)
 for the approval and native PDF pin requirements.
+
+## Verify a native PDF bundle
+
+Use a build with `raggedized chunk verify-pdf`. Keep the absolute
+`ORIGINAL_STORE` and `DERIVED_STORE` paths and the exact `BUNDLE_ID` from
+[chunk target selection](#list-chunk-targets-in-a-verified-bundle). Set
+`PROFILE` to the absolute path of the same reviewed ingestion profile used
+to prepare the PDF bundle. It must include a non-null `pdf_runtime`.
+Verification uses the same default `PdfPolicy` as PDF chunk preparation.
+
+```sh
+raggedized chunk verify-pdf --original-store "$ORIGINAL_STORE" \
+  --derived-store "$DERIVED_STORE" --bundle "$BUNDLE_ID" --profile "$PROFILE"
+```
+
+The comparison re-extracts native text from the verified retained original
+and checks it against the specific stored bundle. It requires native text on
+every page and agreement with the stored text, page references, positions,
+order and uncertainty. Agreement preserves reading-order uncertainty.
+Partial or image-only PDFs do not pass this native comparison. This command
+does not perform OCR or process scans.
+
+Exit 0 prints one JSON object with exactly `bundle_id` and
+`native_page_sha256`, both bare lowercase SHA-256 digests. The pin binds
+the specific bundle to its retained original, revision and extraction.
+Keep it with the independently approved bundle and target in protected
+operator records. It establishes native agreement only. A downstream job
+still needs a nonblank source title and version, current grants and
+restrictions, and independent approval. See
+[select a chunk for a private job](parallel/document-preparation.md#select-a-chunk-for-a-private-job).
+
+Invalid flags, paths, bundle digests or profiles, including a missing
+`pdf_runtime`, exit 2 with `invalid_input`. Store open, verification,
+comparison, release and deadline failures exit 1 with `ingestion_failed`.
+Errors omit caller content and paths. Keep the output private.
+Verification does not index documents, evaluate policy, or dispatch a model.
