@@ -2,8 +2,9 @@
 
 The caller keeps the exact prepared supply after ``run_serving_operator_supply``
 returns or unwinds and has exclusive custody during release. Search, answer and
-retained-span custody release precedes the startup store pair and resident CPU
-encoder. Each pending owner gets one attempt through its existing release API.
+retained-span custody release precedes optional page custody, then the startup
+store pair and resident CPU encoder. Each pending owner gets one attempt
+through its existing release API.
 Only confirmed clean owners yield ``True``. A refusal, ordinary cleanup error or
 uncertain close yields ``False``. Malformed outer ownership inputs refuse before
 any release. The original handles stay with their owners for any subsequent
@@ -22,7 +23,10 @@ from . import private_online_serving_stores as stores
 from .private_online_serving_encoder import ServingResidentEncoder
 from .private_online_serving_launch import PreparedPrivateServingLaunch
 from .private_online_serving_operator_resources import PreparedServingOperatorResources
-from .private_online_serving_operator_supply import PreparedServingOperatorSupply
+from .private_online_serving_operator_supply import (
+    PreparedServingOperatorSupply,
+    _valid_page_supply,
+)
 
 __all__ = ["release_serving_operator_supply"]
 
@@ -54,6 +58,10 @@ def _cleanup_owners(supply):
     ), strict=True):
         if type(holder) is not expected or not holder._initialized():
             return None
+    if not _valid_page_supply(supply.page_inventory, supply.page_store_custody):
+        return None
+    if supply.page_store_custody is not None:
+        holders = (*holders, supply.page_store_custody)
     return (*holders, startup.pair, startup.resident)
 
 

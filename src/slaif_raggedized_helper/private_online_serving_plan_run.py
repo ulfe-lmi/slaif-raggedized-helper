@@ -1,7 +1,10 @@
 """Caller-held lifecycle for one approved private text serving plan."""
 
+from __future__ import annotations
+
 from collections.abc import Callable
 from threading import Lock
+from typing import TYPE_CHECKING
 
 from . import native_tokenizers
 from . import private_online_serving_plan_supply as plan_supply
@@ -13,6 +16,9 @@ from .evidence_pack_budget import EvidenceSequenceCounterWithEnd
 from .private_online_serving_gateway_budget import GatewayTextCountDeclaration
 from .private_online_serving_operator_supply import PreparedServingOperatorSupply
 from .private_online_serving_supply_lifetime import ServingSupplyLifetimeOutcome
+
+if TYPE_CHECKING:
+    from .private_online_page_inventory import PageInventory
 
 __all__ = ("ServingPlanRunOwner", "ServingSupplyLifetimeOutcome")
 
@@ -60,6 +66,7 @@ class ServingPlanRunOwner:
         count_sequence: (
             Callable[[tuple[tuple[str, ...], ...]], int] | EvidenceSequenceCounterWithEnd
         ),
+        page_inventory: PageInventory | None = None,
     ) -> ServingSupplyLifetimeOutcome:
         """Serve once and return the fixed disposition after the release attempt.
 
@@ -76,11 +83,14 @@ class ServingPlanRunOwner:
         end with the exact rendered bytes. The callbacks bound their own work
         by those ends. Legacy single-argument callbacks remain supported.
 
+        The caller supplies any prepared page inventory approved for this setup.
+        Later page reads still require authorization and revision checks.
+
         Busy and repeated calls are refused immediately. Interruptions from
         preparation, pair admission, binding, serving, or cleanup propagate
         unchanged.
         """
-        prepared = warmup = None
+        prepared = warmup = page_input = None
         if not self._lock.acquire(blocking=False):
             return ServingSupplyLifetimeOutcome.REFUSED
         try:
@@ -90,9 +100,10 @@ class ServingPlanRunOwner:
             warmup, self._warmup = self._warmup, None
             try:
                 _check_end(startup_end)
+                page_input = plan_supply._page_inventory_kwargs(page_inventory)
                 prepared = plan_supply.prepare_approved_serving_supply(
                     path, expected_sha256, startup_end=startup_end,
-                    gateway_count=gateway_count, count_sequence=count_sequence,
+                    gateway_count=gateway_count, count_sequence=count_sequence, **page_input,
                 )
             except Exception:
                 return ServingSupplyLifetimeOutcome.REFUSED
@@ -137,6 +148,7 @@ class ServingPlanRunOwner:
             return ServingSupplyLifetimeOutcome.CLEANUP_UNCONFIRMED
         finally:
             path = expected_sha256 = gateway_count = count_sequence = prepared = warmup = None
+            page_inventory = page_input = None
             self._lock.release()
 
     def reconcile(self) -> bool:

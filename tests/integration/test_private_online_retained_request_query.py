@@ -279,15 +279,47 @@ def _tracking_prepare(monkeypatch, boundaries):
     monkeypatch.setattr(poqa, "prepare_online_query_authority", tracking)
 
 
-def _counted_encode(encoder, encodes, monkeypatch):
-    real_encode = encoder.encode_query
+def _counted_encode(encoder, encodes, monkeypatch, *, expected_binding=None):
+    real_encode = encoder._encode_expected_identity_admitted
 
-    def counted_encode(text):
-        value = real_encode(text)
+    def counted_encode(text, expected, admission):
+        if expected_binding is not None:
+            record, end, identity = expected_binding
+            assert admission is record
+            assert admission._end is end
+            assert expected == tuple(
+                identity[field] for field in ("space", "definition", "policy", "execution")
+            )
+        value = real_encode(text, expected, admission)
         encodes.append(text)
         return value
 
-    monkeypatch.setattr(encoder, "encode_query", counted_encode)
+    def unexpected_plain_encode(_text):
+        pytest.fail("admitted query reached the plain encoder")
+
+    monkeypatch.setattr(encoder, "encode_query", unexpected_plain_encode)
+    monkeypatch.setattr(encoder, "_encode_expected_identity_admitted", counted_encode)
+
+
+def _observe_guarded_child_reads(encoder, counts, record, monkeypatch):
+    observations = []
+    session = encoder._session
+
+    def observe(child, method, phase):
+        guarded = getattr(type(child), method)
+
+        def observed(current, value, admission, end):
+            assert current is child and admission is record
+            before = counts["read_selection"]
+            result = guarded(current, value, admission, end)
+            observations.append((phase, counts["read_selection"] - before))
+            return result
+
+        monkeypatch.setattr(type(child), method, observed)
+
+    observe(session._tokenizer, "_encode_guarded", "tokenizer pre-write")
+    observe(session._worker, "_forward_guarded", "CPU forward pre-write")
+    return observations
 
 
 def _recorded_dispatch(client, dispatch_ends):
@@ -420,7 +452,10 @@ def test_search_route_grant_runs_the_ordinary_retained_query(
         _recorded_dispatch(client, dispatch_ends)
         try:
             encodes = []
-            _counted_encode(encoder, encodes, monkeypatch)
+            _counted_encode(
+                encoder, encodes, monkeypatch, expected_binding=(record, end, fx["identity"])
+            )
+            child_reads = _observe_guarded_child_reads(encoder, counts, record, monkeypatch)
             spies = _scorer_spies(monkeypatch)
             result = _run(fx, admission, composition)
             assert type(result) is q.RetainedRerankCompositionResult
@@ -487,10 +522,12 @@ def test_search_route_grant_runs_the_ordinary_retained_query(
             # The genuine current policy is reobserved at every
             # kernel boundary: one selection reread per
             # observation, over the six kernel boundaries, on top
-            # of the route entry's own cycle.
+            # of the route entry's own cycle, plus one pre-write
+            # read at each of the tokenizer and CPU forward.
+            assert child_reads == [("tokenizer pre-write", 1), ("CPU forward pre-write", 1)]
             assert counts == {
                 "capture": 1,
-                "read_selection": 13,
+                "read_selection": 13 + 1 + 1,
                 "admit": 1,
                 "match": 1,
                 "match_operations": [SEARCH_OPERATIONS],
@@ -673,7 +710,9 @@ def test_answer_route_grant_runs_the_actual_retained_query(
         _recorded_dispatch(client, dispatch_ends)
         try:
             encodes = []
-            _counted_encode(encoder, encodes, monkeypatch)
+            _counted_encode(
+                encoder, encodes, monkeypatch, expected_binding=(record, end, fx["identity"])
+            )
             spies = _scorer_spies(monkeypatch)
             result = _run(fx, admission, composition)
             # The genuine answer-only route runs the actual
@@ -767,7 +806,9 @@ def test_product_selection_reuses_the_reviewed_product_path(
         _recorded_dispatch(client, dispatch_ends)
         try:
             encodes = []
-            _counted_encode(encoder, encodes, monkeypatch)
+            _counted_encode(
+                encoder, encodes, monkeypatch, expected_binding=(record, end, fx["identity"])
+            )
             spies = _scorer_spies(monkeypatch)
             result = _run(fx, admission, composition)
             assert type(result) is q.RetainedRerankCompositionResult
@@ -1058,8 +1099,9 @@ def test_policy_change_before_release_refuses_after_the_exchange(
             # the changed selection and latches the record
             # invalid permanently; the full five prior boundary
             # observations plus the route cycle and the failed
-            # release reread account for the selection reads.
-            assert counts["read_selection"] == 12
+            # release reread account for 12 reads, with one additional
+            # pre-write read each at the tokenizer and CPU forward.
+            assert counts["read_selection"] == 12 + 1 + 1
             assert record._invalid is True
             assert owner.state == "ACTIVE"
             assert owner.check() == held
@@ -1159,8 +1201,9 @@ def test_bounded_delayed_acknowledgement_reaches_the_completed_exchange(
             # the changed selection and latches the record
             # invalid permanently; the full five prior boundary
             # observations plus the route cycle and the failed
-            # release reread account for the selection reads.
-            assert counts["read_selection"] == 12
+            # release reread account for 12 reads, with one additional
+            # pre-write read each at the tokenizer and CPU forward.
+            assert counts["read_selection"] == 12 + 1 + 1
             assert record._invalid is True
             assert owner.state == "ACTIVE"
             assert owner.check() == held
@@ -1350,4 +1393,115 @@ def test_invalid_context_refuses_with_zero_downstream_work(
     finally:
         if owner.state != "CLOSED":
             owner.close()
+        encoder.close()
+
+
+def test_retained_kernel_refuses_malformed_or_mismatched_policy_admission(
+    dual_product, tmp_path, monkeypatch,  # noqa: F811
+):
+    fx = _retained_fixture(dual_product, tmp_path, monkeypatch)
+    owner, encoder = fx["owner"], fx["encoder"]
+    try:
+        _, _, reader, counts = _policy_world(
+            tmp_path, monkeypatch, "policy-search", SEARCH_PRINCIPAL, _policy_documents(owner)
+        )
+        end = time.monotonic() + 30.0
+        route = _route_admission(_search_doc(), reader, rob.OnlineRoute.SEARCH, end)
+        record = route.operation.admission
+        observed = dict(counts)
+
+        def unexpected(*_args, **_kwargs):
+            pytest.fail("invalid admission reached a retained query collaborator")
+
+        monkeypatch.setattr(encoder, "encode_query", unexpected)
+        monkeypatch.setattr(encoder, "_encode_expected_identity_admitted", unexpected)
+        with monkeypatch.context() as patch:
+            patch.setattr(type(owner), "check", unexpected)
+            patch.setattr(q, "_normal_rerank_controls", unexpected)
+            for candidate, candidate_end, state in (
+                (None, end, {}),
+                (object(), end, {}),
+                (record, end - 1.0, {}),
+                (record, end, {"_owner_pid": -1}),
+                (record, end, {"_invalid": True}),
+            ):
+                originals = {field: getattr(record, field) for field in state}
+                for field, value in state.items():
+                    object.__setattr__(record, field, value)
+                try:
+                    with pytest.raises(q.PinnedQueryError, match="^pinned query refused$"):
+                        q._search_retained_rerank_data_fixed_end(
+                            fx["d"]["store"], fx["d"]["derived"], str(fx["root"]),
+                            owner, encoder, QUESTION, unexpected, end=candidate_end,
+                            composition=None, policy_admission=candidate,
+                        )
+                finally:
+                    for field, value in originals.items():
+                        object.__setattr__(record, field, value)
+        assert counts == observed
+        assert owner.check() == fx["held"]
+        assert encoder._state == "open"
+    finally:
+        owner.close()
+        encoder.close()
+
+
+def test_retained_request_short_end_reaches_both_guarded_children(
+    dual_product, tmp_path, monkeypatch,  # noqa: F811
+):
+    fx = _retained_fixture(dual_product, tmp_path, monkeypatch)
+    owner, encoder = fx["owner"], fx["encoder"]
+    try:
+        _, _, reader, _ = _policy_world(
+            tmp_path, monkeypatch, "policy-search", SEARCH_PRINCIPAL, _policy_documents(owner)
+        )
+        runtime, definition = pair_test.native_fixture(tmp_path)
+        _, collaborator, transport, client, composition = _transport_setup(
+            tmp_path, definition, runtime
+        )
+        try:
+            session = encoder._session
+            tokenizer, worker = session._tokenizer, session._worker
+            encode = type(tokenizer)._encode_guarded
+            forward = type(worker)._forward_guarded
+            children = []
+
+            def unexpected_plain(*_args):
+                pytest.fail("admitted query reached an ordinary encoder")
+
+            def observe_tokenizer(child, text, admission, op_end):
+                assert child is tokenizer
+                assert admission is record and op_end is end
+                children.append("tokenizer")
+                return encode(child, text, admission, op_end)
+
+            def observe_forward(child, sequences, admission, op_end):
+                assert child is worker
+                assert admission is record and op_end is end
+                children.append("forward")
+                remaining = end - time.monotonic()
+                assert 0 < remaining < 5
+                time.sleep(remaining)
+                return forward(child, sequences, admission, op_end)
+
+            monkeypatch.setattr(encoder, "encode_query", unexpected_plain)
+            monkeypatch.setattr(type(tokenizer), "_encode_guarded", observe_tokenizer)
+            monkeypatch.setattr(type(worker), "_forward_guarded", observe_forward)
+            spies = _scorer_spies(monkeypatch)
+            end = time.monotonic() + 5.0
+            route = _route_admission(_search_doc(), reader, rob.OnlineRoute.SEARCH, end)
+            record = route.operation.admission
+            with pytest.raises(q.PinnedQueryError, match="^pinned query refused$"):
+                _run(fx, route, composition)
+            assert children == ["tokenizer", "forward"]
+            assert spies["matrix"] == spies["index"] == spies["score"] == []
+            assert collaborator.starts == []
+            assert transport.results(OWNER) == {}
+            assert owner.check() == fx["held"]
+            assert record._end is end and record._invalid is False
+        finally:
+            client.close()
+            transport.close()
+    finally:
+        owner.close()
         encoder.close()

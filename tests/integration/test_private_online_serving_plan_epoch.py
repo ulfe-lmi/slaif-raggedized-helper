@@ -152,6 +152,7 @@ def test_checked_plan_readiness_tracks_policy_epoch_on_the_same_listener(
     monkeypatch.setattr(connection.pssr, "_execute_connected_serving_search_operation", _unexpected)
     monkeypatch.setattr(connection.psoa, "_execute_online_serving_answer_store_pair", _unexpected)
     monkeypatch.setattr(ResidentQueryEncoder, "encode_query", _unexpected)
+    monkeypatch.setattr(ResidentQueryEncoder, "_encode_expected_identity_admitted", _unexpected)
 
     outcome = lifetime.run_and_release_serving_supply(supply)
     assert outcome is lifetime.ServingSupplyLifetimeOutcome.CLEAN_STOP

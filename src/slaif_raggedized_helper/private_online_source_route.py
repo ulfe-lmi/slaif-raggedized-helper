@@ -258,7 +258,7 @@ def read_historical_source_route_owned_pair(address_owner, revision_id,
                                             restrictions, template_id,
                                             policy, runtime=None,
                                             policy_observation=None,
-                                            store_custody=None):
+                                            store_custody=None, page_links=None):
     """Route one exact registered historical source span end to end
     over the caller's exact empty existing store pair.
 
@@ -304,6 +304,13 @@ def read_historical_source_route_owned_pair(address_owner, revision_id,
     source authorization. A pending or competing holder keeps the
     established source-unavailable result and retains its exact state.
 
+    The optional trusted PageLinks context may select an image ID
+    from the verified original span and its existing authorization.
+    Linked staging also observes the HTTP body cap so the wire can
+    return the plain span when the optional field cannot fit.
+    The terminal policy observation and store settlement still
+    govern delivery. An image request has its own authorization.
+
     Every outcome keeps the established fixed content-free result
     of the borrowed entry: the ordinary unknown, unavailable and
     denied source outcomes, a bounded store-acquisition refusal
@@ -341,7 +348,7 @@ def read_historical_source_route_owned_pair(address_owner, revision_id,
                 original_root, derived_root, store_root, reader,
                 supplied, request_id, byte_ceiling, end, owners,
                 grants, restrictions, template_id, policy, runtime,
-                policy_observation, store_custody)
+                policy_observation, store_custody, page_links=page_links)
         except hiso._HistoricalSourceDeadline:
             # A definite observed request timeout, where the
             # controller has that evidence: the established fixed
@@ -373,7 +380,7 @@ def read_historical_source_route_owned_pair(address_owner, revision_id,
         # the fixed content-free route results or the identity
         # propagation of a non-Exception BaseException.
         supplied = None
-        request_identity = None
+        request_identity = page_links = None
         store_pair = store_custody = original_root = derived_root = store_root = None
 
 
@@ -456,10 +463,11 @@ def _read_historical_source_route_owned_pair(address_owner, revision_id,
                                              request_id, byte_ceiling, end,
                                              owners, grants, restrictions,
                                              template_id, policy, runtime,
-                                             policy_observation, store_custody=None):
+                                             policy_observation, store_custody=None,
+                                             *, page_links=None):
     acquired = reserved = False
     primary = None
-    span = staged = result = None
+    span = staged = result = image_id = None
     originals = derived = None
     admission = authorization = None
     try:
@@ -516,7 +524,17 @@ def _read_historical_source_route_owned_pair(address_owner, revision_id,
         # precedes the pair cleanup on every exit from here.
         if type(span) is not pcs.CitedOriginalSpan:
             raise ValueError
-        staged = ssw.stage_source_span_wire(span, request_id, byte_ceiling)
+        if page_links is not None:
+            from .private_online_page_links import PageLinks
+
+            if type(page_links) is PageLinks:
+                image_id = page_links.image_id_for(span, authorization, end=end)
+        if image_id is None:
+            staged = ssw.stage_source_span_wire(span, request_id, byte_ceiling)
+        else:
+            staged = ssw.stage_source_span_wire(
+                span, request_id, min(byte_ceiling, page_links.body_cap_bytes), image_id=image_id,
+            )
         if type(staged) is not ssw.SourceSpanWireStaged:
             raise _RouteFailed()
         result = OnlineSourceRouteResult(
@@ -556,7 +574,7 @@ def _read_historical_source_route_owned_pair(address_owner, revision_id,
             except BaseException as settlement_fault:
                 primary = oss._first_fault(primary, settlement_fault)
         supplied = originals = derived = None
-        span = staged = admission = authorization = None
+        span = staged = admission = authorization = page_links = image_id = None
         store_pair = store_custody = original_root = derived_root = store_root = None
     try:
         if primary is not None:

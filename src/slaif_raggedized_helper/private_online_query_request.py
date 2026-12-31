@@ -314,4 +314,5 @@ def _execute(
         end=end,
         composition=composition,
         product=request.product,
+        policy_admission=record,
     )

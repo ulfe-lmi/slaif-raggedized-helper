@@ -707,7 +707,7 @@ def test_public_api_surface():
         turn.REASON_ACCEPT_REFUSED)
     signature = inspect.signature(turn.serve_private_serving_turn)
     params = list(signature.parameters)
-    assert len(params) == 49
+    assert len(params) == 50
     assert params[0] == "listener"
     assert (signature.parameters["listener"].kind
             is inspect.Parameter.POSITIONAL_OR_KEYWORD)
@@ -717,9 +717,10 @@ def test_public_api_surface():
         assert (signature.parameters[name].kind
                 is inspect.Parameter.KEYWORD_ONLY)
     assert signature.parameters["store_custody"].default is None
-    assert list(signature.parameters)[-2:] == ["answer_store_custody", "span_store_custody"]
+    assert params[-3:] == ["answer_store_custody", "span_store_custody", "page_records"]
     assert signature.parameters["answer_store_custody"].default is None
     assert signature.parameters["span_store_custody"].default is None
+    assert signature.parameters["page_records"].default is None
     assert signature.parameters["store_roots"].default is None
     connection = conn.OnlineServingConnectionOutcome(
         conn.KIND_COMPLETE, None)

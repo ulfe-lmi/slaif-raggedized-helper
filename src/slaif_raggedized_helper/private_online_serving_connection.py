@@ -51,10 +51,9 @@ only by the fixed route enum the admitted envelope carries, with
 the original request identity and the same caller-owned end
 throughout, including on exceptions; it acquires no operation
 slot, replaces no admission and restarts no delivery.  The known
-image route currently has no available serving owner in this text
-slice: its non-disclosing unavailable result is the existing
-finite ready-for-delivery row, staged and delivered with zero
-image work and zero source disclosure.
+image route can release a server-selected original citation page through
+the reviewed page reader. Without caller-held page records it keeps the
+fixed unavailable response with zero page work.
 
 The entry returns the one bounded redacted account: the complete
 delivery of the one response, the finite incomplete delivery that
@@ -134,7 +133,7 @@ Safety structure:
    other route arms pass their existing transport-neutral result or
    typed refusal to the common response stage with the same request
    identity and end, and the image arm stages the existing finite
-   ready-for-delivery row with zero image work;
+   ready-for-delivery row when no approved page can be staged;
 4. every ordinary refusal - the typed input and route refusals of
    any phase and the generic route failure of an ordinary phase
    fault - is staged through the common response stage and
@@ -159,7 +158,9 @@ from dataclasses import dataclass
 from . import private_online_http_envelope as hpe
 from . import private_online_http_response as phr
 from . import private_online_http_response_delivery as phrd
+from . import private_online_page_read as popr
 from . import private_online_refusal_wire as prw
+from . import private_online_revision_binding as prv
 from . import private_online_route_admission as pra
 from . import private_online_serving_annotation_authority as psaa
 from . import private_online_serving_answer as psoa
@@ -171,10 +172,15 @@ from . import private_online_serving_search as pssr
 from . import private_online_serving_source_span as pssp
 from . import private_online_serving_status as pss
 from . import private_online_serving_status_route as psst
+from . import private_online_serving_stores as oss
 from . import private_policy_capture as ppc
 from . import policy_selection as psl
 from .config import ServingStoreRootsConfig
+from .private_online_serving_pages import ServingPages
 from .private_online_serving_plan import ServingPlanReference
+from .provenance_records import Restrictions, Scope
+from .source_admission import OriginalStore, Revision
+from .source_evidence import _json
 
 __all__ = (
     "CONNECTION_OUTCOME_KINDS",
@@ -446,6 +452,68 @@ def _checked_plan_is_current(policy_observation, policy, store_root,
         return False
 
 
+def _stage_image(handoff, end, *, page_records, revision_bindings, reader,
+                 originals, store_roots, store_root, restrictions, byte_ceiling, body_cap_bytes):
+    """Stage only the approved page of the held original under the request end."""
+    record = binding = png = page_options = None
+    try:
+        if (
+            type(revision_bindings) is not dict
+            or type(reader) is not ppc.PolicyCaptureReader
+            or (restrictions is not None and type(restrictions) is not Restrictions)
+            or type(byte_ceiling) is not int
+            or byte_ceiling < 1
+            or type(body_cap_bytes) is not int
+            or body_cap_bytes < 1
+            or type(handoff.supplied_form) is not bytes
+            or time.monotonic() >= end
+        ):
+            return None
+        image_id = handoff.envelope.image_id
+        if type(image_id) is not str:
+            return None
+        page_options = {}
+        if type(page_records) is ServingPages and originals is None:
+            roots = _matching_store_roots(store_roots, store_root)
+            if roots is None:
+                return None
+            record = page_records.inventory.lookup(image_id)
+            page_options = dict(
+                original_root=roots.originals, page_store_custody=page_records.custody,
+            )
+        elif type(page_records) is dict and type(originals) is OriginalStore:
+            record = page_records.get(image_id)
+        else:
+            return None
+        if type(record) is not popr.OriginalPageReadRecord or type(record.revision) is not Revision:
+            return None
+        binding = revision_bindings.get(record.revision.revision_id)
+        if (
+            type(binding) is not prv.RevisionBinding
+            or type(binding.revision) is not Revision
+            or type(binding.scope) is not Scope
+            or binding.revision != record.revision
+            or type(record.scope_bytes) is not bytes
+            or _json(binding.scope.model_dump(mode="json")) != record.scope_bytes
+            or not 0 < binding.revision.source.size <= byte_ceiling
+        ):
+            return None
+        png = popr.read_original_page(
+            image_id, handoff.supplied_form, reader, restrictions=restrictions,
+            end=end, originals=originals, record=record, max_bytes=body_cap_bytes,
+            **page_options,
+        )
+        if png is not None:
+            staged = phr.stage_page_png(png, end=end, body_cap_bytes=body_cap_bytes)
+            if type(staged) is phr.HTTPResponseStaged and staged.kind == phr.KIND_STAGED:
+                return staged
+        return None
+    except Exception:
+        return None
+    finally:
+        handoff = page_records = revision_bindings = record = binding = png = page_options = None
+
+
 def _dispatch(handoff, request_id, end, *, max_result_count,
               body_cap_bytes, slots, originals, derived, store_root,
               encoder, composition, expected_snapshot_id,
@@ -457,7 +525,7 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
               byte_ceiling, reader, revision_bindings, runtime,
               selection, snapshot, status_policy, gateway, profile,
               fallback, store_custody, store_roots, answer_store_custody,
-              span_store_custody):
+              span_store_custody, page_records=None):
     # The exact nominal handoff re-admitted before any comparison:
     # the exact accepted input handoff type, the exact admitted
     # envelope with its fixed route enum, and the same exact
@@ -651,6 +719,18 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
                     getattr(store_roots, "derived", None),
                 )
                 span_options = {"store_custody": span_store_custody}
+                if (store_roots is not None and originals is None
+                        and type(span_store_custody) is oss.RetainedSpanStoreCustody
+                        and span_store_custody._initialized()
+                        and type(page_records) is ServingPages):
+                    # The reviewed page discovery dependency is only needed
+                    # for configured owned spans. It supplies metadata, not
+                    # authority or a page store acquisition.
+                    from .private_online_page_links import PageLinks
+
+                    span_options["page_links"] = PageLinks(
+                        page_records, revision_bindings, byte_ceiling, body_cap_bytes,
+                    )
             result = span_entry(
                 handoff, address_owner, *span_stores, store_root, reader,
                 request_id=request_id, byte_ceiling=byte_ceiling, end=end,
@@ -663,10 +743,13 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
                 request_id, result, end=end,
                 body_ceiling_bytes=body_cap_bytes)
         if route is hpe.HTTPRouteKind.IMAGE:
-            # No serving owner exists for the image route in this
-            # text slice: the existing finite ready-for-delivery
-            # row through the common response stage, with zero
-            # image work and zero source disclosure.
+            staged_page = _stage_image(
+                handoff, end, page_records=page_records, revision_bindings=revision_bindings,
+                reader=reader, originals=originals, store_roots=store_roots, store_root=store_root,
+                restrictions=restrictions, byte_ceiling=byte_ceiling, body_cap_bytes=body_cap_bytes,
+            )
+            if staged_page is not None:
+                return staged_page
             return psrv.stage_serving_route_response(
                 request_id,
                 prw.RouteRefusalWire(*_IMAGE_ROW, request_id, None),
@@ -710,6 +793,7 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
         answer_entry = answer_stores = None
         span_entry = span_stores = span_options = None
         store_custody = store_roots = answer_store_custody = span_store_custody = None
+        page_records = None
 
 
 def serve_online_serving_connection(
@@ -727,7 +811,7 @@ def serve_online_serving_connection(
     runtime=None, selection=None, snapshot=None,
     status_policy=None, gateway=None, profile=None, fallback=None,
     store_custody=None, store_roots=None, answer_store_custody=None,
-    span_store_custody=None,
+    span_store_custody=None, page_records=None,
 ):
     """Serve one already accepted private connected stream under
     one trusted operation end, closing it exactly once.
@@ -747,8 +831,11 @@ def serve_online_serving_connection(
     one request and never closes the stream; the admitted
     envelope's fixed route enum selects the one already reviewed
     status, search, answer, revision or retained-span owner, or
-    the existing finite ready-for-delivery row where the image
-    route has no available serving owner in this text slice.  The
+    an original citation page selected from the optional trusted page_records
+    dictionary with an exact borrowed OriginalStore, or from the private
+    ServingPages pair with originals=None and trusted store roots matched to
+    store_root. The owned page read settles its original store before release.
+    The image route defaults to its fixed unavailable row. The
     status route's existing stage type is delivered without
     another stage call, the other arms' existing results and typed
     refusals are framed by the common response stage, and the
@@ -832,7 +919,7 @@ def serve_online_serving_connection(
                 gateway=gateway, profile=profile, fallback=fallback,
                 store_custody=store_custody, store_roots=store_roots,
                 answer_store_custody=answer_store_custody,
-                span_store_custody=span_store_custody)
+                span_store_custody=span_store_custody, page_records=page_records)
         except (psin.ServingInputRefused, pra.OnlineRouteRefused) \
                 as refusal:
             # The existing typed refusal of any phase - the input
@@ -884,6 +971,7 @@ def serve_online_serving_connection(
         staged = None
         delivered = None
         store_custody = store_roots = answer_store_custody = span_store_custody = None
+        page_records = None
         try:
             stream.close()
         except OSError:

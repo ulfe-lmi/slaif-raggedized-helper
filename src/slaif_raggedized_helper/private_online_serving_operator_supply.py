@@ -2,6 +2,8 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from types import MappingProxyType
+from typing import TYPE_CHECKING
 
 from . import native_tokenizers as native
 from . import private_evidence_generation as generation
@@ -23,6 +25,9 @@ from .private_online_serving_gateway import ServingGatewayEvidence
 from .probes import SecretResolution, _header_value_unsafe_reason, resolve_secret_reference
 from .provenance_records import Grants, Restrictions
 from .schema import ModelManifest, QualificationRecord
+
+if TYPE_CHECKING:
+    from .private_online_page_inventory import PageInventory
 
 __all__ = [
     "RerankAttachmentInputs",
@@ -62,6 +67,8 @@ class PreparedServingOperatorSupply:
     count_sequence: Callable[[tuple[tuple[str, ...], ...]], int] | EvidenceSequenceCounterWithEnd
     output_reserve: int
     deadline_seconds: float
+    page_inventory: "PageInventory | None" = None
+    page_store_custody: stores.PageStoreCustody | None = None
 
     def __repr__(self) -> str:
         return "PreparedServingOperatorSupply(<redacted>)"
@@ -69,6 +76,28 @@ class PreparedServingOperatorSupply:
 
 def _usable_transport_input(value: object) -> bool:
     return type(value) is str and bool(value) and _header_value_unsafe_reason(value) is None
+
+
+def _is_prepared_page_inventory(value: object) -> bool:
+    # The inventory implementation arrives separately from the default supply path.
+    module_name = f"{__package__}.private_online_page_inventory"
+    try:
+        from .private_online_page_inventory import PageInventory
+    except ModuleNotFoundError as exc:
+        if exc.name != module_name:
+            raise
+        return False
+    return type(value) is PageInventory and type(getattr(value, "_pages", None)) is MappingProxyType
+
+
+def _valid_page_supply(inventory: object, custody: object) -> bool:
+    if inventory is None:
+        return custody is None
+    return (
+        type(custody) is stores.PageStoreCustody
+        and custody._initialized()
+        and _is_prepared_page_inventory(inventory)
+    )
 
 
 def prepare_serving_operator_supply(
@@ -98,6 +127,7 @@ def prepare_serving_operator_supply(
     use_configured_gateway_input: bool = False,
     rerank_current_path: str | None = None,
     expected_rerank_current_sha256: str | None = None,
+    page_inventory: "PageInventory | None" = None,
 ) -> PreparedServingOperatorSupply | entry.PrivateServingEntryOutcome:
     """Prepare checked files and attach supplied runtime declarations.
 
@@ -128,6 +158,10 @@ def prepare_serving_operator_supply(
     The caller still supplies the reranker root, manifest, scope, limit,
     runtime, native definition and client cap. A null worker is unavailable
     to the configured entry's readiness assessment.
+    Pass an exact prepared page inventory to opt in to an in-memory roster
+    with fresh, independent page store custody. The caller retains both
+    through serving and quiescent release. The roster adds no file or wire
+    configuration and uses the existing approved original store root.
     """
     prepared = application = config = rendered_budget = startup_rerank = result = None
     reference = resolution = None
@@ -156,6 +190,7 @@ def prepare_serving_operator_supply(
             or type(count) is not int or count < 1
             or type(budget) is not int or budget < 1
             or not callable(count_sequence)
+            or (page_inventory is not None and not _is_prepared_page_inventory(page_inventory))
         ):
             return launch._configuration_refused()
         generation._admit_reserve(output_reserve)
@@ -242,6 +277,8 @@ def prepare_serving_operator_supply(
             span_store_custody=stores.RetainedSpanStoreCustody(),
             count=count, budget=budget, count_sequence=count_sequence,
             output_reserve=output_reserve, deadline_seconds=deadline_seconds,
+            page_inventory=page_inventory,
+            page_store_custody=stores.PageStoreCustody() if page_inventory is not None else None,
         )
         _check_end(startup_end)
         return result
@@ -262,7 +299,7 @@ def prepare_serving_operator_supply(
         gateway_count = gateway_current = gateway_api_key = rerank = None
         gateway_current_path = expected_gateway_current_sha256 = None
         rerank_current_path = expected_rerank_current_sha256 = None
-        rerank_current = worker = gate_evidence = None
+        rerank_current = worker = gate_evidence = page_inventory = None
 
 
 def run_serving_operator_supply(
@@ -270,8 +307,8 @@ def run_serving_operator_supply(
 ) -> process.PrivateServingProcessOutcome | entry.PrivateServingEntryOutcome:
     """Run one private serving launch with the original prepared inputs and end.
 
-    The caller retains the bundle, its three store holders, the startup
-    owners and the reranker client through every outcome or interruption.
+    The caller retains the bundle, its store holders, the optional roster,
+    the startup owners and the reranker client through every outcome or interruption.
     After quiescence the caller uses the same owners for any pending release.
     A preparation refusal returns unchanged.
     """
@@ -290,6 +327,7 @@ def run_serving_operator_supply(
             type(result.count) is not int or result.count < 1
             or type(result.budget) is not int or result.budget < 1
             or not callable(result.count_sequence)
+            or not _valid_page_supply(result.page_inventory, result.page_store_custody)
         ):
             return launch._configuration_refused()
         generation._admit_reserve(result.output_reserve)
@@ -304,6 +342,10 @@ def run_serving_operator_supply(
             count=result.count, budget=result.budget, count_sequence=result.count_sequence,
             output_reserve=result.output_reserve, deadline_seconds=result.deadline_seconds,
         )
+        if result.page_inventory is not None:
+            arguments.update(
+                page_inventory=result.page_inventory, page_store_custody=result.page_store_custody,
+            )
     except (AttributeError, generation.EvidenceGenerationRefused):
         return launch._configuration_refused()
     else:

@@ -644,7 +644,7 @@ def test_public_api_surface():
     assert entry.ENTRY_REFUSAL_REASONS == (entry.REASON_CONFIG,)
     signature = inspect.signature(entry.serve_private_serving_entry)
     params = list(signature.parameters)
-    assert len(params) == 51
+    assert len(params) == 52
     assert params[0] == "config_path"
     assert (signature.parameters["config_path"].kind
             is inspect.Parameter.POSITIONAL_OR_KEYWORD)
@@ -652,13 +652,15 @@ def test_public_api_surface():
     for name in params[1:]:
         assert (signature.parameters[name].kind
                 is inspect.Parameter.KEYWORD_ONLY)
-    assert params[-7:] == [
+    assert params[-8:] == [
         "startup_selection", "startup_gateway", "startup_rerank",
-        "startup_resources", "store_custody", "answer_store_custody", "span_store_custody"]
+        "startup_resources", "store_custody", "answer_store_custody", "span_store_custody",
+        "page_records"]
     assert signature.parameters["store_custody"].default is None
-    assert list(signature.parameters)[-2:] == ["answer_store_custody", "span_store_custody"]
+    assert params[-3:] == ["answer_store_custody", "span_store_custody", "page_records"]
     assert signature.parameters["answer_store_custody"].default is None
     assert signature.parameters["span_store_custody"].default is None
+    assert signature.parameters["page_records"].default is None
     assert signature.parameters["startup_gateway"].default is None
     assert signature.parameters["startup_rerank"].default is None
     assert signature.parameters["startup_resources"].default is None

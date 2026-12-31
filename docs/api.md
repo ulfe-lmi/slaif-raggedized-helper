@@ -23,12 +23,15 @@ provider fallback, mirrored billing, or additional services.
 | `POST /v1/search` | Fixed-length JSON with a bearer for `search` and `sources:read`. The current principal and held snapshot bound the scope. Body filters only narrow it. | `200` with bounded search hits, including an empty success. `503 profile-unavailable` when the selected serving profile is unavailable. Shared query refusals below also apply. |
 | `POST /v1/answer` | Fixed-length JSON with a bearer for `answer` and `sources:read`. Uses the same server-owned scope and narrowing, with optional history and response language. | `200` with one terminal answer outcome. `503 profile-unavailable` for unavailable readiness, or `502 provider-failure` for an attributable downstream failure. Shared query refusals also apply. |
 | `GET /v1/sources/{revision}` | Body-free, with a bearer for current `sources:read` on a server-known immutable revision. | `200` JSON with `request_id`, `document_id`, `revision_id`, and `media_type`. The body contains metadata only. An unavailable or unauthorized revision gives the same `404 source-unavailable`. |
-| `GET /v1/sources/{revision}/spans/{span_id}` | Body-free, with a bearer for current `sources:read` on the exact retained source. Use the server-issued citation path. | `200` JSON with `request_id`, `snapshot_id`, `document_id`, `revision_id`, `excerpt`, and `source_span` (`block_id`, `start`, `end`, `anchor`). An unavailable or unauthorized span gives the same `404 source-unavailable`. |
-| `GET /v1/images/{image_id}` | Body-free. The envelope recognizes this path shape. | Every admitted image request takes the same `404 source-unavailable` branch, with zero image lookup or byte delivery. |
+| `GET /v1/sources/{revision}/spans/{span_id}` | Body-free, with a bearer for current `sources:read` on the exact retained source. Use the server-issued citation path. | `200` JSON with `request_id`, `snapshot_id`, `document_id`, `revision_id`, `excerpt`, and `source_span` (`block_id`, `start`, `end`, `anchor`). An owned excerpt can include an optional top-level `image_path` string. An unavailable or unauthorized span gives the same `404 source-unavailable`. |
+| `GET /v1/images/{image_id}` | Body-free, with a bearer for current `sources:read` on the exact citation revision. | Explicit private page provisioning can return `200 image/png` with `Cache-Control: private, no-store` and `X-Content-Type-Options: nosniff`. Unavailable pages and denied reads share `404 source-unavailable`. |
 
 Use the literal origin-form path with a maximum of 256 ASCII characters.
 Query strings, fragments, escapes, and trailing slashes are outside the path
 grammar. A revision is `sha256:` followed by 64 lowercase hex characters.
+By default the configured launcher has no page inventory. Admitted image
+requests then receive the fixed unavailable response without page lookup.
+
 A span ID is 64 lowercase hex characters. The image segment allows 1–128
 ASCII letters, digits, or characters from `._~-`, subject to the same path grammar.
 Span offsets are start-inclusive and end-exclusive Unicode code-point offsets
@@ -37,6 +40,25 @@ excerpt. The text interface provides these two source views only.
 [Envelope](../src/slaif_raggedized_helper/private_online_http_envelope.py) ·
 [Dispatcher](../src/slaif_raggedized_helper/private_online_serving_connection.py) ·
 [Evidence contract](evidence-contract.md)
+
+### Follow a citation to an approved page
+
+Follow the answer citation's `source_path` with a body-free GET for the
+original excerpt. When the owned span route has an approved page inventory,
+the response can include an optional top-level JSON string `image_path`, for example
+`"image_path": "/v1/images/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"`.
+
+Discovery uses only a verified, currently authorized owned original span.
+It requires one exact approved page match for the original anchor, revision
+and canonical scope. If no eligible unique match fits the lookup limits,
+or the link would exceed the response byte ceiling, the ordinary excerpt
+payload omits the field. Page discovery is absent by default. Search,
+answer and model output carry no page discovery link.
+
+When present, follow the literal `image_path` with a separate body-free
+`GET /v1/images/{image_id}` and a bearer with current `sources:read`.
+The image GET independently checks the exact source and current access.
+A revoked read receives the same `404 source-unavailable` as a missing page.
 
 ## Framing and refusals
 
@@ -229,6 +251,86 @@ and evidence sequence counter directly, leaving joint approval to the caller.
 The serving process owns its resident CPU encoder and local stores. The Gateway
 model and the separate reranker worker and GPU remain under their respective
 operators.
+
+### Provision approved citation pages
+
+The [checked plan entry](parallel/serving-plan-run.md) accepts an optional
+`page_inventory` from trusted Python code in the serving process. Build it
+with `prepare_page_inventory` from an exact tuple of `OriginalPageReadRecord`
+values. Each record carries the immutable original PDF `Revision`, its
+document ID and canonical serialized scope bytes, an
+`OriginalPageImageBinding`, and the approved full-page PNG as immutable bytes.
+The binding covers the exact revision and original SHA-256, one-based page
+number, pixel dimensions, qualified renderer fingerprint, and PNG SHA-256.
+Use its `image_ref.image_id` for the exact page request in an approved probe.
+
+The operator supplies already validated PNGs and verifies their full-page
+provenance from a qualified renderer. Inventory preparation checks the PDF
+revision, document and canonical scope, explicit `allowed` redistribution,
+and matching PNG header, dimensions and digest. Supply positive aggregate
+`max_pages` and `max_bytes` caps. Every record counts toward both caps, even
+when records share PNG bytes. Preparation uses a finite absolute monotonic
+`end` with at most 30 seconds remaining at entry, checks it through assembly,
+and raises `ValueError` on an ordinary refusal.
+
+With already authorized records, caps, plan and counter inputs, invoke the
+checked entry on the main thread in the supervised serving process.
+
+```python
+from time import monotonic
+
+from slaif_raggedized_helper.private_online_page_inventory import prepare_page_inventory
+from slaif_raggedized_helper.private_online_serving_plan_counts import (
+    run_serving_plan_with_approved_counts,
+)
+from slaif_raggedized_helper.private_online_serving_plan_run import ServingPlanRunOwner
+
+inventory = prepare_page_inventory(
+    approved_page_records, max_pages=approved_max_pages,
+    max_bytes=approved_max_bytes, end=monotonic() + 25.0,
+)
+owner = ServingPlanRunOwner()
+outcome = run_serving_plan_with_approved_counts(
+    owner, approved_plan_path, approved_plan_sha256,
+    startup_end=monotonic() + 25.0,
+    approval=approval, evidence=evidence, gateway=gateway,
+    page_inventory=inventory,
+)
+```
+
+Keep the same owner on return or interruption. If cleanup is unconfirmed or
+the run is interrupted, retain any `pending_supply` with that owner and use
+its [cleanup procedure](parallel/serving-plan-run.md#keep-the-run-owner-through-cleanup).
+Call `owner.reconcile()` after unwind and quiescence with exclusive control.
+A false result leaves release unconfirmed for a later explicit reconciliation.
+
+A direct private connection caller can instead supply a request-local
+`page_records` dictionary keyed by exact image ID with a borrowed
+`OriginalStore`, matching held revision bindings and the policy reader.
+For each admitted GET, the selected page must match the held revision and
+canonical scope. The server freshly checks the principal's current
+`sources:read` access to that document and revision under the effective
+scope, verifies the exact original in its store, and rechecks authorization
+within the original request deadline. The checked plan path opens only the
+original store for this read. On that owned GET, the last current-policy
+check follows confirmed original-store settlement and precedes HTTP
+response framing. Policy changes take effect at the next authorization
+check, and bytes already delivered cannot be recalled.
+
+`byte_ceiling` limits application JSON and the size of the original PDF
+verified by the page route. The approved PNG must fit `body_cap_bytes` and
+the fixed page-image byte maximum. A span response carrying a page link
+must fit both `byte_ceiling` and `body_cap_bytes`, including the link.
+
+Success returns the exact approved PNG with `Content-Type: image/png`, a
+matching `Content-Length`, `Cache-Control: private, no-store` and
+`X-Content-Type-Options: nosniff`. Once admitted, missing pages, denied
+reads and failed source checks share the fixed `404 source-unavailable` row.
+The GET performs no model call.
+[Inventory](../src/slaif_raggedized_helper/private_online_page_inventory.py) ·
+[Page read](../src/slaif_raggedized_helper/private_online_page_read.py)
+
+### Prepare and run the private launch
 
 The lower-level private Python pair is `prepare_private_serving_launch` and
 `run_private_serving_launch`. Preparation takes approved application

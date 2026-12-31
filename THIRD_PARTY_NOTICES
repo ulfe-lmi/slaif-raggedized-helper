@@ -70,3 +70,10 @@ audits for the real models and runtimes (Qwen GGUF, BGE-M3, bge-reranker-v2-m3
 and their tokenizers/runtimes) remain open work for later licensed
 objectives; PSF and NVIDIA platform terms are separate disclosures per the
 architecture. No legal clearance is claimed by this repository.
+
+## Operator-provisioned external tools
+
+Independent standalone tools may have different license terms and may be
+system prerequisites for specific features. See
+[External tool requirements](docs/parallel/external-tool-requirements.md)
+for the proposed tools and the checks for their use and redistribution.

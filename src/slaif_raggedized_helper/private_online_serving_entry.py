@@ -119,6 +119,7 @@ import math
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 
 from . import config as cfg
 from . import native_tokenizers as native
@@ -137,6 +138,8 @@ from . import private_online_source_address as osa
 from . import raw_snapshot_query as rsq
 from . import rerank_local_transport as rlt
 from . import rerank_profile_readiness as rpr
+from .private_online_page_inventory import PageInventory
+from .private_online_serving_pages import ServingPages
 from .private_policy_capture import PolicyCaptureReader, _root_path_ok
 from .schema import ModelManifest, QualificationRecord
 
@@ -475,7 +478,7 @@ def serve_private_serving_entry(
     runtime=None, selection=None, snapshot=None, status_policy=None,
     gateway=None, profile=None, fallback=None,
     startup_selection=None, startup_gateway=None, startup_rerank=None, startup_resources=None,
-    store_custody=None, answer_store_custody=None, span_store_custody=None,
+    store_custody=None, answer_store_custody=None, span_store_custody=None, page_records=None,
 ) -> proc.PrivateServingProcessOutcome | PrivateServingEntryOutcome:
     """Use one admitted configuration and serve through the process.
 
@@ -618,6 +621,7 @@ def serve_private_serving_entry(
             store_custody is not None
             or answer_store_custody is not None
             or span_store_custody is not None
+            or page_records is not None
         ):
             # Independent holders use the exact approved role block.
             # Their lower owners decide reservation and pending state under
@@ -640,6 +644,17 @@ def serve_private_serving_entry(
                 )
             ):
                 return PrivateServingEntryOutcome(KIND_REFUSED, REASON_CONFIG)
+        if page_records is not None and (
+            originals is not None
+            or type(page_records) is not ServingPages
+            or type(getattr(page_records, "inventory", None)) is not PageInventory
+            or type(getattr(page_records.inventory, "_pages", None)) is not MappingProxyType
+            or not _admit_store_custody(
+                getattr(page_records, "custody", None),
+                stores.PageStoreCustody, store_roots, store_root,
+            )
+        ):
+            return PrivateServingEntryOutcome(KIND_REFUSED, REASON_CONFIG)
         derived_selection = selection
         derived_snapshot = snapshot
         if startup_selection is not None:
@@ -842,7 +857,9 @@ def serve_private_serving_entry(
                 gateway=gateway, profile=profile, fallback=fallback,
                 store_custody=store_custody, store_roots=store_roots,
                 answer_store_custody=answer_store_custody,
-                span_store_custody=span_store_custody)
+                span_store_custody=span_store_custody,
+                **({"page_records": page_records} if page_records is not None else {}),
+            )
     except BaseException as failure:
         if acquired_resident is not None:
             try:
@@ -876,3 +893,4 @@ def serve_private_serving_entry(
         composition = None
         profile = None
         store_custody = answer_store_custody = span_store_custody = store_roots = None
+        page_records = None

@@ -181,7 +181,7 @@ def test_checked_search_releases_scores_from_the_resident_worker(
     rerank = client.rerank
     socket_exchange = client._socket_exchange
     score = lane.resident.score
-    encode_query = ResidentQueryEncoder.encode_query
+    encode_query = ResidentQueryEncoder._encode_expected_identity_admitted
     admit_pairs = admission.admit_pairs
     encode_pair = Session._encode_reranker_pair
 
@@ -257,9 +257,9 @@ def test_checked_search_releases_scores_from_the_resident_worker(
         work_seen.append(work)
         return score(work)
 
-    def observe_query(encoder, text):
+    def observe_query(encoder, text, expected, admission):
         encodes.append(text)
-        return encode_query(encoder, text)
+        return encode_query(encoder, text, expected, admission)
 
     def observe_pairs(definition, runtime, limit, pairs, *, operation_end):
         assert definition is lane.definition and runtime is lane.runtime and limit == LIMIT
@@ -280,7 +280,11 @@ def test_checked_search_releases_scores_from_the_resident_worker(
     monkeypatch.setattr(client, "rerank", observe_dispatch)
     monkeypatch.setattr(client, "_socket_exchange", observe_exchange)
     monkeypatch.setattr(lane.resident, "score", observe_score)
-    monkeypatch.setattr(ResidentQueryEncoder, "encode_query", observe_query)
+    def unexpected_plain_encode(_encoder, _text):
+        pytest.fail("admitted query reached the plain encoder")
+
+    monkeypatch.setattr(ResidentQueryEncoder, "encode_query", unexpected_plain_encode)
+    monkeypatch.setattr(ResidentQueryEncoder, "_encode_expected_identity_admitted", observe_query)
     monkeypatch.setattr(admission, "admit_pairs", observe_pairs)
     monkeypatch.setattr(Session, "_encode_reranker_pair", observe_tokens)
     starts = _watch(monkeypatch, lane.worker._handoff, "start")

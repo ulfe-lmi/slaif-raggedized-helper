@@ -4,6 +4,7 @@ from dataclasses import asdict, dataclass, field
 import hashlib
 import json
 import math
+import os
 import re
 import time
 
@@ -15,6 +16,7 @@ from . import raw_snapshot_files as files, raw_snapshot_selection as selection
 from . import raw_snapshot_catalog as catalog
 from . import rerank_candidate_projection as projection
 from . import native_tokenizers as native
+from . import private_policy_request
 from . import rerank_pair_admission as admission
 from . import rerank_local_transport as rlt
 from . import rerank_pair_request as rpr
@@ -27,6 +29,7 @@ from .source_admission import OriginalStore
 from .private_online_request import MAX_PRODUCT_CHARS
 
 
+_NO_POLICY_ADMISSION = object()
 _MAX_QUERY_DURATION_NS = 120_000_000_000
 
 
@@ -580,6 +583,7 @@ def _search_retained_rerank_data(
     controls,
     end=None,
     product=None,
+    policy_admission=_NO_POLICY_ADMISSION,
 ):
     """Fixed private retained query with the bounded rerank kernel; the
     same held pin, selected original candidate prefix and current
@@ -627,6 +631,7 @@ def _search_retained_rerank_data(
             rerank=controls,
             end=end,
             product=product,
+            policy_admission=policy_admission,
         )
     except _RetainedRerankWorkerUnavailable:
         raise
@@ -653,6 +658,7 @@ def _search_retained_rerank_data_fixed_end(
     pair_cap=projection.DEFAULT_PAIR_CAP,
     composition,
     product=None,
+    policy_admission=_NO_POLICY_ADMISSION,
 ):
     """Bounded internal caller-owned absolute end for the existing
     normal retained rerank query: the caller pre-establishes the exact
@@ -675,7 +681,9 @@ def _search_retained_rerank_data_fixed_end(
     rerank transport and the final release, with no relative reset:
     the model stages may narrow their own sub-budget, and a late
     usable result cannot extend the enclosing request or release a
-    detached success.  The same nominal pin, observed policy, staged
+    detached success. An online policy admission is checked against
+    that end and carried into the resident encoder with the identity
+    from the held core. The same nominal pin, observed policy, staged
     candidate and returned query contract are retained, and the
     current relative entry keeps its supported bounds and behavior.
     The fixed-end, product and bound-state input admission completes
@@ -689,6 +697,7 @@ def _search_retained_rerank_data_fixed_end(
             raise ValueError
         if not 0.0 < end - time.monotonic() <= 120000 / 1000.0:
             raise ValueError
+        _check_retained_policy_admission(policy_admission, end)
         _check_product(product)
         controls = _normal_rerank_controls(composition, observe_worker_unavailable=True)
     except Exception:
@@ -709,6 +718,7 @@ def _search_retained_rerank_data_fixed_end(
         controls=controls,
         end=end,
         product=product,
+        policy_admission=policy_admission,
     )
     return RetainedRerankCompositionResult(result.query, result.ordered, result.query_timing)
 
@@ -1098,9 +1108,23 @@ def _normal_rerank_controls(composition, *, observe_worker_unavailable=False):
     )
 
 
+def _check_retained_policy_admission(record, end):
+    if record is _NO_POLICY_ADMISSION:
+        return
+    _check(
+        type(record) is private_policy_request.PolicyRequestAdmission
+        and type(record._end) is float
+        and record._end == end
+        and record._owner_pid == os.getpid()
+        and record._invalid is False
+        and time.monotonic() < end
+    )
+
+
 def _search_retained_enriched(
     originals, derived, root, owner, encoder, text, provider, dk, lk, cap, k, deadline_ms,
     *, project=False, pair_cap=None, rerank=None, end=None, product=None,
+    policy_admission=_NO_POLICY_ADMISSION,
 ):
     if end is None:
         _check(type(deadline_ms) is int and 1 <= deadline_ms <= 120000)
@@ -1111,6 +1135,7 @@ def _search_retained_enriched(
         # used unchanged from here on, with no relative reset.
         _check(type(end) is float and math.isfinite(end))
 
+    _check_retained_policy_admission(policy_admission, end)
     retrieval_started_ns = time.monotonic_ns() if rerank is not None else None
 
     def remaining():
@@ -1221,7 +1246,19 @@ def _search_retained_enriched(
     # boundary, before the encoder is started.
     check_pin()
     same_policy("before_encode")
-    encoded = encoder.encode_query(text)
+    expected_identity = (
+        embedding["space_id"],
+        embedding["definition_fingerprint"],
+        embedding["query_policy_fingerprint"],
+        embedding["query_execution_fingerprint"],
+    )
+    if policy_admission is _NO_POLICY_ADMISSION:
+        encoded = encoder.encode_query(text)
+    else:
+        _check_retained_policy_admission(policy_admission, end)
+        encoded = encoder._encode_expected_identity_admitted(
+            text, expected_identity, policy_admission
+        )
     remaining()
     _check(
         type(encoded) is query_embedding.QueryEmbedding
@@ -1237,12 +1274,7 @@ def _search_retained_enriched(
     execution = encoded.execution_fingerprint[7:]
     _check(
         (encoded.space_id, encoded.definition_fingerprint, encoded.query_policy_id, execution)
-        == (
-            embedding["space_id"],
-            embedding["definition_fingerprint"],
-            embedding["query_policy_fingerprint"],
-            embedding["query_execution_fingerprint"],
-        )
+        == expected_identity
     )
 
     check_pin()

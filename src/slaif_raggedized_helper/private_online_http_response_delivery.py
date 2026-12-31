@@ -109,7 +109,10 @@ from .private_online_http_response import (
     KIND_STAGED,
     OWNED_CONTENT_KINDS,
     OWNED_RESPONSE_STATUSES,
+    _PNG_SIGNATURE,
+    _STATUS_OK,
     _STATUS_PHRASES,
+    _page_png_head,
 )
 from .private_online_operation_admission import _DEADLINE_EXPIRED
 from .private_policy_request import _MAX_DEADLINE_MS
@@ -290,6 +293,11 @@ def _admit_staged(staged):
         raise _refused(REASON_STAGED)
     if type(staged.body) is not bytes:
         raise _refused(REASON_STAGED)
+    if (staged.status == _STATUS_OK
+            and staged.head == _page_png_head(len(staged.body))):
+        if not staged.body.startswith(_PNG_SIGNATURE):
+            raise _refused(REASON_STAGED)
+        return
     _admit_head(staged.head, staged.status, len(staged.body))
 
 
@@ -507,7 +515,8 @@ def deliver_staged_http_response(staged, stream, *, end, send_chunk_bytes):
 
     The serving owner supplies the reviewed staged response
     (``HTTPResponseStaged`` from the verified response stage) and
-    the already accepted connected socket, the trusted
+    the already accepted connected socket. The dedicated page PNG
+    frame also requires the exact fixed headers and PNG signature. The trusted
     configuration supplies the configured send size, and the
     trusted caller supplies the original absolute monotonic end.
     The admission runs the fixed phase order - the exact private

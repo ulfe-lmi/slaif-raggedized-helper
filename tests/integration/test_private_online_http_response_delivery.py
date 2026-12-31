@@ -830,3 +830,72 @@ def test_outcomes_keep_no_secret_bearing_representation(monkeypatch):
     assert staged.body == CANARY  # the supplied staged value intact
     owner.close()
     peer.close()
+
+
+_PAGE_PNG = b"\x89PNG\r\n\x1a\nsynthetic"
+_PAGE_HEAD = (b"HTTP/1.1 200 OK\r\n"
+              b"Content-Type: image/png\r\n"
+              b"Content-Length: 17\r\n"
+              b"Cache-Control: private, no-store\r\n"
+              b"X-Content-Type-Options: nosniff\r\n"
+              b"Connection: close\r\n\r\n")
+
+
+def test_page_png_delivers_exact_frame_on_local_socket():
+    end = _end()
+    staged = hpr.stage_page_png(_PAGE_PNG, end=end, body_cap_bytes=17)
+    owner, peer = _pair()
+    with owner, peer:
+        owner.settimeout(0.9)
+        peer.settimeout(0.9)
+        _complete(_deliver(staged, owner, end=end, chunk=11))
+        expected = _PAGE_HEAD + _PAGE_PNG
+        assert _drain(peer, len(expected)) == expected
+        assert not _pending(peer)
+        assert owner.gettimeout() == 0.9
+
+
+@pytest.mark.parametrize("changes", [
+    pytest.param({"body": b"!" + _PAGE_PNG[1:]}, id="bad-signature"),
+    pytest.param({"body": _PAGE_PNG + b"!"}, id="length-mismatch"),
+    pytest.param({"head": _PAGE_HEAD.replace(
+        b"Cache-Control: private, no-store\r\n", b"")}, id="missing-cache-control"),
+    pytest.param({"head": _PAGE_HEAD.replace(
+        b"X-Content-Type-Options: nosniff\r\n", b"")}, id="missing-nosniff"),
+    pytest.param({"head": _PAGE_HEAD.replace(
+        b"private, no-store", b"public")}, id="changed-cache-control"),
+    pytest.param({"head": _PAGE_HEAD.replace(
+        b"nosniff", b"other")}, id="changed-nosniff"),
+    pytest.param({"head": _PAGE_HEAD.replace(
+        b"Connection: close", b"Connection: keep-alive")}, id="changed-connection"),
+    pytest.param({"status": 201}, id="unsupported-status"),
+    pytest.param({"status": 404, "head": _PAGE_HEAD.replace(
+        b"200 OK", b"404 Not Found")}, id="owned-status-without-png"),
+])
+def test_page_png_invalid_frame_is_withheld_before_write(changes):
+    end = _end()
+    staged = hpr.stage_page_png(_PAGE_PNG, end=end, body_cap_bytes=17)
+    altered = dataclasses.replace(staged, **changes)
+    owner, peer = _pair()
+    with owner, peer:
+        owner.settimeout(0.9)
+        _refused(_deliver(altered, owner, end=end), hrd.REASON_STAGED)
+        assert owner.gettimeout() == 0.9
+        assert not _pending(peer)
+
+
+def test_page_png_expired_original_end_withholds_frame(monkeypatch):
+    now = 100.0
+    end = 101.0
+    clock = time.monotonic
+    with monkeypatch.context() as patch:
+        patch.setattr(time, "monotonic", lambda: now)
+        staged = hpr.stage_page_png(_PAGE_PNG, end=end, body_cap_bytes=17)
+        now = end
+        owner, peer = _pair()
+        with owner, peer:
+            owner.settimeout(0.9)
+            _refused(_deliver(staged, owner, end=end), pooa._DEADLINE_EXPIRED)
+            assert owner.gettimeout() == 0.9
+            assert not _pending(peer)
+    assert time.monotonic is clock
