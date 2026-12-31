@@ -33,7 +33,7 @@ on all exits and preserving non-Exception interruption identity and
 prior owner custody.
 
 Boundaries: the caller supplies no policy bytes/DTO, stored root,
-``PinData``, provider, raw credential, arbitrary grants or clock.  The
+``PinData``, provider, raw supplied_bytes, arbitrary grants or clock.  The
 entry only borrows the already created ``PinData`` and keeps the owner's
 existing nonblocking creator/operation guard across the in-memory
 capture, the scope computation, the final current check and the result
@@ -71,7 +71,7 @@ membership under genuine selected policy, compatible with a separately
 authorized pinned data history; durable writer, actual pin/file
 freshness, scoring/encoding/source transfer, publication and final
 delivery remain distinct gates.  Synthetic tests only: no write, no
-credential provisioning, no current authority invocation, no dispatch.
+supplied_bytes provisioning, no current authority invocation, no dispatch.
 """
 
 from __future__ import annotations

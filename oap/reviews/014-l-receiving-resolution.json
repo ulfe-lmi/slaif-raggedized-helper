@@ -1,0 +1,51 @@
+{
+  "at": "2026-12-24T07:33:27.974945+00:00",
+  "identifier": "014-l",
+  "pr": 16,
+  "base": "25a5fe44792668b3624e36ae5c8b4398b579f78c",
+  "main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "report_commit": "2d978230d5701a3ccbdbcb95e83f969d29811d28",
+  "decision": "REVIEWED_014_L_INTERIM_CONTINUE_SAME_PR",
+  "gate": "FULL_REQUIRED_HOSTED_VERIFICATION_SUCCEEDED_ON_EXACT_HEAD",
+  "exact_report_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-l-canonical-report-identity.json",
+    "bytes": 3717,
+    "sha256": "9db48f580e38d34bb9986767ba3ad96b298bcbbe0c7a02e4a2767576a79fac30"
+  },
+  "hosted_run": {
+    "path": "audit/contextualization-order-preparation/014-hosted-51528729993-attempt-1/run.json",
+    "bytes": 13909,
+    "sha256": "dfd8aea56fdb24220d05a781368d7ec38c71438a42d5b53452c870d8fe862e94"
+  },
+  "hosted_proof": {
+    "path": "audit/contextualization-order-preparation/014-hosted-51528729993-attempt-1/exact-required-proof.json",
+    "bytes": 1339,
+    "sha256": "a3288dfb523ff5fecc0a0f9f4f0690a440a7dc630f7857d1ae24e1cc90870d3f"
+  },
+  "exact_unit_proof": {
+    "path": "audit/contextualization-order-preparation/014-hosted-51528729993-attempt-1/exact-unit-proof.json",
+    "bytes": 3461,
+    "sha256": "1e419358aec44e21cb94f43681ce517b7572f9cbfae71fdab522a84f6000127e"
+  },
+  "independent_receiving_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-after-k-reviewed-six-donor-proof.json",
+    "bytes": 2488,
+    "sha256": "ef4a7f38f6fdd5340b11a6b0636048a7eb343f67cbceaf8f5e6341b452cfbe6b"
+  },
+  "exact_implementation_test_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-l-exact-implementation-test-proof.json",
+    "bytes": 5630,
+    "sha256": "c49eb4ce94c7e4a2bd901f138decbccaa35775c515faad5fc304904c1c2b3d00"
+  },
+  "prior_time_limit_resolution": {
+    "path": "workorders/014-k-receiving-resolution.json",
+    "bytes": 5337,
+    "sha256": "570a0304fb5005b99b5fdd7414cc1f45853aa98625b7a12b716e9ede14a71ca9"
+  },
+  "rationale": "The exact transferred source and tests match the six reviewed donors, with the bounded 50-to-65-minute product job correction as the sole workflow change. The exact implementation passed the focused and shared-process suites locally on both interpreters. Every required hosted job verified the exact report head, including both complete ordered unit inventories and both full integration inventories.",
+  "strongest_remaining_reason": "The answer route, body reader, readiness and finite refusal still require exact receiving and the normal serving ownership path still requires complete proof. This bounded disposition keeps PR 16 open.",
+  "qualification": "SOFTWARE_FIXTURES_ONLY",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE",
+  "next_round": "014-m"
+}

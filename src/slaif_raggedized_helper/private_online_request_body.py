@@ -6,7 +6,7 @@ route (search or answer). The serving-profile byte ceiling is applied before
 any decode or parse, so a body larger than the exact accepted ceiling never
 enters the decoder. The slice ends at the admitted bounded parsed object:
 raw values are carried only in the parsed candidate for later typed
-admission. No route, listener, credential, policy, pin, encoder or dispatch
+admission. No route, listener, supplied_bytes, policy, pin, encoder or dispatch
 work is performed, and no raw request content, caller field label or parser
 detail leaves the bounded content-free refusal.
 """

@@ -18,7 +18,7 @@ and not part of import, ``--help``, ``doctor`` or default test paths:
   dispatched work is conservatively counted as spent and is never
   replayed; a finite budget cannot be bypassed by retries or template
   requests;
-- credential references resolve through a bounded, safe file read that
+- supplied_bytes references resolve through a bounded, safe file read that
   happens BEFORE any HTTP: regular files only (FIFOs/sockets/devices are
   refused via ``fstat`` of a non-blocking open, never a blocking one),
   bounded bytes actually read, single-line UTF-8 shape validation and a
@@ -43,7 +43,7 @@ and not part of import, ``--help``, ``doctor`` or default test paths:
   evaluated-prefill metrics, which stay null/unavailable;
 - evidence binds the declared backend identity: the per-request
   ``GeneratorResult.fingerprint`` (adapter dialect, pinned contract,
-  declared model, credential-free endpoint, timeout, capability and,
+  declared model, supplied_bytes-free endpoint, timeout, capability and,
   for direct, template/limit/slot snapshots) is exported per request and
   in ``identities``; the destination is ``target_type: unverified``
   because the runner cannot classify owned fixture vs live target;
@@ -53,7 +53,7 @@ and not part of import, ``--help``, ``doctor`` or default test paths:
   response checks. It never carries an endpoint URL, authorization
   header or secret value, configured instructions, rendered prompts,
   source items, image material, raw response text or provider error
-  bodies, and no private credential file path (file references are
+  bodies, and no private supplied_bytes file path (file references are
   recorded as an opaque digest). Missing measurements stay null and
   yield unqualified conclusions — never a synthetic zero or a claimed
   cache success.
@@ -136,13 +136,13 @@ EXIT_COMPLETE = 0
 EXIT_NOT_RUN = 1
 EXIT_USAGE = 2
 
-# A supported credential file is one bounded single line; the file must
+# A supported supplied_bytes file is one bounded single line; the file must
 # not exceed this many BYTES (including one optional trailing newline).
-# More is invalid input, never a credential to read unboundedly (003-i
+# More is invalid input, never a supplied_bytes to read unboundedly (003-i
 # criterion 1).
-MAX_CREDENTIAL_FILE_BYTES = 8192
+MAX_SUPPLIED_FILE_BYTES = 8192
 
-# Fixed reason vocabulary for typed credential resolution outcomes.
+# Fixed reason vocabulary for typed supplied_bytes resolution outcomes.
 SECRET_REASON_ENV_ABSENT = "env_absent_or_empty"
 SECRET_REASON_FILE_ABSENT = "file_absent_or_unreadable"
 SECRET_REASON_FILE_NOT_REGULAR = "file_not_regular"
@@ -151,7 +151,7 @@ SECRET_REASON_FILE_TOO_LONG = "file_too_long"
 SECRET_REASON_FILE_NOT_UTF8 = "file_not_utf8"
 SECRET_REASON_FILE_NOT_SINGLE_LINE = "file_not_single_line"
 SECRET_REASON_FILE_EMPTY = "file_empty"
-# The resolved value is used verbatim as the Bearer credential of the
+# The resolved value is used verbatim as the Bearer supplied_bytes of the
 # HTTP Authorization header by every adapter. The transport builds
 # that header as a Python str and passes it to the locked HTTPX 0.28.1
 # client, whose header serializer (_models._normalize_header_value)
@@ -211,7 +211,7 @@ class SecretResolution:
 
 
 def _header_value_unsafe_reason(value: str) -> str | None:
-    """Fixed reason when a resolved value cannot be a Bearer credential.
+    """Fixed reason when a resolved value cannot be a Bearer supplied_bytes.
 
     The admitted domain is exactly what the current HTTPX string
     header path serializes: every code point in 0x20-0x7E. See
@@ -237,7 +237,7 @@ def resolve_secret_reference(ref: SecretRef) -> SecretResolution:
       is ``fstat``-checked: FIFOs, sockets and character/block devices
       are refused (``file_not_regular``) without ever blocking on an
       open that needs a writer; a directory is refused the same way;
-    - a file larger than ``MAX_CREDENTIAL_FILE_BYTES`` BYTES is invalid
+    - a file larger than ``MAX_SUPPLIED_FILE_BYTES`` BYTES is invalid
       (``file_too_long``); the cap bounds admission, not the exact
       bytes read — the bounded loop may read one 4096-byte chunk past
       the cap to detect the overflow;
@@ -248,7 +248,7 @@ def resolve_secret_reference(ref: SecretRef) -> SecretResolution:
       never a raw exception — and the value never appears in errors,
       logs or evidence;
     - because the resolved value is used verbatim as the Bearer
-      credential of the HTTP ``Authorization`` header, it must be
+      supplied_bytes of the HTTP ``Authorization`` header, it must be
       header-usable on the CURRENT transport: the transport passes the
       header to the locked HTTPX 0.28.1 client as a Python str whose
       serializer encodes str header values as ASCII (no encoding
@@ -291,7 +291,7 @@ def resolve_secret_reference(ref: SecretRef) -> SecretResolution:
                                         SECRET_REASON_FILE_NOT_REGULAR, None)
             chunks: list[bytes] = []
             total = 0
-            while total <= MAX_CREDENTIAL_FILE_BYTES:
+            while total <= MAX_SUPPLIED_FILE_BYTES:
                 chunk = os.read(fd, 4096)
                 if not chunk:
                     break
@@ -303,7 +303,7 @@ def resolve_secret_reference(ref: SecretRef) -> SecretResolution:
                                     None)
         finally:
             os.close(fd)
-        if len(raw) > MAX_CREDENTIAL_FILE_BYTES:
+        if len(raw) > MAX_SUPPLIED_FILE_BYTES:
             return SecretResolution("invalid", SECRET_REASON_FILE_TOO_LONG,
                                     None)
         try:
@@ -670,7 +670,7 @@ def run_repeated_parent_probe(
     Exit codes: ``0`` complete (both paired requests resolved), ``1``
     not-run/incomplete (finite budget or adapter preflight stop), ``2``
     usage/config error (invalid config, mode not actually configured,
-    credential reference absent or invalid) — always with zero
+    supplied_bytes reference absent or invalid) — always with zero
     dispatches.
 
     ``inner_transport`` is a test seam only: production (the CLI) always
@@ -707,7 +707,7 @@ def run_repeated_parent_probe(
                 credential_ref_evidence = {
                     "kind": "file",
                     "name_digest": fingerprint(
-                        {"kind": "probe-credential-file-ref",
+                        {"kind": "probe-supplied_bytes-file-ref",
                          "name": ref.name}),
                 }
             resolution = resolve_secret_reference(ref)
@@ -717,7 +717,7 @@ def run_repeated_parent_probe(
                     "mode": mode,
                     "status": "error", "error": "CREDENTIAL_ABSENT",
                     "reason": resolution.reason,
-                    "message": ("credential reference is not present on this "
+                    "message": ("supplied_bytes reference is not present on this "
                                 "host; provision it out-of-band (values never "
                                 "in config, command line or evidence)"),
                 }
@@ -727,8 +727,8 @@ def run_repeated_parent_probe(
                     "mode": mode,
                     "status": "error", "error": "CREDENTIAL_INVALID",
                     "reason": resolution.reason,
-                    "message": ("credential reference is not a supported "
-                                "single-line credential file reference "
+                    "message": ("supplied_bytes reference is not a supported "
+                                "single-line supplied_bytes file reference "
                                 "(" + (resolution.reason or "invalid")
                                 + "); values never in config, command line "
                                 "or evidence"),
@@ -868,7 +868,7 @@ def run_repeated_parent_probe(
         "endpoint_fingerprint": fingerprint(
             {"kind": "probe-endpoint", "endpoint": base_url.rstrip("/")}),
         # Full declared backend binding (dialect, pinned contract,
-        # declared model, credential-free endpoint, timeout, capability
+        # declared model, supplied_bytes-free endpoint, timeout, capability
         # and, for direct, template/limit/slot snapshots) — an endpoint
         # hash alone does not bind all backend controls (003-i
         # criterion 4). The deployed runtime identity is unverified.
@@ -929,11 +929,11 @@ def run_repeated_parent_probe(
             "max_output_tokens_total": budgets.max_output_tokens_total,
             "per_request_output_tokens": per_request,
             "elapsed_seconds": elapsed,
-            # Honest time boundary (003-i criterion 1): credential
+            # Honest time boundary (003-i criterion 1): supplied_bytes
             # resolution and mode preflight happen BEFORE the measured
             # experiment and are excluded from elapsed_seconds.
             "elapsed_seconds_scope": (
-                "experiment only: measured after credential resolution "
+                "experiment only: measured after supplied_bytes resolution "
                 "and mode preflight, before the first dispatch"
             ),
         },

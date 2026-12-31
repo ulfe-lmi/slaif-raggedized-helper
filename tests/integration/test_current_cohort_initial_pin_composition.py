@@ -112,7 +112,7 @@ def test_initial_cohort_h1_h4_matches_legacy_observation(tmp_path, monkeypatch):
         # lifetime.
         shape, m, p_groups = _full_directory_shape(owner)
         assert (m, p_groups) == (3, 3)
-        admission = ppr.request_current_view(reader, gold_fixture.CREDENTIAL,
+        admission = ppr.request_current_view(reader, gold_fixture.SUPPLIED,
                                              deadline_ms=30000)
         # A still-live pin whose prior acquisition end is already
         # expired: the guarded entry must use its own clipped
@@ -257,7 +257,7 @@ def test_initial_cohort_h2_denies_unavailable_scope_before_protected_work(tmp_pa
         # held pin data before the current admission begins its request
         # lifetime.
         _shape, _m, _p_groups = _full_directory_shape(owner)
-        admission = ppr.request_current_view(reader, gold_fixture.CREDENTIAL,
+        admission = ppr.request_current_view(reader, gold_fixture.SUPPLIED,
                                              deadline_ms=30000)
         prior_end = time.monotonic() - 60.0
         owner.op.end = prior_end
@@ -321,7 +321,7 @@ def test_initial_cohort_generation_change_refuses_without_usable_pin(tmp_path, m
         # The fresh admission for the first change, created before the
         # witness so its own initial selected read is excluded from the
         # counted span.
-        admission = ppr.request_current_view(reader, gold_fixture.CREDENTIAL,
+        admission = ppr.request_current_view(reader, gold_fixture.SUPPLIED,
                                              deadline_ms=30000)
         prior_end = time.monotonic() - 60.0
         owner.op.end = prior_end
@@ -400,7 +400,7 @@ def test_initial_cohort_generation_change_refuses_without_usable_pin(tmp_path, m
         # The separate fresh admission for this change, created before
         # the witness so its own initial selected read is excluded from
         # the counted span.
-        fresh = ppr.request_current_view(reader, gold_fixture.CREDENTIAL,
+        fresh = ppr.request_current_view(reader, gold_fixture.SUPPLIED,
                                          deadline_ms=30000)
         counts2 = gold_fixture._counts()
         gold_fixture._install_witness(monkeypatch, ctx, owner, reader, counts2)
@@ -458,7 +458,7 @@ def test_initial_cohort_generation_change_refuses_without_usable_pin(tmp_path, m
             pass
 
         marker = _Interrupted()
-        interrupted = ppr.request_current_view(reader, gold_fixture.CREDENTIAL,
+        interrupted = ppr.request_current_view(reader, gold_fixture.SUPPLIED,
                                                deadline_ms=30000)
         counts3 = gold_fixture._counts()
         gold_fixture._install_witness(monkeypatch, ctx, owner, reader, counts3)

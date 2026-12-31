@@ -17,7 +17,7 @@ characters) are preserved verbatim, so the later bounded
 source-address read receives the exact original pair.  The path
 shape grants no source or image authority: resource availability,
 real authentication and source existence stay with the enclosing
-route owner, and no root path, arbitrary selector, credential,
+route owner, and no root path, arbitrary selector, supplied_bytes,
 policy, reader or dispatch is accepted here.
 
 For the search and answer admission the envelope carries exactly one

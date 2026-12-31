@@ -266,7 +266,7 @@ def _terminal_release(admission, staged, byte_ceiling,
 
 
 def _execute_admitted_online_search_route(
-    raw, request_id, *, route, end, reader, credential,
+    raw, request_id, *, route, end, reader, supplied_bytes,
     body_ceiling_bytes, max_result_count,
     supported_retrieval_modes, supported_response_languages,
     originals, derived, store_root, encoder,
@@ -337,7 +337,7 @@ def _execute_admitted_online_search_route(
         try:
             admission = pra._admit_online_route_request_fixed_end(
                 raw, request_id, route=route, end=end,
-                reader=reader, credential=credential,
+                reader=reader, supplied_bytes=supplied_bytes,
                 body_ceiling_bytes=body_ceiling_bytes,
                 max_result_count=max_result_count,
                 supported_retrieval_modes=supported_retrieval_modes,
@@ -425,7 +425,7 @@ def _execute_admitted_online_search_route(
         # propagation of a non-Exception BaseException, where this
         # frame can survive in the traceback.
         raw = None
-        credential = None
+        supplied_bytes = None
         reader = None
         request_identity = None
         bound_end = None

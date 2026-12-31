@@ -1666,7 +1666,7 @@ def test_backend_identity_stable_across_requests_and_responses(server):
     # Request ID/answer changes do not change the declared backend identity.
     assert first.fingerprint == second.fingerprint
     assert first.fingerprint == gateway_backend_fingerprint(config.route)
-    # Endpoint identity (credential-free configured base): a different port
+    # Endpoint identity (supplied_bytes-free configured base): a different port
     # or scheme on the same host is a different declared backend.
     other_port = make_config("http://127.0.0.1:1/v1")
     assert gateway_backend_fingerprint(other_port.route) != first.fingerprint

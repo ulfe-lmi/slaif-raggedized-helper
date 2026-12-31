@@ -16,7 +16,7 @@ authoritative Grants snapshots and the framed identity hash remain in the
 real typed ``admit_policy``. The decoder never replaces the typed API.
 
 This module performs no I/O, no configuration, no model/provider work and
-no credential acquisition or currentness check. It is a private
+no supplied_bytes acquisition or currentness check. It is a private
 supplied-policy prerequisite: protected selection, issuance, delivery and
 application policy remain separate obligations. An admission seal is
 ordinary API discipline, not an OS security boundary.

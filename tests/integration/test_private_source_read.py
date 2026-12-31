@@ -10,7 +10,7 @@ lane (``tests/integration/test_private_policy_fixed_end_composition.
 py``).  The real ``PolicyCaptureReader``, the real pure decoder and the
 real matcher compose under the fresh private source-read end entry,
 and a deterministic test-only clock cut proves the parent original
-cutoff with clean owned teardown.  No canonical, live, credential or
+cutoff with clean owned teardown.  No canonical, live, supplied_bytes or
 service resource is touched; no production hook is added.
 """
 
@@ -36,9 +36,9 @@ from test_raw_snapshot_directory_composition import restore_owned_directories  #
 _KIND = "slaif-current-policy-selection-v1"
 _SELECTION = "current-policy.json"
 _MAGIC = b"slaif-supplied-policy-view-v1\n"
-CREDENTIAL = b"synthetic-credential-" + b"a" * 22  # exactly 43
+SUPPLIED = b"synthetic-supp-bytes-" + b"a" * 22  # exactly 43
 PRINCIPAL_ID = "src-1"
-VERIFIER = hashlib.sha256(CREDENTIAL).digest()
+VERIFIER = hashlib.sha256(SUPPLIED).digest()
 OPERATIONS_SRC = ("sources:read",)
 OPERATIONS_HELD = ("search", "sources:read")
 CORPORA = ("corpus-a",)
@@ -204,10 +204,10 @@ def _install_counting(monkeypatch, reader, counts, *, after_capture=None):
         counts["admit"] += 1
         return real_admit(data)
 
-    def counting_match(policy, credential, operations):
+    def counting_match(policy, supplied_bytes, operations):
         counts["match"] += 1
         counts["match_operations"].append(tuple(operations))
-        return real_match(policy, credential, operations)
+        return real_match(policy, supplied_bytes, operations)
 
     monkeypatch.setattr(reader, "capture", counting_capture)
     monkeypatch.setattr(reader, "read_selection", counting_read_selection)
@@ -250,7 +250,7 @@ def _admit_source_read(
     end = time.monotonic() + 20.0
     authorization = psr._authorize_source_read_fixed_end(
         reader,
-        CREDENTIAL,
+        SUPPLIED,
         end=end,
         document=DOC_ID,
         revision=revision,
@@ -309,7 +309,7 @@ def test_source_read_admission_source_only_permission_and_bindings(tmp_path, mon
     held_counts = _counts()
     _install_counting(monkeypatch, reader, held_counts)
     with pytest.raises(ppr.PolicyRequestError) as excinfo:
-        ppr._request_current_view_fixed_end(reader, CREDENTIAL, end=end)
+        ppr._request_current_view_fixed_end(reader, SUPPLIED, end=end)
     _fixed_refusal(excinfo)
     assert held_counts["capture"] == 1
     assert held_counts["read_selection"] == 0
@@ -340,7 +340,7 @@ def _refuse_source_read(
     with pytest.raises(ppr.PolicyRequestError) as excinfo:
         psr._authorize_source_read_fixed_end(
             reader,
-            CREDENTIAL,
+            SUPPLIED,
             end=end,
             document=DOC_ID,
             revision=revision,
@@ -505,7 +505,7 @@ def test_source_read_recheck_changed_selection_and_elapsed_end(tmp_path, monkeyp
     # reader call.
     late = psr._authorize_source_read_fixed_end(
         reader,
-        CREDENTIAL,
+        SUPPLIED,
         end=time.monotonic() + 20.0,
         document=DOC_ID,
         revision=REVISION_ID,
@@ -554,7 +554,7 @@ def test_source_read_refusal_invalid_end_and_input_shapes(tmp_path, monkeypatch)
         )
         args.update(overrides)
         with pytest.raises(ppr.PolicyRequestError) as excinfo:
-            psr._authorize_source_read_fixed_end(reader, CREDENTIAL, **args)
+            psr._authorize_source_read_fixed_end(reader, SUPPLIED, **args)
         _fixed_refusal(excinfo)
         assert counts == _counts()
         assert reader._latched is False
@@ -601,7 +601,7 @@ def test_source_read_refusal_invalid_end_and_input_shapes(tmp_path, monkeypatch)
     with pytest.raises(ppr.PolicyRequestError) as excinfo:
         psr._authorize_source_read_fixed_end(
             object(),
-            CREDENTIAL,
+            SUPPLIED,
             end=now + 20.0,
             document=DOC_ID,
             revision=REVISION_ID,
@@ -619,7 +619,7 @@ def test_source_read_refusal_invalid_end_and_input_shapes(tmp_path, monkeypatch)
         with pytest.raises(ppr.PolicyRequestError) as excinfo:
             psr._authorize_source_read_fixed_end(
                 reader,
-                CREDENTIAL,
+                SUPPLIED,
                 end=now + 20.0,
                 document=document,
                 revision=revision,
@@ -645,14 +645,14 @@ def test_source_read_refusal_invalid_end_and_input_shapes(tmp_path, monkeypatch)
     # An unquoted JSON constant in the strict decode.
     _builder_refuses(DOC_ID, REVISION_ID, SCOPE_BYTES.replace(b'"v1"', b"NaN"))
 
-    def _shape_refuses(credential):
+    def _shape_refuses(supplied_bytes):
         reader = _reader(root)
         counts = _counts()
         _install_counting(monkeypatch, reader, counts)
         with pytest.raises(ppr.PolicyRequestError) as excinfo:
             psr._authorize_source_read_fixed_end(
                 reader,
-                credential,
+                supplied_bytes,
                 end=now + 20.0,
                 document=DOC_ID,
                 revision=REVISION_ID,
@@ -668,10 +668,10 @@ def test_source_read_refusal_invalid_end_and_input_shapes(tmp_path, monkeypatch)
         assert reader._retained_slot is None
 
     _shape_refuses(None)
-    _shape_refuses(CREDENTIAL.decode("ascii"))
-    _shape_refuses(b"synthetic-credential-" + b"a" * 21)
-    _shape_refuses(b"synthetic-credential-" + b"a" * 236)
-    _shape_refuses(b"synthetic-credential-" + b"a" * 21 + b"!")
+    _shape_refuses(SUPPLIED.decode("ascii"))
+    _shape_refuses(b"synthetic-supp-bytes-" + b"a" * 21)
+    _shape_refuses(b"synthetic-supp-bytes-" + b"a" * 236)
+    _shape_refuses(b"synthetic-supp-bytes-" + b"a" * 21 + b"!")
 
 
 def test_source_read_restrictions_admitted_identity_and_narrow_refusal(tmp_path, monkeypatch):
@@ -739,7 +739,7 @@ def test_source_read_restrictions_admitted_identity_and_narrow_refusal(tmp_path,
     with pytest.raises(ppr.PolicyRequestError) as excinfo:
         psr._authorize_source_read_fixed_end(
             reader_shape,
-            CREDENTIAL,
+            SUPPLIED,
             end=time.monotonic() + 20.0,
             document=DOC_ID,
             revision=REVISION_ID,

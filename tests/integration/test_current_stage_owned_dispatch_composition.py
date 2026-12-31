@@ -64,7 +64,7 @@ from slaif_raggedized_helper import source_bound_stage_loss as stage_loss  # noq
 from slaif_raggedized_helper import text_evaluation_gold_binding as gold  # noqa: E402
 import test_current_ranking_dispatch_composition as ranking_composition  # noqa: E402
 
-CREDENTIAL = ranking_composition.CREDENTIAL
+SUPPLIED = ranking_composition.SUPPLIED
 
 
 def _dispatch(admission, owner, dataset, case_id, result, payload, ids, bundle_ids):
@@ -310,7 +310,7 @@ def test_owned_h2_matches_legacy_stage(tmp_path, monkeypatch):
         # Unguarded comparison setup before the fresh admission
         # begins its request lifetime.
         _question, ids, payload, result = _comparison_setup(ctx, dataset)
-        admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         common_end = admission._end
         # A still-live pin whose prior acquisition end is already
         # expired: every borrowed span must use the common admission
@@ -413,7 +413,7 @@ def test_owned_change_after_catalog_denies_next_pin(tmp_path, monkeypatch):
         pin_shape = (members + 2 * triples, members + 6 * triples,
                      members + 2 * triples)
         _question, ids, payload, result = _comparison_setup(ctx, dataset)
-        admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         common_end = admission._end
 
         def change_generation():
@@ -485,7 +485,7 @@ def test_owned_final_cutoff_denies_assembled_result(tmp_path, monkeypatch):
         # revalidation, catalog, Gold and ranking observation.
         final_read = 2 * 5 + 2 + 2 * k + (2 + 2 * j) + 1
         _question, ids, payload, result = _comparison_setup(ctx, dataset)
-        admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         common_end = admission._end
 
         def change_generation():
@@ -551,7 +551,7 @@ def test_owned_final_cutoff_denies_assembled_result(tmp_path, monkeypatch):
             pass
 
         marker = _Interrupted()
-        fresh = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        fresh = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         assert fresh.selection.generation == 2
         fresh_end = fresh._end
         monkeypatch.undo()

@@ -2,7 +2,7 @@
 
 Offline and fully synthetic: every root is a private temporary directory
 owned by the test and every byte is generated here; no real protected path,
-credential, network route, model or service is touched.  The test-side wire
+supplied_bytes, network route, model or service is touched.  The test-side wire
 emitter is an independent re-derivation of the typed component grammar, so
 the composed route is never its own oracle.  One absolute request deadline
 is witnessed with a controlled monotone clock where exact phase boundaries
@@ -37,10 +37,10 @@ from slaif_raggedized_helper.provenance_records import admit_record
 _KIND = "slaif-current-policy-selection-v1"
 _SELECTION = "current-policy.json"
 _MAGIC = b"slaif-supplied-policy-view-v1\n"
-CREDENTIAL = b"synthetic-credential-" + b"a" * 22  # exactly 43
-CREDENTIAL_OTHER = b"synthetic-credential-" + b"b" * 22  # exactly 43
+SUPPLIED = b"synthetic-supp-bytes-" + b"a" * 22  # exactly 43
+SUPPLIED_OTHER = b"synthetic-supp-bytes-" + b"b" * 22  # exactly 43
 PRINCIPAL_ID = "alpha-1"
-VERIFIER = hashlib.sha256(CREDENTIAL).digest()
+VERIFIER = hashlib.sha256(SUPPLIED).digest()
 OPERATIONS = ("search", "sources:read")
 CORPORA = ("corpus-a",)
 LABELS = ("label-a",)
@@ -227,10 +227,10 @@ def _install_counting(
             after_admit(result)
         return result
 
-    def counting_match(policy, credential, operations):
+    def counting_match(policy, supplied_bytes, operations):
         counts["match"] += 1
         counts["match_operations"].append(tuple(operations))
-        result = real_match(policy, credential, operations)
+        result = real_match(policy, supplied_bytes, operations)
         if after_match is not None:
             after_match(result)
         return result
@@ -257,7 +257,7 @@ def test_module_origin_is_assigned_worktree():
 def test_public_api_surface():
     assert ppr.__all__ == ["PolicyRequestAdmission", "PolicyRequestError", "request_current_view"]
     parameters = list(inspect.signature(ppr.request_current_view).parameters.items())
-    assert [name for name, _ in parameters] == ["reader", "credential", "deadline_ms"]
+    assert [name for name, _ in parameters] == ["reader", "supplied_bytes", "deadline_ms"]
     assert parameters[0][1].kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
     assert parameters[1][1].kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
     assert parameters[2][1].kind is inspect.Parameter.KEYWORD_ONLY
@@ -267,7 +267,7 @@ def test_public_api_surface():
 
 def test_error_is_fixed_input_free_value_error(tmp_path):
     with pytest.raises(ppr.PolicyRequestError) as excinfo:
-        ppr.request_current_view(None, CREDENTIAL, deadline_ms=30000)
+        ppr.request_current_view(None, SUPPLIED, deadline_ms=30000)
     error = excinfo.value
     assert isinstance(error, ValueError)
     assert error.args == ("private policy request refused",)
@@ -276,7 +276,7 @@ def test_error_is_fixed_input_free_value_error(tmp_path):
     payload = _payload()
     root = _make_root(tmp_path / "root", 1, payload, selection_bytes=b'{"generation":')
     with pytest.raises(ppr.PolicyRequestError) as excinfo:
-        ppr.request_current_view(_reader(root), CREDENTIAL, deadline_ms=30000)
+        ppr.request_current_view(_reader(root), SUPPLIED, deadline_ms=30000)
     error = excinfo.value
     assert error.args == ("private policy request refused",)
     assert error.__cause__ is None and error.__context__ is None
@@ -288,7 +288,7 @@ def test_admission_constructor_refused_and_frozen(tmp_path):
     payload = _payload()
     root = _make_root(tmp_path / "root", 1, payload)
     reader = _reader(root)
-    admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+    admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
     with pytest.raises(dataclasses.FrozenInstanceError):
         admission.principal_id = "other"
     assert repr(admission) == "PolicyRequestAdmission(<redacted>)"
@@ -308,7 +308,7 @@ def test_real_reader_decoder_matcher_positive_proof(tmp_path, monkeypatch):
     reader = _reader(root)
     counts = _counts()
     _install_counting(monkeypatch, reader, counts)
-    admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+    admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
     expected_policy = _expected_policy()
     assert admission.principal_id == PRINCIPAL_ID
     assert admission.policy_id == expected_policy.policy_id
@@ -329,9 +329,9 @@ def test_real_reader_decoder_matcher_positive_proof(tmp_path, monkeypatch):
     assert counts["match_operations"] == [("search", "sources:read")]
     assert counts["read_selection"] == 1  # one bounded final selection reread
     assert reader._latched is False and reader._retained_slot is None
-    # The raw credential is not retained in the admission record.
+    # The raw supplied_bytes is not retained in the admission record.
     values = [getattr(admission, field.name) for field in dataclasses.fields(admission)]
-    assert not any(type(v) is bytes and CREDENTIAL in v for v in values)
+    assert not any(type(v) is bytes and SUPPLIED in v for v in values)
 
 
 def test_repeated_stable_selection_counts_only_bounded_rereads(tmp_path, monkeypatch):
@@ -340,7 +340,7 @@ def test_repeated_stable_selection_counts_only_bounded_rereads(tmp_path, monkeyp
     reader = _reader(root)
     counts = _counts()
     _install_counting(monkeypatch, reader, counts)
-    admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+    admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
     assert admission.recheck(deadline_ms=30000) is True
     assert admission.recheck(deadline_ms=30000) is True
     # One full wire admission per successful request; later checks reopen
@@ -360,13 +360,13 @@ def test_unknown_credential_refused_before_final_reread(tmp_path, monkeypatch):
     counts = _counts()
     _install_counting(monkeypatch, reader, counts)
     with pytest.raises(ppr.PolicyRequestError):
-        ppr.request_current_view(reader, CREDENTIAL_OTHER, deadline_ms=30000)
+        ppr.request_current_view(reader, SUPPLIED_OTHER, deadline_ms=30000)
     assert counts["capture"] == 1 and counts["admit"] == 1
     assert counts["match"] == 1 and counts["match_operations"] == [("search", "sources:read")]
     assert counts["read_selection"] == 0  # no final reread after a match refusal
     assert reader._latched is False
     # A separate new request on the clean owner admits the same view.
-    admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+    admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
     assert admission.recheck(deadline_ms=30000) is True
 
 
@@ -377,7 +377,7 @@ def test_missing_required_operation_refused(tmp_path, monkeypatch):
     counts = _counts()
     _install_counting(monkeypatch, reader, counts)
     with pytest.raises(ppr.PolicyRequestError):
-        ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
     assert counts["capture"] == 1 and counts["admit"] == 1
     assert counts["match"] == 1 and counts["read_selection"] == 0
     assert reader._latched is False
@@ -385,7 +385,7 @@ def test_missing_required_operation_refused(tmp_path, monkeypatch):
     full_payload = _payload()
     admission = ppr.request_current_view(
         _reader(_make_root(tmp_path / "root-2", 1, full_payload)),
-        CREDENTIAL,
+        SUPPLIED,
         deadline_ms=30000,
     )
     assert admission.recheck(deadline_ms=30000) is True
@@ -407,7 +407,7 @@ def test_malformed_selection_refused(tmp_path, monkeypatch, selection_bytes):
     counts = _counts()
     _install_counting(monkeypatch, reader, counts)
     with pytest.raises(ppr.PolicyRequestError):
-        ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
     assert counts["capture"] == 1 and counts["admit"] == 0
     assert counts["match"] == 0 and counts["read_selection"] == 0
     assert reader._latched is False
@@ -420,7 +420,7 @@ def test_missing_selection_refused(tmp_path, monkeypatch):
     counts = _counts()
     _install_counting(monkeypatch, reader, counts)
     with pytest.raises(ppr.PolicyRequestError):
-        ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
     assert counts["capture"] == 1 and counts["admit"] == 0
     assert reader._latched is False
 
@@ -434,7 +434,7 @@ def test_same_semantic_view_at_new_publication_recheck_refused(tmp_path, monkeyp
     reader = _reader(root)
     counts = _counts()
     _install_counting(monkeypatch, reader, counts)
-    admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+    admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
     # The exact same policy bytes published at a new selection generation:
     # the principal permissions would remain the same, yet the selected
     # identity changed, so the retained view refuses.
@@ -451,7 +451,7 @@ def test_observed_denial_then_restoration_permanent_refusal(tmp_path, monkeypatc
     reader = _reader(root)
     counts = _counts()
     _install_counting(monkeypatch, reader, counts)
-    admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+    admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
     assert counts["read_selection"] == 1
     _replace_selection(root, 2, payload)
     assert admission.recheck(deadline_ms=30000) is False
@@ -461,7 +461,7 @@ def test_observed_denial_then_restoration_permanent_refusal(tmp_path, monkeypatc
     assert admission.recheck(deadline_ms=30000) is False
     assert counts["read_selection"] == 2
     # A separate new request captures and admits the restored fresh view.
-    fresh = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+    fresh = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
     assert counts["capture"] == 2 and counts["admit"] == 2
     assert fresh.recheck(deadline_ms=30000) is True
 
@@ -480,13 +480,13 @@ def test_pointer_changed_during_decode_refuses_request(tmp_path, monkeypatch):
 
     _install_counting(monkeypatch, reader, counts, after_admit=swap_after_admit)
     with pytest.raises(ppr.PolicyRequestError):
-        ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
     assert counts["capture"] == 1 and counts["admit"] == 1
     assert counts["match"] == 1 and counts["read_selection"] == 1
     assert reader._latched is False
     _restore_selection(root, _render_selection(1, len(payload), _digest(payload)))
     # A separate new request on the restored view admits generation 1.
-    admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+    admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
     assert admission.selection.generation == 1
     assert counts["capture"] == 2 and counts["admit"] == 2
 
@@ -502,7 +502,7 @@ def test_pointer_changed_between_match_and_final_reread(tmp_path, monkeypatch):
 
     _install_counting(monkeypatch, reader, counts, after_match=swap_after_match)
     with pytest.raises(ppr.PolicyRequestError):
-        ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
     assert counts["capture"] == 1 and counts["admit"] == 1
     assert counts["match"] == 1 and counts["read_selection"] == 1
     assert reader._latched is False
@@ -521,14 +521,14 @@ def test_real_remaining_clock_lateness_refuses_late_usable_success(tmp_path, mon
     counts = _counts()
     _install_counting(monkeypatch, reader, counts, capture_delay_s=0.1)
     with pytest.raises(ppr.PolicyRequestError):
-        ppr.request_current_view(reader, CREDENTIAL, deadline_ms=50)
+        ppr.request_current_view(reader, SUPPLIED, deadline_ms=50)
     assert counts["capture"] == 1
     assert counts["admit"] == 0 and counts["match"] == 0 and counts["read_selection"] == 0
     assert reader._latched is False and reader._retained_slot is None
     # A separate new request on the clean owner admits the fresh view.
     counts2 = _counts()
     _install_counting(monkeypatch, reader, counts2)
-    admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+    admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
     assert counts2["capture"] == 1 and counts2["admit"] == 1
     assert admission.recheck(deadline_ms=30000) is True
 
@@ -550,14 +550,14 @@ def test_controlled_clock_late_usable_success_refused_after_capture(tmp_path, mo
 
     monkeypatch.setattr(reader, "capture", late_capture)
     with pytest.raises(ppr.PolicyRequestError):
-        ppr.request_current_view(reader, CREDENTIAL, deadline_ms=10)
+        ppr.request_current_view(reader, SUPPLIED, deadline_ms=10)
     assert counts["capture"] == 1
     assert counts["admit"] == 0 and counts["match"] == 0 and counts["read_selection"] == 0
     assert reader._latched is False and reader._retained_slot is None
     # A separate new request on the clean owner admits the fresh view.
     clock["now"] = 1000.0
     _install_counting(monkeypatch, reader, counts)
-    admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+    admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
     assert counts["capture"] == 2 and counts["admit"] == 1
     assert admission.recheck(deadline_ms=30000) is True
 
@@ -575,7 +575,7 @@ def test_controlled_clock_expiry_after_match_refuses_before_final_reread(tmp_pat
 
     _install_counting(monkeypatch, reader, counts, after_match=late_after_match)
     with pytest.raises(ppr.PolicyRequestError):
-        ppr.request_current_view(reader, CREDENTIAL, deadline_ms=10)
+        ppr.request_current_view(reader, SUPPLIED, deadline_ms=10)
     assert counts["capture"] == 1 and counts["admit"] == 1 and counts["match"] == 1
     assert counts["read_selection"] == 0  # refused before the final reread
     assert reader._latched is False
@@ -599,7 +599,7 @@ def test_exhausted_original_budget_refuses_without_reader_call(tmp_path, monkeyp
         return result
 
     monkeypatch.setattr(reader, "read_selection", counting_read)
-    admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=100)
+    admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=100)
     assert len(reads) == 1  # the entry's one bounded final selection reread
     clock["now"] = 1000.200  # the 100 ms request end (1000.100) is exhausted
     assert admission.recheck(deadline_ms=30000) is False
@@ -616,13 +616,13 @@ def test_non_nominal_deadline_refused(tmp_path, bad_deadline):
     payload = _payload()
     root = _make_root(tmp_path / "root", 1, payload)
     with pytest.raises(ppr.PolicyRequestError):
-        ppr.request_current_view(_reader(root), CREDENTIAL, deadline_ms=bad_deadline)
+        ppr.request_current_view(_reader(root), SUPPLIED, deadline_ms=bad_deadline)
 
 
 @pytest.mark.parametrize("bad_reader", [None, "/private/root", object()])
 def test_non_nominal_reader_refused(tmp_path, bad_reader):
     with pytest.raises(ppr.PolicyRequestError) as excinfo:
-        ppr.request_current_view(bad_reader, CREDENTIAL, deadline_ms=30000)
+        ppr.request_current_view(bad_reader, SUPPLIED, deadline_ms=30000)
     assert excinfo.value.__cause__ is None and excinfo.value.__context__ is None
 
 
@@ -653,7 +653,7 @@ def test_concurrent_operation_refused_while_owner_holds_guard(tmp_path, monkeypa
 
     def run_request():
         try:
-            result["admission"] = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+            result["admission"] = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         except BaseException as exc:
             result["error"] = exc
 
@@ -700,7 +700,7 @@ def test_latched_reader_remains_invalid_under_concurrent_use(tmp_path):
     assert all(isinstance(exc, capture.PolicyCaptureError) for exc in refusals)
     assert reader._latched is True
     with pytest.raises(ppr.PolicyRequestError):
-        ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
 
 
 def test_recheck_foreign_pid_refused_before_lock(tmp_path, monkeypatch):
@@ -716,7 +716,7 @@ def test_recheck_foreign_pid_refused_before_lock(tmp_path, monkeypatch):
         return result
 
     monkeypatch.setattr(reader, "read_selection", counting_read)
-    admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+    admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
     assert len(reads) == 1
     real_getpid = os.getpid
     real_pid = real_getpid()
@@ -741,7 +741,7 @@ def test_serialized_recheck_span_real_request_state(tmp_path, monkeypatch):
     reader = _reader(root)
     counts = _counts()
     _install_counting(monkeypatch, reader, counts)
-    admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+    admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
     assert counts["read_selection"] == 1
     real_read_selection = capture.PolicyCaptureReader.read_selection.__get__(reader, type(reader))
     paused = threading.Event()
@@ -793,14 +793,14 @@ def test_refused_request_leaves_no_admission_and_latches_per_admission(tmp_path)
     root = _make_root(tmp_path / "root", 1, payload)
     reader = _reader(root)
     with pytest.raises(ppr.PolicyRequestError):
-        ppr.request_current_view(reader, CREDENTIAL_OTHER, deadline_ms=30000)
-    admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        ppr.request_current_view(reader, SUPPLIED_OTHER, deadline_ms=30000)
+    admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
     assert admission.recheck(deadline_ms=30000) is True
     _replace_selection(root, 2, payload)
     assert admission.recheck(deadline_ms=30000) is False
     assert admission.recheck(deadline_ms=30000) is False  # never requalifies
     _restore_selection(root, _render_selection(1, len(payload), _digest(payload)))
-    fresh = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+    fresh = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
     assert fresh.recheck(deadline_ms=30000) is True
     assert admission.recheck(deadline_ms=30000) is False
 
@@ -810,13 +810,13 @@ def test_stable_and_refusal_paths_compare(tmp_path):
     payload = _payload()
     root_a = _make_root(tmp_path / "root-a", 1, payload)
     reader_a = _reader(root_a)
-    admission_a = ppr.request_current_view(reader_a, CREDENTIAL, deadline_ms=30000)
+    admission_a = ppr.request_current_view(reader_a, SUPPLIED, deadline_ms=30000)
     assert [admission_a.recheck(deadline_ms=30000) for _ in range(3)] == [True, True, True]
     # Refusal path: an observed denial latches; a permanent refusal cannot
     # qualify, while the stable path still qualifies independently.
     root_b = _make_root(tmp_path / "root-b", 1, payload)
     reader_b = _reader(root_b)
-    admission_b = ppr.request_current_view(reader_b, CREDENTIAL, deadline_ms=30000)
+    admission_b = ppr.request_current_view(reader_b, SUPPLIED, deadline_ms=30000)
     _replace_selection(root_b, 2, payload)
     assert [admission_b.recheck(deadline_ms=30000) for _ in range(3)] == [False] * 3
     assert admission_a.recheck(deadline_ms=30000) is True
@@ -826,7 +826,7 @@ def test_stable_and_refusal_paths_compare(tmp_path):
 def test_recheck_deadline_refused(tmp_path, bad_deadline):
     payload = _payload()
     root = _make_root(tmp_path / "root", 1, payload)
-    admission = ppr.request_current_view(_reader(root), CREDENTIAL, deadline_ms=30000)
+    admission = ppr.request_current_view(_reader(root), SUPPLIED, deadline_ms=30000)
     with pytest.raises(ppr.PolicyRequestError):
         admission.recheck(deadline_ms=bad_deadline)
     assert admission.recheck(deadline_ms=30000) is True
@@ -840,7 +840,7 @@ def test_recheck_boundary_deadlines_accepted(tmp_path, monkeypatch, boundary_dea
     monkeypatch.setattr(time, "monotonic", lambda: clock["now"])
     # Request and rechecks share one controlled clock so the absolute
     # request end (1030.0) is independent of the host uptime.
-    admission = ppr.request_current_view(_reader(root), CREDENTIAL, deadline_ms=30000)
+    admission = ppr.request_current_view(_reader(root), SUPPLIED, deadline_ms=30000)
     assert admission.recheck(deadline_ms=boundary_deadline) is True
 
 
@@ -860,7 +860,7 @@ def test_missing_selection_recheck_latches_permanently_real_reader(tmp_path, mon
     _install_counting(monkeypatch, reader, counts)
     selected = root / _SELECTION
     original = selected.read_bytes()
-    admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+    admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
     assert admission.recheck(deadline_ms=30000) is True  # stable before loss
     assert counts["read_selection"] == 2
     selected.unlink()  # trusted-writer fixture role: the selection is absent
@@ -869,7 +869,7 @@ def test_missing_selection_recheck_latches_permanently_real_reader(tmp_path, mon
     _restore_selection(root, original)  # exact restoration
     assert admission.recheck(deadline_ms=30000) is False  # permanently latched
     assert counts["read_selection"] == 3  # zero reads on old reuse
-    fresh = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+    fresh = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
     assert counts["capture"] == 2 and counts["admit"] == 2
     assert fresh.recheck(deadline_ms=30000) is True  # a separate new request
     assert reader._latched is False  # the latch is per-admission, not per-owner
@@ -886,7 +886,7 @@ def test_malformed_selection_recheck_latches_permanently_real_reader(tmp_path, m
     counts = _counts()
     _install_counting(monkeypatch, reader, counts)
     original = (root / _SELECTION).read_bytes()
-    admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+    admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
     assert admission.recheck(deadline_ms=30000) is True  # stable before loss
     assert counts["read_selection"] == 2
     _restore_selection(root, b"{invalid synthetic selector}")
@@ -895,7 +895,7 @@ def test_malformed_selection_recheck_latches_permanently_real_reader(tmp_path, m
     _restore_selection(root, original)  # exact restoration
     assert admission.recheck(deadline_ms=30000) is False  # permanently latched
     assert counts["read_selection"] == 3  # zero reads on old reuse
-    fresh = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+    fresh = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
     assert counts["capture"] == 2 and counts["admit"] == 2
     assert fresh.recheck(deadline_ms=30000) is True  # a separate new request
     assert reader._latched is False  # the latch is per-admission, not per-owner
@@ -927,7 +927,7 @@ def test_recheck_operation_cutoff_after_observation_controlled_clock(tmp_path, m
         return result
 
     monkeypatch.setattr(reader, "read_selection", stable_read)
-    admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+    admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
     assert admission._end == 1030.0  # the one absolute request end, never reset
     assert len(reads) == 1  # the entry's one bounded final selection reread
 
@@ -967,21 +967,21 @@ def test_recheck_operation_cutoff_after_observation_controlled_clock(tmp_path, m
     assert selection.generation == 1
 
 
-# ------------------------------------------------- credential frame hygiene
+# ------------------------------------------------- supplied_bytes frame hygiene
 
 
 def test_ordinary_credential_refusal_clears_entry_frame_credential(tmp_path):
     # Focused ordinary refusal witness: the retained request entry frame
-    # of the fixed credential refusal no longer holds the raw synthetic
-    # credential as a local, while the existing caller frame keeps its own
-    # local.  No credential value is printed or compared by text.
+    # of the fixed supplied_bytes refusal no longer holds the raw synthetic
+    # supplied_bytes as a local, while the existing caller frame keeps its own
+    # local.  No supplied_bytes value is printed or compared by text.
     payload = _payload()
     root = _make_root(tmp_path / "root", 1, payload)
     reader = _reader(root)
     caller_frame = sys._getframe(0)
-    credential = CREDENTIAL_OTHER  # this test frame's own local ownership
+    supplied_bytes = SUPPLIED_OTHER  # this test frame's own local ownership
     with pytest.raises(ppr.PolicyRequestError) as excinfo:
-        ppr.request_current_view(reader, credential, deadline_ms=30000)
+        ppr.request_current_view(reader, supplied_bytes, deadline_ms=30000)
     entry_frame = None
     trace = excinfo.value.__traceback__
     while trace is not None:
@@ -989,6 +989,6 @@ def test_ordinary_credential_refusal_clears_entry_frame_credential(tmp_path):
             entry_frame = trace.tb_frame
         trace = trace.tb_next
     assert entry_frame is not None  # the request entry frame is retained
-    assert entry_frame.f_locals.get("credential") is None
+    assert entry_frame.f_locals.get("supplied_bytes") is None
     # The existing caller's frame ownership is distinct and unchanged.
-    assert caller_frame.f_locals["credential"] is credential
+    assert caller_frame.f_locals["supplied_bytes"] is supplied_bytes

@@ -2,7 +2,7 @@
 
 Offline and fully synthetic: every root is a private temporary directory
 owned by the test and every byte is generated here; no real protected
-path, credential, network route, model or service is touched.  The
+path, supplied_bytes, network route, model or service is touched.  The
 test-side canonical emitter is an independent re-derivation, so the
 reader is never its own oracle.  Descriptor faults and deadline
 cooperation are measured through test-local narrowly delegated fault

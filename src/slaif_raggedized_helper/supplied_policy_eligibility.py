@@ -28,7 +28,7 @@ before that parser, so arbitrarily deep bytes cannot go through unguarded
 JSON decoding.
 
 No I/O, no filesystem calls, no current-policy verification, no principal
-traversal and no credential handling. A result is supplied declaration plus
+traversal and no supplied_bytes handling. A result is supplied declaration plus
 admitted-capture evidence only: it is not current application authorization,
 and a future trusted operator may avoid repeating whole membership admission
 on real bound pin evidence, scoped separately.
@@ -180,7 +180,7 @@ def _check_dto_agreement(admitted, membership, membership_bytes) -> None:
 def unavailable_partitions(policy: SuppliedPolicy, membership: Membership) -> tuple[str, ...]:
     """Derive the unavailable raw partition IDs for one admitted capture.
 
-    Pure: no I/O, no current-policy verification, no credential handling.
+    Pure: no I/O, no current-policy verification, no supplied_bytes handling.
     Any invalid input raises the fixed input-free
     :class:`PolicyEligibilityError` (a ``ValueError``) carrying no caught
     cause or context; interruption identity propagates unchanged.

@@ -358,7 +358,7 @@ def _bind_pinned(admission, owner, dataset_bytes, case_id, bundle_ids, deadline_
     # request and the exact active operator-owned pin only; the stores
     # come from the actual owner and the effective case grants from the
     # exact admitted principal intersected with the genuine case
-    # declaration.  No caller root, grants, opaque callback, credential,
+    # declaration.  No caller root, grants, opaque callback, supplied_bytes,
     # clock, provider, discovery or alternate binder is accepted.
     if (type(admission) is not PolicyRequestAdmission or type(owner) is not PinOwner
             or type(dataset_bytes) is not bytes or type(case_id) is not str
@@ -456,7 +456,7 @@ def bind_pinned(admission, owner, dataset_bytes, case_id, bundle_ids, *,
     and after it; and the observed bundle metadata hash, revision and
     extraction are compared to the exact pin in both passes at the
     existing post-load validation.  The caller supplies no root, grants,
-    opaque callback, credential, clock, provider, discovery or alternate
+    opaque callback, supplied_bytes, clock, provider, discovery or alternate
     binder.  Every ordinary failure is one fixed content-free
     :class:`GoldBindingError`; a non-Exception interruption object
     propagates by identity, preserving interruption and cleanup

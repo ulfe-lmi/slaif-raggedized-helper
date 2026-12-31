@@ -278,7 +278,7 @@ def test_graded_cohort_positive_two_cases_match_legacy_dispatch(
             # The fresh admission after the expensive fixture setup;
             # its own entry reads precede the cut counters.
             admission = ppr.request_current_view(reader,
-                                                 gold_fixture.CREDENTIAL,
+                                                 gold_fixture.SUPPLIED,
                                                  deadline_ms=30000)
             policy_snapshot = pin_eligibility._isolated_policy_snapshot(
                 admission)
@@ -824,7 +824,7 @@ def test_graded_cohort_unavailable_declaration_refuses_without_work(
             # new pin, directory, ingestion, original, selected or
             # protected work.
             admission = ppr.request_current_view(reader,
-                                                 gold_fixture.CREDENTIAL,
+                                                 gold_fixture.SUPPLIED,
                                                  deadline_ms=30000)
             admitted = text_evaluation_dataset.admit(dataset)
             wire = grade_fixture._plan_wire(
@@ -916,7 +916,7 @@ def test_graded_cohort_generation_change_after_final_pin(
             prior_end = time.monotonic() - 60.0
             owner.op.end = prior_end
             admission = ppr.request_current_view(reader,
-                                                 gold_fixture.CREDENTIAL,
+                                                 gold_fixture.SUPPLIED,
                                                  deadline_ms=30000)
             policy_snapshot = pin_eligibility._isolated_policy_snapshot(
                 admission)

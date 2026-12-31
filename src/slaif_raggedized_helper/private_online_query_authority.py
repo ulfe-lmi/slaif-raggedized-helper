@@ -84,7 +84,7 @@ the caller retains exclusive lifetime ownership.  Every ordinary failure is
 one fixed input-free :class:`OnlineQueryAuthorityError` carrying no caught
 cause or context; a non-Exception BaseException propagates by identity,
 preserving interruption and cleanup semantics.  Synthetic tests only: no
-write, no credential provisioning, no current authority invocation, no
+write, no supplied_bytes provisioning, no current authority invocation, no
 dispatch.  Baseline NOT_RUN.  DHA NONE.
 """
 

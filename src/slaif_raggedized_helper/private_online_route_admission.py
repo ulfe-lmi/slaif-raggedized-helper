@@ -50,7 +50,7 @@ policy refusal stays one fixed generic refused cause.  No HTTP status
 is assigned, no more specific policy cause is asserted, and no supplied
 bytes, request content, exception, policy internal or collaborator is
 retained on a refusal; the application supplied bytes and the
-credential reference are cleared from this new owner's own retained
+supplied_bytes reference are cleared from this new owner's own retained
 frame on success and on every failure.  A non-Exception BaseException
 propagates by identity, preserving the owned reader's system
 interruption and cleanup semantics.  No extra read or retry is made:
@@ -66,7 +66,7 @@ ID, the pre-established end, the exact admitted reader and the
 configured serving inputs are the only admission surface, and no root
 path, arbitrary selector, caller callback, view bytes, match DTO, HTTP
 status or dispatch is accepted.  Synthetic tests only: no write, no
-credential provisioning, no current authority invocation, no dispatch.
+supplied_bytes provisioning, no current authority invocation, no dispatch.
 """
 
 from __future__ import annotations
@@ -225,7 +225,7 @@ def _admit_end_fixed(end):
 
 
 def _admit_online_route_request_fixed_end(
-    raw, request_id, *, route, end, reader, credential,
+    raw, request_id, *, route, end, reader, supplied_bytes,
     body_ceiling_bytes, max_result_count,
     supported_retrieval_modes, supported_response_languages,
 ):
@@ -250,7 +250,7 @@ def _admit_online_route_request_fixed_end(
     no HTTP status, more specific policy cause, supplied bytes,
     request content, exception, policy internal or collaborator is
     retained on a refusal.  The application supplied bytes and the
-    credential reference are cleared from this entry's own retained
+    supplied_bytes reference are cleared from this entry's own retained
     frame on success and on every failure, without changing the fixed
     content-free refusals or the identity propagation of a
     non-Exception BaseException.  The entry makes no extra read or
@@ -279,7 +279,7 @@ def _admit_online_route_request_fixed_end(
             # already preceded this current policy read.
             operations = ROUTE_OPERATIONS[body.route]
             operation = _admit_online_operation_fixed_end(
-                reader, credential, end=end, operations=operations)
+                reader, supplied_bytes, end=end, operations=operations)
             # The policy phase completion against the one original
             # end: a late completion releases neither a usable
             # success nor a late authorization denial.
@@ -332,10 +332,10 @@ def _admit_online_route_request_fixed_end(
             raise refusal
         return result
     finally:
-        # The application supplied bytes and the credential reference
+        # The application supplied bytes and the supplied_bytes reference
         # are cleared from this new owner's own retained frame on
         # success and on every failure, without changing the fixed
         # content-free refusals or the identity propagation of a
         # non-Exception BaseException.
         raw = None
-        credential = None
+        supplied_bytes = None

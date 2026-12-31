@@ -109,7 +109,7 @@ Exit codes: ``0`` ok (probe: complete), ``1`` validation/
             prerequisite issues (probe: explicit not-run/incomplete
             with published evidence), ``2`` usage error (probe:
             invalid budgets, mode not configured, invalid config,
-            absent or invalid credential reference, invalid evidence
+            absent or invalid supplied_bytes reference, invalid evidence
             output destination) — always with zero dispatches — and
             ``3`` probe evidence export failure AFTER the probe
             returned (the full evidence document, including the
@@ -221,7 +221,7 @@ def run_doctor(config_path: str | Path) -> tuple[int, dict[str, object]]:
 
     The report distinguishes configuration validity (``config``) from
     qualification/readiness (``readiness``): a syntactically valid config with
-    missing manifests or absent credential references is ``config: valid`` but
+    missing manifests or absent supplied_bytes references is ``config: valid`` but
     ``readiness: not_ready`` with actionable issues — never success by omission.
     """
     issues: list[dict[str, str]] = []
@@ -450,7 +450,7 @@ def run_probe(config_path: str, mode: str, deadline_seconds: float,
     """Run the bounded repeated-parent probe. Returns the process exit code.
 
     Zero-dispatch guarantees: invalid/missing configuration, an
-    unconfigured mode, an absent or invalid credential reference,
+    unconfigured mode, an absent or invalid supplied_bytes reference,
     invalid budget arguments and a knowably invalid ``--output``
     destination all refuse BEFORE any transport is constructed (exit 2,
     always zero HTTP). A write failure that occurs AFTER the probe has
@@ -724,7 +724,7 @@ def run_qualification_run(config_path: str, spec_path: str,
 
     Zero-dispatch guarantees: invalid/missing config or spec, a spec/
     config consistency refusal, an unconfigured target, an absent or
-    invalid credential reference and a knowably invalid ``--output``
+    invalid supplied_bytes reference and a knowably invalid ``--output``
     destination all refuse BEFORE any transport is constructed (exit 2,
     always zero HTTP). A write failure that occurs AFTER the trial
     returned is an honest post-work export-stage error (exit 3): the

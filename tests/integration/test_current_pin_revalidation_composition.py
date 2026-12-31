@@ -85,7 +85,7 @@ def test_case_bound_h2_matches_legacy_check(tmp_path, monkeypatch):
         # lifetime.
         shape, m, p_groups = _full_directory_shape(owner)
         assert (m, p_groups) == (3, 3)
-        admission = ppr.request_current_view(reader, gold_fixture.CREDENTIAL,
+        admission = ppr.request_current_view(reader, gold_fixture.SUPPLIED,
                                              deadline_ms=30000)
         # A still-live pin whose prior acquisition end is already
         # expired: the guarded variant must use its own clipped
@@ -129,7 +129,7 @@ def test_case_bound_gate_denies_unavailable_scope_before_protected_work(tmp_path
         # held pin data before the current admission begins its request
         # lifetime.
         shape, _m, _p_groups = _full_directory_shape(owner)
-        admission = ppr.request_current_view(reader, gold_fixture.CREDENTIAL,
+        admission = ppr.request_current_view(reader, gold_fixture.SUPPLIED,
                                              deadline_ms=30000)
         prior_end = time.monotonic() - 60.0
         owner.op.end = prior_end
@@ -210,7 +210,7 @@ def test_case_bound_gate_denies_unavailable_scope_before_protected_work(tmp_path
 def test_case_bound_first_selection_denial_before_full_directory(tmp_path, monkeypatch):
     (ctx, dataset, bundle_ids, owner, policy_root, reader) = gold_fixture._scenario(tmp_path)
     try:
-        admission = ppr.request_current_view(reader, gold_fixture.CREDENTIAL,
+        admission = ppr.request_current_view(reader, gold_fixture.SUPPLIED,
                                              deadline_ms=30000)
         prior_end = time.monotonic() - 60.0
         owner.op.end = prior_end
@@ -266,7 +266,7 @@ def test_case_bound_final_observation_denial_after_full_reload(tmp_path, monkeyp
         # held pin data before the current admission begins its request
         # lifetime.
         shape, _m, _p_groups = _full_directory_shape(owner)
-        admission = ppr.request_current_view(reader, gold_fixture.CREDENTIAL,
+        admission = ppr.request_current_view(reader, gold_fixture.SUPPLIED,
                                              deadline_ms=30000)
         prior_end = time.monotonic() - 60.0
         owner.op.end = prior_end
@@ -300,7 +300,7 @@ def test_case_bound_final_observation_denial_after_full_reload(tmp_path, monkeyp
         # (a) Bounded owner subcases: a closed owner and a busy
         # nonreentrant guard each refuse at custody with zero protected
         # work, on a fresh non-latched admission.
-        custody = ppr.request_current_view(reader, gold_fixture.CREDENTIAL,
+        custody = ppr.request_current_view(reader, gold_fixture.SUPPLIED,
                                            deadline_ms=30000)
         after_a = dict(counts)
         with pytest.raises(pin_eligibility.PolicyPinEligibilityError):
@@ -318,7 +318,7 @@ def test_case_bound_final_observation_denial_after_full_reload(tmp_path, monkeyp
         # (b) Deadline subcase under the real monotonic clock: an
         # admitted request whose own 1000 ms lifetime is exhausted
         # refuses before any protected work, without latching.
-        late = ppr.request_current_view(reader, gold_fixture.CREDENTIAL,
+        late = ppr.request_current_view(reader, gold_fixture.SUPPLIED,
                                         deadline_ms=1000)
         before_late = dict(counts)
         time.sleep(1.1)
@@ -338,7 +338,7 @@ def test_case_bound_final_observation_denial_after_full_reload(tmp_path, monkeyp
             raise marker
 
         monkeypatch.setattr(owner, "_load", interrupting_load)
-        interrupted = ppr.request_current_view(reader, gold_fixture.CREDENTIAL,
+        interrupted = ppr.request_current_view(reader, gold_fixture.SUPPLIED,
                                                deadline_ms=30000)
         before_int = dict(counts)
         with pytest.raises(_Interrupted) as excinfo:

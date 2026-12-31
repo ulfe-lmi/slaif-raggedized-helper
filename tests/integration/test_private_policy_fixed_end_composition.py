@@ -7,11 +7,11 @@ the real current-policy writer, and the trusted-writer selection
 publication and the test-side wire emitter are the exact re-derived
 fixture grammar of the existing 009-z current-view lane (``tests/
 unit/test_private_policy_request.py``); the typed token is the
-existing exact synthetic credential.  The real ``PolicyCaptureReader``,
+existing exact synthetic supplied_bytes.  The real ``PolicyCaptureReader``,
 the real pure decoder and the real matcher compose under the fixed
 private end entry, and a deterministic test-only clock cut after a
 real reader result proves the parent original cutoff with clean owned
-teardown.  No canonical, live, credential or service resource is
+teardown.  No canonical, live, supplied_bytes or service resource is
 touched; no production hook is added.
 """
 
@@ -35,10 +35,10 @@ from test_raw_snapshot_directory_composition import restore_owned_directories  #
 _KIND = "slaif-current-policy-selection-v1"
 _SELECTION = "current-policy.json"
 _MAGIC = b"slaif-supplied-policy-view-v1\n"
-CREDENTIAL = b"synthetic-credential-" + b"a" * 22  # exactly 43
-CREDENTIAL_OTHER = b"synthetic-credential-" + b"b" * 22  # exactly 43
+SUPPLIED = b"synthetic-supp-bytes-" + b"a" * 22  # exactly 43
+SUPPLIED_OTHER = b"synthetic-supp-bytes-" + b"b" * 22  # exactly 43
 PRINCIPAL_ID = "alpha-1"
-VERIFIER = hashlib.sha256(CREDENTIAL).digest()
+VERIFIER = hashlib.sha256(SUPPLIED).digest()
 OPERATIONS = ("search", "sources:read")
 CORPORA = ("corpus-a",)
 VERSIONS = ()
@@ -186,10 +186,10 @@ def _install_counting(monkeypatch, reader, counts, *, after_capture=None):
         counts["admit"] += 1
         return real_admit(data)
 
-    def counting_match(policy, credential, operations):
+    def counting_match(policy, supplied_bytes, operations):
         counts["match"] += 1
         counts["match_operations"].append(tuple(operations))
-        return real_match(policy, credential, operations)
+        return real_match(policy, supplied_bytes, operations)
 
     monkeypatch.setattr(reader, "capture", counting_capture)
     monkeypatch.setattr(reader, "read_selection", counting_read_selection)
@@ -221,7 +221,7 @@ def test_fixed_end_admission_stable_original_end_permanent_refusal(tmp_path, mon
     counts = _counts()
     _install_counting(monkeypatch, reader, counts)
     end = time.monotonic() + 20.0
-    admission = ppr._request_current_view_fixed_end(reader, CREDENTIAL, end=end)
+    admission = ppr._request_current_view_fixed_end(reader, SUPPLIED, end=end)
     expected_policy = _expected_policy()
     assert counts["capture"] == 1
     assert counts["read_selection"] == 1
@@ -269,7 +269,7 @@ def test_fixed_end_admission_stable_original_end_permanent_refusal(tmp_path, mon
     with monkeypatch.context() as ctx:
         ctx.setattr(ppr, "time", clock)
         with pytest.raises(ppr.PolicyRequestError) as excinfo:
-            ppr._request_current_view_fixed_end(late_reader, CREDENTIAL, end=late_end)
+            ppr._request_current_view_fixed_end(late_reader, SUPPLIED, end=late_end)
     error = excinfo.value
     assert error.args == ("private policy request refused",)
     assert error.__cause__ is None and error.__context__ is None
@@ -291,7 +291,7 @@ def test_fixed_end_refusal_invalid_ends_and_credential_shapes(tmp_path, monkeypa
         counts = _counts()
         _install_counting(monkeypatch, reader, counts)
         with pytest.raises(ppr.PolicyRequestError) as excinfo:
-            ppr._request_current_view_fixed_end(reader, CREDENTIAL, end=value)
+            ppr._request_current_view_fixed_end(reader, SUPPLIED, end=value)
         error = excinfo.value
         assert error.args == ("private policy request refused",)
         assert error.__cause__ is None and error.__context__ is None
@@ -311,12 +311,12 @@ def test_fixed_end_refusal_invalid_ends_and_credential_shapes(tmp_path, monkeypa
     _end_refuses(time.monotonic() + 0.0005)
     _end_refuses(time.monotonic() + 30.5)
 
-    def _shape_refuses(credential):
+    def _shape_refuses(supplied_bytes):
         reader = _reader(root)
         counts = _counts()
         _install_counting(monkeypatch, reader, counts)
         with pytest.raises(ppr.PolicyRequestError) as excinfo:
-            ppr._request_current_view_fixed_end(reader, credential, end=now + 20.0)
+            ppr._request_current_view_fixed_end(reader, supplied_bytes, end=now + 20.0)
         error = excinfo.value
         assert error.args == ("private policy request refused",)
         assert error.__cause__ is None and error.__context__ is None
@@ -329,8 +329,8 @@ def test_fixed_end_refusal_invalid_ends_and_credential_shapes(tmp_path, monkeypa
         assert reader._retained_slot is None
 
     _shape_refuses(None)
-    _shape_refuses(CREDENTIAL.decode("ascii"))
-    _shape_refuses(b"synthetic-credential-" + b"a" * 21)
-    _shape_refuses(b"synthetic-credential-" + b"a" * 236)
-    _shape_refuses(b"synthetic-credential-" + b"a" * 21 + b"!")
-    _shape_refuses(CREDENTIAL_OTHER)
+    _shape_refuses(SUPPLIED.decode("ascii"))
+    _shape_refuses(b"synthetic-supp-bytes-" + b"a" * 21)
+    _shape_refuses(b"synthetic-supp-bytes-" + b"a" * 236)
+    _shape_refuses(b"synthetic-supp-bytes-" + b"a" * 21 + b"!")
+    _shape_refuses(SUPPLIED_OTHER)

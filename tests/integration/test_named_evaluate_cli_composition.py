@@ -350,8 +350,8 @@ def _assert_content_free(stdout, stderr, fx, tmp_path):
         "sha256:",
     ):
         assert forbidden not in text
-    assert gold_fixture.CREDENTIAL not in raw
-    assert hashlib.sha256(gold_fixture.CREDENTIAL).hexdigest() not in text
+    assert gold_fixture.SUPPLIED not in raw
+    assert hashlib.sha256(gold_fixture.SUPPLIED).hexdigest() not in text
 
 
 def _assert_published_payload(payload, fx):

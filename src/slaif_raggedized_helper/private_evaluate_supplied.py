@@ -1,4 +1,4 @@
-"""Private trusted-file evaluate-credential lifecycle adapter (objective 009, PAR-009).
+"""Private trusted-file evaluate-supplied_bytes lifecycle adapter (objective 009, PAR-009).
 
 One fixed private prerequisite for the actual current policy request
 (ARCH 13.3-13.4/A23/A24 boundary, provenance H/A/E/I): one bounded
@@ -52,14 +52,14 @@ from .private_policy_capture import PolicyCaptureReader, _root_path_ok
 from .private_policy_request import _request_current_view_fixed_end
 from .private_report_publication import _CHUNK
 from .supplied_policy import (
-    _CREDENTIAL_ALPHABET,
-    _CREDENTIAL_MAX_BYTES,
-    _CREDENTIAL_MIN_BYTES,
+    _SUPPLIED_BYTES_ALPHABET,
+    _SUPPLIED_BYTES_MAX_BYTES,
+    _SUPPLIED_BYTES_MIN_BYTES,
 )
 
-__all__ = ["EvaluateCredentialError"]
+__all__ = ["EvaluateSuppliedError"]
 
-_ERROR_MESSAGE = "private evaluate credential refused"
+_ERROR_MESSAGE = "private evaluate supplied_bytes refused"
 _DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 _READ_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
 _MAX_WINDOW_SECONDS = 30.0  # the existing whole-request ceiling
@@ -70,8 +70,8 @@ _MIN_FLOOR_SECONDS = 0.001  # the existing 1 ms reader floor
 _pending = []
 
 
-class EvaluateCredentialError(ValueError):
-    """Fixed, input-free private evaluate-credential refusal."""
+class EvaluateSuppliedError(ValueError):
+    """Fixed, input-free private evaluate-supplied_bytes refusal."""
 
     def __init__(self):
         super().__init__(_ERROR_MESSAGE)
@@ -258,7 +258,7 @@ def _probe_leaf(uid, parent_fd, name, end):
         and st.st_uid == uid
         and stat.S_IMODE(st.st_mode) == 0o400
         and st.st_nlink == 1
-        and _CREDENTIAL_MIN_BYTES <= st.st_size <= _CREDENTIAL_MAX_BYTES
+        and _SUPPLIED_BYTES_MIN_BYTES <= st.st_size <= _SUPPLIED_BYTES_MAX_BYTES
     )
     return st
 
@@ -285,7 +285,7 @@ def _read_leaf(owner, parent, parent_fd, name, end):
                 and st.st_uid == owner.uid
                 and stat.S_IMODE(st.st_mode) == 0o400
                 and st.st_nlink == 1
-                and _CREDENTIAL_MIN_BYTES <= st.st_size <= _CREDENTIAL_MAX_BYTES
+                and _SUPPLIED_BYTES_MIN_BYTES <= st.st_size <= _SUPPLIED_BYTES_MAX_BYTES
             )
             chunks = []
             remaining = st.st_size
@@ -344,8 +344,8 @@ def _admit_bytes(data):
     # interruption cannot retain the raw supplied bytes in this frame.
     try:
         _check(type(data) is bytes)
-        _check(_CREDENTIAL_MIN_BYTES <= len(data) <= _CREDENTIAL_MAX_BYTES)
-        _check(all(byte in _CREDENTIAL_ALPHABET for byte in data))
+        _check(_SUPPLIED_BYTES_MIN_BYTES <= len(data) <= _SUPPLIED_BYTES_MAX_BYTES)
+        _check(all(byte in _SUPPLIED_BYTES_ALPHABET for byte in data))
     finally:
         data = None
 
@@ -364,7 +364,7 @@ def _admit_input(reader, reference, end):
     _check(remaining >= _MIN_FLOOR_SECONDS)
 
 
-def _evaluate_credential_file_fixed_end(reader, reference, *, end):
+def _evaluate_supplied_file_fixed_end(reader, reference, *, end):
     """One fixed private adapter for the future operator configuration.
 
     Reads the trusted absolute file reference internally under the
@@ -420,11 +420,11 @@ def _evaluate_credential_file_fixed_end(reader, reference, *, end):
             error = _Failure()
         if error is not None:
             if isinstance(error, Exception):
-                raise EvaluateCredentialError() from None
+                raise EvaluateSuppliedError() from None
             raise error
         # The same cooperative end gates the usable result.
         if time.monotonic() >= end:
-            raise EvaluateCredentialError() from None
+            raise EvaluateSuppliedError() from None
         return _request_current_view_fixed_end(reader, data, end=end)
     finally:
         # The transient raw supplied bytes reference is cleared from this

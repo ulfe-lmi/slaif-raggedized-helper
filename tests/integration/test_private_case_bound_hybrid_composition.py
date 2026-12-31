@@ -8,7 +8,7 @@ over corpora one/two with the secret label on b), the real
 the h1/h2 case declarations), the real raw snapshot selector and the
 actual ``PinOwner.acquire_selected_data`` build the pinned data; the
 existing reviewed synthetic policy wire/selector fixtures (synthetic
-principal, credential, attributed wire emitter, payload installer and
+principal, supplied_bytes, attributed wire emitter, payload installer and
 atomic selected-record publication) are reused byte-exact from
 ``test_private_pinned_hybrid_composition`` and provide no writer
 qualification.  The supported request lifetime begins after the
@@ -36,7 +36,7 @@ from slaif_raggedized_helper.raw_snapshot_pin import PinOwner
 import test_source_bound_support_ci_composition as support_fixture
 import test_source_cohort_runner_composition as cohort_fixture
 from test_private_pinned_hybrid_composition import (  # noqa: F401
-    CREDENTIAL,
+    SUPPLIED,
     VECTOR,
     _close_owned,
     _counts,
@@ -69,7 +69,7 @@ def _scenario(tmp_path, *, withhold_two=True):
         documents = _documents_from_membership(owner, withhold_two=withhold_two)
         policy_root, _payload = _install_policy(tmp_path, "policy", documents)
         reader = capture.PolicyCaptureReader(str(policy_root))
-        admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         data, _bundles = cohort_fixture.dataset_and_bundles(ctx)
         return ctx, embedding, owner, policy_root, reader, admission, data
     except BaseException:

@@ -64,7 +64,7 @@ import test_current_grade_catalog_composition as grade_fixture  # noqa: E402
 import test_current_ranking_dispatch_composition as ranking_fixture  # noqa: E402
 import test_source_cohort_runner_composition as cohort_fixture  # noqa: E402
 
-CREDENTIAL = ranking_fixture.CREDENTIAL
+SUPPLIED = ranking_fixture.SUPPLIED
 PRINCIPAL_ID = ranking_fixture.PRINCIPAL_ID
 VERIFIER = ranking_fixture.VERIFIER
 OPERATIONS = ranking_fixture.OPERATIONS
@@ -175,7 +175,7 @@ def test_judgment_dispatch_stable_nonempty_and_empty_judgments(tmp_path, monkeyp
         # The stable ordered multi-case plan includes the unaffected
         # empty judgment; the fresh current admission is established
         # only after the expensive fixture setup.
-        admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         original_end = owner.op.end
         retained = owner.value
         counts = grade_fixture._counts()
@@ -345,7 +345,7 @@ def test_judgment_dispatch_stable_nonempty_and_empty_judgments(tmp_path, monkeyp
         # a fresh admission: zero selected judgment reads and no
         # selected bundle dispatch, while the two real pin directories
         # and the two actual ranking catalogs still complete.
-        fresh = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        fresh = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         original_end2 = owner.op.end
         counts2 = grade_fixture._counts()
         grade_fixture._install_witness(monkeypatch, ctx, owner, reader, counts2)
@@ -464,7 +464,7 @@ def test_judgment_dispatch_pure_refusals_zero_new_reads(tmp_path, monkeypatch):
         admitted = text_evaluation_dataset.admit(dataset)
         ctx.pointer_generation = owner.value.pointer.generation
         ident = grade_fixture._identifiers(ctx)
-        admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         original_end = owner.op.end
         a, c, b = ctx.chunk_ids
         assert (chunks["a"], chunks["c"], chunks["b"]) == (a, c, b)
@@ -537,7 +537,7 @@ def test_judgment_dispatch_pure_refusals_zero_new_reads(tmp_path, monkeypatch):
         admitted2 = text_evaluation_dataset.admit(dataset2)
         ctx2.pointer_generation = owner2.value.pointer.generation
         ident2 = grade_fixture._identifiers(ctx2)
-        admission2 = ppr.request_current_view(reader2, CREDENTIAL, deadline_ms=30000)
+        admission2 = ppr.request_current_view(reader2, SUPPLIED, deadline_ms=30000)
         original_end2 = owner2.op.end
         unavailable = set(policy_eligibility.unavailable_partitions(
             pin_eligibility._isolated_policy_snapshot(admission2),
@@ -599,7 +599,7 @@ def test_judgment_dispatch_pure_refusals_zero_new_reads(tmp_path, monkeypatch):
                 owner2, withhold_two=True))
         narrow_reader = capture.PolicyCaptureReader(str(narrow_root))
         admission3 = ppr.request_current_view(
-            narrow_reader, CREDENTIAL, deadline_ms=30000)
+            narrow_reader, SUPPLIED, deadline_ms=30000)
         case_h1_2 = next(item for item in admitted2.cases if item.case_id == "h1")
         effective_h1_2 = grade_fixture._effective(
             p.Grants(
@@ -671,7 +671,7 @@ def test_judgment_dispatch_same_pin_generation_changes(tmp_path, monkeypatch):
         wire = grade_fixture._plan_wire(
             ctx, admitted, ctx.catalog_id, (("h1", ((chunks["a"], 3),)),)
         )
-        admission = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        admission = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         original_end = owner.op.end
         # The exact raw pin and bytes retained across the mutation.
         retained = owner.value
@@ -752,7 +752,7 @@ def test_judgment_dispatch_same_pin_generation_changes(tmp_path, monkeypatch):
         # before the second physical pin denies the delegated revalidation
         # at its first selected observation, distinguishing prior
         # completed work from the exact later pin start refused.
-        fresh = ppr.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+        fresh = ppr.request_current_view(reader, SUPPLIED, deadline_ms=30000)
         assert fresh.selection.generation == 2
         counts2 = grade_fixture._counts()
         grade_fixture._install_witness(monkeypatch, ctx, owner, reader, counts2)

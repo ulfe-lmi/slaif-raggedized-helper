@@ -17,17 +17,17 @@ the actual resident identity tuple.  The materializer writes the six
 exact named inputs - the private named declaration, Plan wire,
 dataset, encoder declaration, raw manifest and raw supplied file -
 into one test-owned 0700 root with bounded single-link leaves - the
-five named input files at 0600 and the supplied credential file at
+five named input files at 0600 and the supplied supplied_bytes file at
 0400 - re-observes the reader's exact physical requirements, and
 proves the typed records with the standard pure named admissions; it
 never invokes the named command.  The supplied leaf carries the
-matching synthetic credential of the actual source policy fixture,
+matching synthetic supplied_bytes of the actual source policy fixture,
 whose principal the installed policy payload verifies, and the
 encoder declaration serializes the full actual nominal worker policy
 field set of the measured fixture encoder.  The one hosted input
 witness then invokes the genuine private_evaluate_plan.load and
 private_evaluate_encoder_input.load with the exact requested plan and
-snapshot, and the genuine fixed-end credential admission over the
+snapshot, and the genuine fixed-end supplied_bytes admission over the
 supplied leaf and declared policy root, all under the one original
 exact finite float monotonic end established only after all
 fixture-building work, verifies the admitted nominal values and the
@@ -51,7 +51,7 @@ from slaif_raggedized_helper import cpu_embedding_worker as cpu  # noqa: E402
 from slaif_raggedized_helper import evaluation_plan_wire as plan_wire  # noqa: E402
 from slaif_raggedized_helper import evaluation_program as program  # noqa: E402
 from slaif_raggedized_helper import (  # noqa: E402
-    private_evaluate_credential as credential,
+    private_evaluate_supplied as supplied_bytes,
     private_evaluate_declaration as declaration,
     private_evaluate_encoder_declaration as encoder_declaration,
     private_evaluate_encoder_input as encoder_input,
@@ -126,7 +126,7 @@ def materialize_named_inputs(tmp_path, sc, ctx, policy_root, admitted, wire,
     ``admitted``, ``wire``, ``dataset``, ``declared``, ``payload`` and
     ``identity`` the exact graded-cohort positive values; ``payload``
     is the installed policy payload of the actual source policy
-    fixture whose matching synthetic credential the supplied leaf
+    fixture whose matching synthetic supplied_bytes the supplied leaf
     carries.
     """
     named_root = tmp_path / "named"
@@ -139,10 +139,10 @@ def materialize_named_inputs(tmp_path, sc, ctx, policy_root, admitted, wire,
     manifest_path = _write_leaf(named_root, "manifest.json", sc["raw"], 0o600)
     dataset_path = _write_leaf(named_root, "dataset.json", dataset, 0o600)
     # The installed policy fixture's matching synthetic supplied
-    # value: the actual source policy fixture's credential, a
+    # value: the actual source policy fixture's supplied_bytes, a
     # single-link 0400 leaf under the 0700 named root.
     supplied_path = _write_leaf(
-        named_root, "supplied.bin", gold_fixture.CREDENTIAL, 0o400)
+        named_root, "supplied.bin", gold_fixture.SUPPLIED, 0o400)
     plan_path = _write_leaf(named_root, "plan.json", wire, 0o600)
 
     encoder_obj = {
@@ -252,12 +252,12 @@ def materialize_named_inputs(tmp_path, sc, ctx, policy_root, admitted, wire,
     assert encoder_record.tokenizer_runtime == sc["runtime"]
     assert encoder_record.cpu_runtime == sc["cpu_runtime"]
     assert encoder_record.worker_policy == sc["policy"]
-    # The supplied credential's provenance: the installed policy
-    # payload's actual principal verifies exactly that credential.
+    # The supplied supplied_bytes's provenance: the installed policy
+    # payload's actual principal verifies exactly that supplied_bytes.
     policy = spw.admit_policy_bytes(payload)
     assert policy.principals[0].principal_id == gold_fixture.PRINCIPAL_ID
     assert policy.principals[0].verifier == hashlib.sha256(
-        gold_fixture.CREDENTIAL).digest()
+        gold_fixture.SUPPLIED).digest()
 
     return NamedInputs(
         named_root=named_root, reports=reports,
@@ -324,13 +324,13 @@ def test_named_input_witness_materializes_and_loads_exact_inputs(
             assert loaded.declaration.manifest == str(bundle.manifest_path)
             assert loaded.declaration.worker_policy == sc["policy"]
             assert loaded.manifest == sc["raw"]
-            assert bundle.supplied_path.read_bytes() == gold_fixture.CREDENTIAL
+            assert bundle.supplied_path.read_bytes() == gold_fixture.SUPPLIED
             # The genuine fixed-end admission over the supplied leaf
             # and the declared policy root, under the same original
             # end.
             reader = capture.PolicyCaptureReader(
                 named.concordance.declaration.policy)
-            admission = credential._evaluate_credential_file_fixed_end(
+            admission = supplied_bytes._evaluate_supplied_file_fixed_end(
                 reader, str(bundle.supplied_path), end=end)
             assert admission.principal_id == gold_fixture.PRINCIPAL_ID
             assert admission.operations == gold_fixture.OPERATIONS

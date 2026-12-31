@@ -17,7 +17,7 @@ Coverage:
   live direct route stays at zero requests), admits a genuine
   one-target JSON annotation request under the configured exact output
   reserve, and travels the exact resolved trusted secret reference as
-  the Bearer credential of the selected route;
+  the Bearer supplied_bytes of the selected route;
 - the prepared identity's JSON_MODE capability reflects only the
   selected configuration's JSON declaration (the configured gateway
   route's JSON-mode capability, or the selected direct configuration's
@@ -40,7 +40,7 @@ Coverage:
   retained in its own category with zero known responses, never
   replayed, and the safe accounting stays content-free int categories;
 - the admission table refuses unsupported or unconfigured mode, a
-  configured fallback, an absent gateway credential, an unmaterialized
+  configured fallback, an absent gateway supplied_bytes, an unmaterialized
   direct mode, an elapsed or malformed caller deadline, a malformed
   budget and a mis-modeled rendered-budget route, all before any
   transport activity (every recorder stays at zero requests);
@@ -264,7 +264,7 @@ def test_gateway_selection_reaches_only_intended_route_with_json_admission(serve
     assert len(trap.requests) == 0
     assert client.boundary_evidence() == cmr.RouteBoundaryEvidence(0, 1, 0, 1, 0, 1)
     # the existing trusted secret reference resolution is reused: the exact
-    # resolved canary travels as the Bearer credential on the selected route
+    # resolved canary travels as the Bearer supplied_bytes on the selected route
     assert gw.requests[0].headers["authorization"] == f"Bearer {SYNTHETIC_API_KEY}"
     assert_content_free_evidence(client.boundary_evidence())
 

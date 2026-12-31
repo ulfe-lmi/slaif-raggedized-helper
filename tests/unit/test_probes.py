@@ -1,5 +1,5 @@
 """Bounded probe logic (003-h/003-i): budgets, boundary accounting,
-credential boundaries, evidence safety.
+supplied_bytes boundaries, evidence safety.
 
 Unit-level: synthetic fixtures and an injected fake inner transport
 (NO network, NO keys, NO model). Real composition over owned loopback
@@ -24,7 +24,7 @@ from slaif_raggedized_helper.probes import (
     BudgetedTransport,
     ProbeBudgets,
     _BudgetExhausted,
-    MAX_CREDENTIAL_FILE_BYTES,
+    MAX_SUPPLIED_FILE_BYTES,
     SecretResolution,
     resolve_secret_reference,
     run_repeated_parent_probe,
@@ -194,7 +194,7 @@ def test_resolve_secret_reference_env():
 
 
 def test_resolve_secret_reference_header_unusable_values(tmp_path, monkeypatch):
-    # The resolved value is used verbatim as the Bearer credential of
+    # The resolved value is used verbatim as the Bearer supplied_bytes of
     # the Authorization header: the transport passes it to the locked
     # HTTPX 0.28.1 client as a Python str whose header serializer
     # encodes str values as ASCII (no encoding override), so control
@@ -309,9 +309,9 @@ def test_resolve_secret_reference_file_positive(tmp_path):
     f.write_text("file-secret-no-newline", encoding="utf-8")
     assert resolve_secret_reference(fref).value == "file-secret-no-newline"
     # the byte bound is inclusive of one trailing newline
-    f.write_bytes(b"a" * (MAX_CREDENTIAL_FILE_BYTES - 1) + b"\n")
+    f.write_bytes(b"a" * (MAX_SUPPLIED_FILE_BYTES - 1) + b"\n")
     assert resolve_secret_reference(fref).status == "resolved"
-    f.write_bytes(b"a" * MAX_CREDENTIAL_FILE_BYTES + b"\n")
+    f.write_bytes(b"a" * MAX_SUPPLIED_FILE_BYTES + b"\n")
     res = resolve_secret_reference(fref)
     assert (res.status, res.reason) == ("invalid", "file_too_long")
 
@@ -366,7 +366,7 @@ def test_resolve_secret_reference_special_files_and_shapes(tmp_path):
     res = resolve_secret_reference(SecretRef(kind="file", name=str(f)))
     assert (res.status, res.reason) == ("invalid", "file_not_single_line")
     # over the byte bound
-    f.write_bytes(b"a" * (MAX_CREDENTIAL_FILE_BYTES + 1))
+    f.write_bytes(b"a" * (MAX_SUPPLIED_FILE_BYTES + 1))
     res = resolve_secret_reference(SecretRef(kind="file", name=str(f)))
     assert (res.status, res.reason) == ("invalid", "file_too_long")
 
@@ -729,7 +729,7 @@ def test_evidence_carries_no_url_secret_prompt_or_response_text():
     assert doc["model_quality"] == "not_assessed"
     assert doc["experiment"]["cold_state"] == "unknown"
     assert doc["experiment"]["phase_labels"] == ["first-call", "second-call"]
-    # credential/preflight setup is excluded from measured experiment
+    # supplied_bytes/preflight setup is excluded from measured experiment
     # time and documented as such (003-i criterion 1)
     assert doc["budgets"]["elapsed_seconds_scope"].startswith(
         "experiment only")
@@ -778,13 +778,13 @@ def test_expected_output_check_match_mismatch_not_provided():
 
 
 def test_private_file_credential_path_never_reaches_evidence(tmp_path):
-    # A valid owned credential path containing a canary marker must NOT
+    # A valid owned supplied_bytes path containing a canary marker must NOT
     # appear in the evidence (003-i criterion 1): the file reference is
     # recorded as an opaque digest, stable per path.
     secret_dir = tmp_path / "PRIVATE_SECRET_REF_CANARY"
     secret_dir.mkdir()
     key_file = secret_dir / "gateway.key"
-    key_file.write_text("canary-file-credential-003i\n", encoding="utf-8")
+    key_file.write_text("canary-file-supplied_bytes-003i\n", encoding="utf-8")
     cfg = RaggedizedConfig.model_validate({
         "schema_version": 1,
         "generator": {
@@ -805,12 +805,12 @@ def test_private_file_credential_path_never_reaches_evidence(tmp_path):
     assert code == 0
     blob = json.dumps(doc)
     assert "PRIVATE_SECRET_REF_CANARY" not in blob   # private file path
-    assert "canary-file-credential-003i" not in blob  # credential value
+    assert "canary-file-supplied_bytes-003i" not in blob  # supplied_bytes value
     ref = doc["identities"]["credentials"]["api_key_ref"]
     assert ref["kind"] == "file"
     assert "name" not in ref
     assert ref["name_digest"] == fingerprint(
-        {"kind": "probe-credential-file-ref", "name": str(key_file)})
+        {"kind": "probe-supplied_bytes-file-ref", "name": str(key_file)})
     assert doc["identities"]["credentials"]["resolved"] is True
 
 

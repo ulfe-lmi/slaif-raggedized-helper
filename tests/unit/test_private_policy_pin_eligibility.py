@@ -2,7 +2,7 @@
 
 Offline and fully synthetic: every root is a private temporary directory
 owned by the test and every byte is generated here; no real protected
-path, credential, network route, model or service is touched.  The
+path, supplied_bytes, network route, model or service is touched.  The
 policy side uses an actual PolicyCaptureReader and a genuine
 request_current_view admission (the test-side wire emitter is an
 independent re-derivation of the typed component grammar).  The pin side
@@ -76,9 +76,9 @@ from slaif_raggedized_helper.provenance_records import admit_record
 _KIND = "slaif-current-policy-selection-v1"
 _SELECTION = "current-policy.json"
 _MAGIC = b"slaif-supplied-policy-view-v1\n"
-CREDENTIAL = b"synthetic-credential-" + b"a" * 22  # exactly 43
+SUPPLIED = b"synthetic-supp-bytes-" + b"a" * 22  # exactly 43
 PRINCIPAL_ID = "alpha-1"
-VERIFIER = hashlib.sha256(CREDENTIAL).digest()
+VERIFIER = hashlib.sha256(SUPPLIED).digest()
 OPERATIONS = ("search", "sources:read")
 CORPORA = ("corpus-a",)
 VERSIONS = ("v1",)
@@ -468,7 +468,7 @@ def _build_scenario(tmp_path, monkeypatch, counts, *, documents, acquire=True):
     payload = _payload(documents)
     root = _make_root(tmp_path / "policy-root", 1, payload)
     reader = _reader(root)
-    admission = private_policy_request.request_current_view(reader, CREDENTIAL, deadline_ms=30000)
+    admission = private_policy_request.request_current_view(reader, SUPPLIED, deadline_ms=30000)
     return SimpleNamespace(
         owner=owner,
         value=value,
@@ -1094,7 +1094,7 @@ def test_selected_change_during_computation_refuses_and_latches(tmp_path, monkey
         # A clean subsequent admission with a separate valid request
         # can succeed on the same borrowed owner.
         fresh = private_policy_request.request_current_view(
-            scenario.reader, CREDENTIAL, deadline_ms=30000
+            scenario.reader, SUPPLIED, deadline_ms=30000
         )
         observation = ppe.prepare_current_pin_eligibility(fresh, scenario.owner, deadline_ms=30000)
         assert observation.eligible is True
@@ -1119,7 +1119,7 @@ def test_selected_change_before_eligibility_refuses_without_scope(tmp_path, monk
         assert counts["unavailable"] == 0  # no scope computation at all
         # A separate valid request on the new selected publication.
         fresh = private_policy_request.request_current_view(
-            scenario.reader, CREDENTIAL, deadline_ms=30000
+            scenario.reader, SUPPLIED, deadline_ms=30000
         )
         observation = ppe.prepare_current_pin_eligibility(fresh, scenario.owner, deadline_ms=30000)
         assert observation.eligible is True and observation.selection_generation == 2
@@ -1145,7 +1145,7 @@ def test_exhausted_request_lifetime_refuses_without_recheck(tmp_path, monkeypatc
         assert counts["unavailable"] == 0
         # A new request under the still-live lifetime requalifies.
         fresh = private_policy_request.request_current_view(
-            scenario.reader, CREDENTIAL, deadline_ms=30000
+            scenario.reader, SUPPLIED, deadline_ms=30000
         )
         observation = ppe.prepare_current_pin_eligibility(fresh, scenario.owner, deadline_ms=30000)
         assert observation.eligible is True

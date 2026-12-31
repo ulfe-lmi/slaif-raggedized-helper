@@ -195,10 +195,10 @@ def _install_counting(monkeypatch, reader, counts):
         counts["admit"] += 1
         return real_admit(data)
 
-    def counting_match(policy, credential, operations):
+    def counting_match(policy, supplied_bytes, operations):
         counts["match"] += 1
         counts["match_operations"].append(tuple(operations))
-        return real_match(policy, credential, operations)
+        return real_match(policy, supplied_bytes, operations)
 
     monkeypatch.setattr(reader, "capture", counting_capture)
     monkeypatch.setattr(reader, "read_selection", counting_read_selection)
@@ -248,7 +248,7 @@ def _route_admission(doc, reader, route, end):
         route=route,
         end=end,
         reader=reader,
-        credential=SUPPLIED,
+        supplied_bytes=SUPPLIED,
         body_ceiling_bytes=len(raw),
         max_result_count=MAX_RESULT_COUNT,
         supported_retrieval_modes=MODES,

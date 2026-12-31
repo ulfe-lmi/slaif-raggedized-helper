@@ -53,7 +53,7 @@ import test_private_evaluate_plan as plan_fixture
 import test_private_evaluation_preflight as preflight_fixture
 import test_private_policy_request as ppr_fixture
 from slaif_raggedized_helper import derived_store as derived_store_module
-from slaif_raggedized_helper import private_evaluate_credential as credential_adapter
+from slaif_raggedized_helper import private_evaluate_supplied as credential_adapter
 from slaif_raggedized_helper import private_evaluate_declaration as decl
 from slaif_raggedized_helper import private_evaluate_plan as loader
 from slaif_raggedized_helper import private_evaluate_resources as resources
@@ -84,7 +84,7 @@ _RETAINED_TYPES = (
 # monkeypatching: every witness reinstall delegates to these reals, so
 # a reinstalled witness never wraps a previous witness or an armed
 # test seam.
-_REAL_ADAPTER = credential_adapter._evaluate_credential_file_fixed_end
+_REAL_ADAPTER = credential_adapter._evaluate_supplied_file_fixed_end
 _REAL_ORIGINAL = source_module.OriginalStore._open_existing
 _REAL_DERIVED = derived_store_module.Store._open_existing
 
@@ -132,7 +132,7 @@ def _build(tmp_path, *, supplied=None, policy_payload=None):
     payload = ppr_fixture._payload() if policy_payload is None else policy_payload
     ppr_fixture._make_root(policy, 1, payload)
     supplied_path = os.path.join(files, "supplied.bin")
-    supplied_bytes = ppr_fixture.CREDENTIAL if supplied is None else supplied
+    supplied_bytes = ppr_fixture.SUPPLIED if supplied is None else supplied
     ppr_fixture._write_private(supplied_path, supplied_bytes)
     originals = _store_root(root, "originals", ("blobs", "revisions"))
     derived = _store_root(
@@ -213,7 +213,7 @@ def _install_witnesses(monkeypatch, calls):
         calls[-1] = (calls[-1][0], calls[-1][1], calls[-1][2], result)
         return result
 
-    monkeypatch.setattr(credential_adapter, "_evaluate_credential_file_fixed_end", adapter_witness)
+    monkeypatch.setattr(credential_adapter, "_evaluate_supplied_file_fixed_end", adapter_witness)
     monkeypatch.setattr(
         source_module.OriginalStore, "_open_existing", classmethod(original_witness)
     )
@@ -353,13 +353,13 @@ def test_valid_named_resource_setup_proves_real_policy_and_existing_stores(tmp_p
     # The narrow private owner accepts no raw supplied value from its
     # caller and emits none.
     assert repr(owner) == "NamedResourceOwner(<redacted>)"
-    for value in (ppr_fixture.CREDENTIAL, fixture["policy"], fixture["supplied"], _PLAN_ID):
+    for value in (ppr_fixture.SUPPLIED, fixture["policy"], fixture["supplied"], _PLAN_ID):
         rendered = value.decode("ascii") if type(value) is bytes else value
         assert rendered not in repr(owner)
     for field in dataclasses.fields(admission):
         field_value = getattr(admission, field.name)
         assert not (
-            type(field_value) is bytes and ppr_fixture.CREDENTIAL in field_value
+            type(field_value) is bytes and ppr_fixture.SUPPLIED in field_value
         )
     for value in (owner._admission, owner._original, owner._derived, owner._end):
         assert type(value) is not bytes
@@ -471,7 +471,7 @@ def test_bounded_refusal_proves_zero_later_work_and_identity(tmp_path, monkeypat
     exc = _fixed_refusal(attempt)
     no_store_work()
     assert _retained_refs(exc) == []
-    ppr_fixture._write_private(fixture["supplied"], ppr_fixture.CREDENTIAL)
+    ppr_fixture._write_private(fixture["supplied"], ppr_fixture.SUPPLIED)
 
     # (2) the real fullscan supplied-policy mismatch under an
     # independent verifier.
@@ -543,7 +543,7 @@ def test_bounded_refusal_proves_zero_later_work_and_identity(tmp_path, monkeypat
     monkeypatch.setattr(time, "monotonic", clock.monotonic)
 
     def arming_adapter():
-        current = credential_adapter._evaluate_credential_file_fixed_end
+        current = credential_adapter._evaluate_supplied_file_fixed_end
 
         def armed(reader, reference, *, end):
             result = current(reader, reference, end=end)
@@ -570,7 +570,7 @@ def test_bounded_refusal_proves_zero_later_work_and_identity(tmp_path, monkeypat
     calls.clear()
     open_events.clear()
     monkeypatch.setattr(
-        credential_adapter, "_evaluate_credential_file_fixed_end", arming_adapter()
+        credential_adapter, "_evaluate_supplied_file_fixed_end", arming_adapter()
     )
     exc = _fixed_refusal(attempt)
     assert [item[0] for item in calls] == ["policy"]

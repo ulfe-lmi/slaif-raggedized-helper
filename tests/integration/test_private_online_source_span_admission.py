@@ -386,7 +386,7 @@ def test_source_only_principal_admits_search_only_refuses(
         }
         assert reads == []
         # A search-only principal over the same exact address: the
-        # genuine fullscan match admits the credential, but the
+        # genuine fullscan match admits the supplied_bytes, but the
         # required sources:read operation set is not contained in
         # the principal's operations.
         root_s, payload_s = _install_policy(

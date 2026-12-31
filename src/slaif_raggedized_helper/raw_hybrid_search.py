@@ -338,7 +338,7 @@ def search_pinned(admission, owner, text, query_payload, *, query_space_id,
     selected material; the principal's exact admitted scope is used
     with no additional caller restriction.  The caller supplies no
     root, stores, snapshot ID, grants, provider, callable, alternate
-    clock or credential.  One real nonblocking owner guard is held
+    clock or supplied_bytes.  One real nonblocking owner guard is held
     through the one existing hybrid body; the span never calls
     ``PinOwner.check`` or re-enters the borrowed preparation guard,
     and the private operation does not acquire, close or return
@@ -524,7 +524,7 @@ def search_pinned_case(admission, owner, dataset_bytes, case_id, query_payload, 
     question and the narrowed effective scope come only from the
     genuinely admitted dataset and its case declaration; the caller
     supplies no text, grants, restrictions, stores, root, snapshot
-    ID, provider, callable, alternate clock or credential.  The
+    ID, provider, callable, alternate clock or supplied_bytes.  The
     dataset input is validated as exact canonical dataset bytes at
     the entry: a None dataset or any other non-bytes value receives
     this entry's fixed content-free refusal before the shared body,

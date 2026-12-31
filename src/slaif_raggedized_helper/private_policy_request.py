@@ -4,7 +4,7 @@ Composes the accepted private components under one trusted operator-owned
 reader (ARCH 13.3-13.4/A23/A24 boundary, provenance E/I): the exact admitted
 ``PolicyCaptureReader`` observation (``capture``), the pure supplied-policy
 wire decoder (``admit_policy_bytes``) and the genuine fullscan supplied-
-credential matcher (``match_supplied``) with the exact required operations
+supplied_bytes matcher (``match_supplied``) with the exact required operations
 ``("search", "sources:read")``.
 
 One absolute creator-process request deadline is established on entry from
@@ -48,16 +48,16 @@ protocol and an explicit operator recovery protocol.
 
 Boundaries: no public callable or constructor attaches an arbitrary
 supplied view to this path.  The entry accepts only an exactly admitted
-``PolicyCaptureReader``, exact credential bytes and one bounded deadline;
+``PolicyCaptureReader``, exact supplied_bytes bytes and one bounded deadline;
 no root path, arbitrary selector, caller callback, view bytes or match DTO
-is accepted.  The raw credential is used only for the bounded initial match
+is accepted.  The raw supplied_bytes is used only for the bounded initial match
 and is cleared from this entry's own retained frame on success and failure;
 it is not retained in the admission record, errors or diagnostics (not a
 zeroization claim).  Every externally visible ordinary failure is one fixed
 input-free ``PolicyRequestError`` with no own caught payload as cause or
 context; a non-Exception BaseException propagates by identity, preserving
 the owned reader's system interruption and cleanup semantics.  Synthetic
-tests only: no write, no credential provisioning, no current authority
+tests only: no write, no supplied_bytes provisioning, no current authority
 invocation, no dispatch.
 """
 
@@ -105,7 +105,7 @@ class PolicyRequestAdmission:
     publication, the independent semantic policy identity and the admitted
     immutable policy to the trusted reader that produced them, under one
     absolute creator-process deadline established on entry.  Frozen record;
-    its constructor cannot confer authority.  Carries no raw credential.
+    its constructor cannot confer authority.  Carries no raw supplied_bytes.
     """
 
     principal_id: str
@@ -253,7 +253,7 @@ def _recheck_current_selection(admission, deadline_ms) -> bool:
 
 
 def _build_admission(reader, captured, policy, match, end):
-    # The raw credential is a local of request_current_view only; it is not
+    # The raw supplied_bytes is a local of request_current_view only; it is not
     # retained here or in any error.
     admission = object.__new__(PolicyRequestAdmission)
     object.__setattr__(admission, "principal_id", match.principal_id)
@@ -273,7 +273,7 @@ def _build_admission(reader, captured, policy, match, end):
 
 
 def _admit_current_view(
-    reader, credential, end, required_operations=_REQUIRED_OPERATIONS, build=_build_admission
+    reader, supplied_bytes, end, required_operations=_REQUIRED_OPERATIONS, build=_build_admission
 ):
     """One actual phase body shared by every private end entry under one
     exact absolute end: the real capture, the pure decode, the genuine
@@ -293,7 +293,7 @@ def _admit_current_view(
             _still_within(end)
             policy = admit_policy_bytes(captured.wire_bytes)
             _still_within(end)
-            match = match_supplied(policy, credential, required_operations)
+            match = match_supplied(policy, supplied_bytes, required_operations)
             _still_within(end)
             fresh = reader.read_selection(deadline_ms=_call_deadline_ms(end))
             _still_within(end)
@@ -310,14 +310,14 @@ def _admit_current_view(
             raise error
         return result
     finally:
-        # The raw credential is cleared from this shared body's own
+        # The raw supplied_bytes is cleared from this shared body's own
         # retained frame on success and on every failure, without
         # changing the fixed content-free error or the identity
         # propagation of a non-Exception BaseException.
-        credential = None
+        supplied_bytes = None
 
 
-def request_current_view(reader, credential, *, deadline_ms):
+def request_current_view(reader, supplied_bytes, *, deadline_ms):
     """Admit one private current-view request under one bounded deadline.
 
     The trusted operator-owned ``reader`` is admitted by this private entry
@@ -325,7 +325,7 @@ def request_current_view(reader, credential, *, deadline_ms):
     creator-process deadline established on entry spans capture, pure
     decode, match and the final fresh reread, and is carried through every
     later recheck of the yielded admission; the exact selected publication
-    must still match before any admission is yielded.  The raw credential
+    must still match before any admission is yielded.  The raw supplied_bytes
     is used only for the bounded initial match and is cleared from this
     entry's own retained frame on success and failure; it is not retained
     in the admission record, errors or diagnostics (not a zeroization
@@ -337,25 +337,25 @@ def request_current_view(reader, credential, *, deadline_ms):
         if not _deadline_accepted(deadline_ms):
             raise PolicyRequestError() from None
         return _admit_current_view(
-            reader, credential, time.monotonic() + deadline_ms / 1000)
+            reader, supplied_bytes, time.monotonic() + deadline_ms / 1000)
     finally:
-        # The raw credential is cleared from this entry's own retained
+        # The raw supplied_bytes is cleared from this entry's own retained
         # frame on success and on every failure, without changing the
         # fixed content-free error, the shared matcher or the identity
         # propagation of a non-Exception BaseException.
-        credential = None
+        supplied_bytes = None
 
 
-def _request_current_view_fixed_end(reader, credential, *, end):
+def _request_current_view_fixed_end(reader, supplied_bytes, *, end):
     """Fixed private end entry for the one trusted operator-owned
     reader: the caller pre-establishes the exact absolute monotonic end
-    before any credential or metadata work, and the exact nominal
+    before any supplied_bytes or metadata work, and the exact nominal
     reader, the exact finite float end and the remaining budget within
     the existing whole-request ceiling are all admitted before any
     reader call.  The same exact end is stored on the returned
     admission, with no relative reset; a remaining budget too short for
     the existing 1 ms floor refuses without I/O at the first reader
-    call bound.  This entry adds no public callable, no credential
+    call bound.  This entry adds no public callable, no supplied_bytes
     reference reader, no environment, mode, callback or provider; the
     legacy relative entry keeps its exact type and deadline checks and
     1..30000 ms behavior.
@@ -367,10 +367,10 @@ def _request_current_view_fixed_end(reader, credential, *, end):
             raise PolicyRequestError() from None
         if not 0.0 < end - time.monotonic() <= _MAX_DEADLINE_MS / 1000.0:
             raise PolicyRequestError() from None
-        return _admit_current_view(reader, credential, end)
+        return _admit_current_view(reader, supplied_bytes, end)
     finally:
-        # The raw credential is cleared from this entry's own retained
+        # The raw supplied_bytes is cleared from this entry's own retained
         # frame on success and on every failure, without changing the
         # fixed content-free error or the identity propagation of a
         # non-Exception BaseException.
-        credential = None
+        supplied_bytes = None

@@ -103,7 +103,7 @@ def _build(tmp_path, *, supplied=True, manifest=True, generation=_GENERATION):
     ppr_fixture._make_root(policy, 1, ppr_fixture._payload())
     supplied_path = os.path.join(files, "supplied.bin")
     if supplied:
-        ppr_fixture._write_private(supplied_path, ppr_fixture.CREDENTIAL)
+        ppr_fixture._write_private(supplied_path, ppr_fixture.SUPPLIED)
     originals = _store_root(root, "originals", ("blobs", "revisions"))
     derived = _store_root(
         root,

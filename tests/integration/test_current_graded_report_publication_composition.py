@@ -263,7 +263,7 @@ def _fixture(tmp_path, monkeypatch, sc, expected, ctx, dataset,
     held = owner.value
     prior_end = time.monotonic() - 60.0
     owner.op.end = prior_end
-    admission = ppr.request_current_view(reader, gold_fixture.CREDENTIAL,
+    admission = ppr.request_current_view(reader, gold_fixture.SUPPLIED,
                                          deadline_ms=30000)
     policy_snapshot = pin_eligibility._isolated_policy_snapshot(admission)
     anchor = pin_eligibility._bounded_admission(

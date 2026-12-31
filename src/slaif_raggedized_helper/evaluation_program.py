@@ -1756,7 +1756,7 @@ def _commence_grade_catalog(
     the config and the bounded source and grade budgets, and one
     1..30000 ms deadline: no grants or restrictions, pre-admitted Plan
     or declaration, path or store, catalog, callback, clock, provider
-    or raw credential.  The root and store handles come from the
+    or raw supplied_bytes.  The root and store handles come from the
     active owner under its real guard, the complete selected-policy
     snapshot and verified principal grant are frozen through the
     existing private pin primitives and used for all case
@@ -1994,7 +1994,7 @@ def _commence_grade_judgment_dispatch(
     the bounded source and grade budgets and one exact selected case
     ID: no grants or restrictions, pre-admitted Plan or declaration,
     path or store, catalog, callback, clock, deadline, provider or raw
-    credential.  The fixed private 30,000 ms operation allowance is
+    supplied_bytes.  The fixed private 30,000 ms operation allowance is
     selected before any semantic work, and the one exact monotonic end
     it establishes clipped once to the original current request
     lifetime is the shared absolute extent for the joint preparation,

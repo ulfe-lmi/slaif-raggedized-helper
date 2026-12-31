@@ -10,15 +10,15 @@ aggregate budgets (deadline + call allowance) across the pair and
 retries, no implicit dispatch (import/help/doctor/missing opt-in),
 missing-metric nulls, mismatched outputs, unknown-completion no-replay,
 secret/provider canary safety and invalid-config refusals before
-dispatch; and the 003-i boundaries: bounded credential resolution
-(owned file credential positive; owned FIFO and invalid-UTF-8 refusals
+dispatch; and the 003-i boundaries: bounded supplied_bytes resolution
+(owned file supplied_bytes positive; owned FIFO and invalid-UTF-8 refusals
 at zero HTTP; private file path never in evidence), label-independent
 same/different output comparison, installed-CLI expected-output
 positive, reported-vs-validated cache counter conclusions
 (valid-present, contradictory, absent), pre-dispatch refusal of a
 knowably invalid --output destination and the honest post-work
 export-stage failure after actual dispatches; and the 003-j
-credential admission boundary: non-ASCII values in the 0x80-0xFF
+supplied_bytes admission boundary: non-ASCII values in the 0x80-0xFF
 Latin-1 range (file and env) and an outside-Latin-1 value are refused
 pre-dispatch with the fixed typed reason while the actual HTTPX
 string-header serializer domain (0x20-0x7E) stays admitted. All
@@ -370,13 +370,13 @@ def test_gateway_probe_unknown_completion_is_never_replayed(server, tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# 003-i: bounded credential resolution (owned fixtures; OAP FIFOs are
+# 003-i: bounded supplied_bytes resolution (owned fixtures; OAP FIFOs are
 # never touched and no child process needs to be killed)
 # ---------------------------------------------------------------------------
 
 def test_gateway_probe_credential_file_reference_positive(
         server, tmp_path):
-    # Owned file credential with a canary value, stored under an owned
+    # Owned file supplied_bytes with a canary value, stored under an owned
     # private path with a canary marker: the value reaches ONLY the
     # Authorization header; the evidence carries an opaque name digest,
     # never the value or the private file path (003-i criterion 1).
@@ -392,12 +392,12 @@ def test_gateway_probe_credential_file_reference_positive(
     cfg = write_config(tmp_path, doc)
     result = run_cli(probe_argv(cfg, "gateway"))
     assert result.returncode == 0, result.stdout + result.stderr
-    # the credential value reaches the wire only in the header
+    # the supplied_bytes value reaches the wire only in the header
     for record in srv.state.requests:
         assert record.headers.get("authorization") == \
             f"Bearer {PROBE_FILE_KEY_CANARY}"
     blob = result.stdout
-    assert PROBE_FILE_KEY_CANARY not in blob  # no credential value
+    assert PROBE_FILE_KEY_CANARY not in blob  # no supplied_bytes value
     assert PROBE_PATH_CANARY not in blob      # no private file path
     doc_out = json.loads(result.stdout)
     ref = doc_out["identities"]["credentials"]["api_key_ref"]
