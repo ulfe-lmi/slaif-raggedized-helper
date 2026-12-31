@@ -24,7 +24,7 @@ from .private_online_serving_policy_observation import (
 from .private_policy_capture import PolicyCaptureReader
 from .private_scan_plan import ScanPlanApproval, bind_scan_profile
 from .private_scan_profile import ScanProfile
-from .private_scan_selection_profile import _hold_layout_review
+from .private_scan_selection_profile import _hold_answer_reviews
 
 __all__ = ("VisualGateway", "prepare_visual_gateway")
 
@@ -71,7 +71,7 @@ def prepare_visual_gateway(
     end: float,
     api_key: str | None = None,
 ) -> VisualGateway:
-    """Bind the Gateway, scan profile and optional review without running the callbacks."""
+    """Bind the Gateway and distinct answer reviews without running the callbacks."""
     try:
         _check_end(end)
         if (
@@ -89,7 +89,7 @@ def prepare_visual_gateway(
         pin = reference.sha256
         reader_root = reader._root
         approval_pin = approval.plan_sha256
-        review_matches = _hold_layout_review(approval)
+        review_matches = _hold_answer_reviews(approval)
 
         def association_unchanged() -> bool:
             return (

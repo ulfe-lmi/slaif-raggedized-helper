@@ -64,6 +64,7 @@ class ScanPlanApproval:
         Callable[[str, CompletionOutcome, UsageMetrics | None, float], bool] | None
     ) = None
     layout_review: LayoutReview | None = None
+    approve_literal: Callable[[ReviewedPage, str, bytes, float], bool] | None = None
 
 
 def _check_roster(approval, page_records, nominal, model_name):
@@ -140,6 +141,9 @@ def bind_scan_profile(
         layout_review = approval.layout_review
         review_matches = _pin_layout_review(layout_review)
         record_result = approval.record_result
+        approve_literal = approval.approve_literal
+        if approve_literal is not None and not callable(approve_literal):
+            raise ValueError
         if record_result is not None and not callable(record_result):
             raise ValueError
 
@@ -189,6 +193,7 @@ def bind_scan_profile(
         })
         if (
             approval.record_result is not record_result
+            or approval.approve_literal is not approve_literal
             or not review_matches(approval.layout_review) or not monotonic() < end
         ):
             raise ValueError
@@ -203,9 +208,12 @@ def bind_scan_profile(
             projector_fingerprint=approval.projector_fingerprint, config=config,
             transport=transport, budget=image, record_usage=approval.record_usage,
             record_result=record_result, layout_review=layout_review,
+            **({} if approve_literal is None else {"approve_literal": approve_literal}),
         )
         if (
             approval.record_result is record_result
+            and approval.approve_literal is approve_literal
+            and getattr(result, "approve_literal", None) is approve_literal
             and review_matches(approval.layout_review) and monotonic() < end
         ):
             return result

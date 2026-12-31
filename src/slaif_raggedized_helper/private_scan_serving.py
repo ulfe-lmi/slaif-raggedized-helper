@@ -22,6 +22,7 @@ from .private_online_serving_slots import (
     _SLOT_LIMIT,
     admit_serving_operation,
 )
+from .private_online_page_read import read_original_page
 from .private_policy_request import _call_deadline_ms
 from .private_page_transcription_request import _LAYOUT_FORMAT, _LITERAL_FORMAT
 from .private_scan_answer import ScanLineAnswer, ScanLineOutcome
@@ -76,6 +77,7 @@ def execute_scan_answer(
     record_result: Callable[[str, CompletionOutcome, UsageMetrics | None, float], bool]
     | None = None,
     layout_review: LayoutReview | None = None,
+    approve_literal: Callable[[ReviewedPage, str, bytes, float], bool] | None = None,
 ) -> ServedScan | ServingSlotOutcome:
     """Hold one operation slot through scan observation and citation reopening.
 
@@ -99,6 +101,7 @@ def execute_scan_answer(
             or type(budget) is not GatewayRenderedBudgetRoute
             or type(budget.observe) is not GatewayRenderedBudgetObserverWithEnd
             or not callable(budget.observe.callback)
+            or (approve_literal is not None and not callable(approve_literal))
             or (record_result is not None and not callable(record_result))
             or not all(map(callable, (authorize, allow_image, approve_citation)))
         ):
@@ -351,9 +354,69 @@ def execute_scan_answer(
                 else:
                     if page.work.observation_format != _LITERAL_FORMAT:
                         raise ValueError
+                    if approve_literal is not None:
+                        answer_snapshot = deepcopy(answer)
+                        observation = answer.observation
                     citation = reopen_scan_citation(root, answer, page, **reopen_options)
                     if type(citation) is not bytes or not 0 < len(citation) <= byte_ceiling:
                         raise ValueError
+                    if approve_literal is not None:
+                        from .private_scan_response import _checked_citation
+
+                        support = citation
+                        checked = _checked_citation(support, request_id)
+                        scope = hit.scope
+                        image_id = page.work.binding.image_ref.image_id
+                        if (
+                            checked["document_id"] != scope.document_id
+                            or checked["document_revision"] != scope.revision_id
+                            or checked["product_version"] != scope.version
+                            or checked["page_number"] != page.work.binding.page_number
+                            or checked["image_path"] != f"/v1/images/{image_id}"
+                            or checked["excerpt"] != answer.block.text
+                            or checked["source_span"]["block_id"] != answer.block.block_id
+                            or checked["source_span"]["anchor"] != answer.block.anchor
+                        ):
+                            raise ValueError
+                        image_record = inventory.lookup(image_id)
+                        image_snapshot = deepcopy(image_record)
+
+                        def literal_current():
+                            return (
+                                current(end) and outcome.answer is answer
+                                and outcome.status == "answered"
+                                and answer.hit is hit and answer.observation is observation
+                                and answer == answer_snapshot
+                                and inventory.lookup(image_id) is image_record
+                                and image_record == image_snapshot
+                            )
+
+                        def verify_original():
+                            return read_original_page(
+                                image_id, handoff.supplied_form, reader,
+                                restrictions=effective, end=end, originals=originals,
+                                record=image_record, max_bytes=image_ceiling,
+                            ) is not None
+
+                        def approve_selected_literal():
+                            if not literal_current():
+                                raise ValueError
+                            candidate = deepcopy(page)
+                            page_matches = _pin_reviewed_pages((candidate,))
+                            if not verify_original() or not literal_current():
+                                raise ValueError
+                            allowed = approve_literal(candidate, question, support, end) is True
+                            if (
+                                not literal_current() or not verify_original()
+                                or not literal_current() or not page_matches()
+                            ):
+                                raise ValueError
+                            return allowed
+
+                        if approve_selected_literal():
+                            recheck_answer = approve_selected_literal
+                        else:
+                            status, citation = "unsupported", None
             elif outcome.answer is not None:
                 raise ValueError
             result = ServedScan(status, citation, outcome.usage)
