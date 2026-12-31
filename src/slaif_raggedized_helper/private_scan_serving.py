@@ -5,6 +5,7 @@ approvals, and the lifetime of the borrowed stores. Only a private citation
 and available usage can leave the operation. No HTTP route is registered.
 """
 
+from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from math import isfinite
@@ -25,7 +26,7 @@ from .private_scan_answer import ScanLineAnswer, ScanLineOutcome
 from .private_scan_policy import observe_current_scan_line
 from .private_scan_reopen import reopen_scan_citation
 from .private_visual_lookup import _page_identity, _pin_reviewed_pages
-from .schema import UsageMetrics
+from .schema import CompletionOutcome, UsageMetrics
 
 _FAILURE = "private scan serving refused"
 
@@ -41,6 +42,8 @@ def execute_scan_answer(
     handoff, *, reader, request_id, restrictions, end, pool, root, pages,
     authorize, allow_image, approve_citation, inventory, originals, model,
     projector_fingerprint, config, transport, budget, byte_ceiling, image_ceiling,
+    record_result: Callable[[str, CompletionOutcome, UsageMetrics | None, float], bool]
+    | None = None,
 ) -> ServedScan | ServingSlotOutcome:
     """Hold one operation slot through scan observation and citation reopening.
 
@@ -64,6 +67,7 @@ def execute_scan_answer(
             or type(budget) is not GatewayRenderedBudgetRoute
             or type(budget.observe) is not GatewayRenderedBudgetObserverWithEnd
             or not callable(budget.observe.callback)
+            or (record_result is not None and not callable(record_result))
             or not all(map(callable, (authorize, allow_image, approve_citation)))
         ):
             raise ValueError
@@ -152,6 +156,7 @@ def execute_scan_answer(
                     budget, observe=GatewayRenderedBudgetObserverWithEnd(observe_budget),
                 ),
                 end=end,
+                **({"record_result": record_result} if record_result is not None else {}),
             )
             if type(outcome) is not ScanLineOutcome or not current(end):
                 raise ValueError

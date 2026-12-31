@@ -38,7 +38,7 @@ from .private_visual_lookup import (
 )
 from .provenance_records import Block, Grants, Restrictions, reader_allows
 from .raw_lexical_search import _authority
-from .schema import ModelIdentity, UsageMetrics
+from .schema import CompletionOutcome, ModelIdentity, UsageMetrics
 from .source_evidence import _json
 
 if TYPE_CHECKING:
@@ -138,6 +138,8 @@ def observe_scan_line(
     transport: GatewayTransport,
     budget: GatewayRenderedBudgetRoute,
     end: float,
+    record_result: Callable[[str, CompletionOutcome, UsageMetrics | None, float], bool]
+    | None = None,
 ) -> ScanLineOutcome:
     """Return a private outcome from a scoped lookup and at most one guarded quote.
 
@@ -156,6 +158,7 @@ def observe_scan_line(
             or type(pages) is not tuple or not 1 <= len(pages) <= 32
             or type(inventory) is not PageInventory
             or not callable(authorize) or not callable(allow_image)
+            or (record_result is not None and not callable(record_result))
         ):
             raise ValueError
         authority = _authority(grants, restrictions)
@@ -275,6 +278,7 @@ def observe_scan_line(
             binding, image_snapshot.png, question=question, request_id=request_id, model=model,
             projector_fingerprint=projector_fingerprint, config=config, transport=transport,
             budget=budget, authorize=authorize_quote, end=end,
+            **({"record_result": record_result} if record_result is not None else {}),
         )
         if (
             not stable(end) or type(observation) is not PageQuote

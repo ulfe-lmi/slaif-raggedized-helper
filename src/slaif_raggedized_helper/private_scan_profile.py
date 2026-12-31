@@ -40,7 +40,7 @@ from .private_scan_handoff import bind_scan_handoff
 from .private_scan_serving import ServedScan, execute_scan_answer
 from .private_visual_lookup import ReviewedPage, _page_identity, _pin_reviewed_pages
 from .provenance_records import Scope
-from .schema import ModelIdentity, UsageMetrics
+from .schema import CompletionOutcome, ModelIdentity, UsageMetrics
 from .source_admission import OriginalStore, Revision
 from .source_evidence import _json
 
@@ -61,6 +61,9 @@ class ScanProfile:
     transport: GatewayTransport
     budget: GatewayRenderedBudgetRoute
     record_usage: Callable[[str, str, UsageMetrics | None, float], bool]
+    record_result: (
+        Callable[[str, CompletionOutcome, UsageMetrics | None, float], bool] | None
+    ) = None
 
 
 def _store_matches(originals, root):
@@ -162,7 +165,12 @@ def _stage_profile_answer(
     owned=False, store_roots=None, store_root=None,
 ):
     bound = admission = request = operation = record = envelope = snapshot = released = None
+    record_result = None
     try:
+        if type(scan_profile) is ScanProfile:
+            record_result = scan_profile.record_result
+            if record_result is not None and not callable(record_result):
+                raise ValueError
         bound = bind_scan_handoff(
             handoff, reader=reader, request_id=request_id, restrictions=restrictions, end=end,
         )
@@ -283,6 +291,7 @@ def _stage_profile_answer(
                 and profile.inventory is inventory and inventory._pages is page_index
                 and profile.model is model and profile.config is config
                 and profile.transport is transport and profile.budget is budget
+                and profile.record_result is record_result
                 and budget.observe is observer
                 and all(a is b for a, b in zip(callbacks, live_callbacks, strict=True))
                 and fields() == snapshot and roster_unchanged()
@@ -318,6 +327,7 @@ def _stage_profile_answer(
                 originals=held, model=model, projector_fingerprint=profile.projector_fingerprint,
                 config=config, transport=transport, budget=budget, byte_ceiling=cap,
                 image_ceiling=body_cap_bytes,
+                **({} if record_result is None else {"record_result": record_result}),
             )
             if not current(held):
                 raise ValueError
@@ -354,5 +364,5 @@ def _stage_profile_answer(
         pass
     finally:
         handoff = bound = admission = request = operation = record = envelope = snapshot = None
-        released = None
+        released = record_result = None
     raise ValueError(_FAILURE) from None

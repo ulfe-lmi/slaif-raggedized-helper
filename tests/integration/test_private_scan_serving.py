@@ -11,6 +11,7 @@ from traceback import walk_tb
 
 import pytest
 
+from slaif_raggedized_helper import private_page_transcription as transcription
 from slaif_raggedized_helper.model_clients.gateway import (
     RESPONSES_PATH,
     GatewayRenderedBudgetObservation,
@@ -28,6 +29,7 @@ from slaif_raggedized_helper.private_online_serving_slots import (
 from slaif_raggedized_helper.private_policy_capture import PolicyCaptureReader
 from slaif_raggedized_helper.private_scan_serving import ServedScan, execute_scan_answer
 from slaif_raggedized_helper.provenance_records import catalog
+from slaif_raggedized_helper.schema import CompletionOutcome, UsageMetrics
 from slaif_raggedized_helper.source_admission import OriginalStore
 from test_private_online_serving_input import CEILING, HEAD_BOUND, _answer_head, _pair
 from test_private_page_observation_journey import _provider_response
@@ -55,7 +57,8 @@ def _handoff(reader, question, end):
 @pytest.mark.parametrize("case", [
     "answered", "unsupported", "miss", "capacity", "identity", "question-drift",
     "withdraw-after-post", "withdraw-on-release", "release-error", "release-interrupt",
-    "approval-interrupt",
+    "approval-interrupt", "record-zero", "record-absent", "record-malformed",
+    "record-withdrawn", "record-denied-before-post", "record-invalid",
 ])
 def test_private_scan_operation(scan_fixture, tmp_path, monkeypatch, case):  # noqa: F811
     scan = scan_fixture
@@ -74,6 +77,7 @@ def test_private_scan_operation(scan_fixture, tmp_path, monkeypatch, case):  # n
     pool = ServingOperationSlots(2, 2)
     transport = GatewayTransport(scan.config.route.base_url, timeout_seconds=5.0)
     posts, approvals, releases = [], [], []
+    results, quote_calls, budgets, timeline = [], [], [], []
     fault = KeyboardInterrupt("synthetic scan interruption")
 
     def withdraw():
@@ -81,14 +85,24 @@ def test_private_scan_operation(scan_fixture, tmp_path, monkeypatch, case):  # n
 
     def post(owner, path, body, *, deadline):
         posts.append((owner, path, body, deadline, pool._active))
-        if case == "withdraw-after-post":
+        timeline.append("post")
+        if case in {"withdraw-after-post", "record-withdrawn"}:
             withdraw()
         line = None if case == "unsupported" else _LINE
-        return 200, _provider_response(
-            json.dumps({"quote": line}), {"input_tokens": 31, "output_tokens": 4},
+        usage = {"input_tokens": 31, "output_tokens": 4}
+        if case == "record-zero":
+            usage = {"input_tokens": 31, "output_tokens": 0}
+        elif case == "record-absent":
+            usage = None
+        text = "synthetic malformed quote" if case == "record-malformed" else json.dumps(
+            {"quote": line},
         )
+        return 200, _provider_response(text, usage)
 
     def observe(request, payload, render_attempt, cutoff):
+        budgets.append((request, payload, cutoff))
+        if case == "record-denied-before-post":
+            withdraw()
         return GatewayRenderedBudgetObservation(
             prompt_bytes=payload, prompt_tokens=31, request_id=request.request_id,
             backend_fingerprint=scan.backend, template_build_id="synthetic-template",
@@ -112,10 +126,22 @@ def test_private_scan_operation(scan_fixture, tmp_path, monkeypatch, case):  # n
         approvals.append(("citation", pool._active))
         return monotonic() < cutoff <= end and page == chosen
 
+    def record_result(request_id, outcome, usage, cutoff):
+        results.append((request_id, outcome, usage, cutoff, monotonic(), pool._active))
+        timeline.append("result")
+        return True
+
+    real_quote = transcription.quote_page
+
+    def quote_page(binding, png, **options):
+        quote_calls.append(options)
+        return real_quote(binding, png, **options)
+
     real_release = ServingOperationSlot.release
 
     def release(slot):
         releases.append(pool._active)
+        timeline.append("release")
         real_release(slot)
         if case == "withdraw-on-release":
             withdraw()
@@ -126,6 +152,10 @@ def test_private_scan_operation(scan_fixture, tmp_path, monkeypatch, case):  # n
 
     monkeypatch.setattr(GatewayTransport, "post_json", post)
     monkeypatch.setattr(ServingOperationSlot, "release", release)
+    monkeypatch.setattr(transcription, "quote_page", quote_page)
+    result_options = {}
+    if case.startswith("record-"):
+        result_options["record_result"] = object() if case == "record-invalid" else record_result
     budget = GatewayRenderedBudgetRoute(
         256, "synthetic-count-policy", "synthetic-template",
         GatewayRenderedBudgetObserverWithEnd(observe),
@@ -140,24 +170,28 @@ def test_private_scan_operation(scan_fixture, tmp_path, monkeypatch, case):  # n
                 approve_citation=approve_citation, inventory=scan.inventory, originals=originals,
                 model=scan.model, projector_fingerprint=scan.projector, config=scan.config,
                 transport=transport, budget=budget, byte_ceiling=4096, image_ceiling=4096,
+                **result_options,
             )
 
-        if case in {"answered", "unsupported", "miss"}:
+        if case in {"answered", "unsupported", "miss", "record-zero", "record-absent"}:
             result = execute()
             assert type(result) is ServedScan
             assert result.status == {"answered": "answered", "unsupported": "unsupported",
-                                     "miss": "no_hit"}[case]
-            if case == "answered":
+                                     "miss": "no_hit", "record-zero": "answered",
+                                     "record-absent": "answered"}[case]
+            if result.status == "answered":
                 citation = json.loads(result.citation)
                 assert citation["request_id"] == _REQUEST_ID and citation["excerpt"] == _LINE
                 assert citation["document_revision"] == scope.revision_id
                 assert citation["source_span"]["anchor"] == "page:1:line:1"
             else:
                 assert result.citation is None
-            if case == "miss":
+            if case in {"miss", "record-absent"}:
                 assert result.usage is None
             else:
                 assert result.usage.input_tokens == 31
+                if case == "record-zero":
+                    assert result.usage.output_tokens == 0
         elif case == "capacity":
             try:
                 result = execute()
@@ -179,16 +213,46 @@ def test_private_scan_operation(scan_fixture, tmp_path, monkeypatch, case):  # n
             assert caught.value.__cause__ is caught.value.__context__ is None
 
     assert pool._active == 0
-    assert releases == ([] if case == "identity" else [1])
+    assert releases == ([] if case in {"identity", "record-invalid"} else [1])
     assert all(active == 1 for _, active in approvals)
     if case in {"answered", "unsupported", "withdraw-after-post", "withdraw-on-release",
-                "release-error", "release-interrupt"}:
+                "release-error", "release-interrupt", "record-zero", "record-absent",
+                "record-malformed", "record-withdrawn"}:
         (owner, path, body, cutoff, active), = posts
         assert owner is transport and path == RESPONSES_PATH and cutoff <= end and active == 1
         assert _SUPPLIED not in body
     else:
         assert posts == []
-    if case in {"answered", "withdraw-on-release", "release-error", "release-interrupt"}:
+    if case in {"answered", "withdraw-on-release", "release-error", "release-interrupt",
+                "record-zero", "record-absent"}:
         assert ("citation", 1) in approvals
     else:
         assert ("citation", 1) not in approvals
+
+    if case in {"record-zero", "record-absent", "record-malformed", "record-withdrawn"}:
+        (request_id, outcome, usage, cutoff, recorded_at, active), = results
+        (quote_options,) = quote_calls
+        (rendered, payload, render_cutoff), = budgets
+        assert quote_options["record_result"] is record_result and quote_options["end"] is end
+        assert request_id == quote_options["request_id"] == rendered.request_id == _REQUEST_ID
+        assert quote_options["question"] == _QUESTION
+        assert posts[0][2] == payload and posts[0][3] == render_cutoff == cutoff < end
+        assert recorded_at < cutoff and active == 1
+        assert outcome is CompletionOutcome.TERMINAL
+        expected_output = 0 if case == "record-zero" else 4
+        if case == "record-absent":
+            assert usage is None
+        else:
+            assert type(usage) is UsageMetrics
+            assert (usage.input_tokens, usage.output_tokens) == (31, expected_output)
+        assert timeline == ["post", "result", "release"]
+    else:
+        assert results == []
+        if case == "record-denied-before-post":
+            (quote_options,) = quote_calls
+            assert quote_options["record_result"] is record_result and quote_options["end"] is end
+            assert len(budgets) == 1 and timeline == ["release"]
+        elif case == "record-invalid":
+            assert approvals == quote_calls == budgets == timeline == []
+        else:
+            assert all("record_result" not in options for options in quote_calls)

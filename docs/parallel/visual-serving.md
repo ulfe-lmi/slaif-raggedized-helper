@@ -30,7 +30,9 @@ to retain provisional observations before independent review.
   [ScanPlanApproval](../../src/slaif_raggedized_helper/private_scan_plan.py).
   Set the approval's `plan_sha256` to the bare roster pin. Keep the
   exact ordered pages and separately approve lookup, image exposure and
-  citation release. Supply the private usage observer.
+  citation release. Supply the private serving disposition callback
+  `record_usage`. For attributed quote results, optionally supply
+  `record_result` on the same approval. Its default is `None`.
 - Use the trusted `PolicyCaptureReader` for the installed current reader
   policy. Its document rules must cover the exact revision and source
   scope. The roster and review approvals identify evidence. Each request
@@ -157,6 +159,21 @@ when an unrelated area is unreadable.
 The scan answer path checks that the quote matches exactly one
 independently reviewed line. That check verifies the literal text.
 Whether the line answers the question still requires independent review.
+
+The private `record_result(request_id, outcome, usage, cutoff)` callback
+receives a typed `CompletionOutcome` and copied nullable `UsageMetrics`
+for one attributed Gateway attempt. It runs after dispatch returns an
+attributed result, before quote parsing and final authorization. It can
+observe a result whose quote is malformed or whose review is subsequently
+found withdrawn. It must return exact `True` within the clipped absolute
+model cutoff. An unknown outcome or unknown usage stays unknown. A refusal
+before dispatch or a result that cannot be attributed produces no receipt.
+
+The existing `record_usage(request_id, status, usage, end)` callback receives
+the later serving disposition when the scan operation completes. A completed
+answer or insufficient-evidence result can produce both observations. Match
+them by request ID and count the model usage once. Both callbacks are private,
+and the Gateway still owns route admission, quota and charging.
 
 The [visual dispatch journey](../../tests/integration/test_private_visual_dispatch_journey.py)
 uses disposable scan evidence, synthetic Gateway responses and a real
