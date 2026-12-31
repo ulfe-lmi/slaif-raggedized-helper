@@ -1,7 +1,8 @@
-"""Installed private chunk and inspect commands."""
+"""Installed private chunk preparation, inspection and target listing."""
 
 import argparse
 import json
+import re
 import sys
 import time
 
@@ -13,9 +14,20 @@ class Parser(argparse.ArgumentParser):
         raise ValueError
 
 
+def _decimal(value):
+    if re.fullmatch(r'0|[1-9][0-9]{0,3}', value) is None:
+        raise ValueError
+    return int(value)
+
+
 def main(argv=None):
-    end = time.monotonic() + 180
-    parser = Parser(prog='raggedized chunk')
+    args = sys.argv[1:] if argv is None else argv
+    targets = bool(args) and args[0] == 'targets'
+    end = time.monotonic() + (30 if targets else 180)
+    parser = Parser(
+        prog='raggedized chunk',
+        epilog='Use targets --help to list private chunk IDs from a verified bundle.',
+    )
     parser.add_argument('--original-store', required=True)
     parser.add_argument('--derived-store', required=True)
     parser.add_argument('--revision', required=True)
@@ -26,9 +38,28 @@ def main(argv=None):
     inspect_parser.add_argument('--original-store', required=True)
     inspect_parser.add_argument('--derived-store', required=True)
     inspect_parser.add_argument('--bundle', required=True)
-    args = sys.argv[1:] if argv is None else argv
     try:
-        if args and args[0] == 'inspect':
+        if targets:
+            from .private_chunk_targets import MAX_LIMIT, list_chunk_targets
+
+            targets_parser = Parser(
+                prog='raggedized chunk targets',
+                description='List private chunk IDs from one explicitly selected verified bundle.',
+                allow_abbrev=False,
+            )
+            targets_parser.add_argument('--original-store', required=True)
+            targets_parser.add_argument('--derived-store', required=True)
+            targets_parser.add_argument('--bundle', required=True, help='Bare lowercase SHA-256 ID')
+            targets_parser.add_argument('--offset', type=_decimal, default=0,
+                                        help='Zero-based offset (default: 0)')
+            targets_parser.add_argument('--limit', type=_decimal, default=MAX_LIMIT,
+                                        help='Page size from 1 to 128 (default: 128)')
+            parsed = targets_parser.parse_args(args[1:])
+            result = list_chunk_targets(
+                parsed.original_store, parsed.derived_store, parsed.bundle,
+                offset=parsed.offset, limit=parsed.limit, end=end,
+            )
+        elif args and args[0] == 'inspect':
             parsed = inspect_parser.parse_args(args[1:])
             result = ingestion_prepare.inspect(parsed.original_store, parsed.derived_store,
                                                parsed.bundle, end)
@@ -44,11 +75,12 @@ def main(argv=None):
         try:
             output = json.dumps(result, sort_keys=True)
         except (TypeError, ValueError, OverflowError):
-            raise ingestion_prepare.PrepareError(result.get('bundle_id')) from None
+            published_id = None if targets else result.get('bundle_id')
+            raise ingestion_prepare.PrepareError(published_id) from None
         if len(output) > 65536 or time.monotonic() >= end:
-            raise ingestion_prepare.PrepareError(result.get('bundle_id'))
+            raise ingestion_prepare.PrepareError(None if targets else result.get('bundle_id'))
         print(output)
-        return 1 if result['status'] == 'no_native_chunks' else 0
+        return 1 if not targets and result['status'] == 'no_native_chunks' else 0
     except (ValueError, UnicodeError, ingestion_profile.ProfileError) as exc:
         if isinstance(exc, ingestion_prepare.PrepareError):
             result = {'error': 'ingestion_failed'}
