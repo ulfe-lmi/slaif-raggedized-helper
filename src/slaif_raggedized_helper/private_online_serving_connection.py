@@ -525,7 +525,7 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
               byte_ceiling, reader, revision_bindings, runtime,
               selection, snapshot, status_policy, gateway, profile,
               fallback, store_custody, store_roots, answer_store_custody,
-              span_store_custody, page_records=None):
+              span_store_custody, page_records=None, scan_profile=None):
     # The exact nominal handoff re-admitted before any comparison:
     # the exact accepted input handoff type, the exact admitted
     # envelope with its fixed route enum, and the same exact
@@ -651,6 +651,33 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
                     request_id,
                     prw.make_profile_unavailable_refusal(request_id),
                     end=end, body_ceiling_bytes=body_cap_bytes)
+            if scan_profile is not None:
+                from .private_scan_profile import ScanProfile, stage_profile_answer
+
+                try:
+                    route_matches = (
+                        type(scan_profile) is ScanProfile
+                        and pss.nominal_route_evidence(scan_profile.config.route).route_identity
+                        == selection.route_identity
+                    )
+                except (AttributeError, pss.ServingStatusError):
+                    route_matches = False
+                if not route_matches:
+                    return psrv.stage_serving_route_response(
+                        request_id,
+                        prw.make_profile_unavailable_refusal(request_id),
+                        end=end, body_ceiling_bytes=body_cap_bytes)
+                if any(custody is not None for custody in (
+                    store_custody, answer_store_custody, span_store_custody,
+                )):
+                    raise pra.OnlineRouteRefused(pra._REFUSED)
+                return stage_profile_answer(
+                    handoff, scan_profile=scan_profile, reader=reader,
+                    request_id=request_id, restrictions=restrictions, end=end,
+                    pool=slots, originals=originals, page_records=page_records,
+                    revision_bindings=revision_bindings, byte_ceiling=byte_ceiling,
+                    body_cap_bytes=body_cap_bytes,
+                )
             # The owner releases its own slot, and the owner's
             # existing transport-neutral result is framed by the
             # common response stage. Both configured ceilings bind the
@@ -793,7 +820,7 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
         answer_entry = answer_stores = None
         span_entry = span_stores = span_options = None
         store_custody = store_roots = answer_store_custody = span_store_custody = None
-        page_records = None
+        page_records = scan_profile = None
 
 
 def serve_online_serving_connection(
@@ -811,7 +838,7 @@ def serve_online_serving_connection(
     runtime=None, selection=None, snapshot=None,
     status_policy=None, gateway=None, profile=None, fallback=None,
     store_custody=None, store_roots=None, answer_store_custody=None,
-    span_store_custody=None, page_records=None,
+    span_store_custody=None, page_records=None, scan_profile=None,
 ):
     """Serve one already accepted private connected stream under
     one trusted operation end, closing it exactly once.
@@ -857,11 +884,16 @@ def serve_online_serving_connection(
     decides reservation, typed acquisition and pending-pair cleanup.
     Borrowed store handles remain available to each route without its
     configured holder. Custody references clear through interruption.
+    A trusted ``scan_profile`` opts the ready ANSWER arm into supervised
+    visual-only staging with borrowed stores and page records. The request
+    cannot select this profile. Its stage goes directly to the existing
+    response delivery, with no native fallback or listener change.
     """
     if type(stream) is not socket.socket:
         # A foreign stream is never owned by this entry: the fixed
         # setup account with no close attempted on an object the
         # connection does not own.
+        scan_profile = None
         return _withheld(REASON_STREAM)
     handoff = None
     staged = None
@@ -919,7 +951,8 @@ def serve_online_serving_connection(
                 gateway=gateway, profile=profile, fallback=fallback,
                 store_custody=store_custody, store_roots=store_roots,
                 answer_store_custody=answer_store_custody,
-                span_store_custody=span_store_custody, page_records=page_records)
+                span_store_custody=span_store_custody, page_records=page_records,
+                **({} if scan_profile is None else {"scan_profile": scan_profile}))
         except (psin.ServingInputRefused, pra.OnlineRouteRefused) \
                 as refusal:
             # The existing typed refusal of any phase - the input
@@ -971,7 +1004,7 @@ def serve_online_serving_connection(
         staged = None
         delivered = None
         store_custody = store_roots = answer_store_custody = span_store_custody = None
-        page_records = None
+        page_records = scan_profile = None
         try:
             stream.close()
         except OSError:
