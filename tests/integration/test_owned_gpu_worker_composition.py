@@ -1,9 +1,13 @@
 """Actual model-free parent/namespace/protocol composition."""
 
 import hashlib
+import io
+import json
 import os
 from pathlib import Path
+import select
 import subprocess
+import time
 
 import pytest
 
@@ -564,10 +568,93 @@ wire.Pipe.write = hostile_write
         reservation.close()
 
 
+def _read_initial_status(control):
+    """Read one Bubblewrap status frame within the fixture's four-second budget."""
+    end = time.monotonic() + 4
+    raw = bytearray()
+    # A pipe read can return a fragment of a valid frame. Reading one byte at a
+    # time keeps the next frame in the pipe for the fixture's cleanup checks.
+    for _ in range(4096):
+        remaining = end - time.monotonic()
+        assert remaining > 0, 'initial status frame timed out'
+        assert select.select([control], [], [], remaining)[0], 'initial status frame timed out'
+        byte = os.read(control, 1)
+        assert byte, 'initial status frame reached EOF before LF'
+        if byte == b'\n':
+            return json.loads(raw)
+        raw.extend(byte)
+    raise AssertionError('initial status frame exceeds 4096 bytes')
+
+
+def test_initial_status_frame_fragmented_and_adjacent(monkeypatch):
+    read_fd, write_fd = os.pipe()
+    poll = select.select
+    following = b'{"exit-code":0}\n'
+    fragments = iter((b'{"child-pid":', b'42}\n' + following))
+
+    def ready(readers, writers, errors, timeout):
+        assert readers == [read_fd] and not writers and not errors
+        readable = poll(readers, [], [], 0)[0]
+        if not readable:
+            os.write(write_fd, next(fragments))
+        return readers, [], []
+
+    try:
+        os.set_blocking(read_fd, False)
+        monkeypatch.setattr(select, 'select', ready)
+        monkeypatch.setattr(time, 'monotonic', lambda: 10)
+        assert _read_initial_status(read_fd) == {'child-pid': 42}
+        assert os.read(read_fd, len(following) + 1) == following
+    finally:
+        os.close(write_fd)
+        os.close(read_fd)
+
+
+@pytest.mark.parametrize('select_times_out', [False, True], ids=['expired', 'not-ready'])
+def test_initial_status_frame_failed_end(monkeypatch, select_times_out):
+    clock = iter((10, 10, 13, 14))
+    waits = []
+    data = io.BytesIO(b'{}\n')
+
+    def ready(readers, writers, errors, timeout):
+        waits.append(timeout)
+        if select_times_out and len(waits) == 2:
+            return [], [], []
+        return readers, [], []
+
+    monkeypatch.setattr(time, 'monotonic', lambda: next(clock))
+    monkeypatch.setattr(select, 'select', ready)
+    monkeypatch.setattr(os, 'read', lambda fd, size: data.read(size))
+    with pytest.raises(AssertionError, match='initial status frame timed out'):
+        _read_initial_status(0)
+    assert waits == [4, 1]
+    assert data.read() == (b'}\n' if select_times_out else b'\n')
+
+
+@pytest.mark.parametrize(
+    ('frame', 'error', 'remaining'),
+    [
+        (b'{}', 'reached EOF before LF', b''),
+        (b'{}' + b' ' * 4093 + b'\n', None, b''),
+        (b'{}' + b' ' * 4094 + b'\n', 'exceeds 4096 bytes', b'\n'),
+    ],
+    ids=['eof', 'limit', 'excessive'],
+)
+def test_initial_status_frame_bounds(monkeypatch, frame, error, remaining):
+    data = io.BytesIO(frame)
+    monkeypatch.setattr(time, 'monotonic', lambda: 10)
+    monkeypatch.setattr(select, 'select', lambda readers, *args: (readers, [], []))
+    monkeypatch.setattr(os, 'read', lambda fd, size: data.read(size))
+    if error is None:
+        assert _read_initial_status(0) == {}
+    else:
+        with pytest.raises(AssertionError, match=error):
+            _read_initial_status(0)
+    assert data.read() == remaining
+
+
 @pytest.mark.parametrize('bypass', [False, True])
 def test_actual_popen_acquisition_interrupt_and_causal_control(tmp_path, monkeypatch, bypass):
-    import json
-    import select
     import signal
 
     args, reservation = _prepared_fixture(tmp_path, monkeypatch)
@@ -600,9 +687,7 @@ def test_actual_popen_acquisition_interrupt_and_causal_control(tmp_path, monkeyp
         original(process, argv, **kwargs)
         witness['process'] = process
         owner = parent._retained[key]
-        assert select.select([owner._control_r], [], [], 4)[0]
-        raw = os.read(owner._control_r, 4096)
-        status = json.loads(raw)
+        status = _read_initial_status(owner._control_r)
         host_init = status['child-pid']
         assert parent._proc_identity(host_init)[2][-1] == 1
         assert parent._proc_identity(host_init)[4] == status['pid-namespace']
@@ -751,9 +836,6 @@ def test_actual_acquisition_handle_registration_interrupt(tmp_path, monkeypatch,
 
 
 def test_reaped_during_popen_initialization_stays_pending(tmp_path, monkeypatch):
-    import json
-    import select
-
     args, reservation = _prepared_fixture(tmp_path, monkeypatch)
     prepared = launch.prepare(**args)
     key = id(prepared._owner)
@@ -785,8 +867,7 @@ def test_reaped_during_popen_initialization_stays_pending(tmp_path, monkeypatch)
         original_init(process, argv, **kwargs)
         witness['process'] = process
         owner = parent._retained[key]
-        assert select.select([owner._control_r], [], [], 4)[0]
-        status = json.loads(os.read(owner._control_r, 4096))
+        status = _read_initial_status(owner._control_r)
         init_pid = status['child-pid']
         assert parent._proc_identity(init_pid)[2][-1] == 1
         assert parent._proc_identity(init_pid)[4] == status['pid-namespace']

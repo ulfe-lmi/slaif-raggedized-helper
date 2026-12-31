@@ -250,7 +250,10 @@ jobs:
       # fixtures with unique synthetic keys; no external network, product
       # services, keys, GPU or model downloads.
       - name: Integration test suite (owned loopback HTTP/SSE)
-        run: uv run pytest tests/integration -q
+        run: |
+          uv_cache_dir=$(uv cache dir)
+          test -d "$uv_cache_dir"
+          UV_CACHE_DIR="$uv_cache_dir" uv run python -B tests/support/ci_integration.py
 
       # Existing OAP scaffold checks on the same clean checkout.
       - name: OAP test suite
