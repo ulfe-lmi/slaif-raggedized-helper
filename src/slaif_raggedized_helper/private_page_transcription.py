@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 from math import isfinite
 import re
 from time import monotonic
+from typing import TYPE_CHECKING
 
 from .config import DegradationPolicy, GeneratorConfig, RouteCapabilities, RouteConfig
 from .model_clients.gateway import (
@@ -29,8 +30,15 @@ from .model_clients.transport import (
 )
 from .private_online_page_image import OriginalPageImageBinding, PrivatePageImageResolver
 from .private_page_transcription_output import PageTranscription, parse_page_transcription
-from .private_page_transcription_request import build_page_transcription_request
+from .private_page_transcription_request import (
+    _LAYOUT_FORMAT,
+    _LITERAL_FORMAT,
+    build_page_transcription_request,
+)
 from .schema import CompletionOutcome, GeneratorResult, ModelIdentity, UsageMetrics, fingerprint
+
+if TYPE_CHECKING:
+    from .private_page_layout import PageLayout
 
 _FAILURE = "private page observation refused"
 _QUOTE_FAILURE = "private visual quote refused"
@@ -41,7 +49,7 @@ _SHA256 = re.compile(r"sha256:[0-9a-f]{64}")
 class PageObservation:
     binding: OriginalPageImageBinding
     request_id: str
-    transcription: PageTranscription
+    transcription: "PageTranscription | PageLayout"
     backend_fingerprint: str
     model: ModelIdentity
     projector_fingerprint: str
@@ -122,6 +130,7 @@ def observe_page(
     end: float,
     record_result: Callable[[str, CompletionOutcome, UsageMetrics | None, float], bool]
     | None = None,
+    observation_format: str = _LITERAL_FORMAT,
 ) -> PageObservation:
     """Return one provisional terminal observation under fresh authority.
 
@@ -134,6 +143,7 @@ def observe_page(
         binding, png, request_id=request_id, model=model,
         projector_fingerprint=projector_fingerprint, config=config, transport=transport,
         budget=budget, authorize=authorize, end=end, record_result=record_result,
+        observation_format=observation_format,
     )
 
 
@@ -191,6 +201,7 @@ def _guarded_page(
     | None = None,
     quote: bool = False,
     question: str | None = None,
+    observation_format: str = _LITERAL_FORMAT,
 ) -> PageObservation | PageQuote:
     try:
         if (
@@ -231,11 +242,19 @@ def _guarded_page(
                 approved_binding, question=question, request_id=request_id, model=model,
                 max_output_tokens=config.output_reserve_tokens, deadline_seconds=duration,
             )
+            parse_output = parse_visual_quote
         else:
             request = build_page_transcription_request(
                 approved_binding, request_id=request_id, model=model,
                 max_output_tokens=config.output_reserve_tokens, deadline_seconds=duration,
+                observation_format=observation_format,
             )
+            if observation_format == _LAYOUT_FORMAT:
+                from .private_page_layout import PageLayout, parse_page_layout
+
+                parse_output, output_type = parse_page_layout, PageLayout
+            else:
+                parse_output, output_type = parse_page_transcription, PageTranscription
         if (
             request.model.name != route.model
             or request.model.adapter not in (None, "gateway-responses")
@@ -302,7 +321,9 @@ def _guarded_page(
                 raise ValueError
         if result.outcome is not CompletionOutcome.TERMINAL or result.error is not None:
             raise ValueError
-        parsed = parse_visual_quote(result.text) if quote else parse_page_transcription(result.text)
+        parsed = parse_output(result.text)
+        if not quote and type(parsed) is not output_type:
+            raise ValueError
         usage = result.usage
         if usage is not None:
             if type(usage) is not UsageMetrics:
