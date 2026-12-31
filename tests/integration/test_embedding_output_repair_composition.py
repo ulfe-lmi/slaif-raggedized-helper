@@ -2,6 +2,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -324,9 +325,20 @@ def test_supplemental_post_callback_freshness(tmp_path):
         store.close()
 
 
-def test_supplemental_state_owner_deadline(tmp_path):
-    import time
+def _observe_journal_deadline(monkeypatch, deadline_ms):
+    elapsed_ns = 0
+    clock = SimpleNamespace(**vars(journal.time))
+    clock.monotonic_ns = lambda: elapsed_ns
+    monkeypatch.setattr(journal, "time", clock)
 
+    def reach_deadline():
+        nonlocal elapsed_ns
+        elapsed_ns = deadline_ms * 1_000_000
+
+    return reach_deadline
+
+
+def test_supplemental_state_owner_deadline(tmp_path, monkeypatch):
     tmp_path.chmod(0o700)
     plan, metadata, locator, store = setup_case(tmp_path)
     calls = []
@@ -409,22 +421,25 @@ def test_supplemental_state_owner_deadline(tmp_path):
                 with handle:
                     if kind == "deadline":
                         calls.clear()
+                        deadline_ms = 50
+                        with monkeypatch.context() as patch:
+                            reach_deadline = _observe_journal_deadline(patch, deadline_ms)
 
-                        def slow(_plan, stage):
-                            calls.append(stage)
-                            time.sleep(0.1)
-                            return "e" * 64
+                            def validate_at_deadline(plan_bytes, stage):
+                                result = provider_count(plan_bytes, stage)
+                                reach_deadline()
+                                return result
 
-                        with pytest.raises(journal.JournalError):
-                            handle.repair_running_output(
-                                metadata,
-                                locator,
-                                rev,
-                                state,
-                                store=store,
-                                validate_current=slow,
-                                deadline_ms=50,
-                            )
+                            with pytest.raises(journal.JournalError):
+                                handle.repair_running_output(
+                                    metadata,
+                                    locator,
+                                    rev,
+                                    state,
+                                    store=store,
+                                    validate_current=validate_at_deadline,
+                                    deadline_ms=deadline_ms,
+                                )
                         assert calls == ["before_repair_validation"] and handle.read()[1] == rev
                 if kind == "closed":
                     calls.clear()
@@ -446,47 +461,46 @@ def test_supplemental_state_owner_deadline(tmp_path):
 
 @pytest.mark.parametrize("phase", ["commit", "verification"])
 def test_postcommit_deadline_preserves_complete(tmp_path, monkeypatch, phase):
-    import time
-
     plan, metadata, locator, store = setup_case(tmp_path)
     try:
         _, revision, state = running(tmp_path, plan)
         with journal.Journal(tmp_path).own(plan) as handle:
             observed = []
-            if phase == "commit":
-                original = handle._commit
+            deadline_ms = 50
+            with monkeypatch.context() as patch:
+                reach_deadline = _observe_journal_deadline(patch, deadline_ms)
+                original_commit = handle._commit
+                original_verification = handle.verified_output
 
-                def delayed(*args):
-                    result = original(*args)
+                def commit_at_deadline(*args):
+                    result = original_commit(*args)
                     observed.append("commit_returned")
-                    time.sleep(0.1)
+                    reach_deadline()
                     return result
 
-                monkeypatch.setattr(handle, "_commit", delayed)
-            else:
-                original = handle.verified_output
-
-                def delayed(*args):
-                    result = original(*args)
+                def observe_verification(*args):
+                    if phase == "commit":
+                        pytest.fail("the expired commit reached verification")
+                    result = original_verification(*args)
                     observed.append("verified")
-                    time.sleep(0.1)
+                    reach_deadline()
                     return result
 
-                monkeypatch.setattr(handle, "verified_output", delayed)
-            with pytest.raises(journal.JournalError):
-                handle.repair_running_output(
-                    metadata,
-                    locator,
-                    revision,
-                    state,
-                    store=store,
-                    validate_current=provider,
-                    deadline_ms=50,
-                )
+                if phase == "commit":
+                    patch.setattr(handle, "_commit", commit_at_deadline)
+                patch.setattr(handle, "verified_output", observe_verification)
+                with pytest.raises(journal.JournalError):
+                    handle.repair_running_output(
+                        metadata,
+                        locator,
+                        revision,
+                        state,
+                        store=store,
+                        validate_current=provider,
+                        deadline_ms=deadline_ms,
+                    )
             assert observed == (["commit_returned"] if phase == "commit" else ["verified"])
             assert handle.read()[0]["events"][-1]["state"]["status"] == "COMPLETE"
-            if phase == "verification":
-                monkeypatch.setattr(handle, "verified_output", original)
             assert handle.verified_output(store, metadata)
     finally:
         store.close()
