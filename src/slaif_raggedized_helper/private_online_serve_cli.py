@@ -5,9 +5,11 @@ from math import isfinite
 from time import monotonic
 
 _HELP = """usage: raggedized serve --check-plan --plan PATH --plan-sha256 HEX
+       raggedized serve --check-candidate --plan PATH --plan-sha256 HEX
+                        --snapshot-id sha256:HEX --generation N
        raggedized serve [-h | --help]
 
-Inspect a pinned serving plan offline (plan only).
+Inspect a pinned serving plan offline (plan only) or check a detached candidate.
 Supply each check option once. PATH is absolute and HEX is lowercase SHA-256.
 """
 
@@ -43,7 +45,21 @@ def _result(checked: bool) -> int:
 
 
 def main(argv: list[str]) -> int:
-    """Check one plan under a single cooperative monotonic end."""
+    """Dispatch offline serving checks under their respective fixed ends."""
+    if any(
+        type(arg) is str and (arg == "--check-candidate" or arg.startswith("--check-candidate="))
+        for arg in argv
+    ):
+        try:
+            started = monotonic()
+            if type(started) is not float or not isfinite(started):
+                raise ValueError
+            end = started + 30.0
+            from .private_candidate_cli import main as candidate_main
+        except Exception:
+            print('{"schema":1,"scope":"candidate_only","status":"candidate_check_failed"}')
+            return 2
+        return candidate_main(argv, end=end)
     try:
         end = monotonic() + 5.0
         if argv in (["-h"], ["--help"]):
