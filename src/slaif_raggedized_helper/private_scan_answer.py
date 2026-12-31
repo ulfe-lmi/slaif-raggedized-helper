@@ -4,8 +4,9 @@ The supervisor owns the current reader scope, reviewed page and purpose,
 original and PNG approval, model/route/projector and inference permission.
 The two trusted callbacks cooperate with a shared cutoff. An answer is a
 reviewed visual line with its existing page provenance and observed usage.
-It grants no authority to release anything. A possible dispatch can incur
-usage even when no answer is returned.
+It grants no authority to release anything. Private outcomes distinguish why
+an answer was withheld and preserve available usage from a completed quote.
+Keep these outcomes inside the trusted operation.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from math import isfinite
 from time import monotonic
-from typing import TYPE_CHECKING
+from typing import Literal, TYPE_CHECKING
 
 from .config import GeneratorConfig
 from .model_clients.gateway import (
@@ -31,7 +32,7 @@ from .private_page_visual_blocks import _check_revision
 from .private_visual_lookup import ReviewedPage, VisualHit, _page_identity, search_reviewed_pages
 from .provenance_records import Block, Grants, Restrictions, reader_allows
 from .raw_lexical_search import _authority
-from .schema import ModelIdentity
+from .schema import ModelIdentity, UsageMetrics
 from .source_evidence import _json
 
 if TYPE_CHECKING:
@@ -45,6 +46,15 @@ class ScanLineAnswer:
     hit: VisualHit
     block: Block
     observation: PageQuote
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class ScanLineOutcome:
+    """Private disposition and available usage for one completed operation."""
+
+    status: Literal["no_hit", "tied", "unsupported", "unmatched", "duplicate", "answered"]
+    answer: ScanLineAnswer | None
+    usage: UsageMetrics | None
 
 
 def _check_hits(hits: tuple[VisualHit, ...]) -> None:
@@ -96,12 +106,43 @@ def answer_scan_line(
     budget: GatewayRenderedBudgetRoute,
     end: float,
 ) -> ScanLineAnswer | None:
-    """Return one exact match to a reviewed visual block after a guarded quote.
+    """Return only the exact reviewed answer from the private scan operation."""
+    return observe_scan_line(
+        root, pages, question, grants=grants, restrictions=restrictions,
+        authorize=authorize, inventory=inventory, allow_image=allow_image,
+        request_id=request_id, model=model, projector_fingerprint=projector_fingerprint,
+        config=config, transport=transport, budget=budget, end=end,
+    ).answer
+
+
+def observe_scan_line(
+    root: str,
+    pages: tuple[ReviewedPage, ...],
+    question: str,
+    *,
+    grants: Grants | None,
+    restrictions: Restrictions | None = None,
+    authorize: Callable[[tuple[ReviewedPage, ...], float], bool],
+    inventory: PageInventory,
+    allow_image: Callable[[ReviewedPage, float], bool],
+    request_id: str,
+    model: ModelIdentity,
+    projector_fingerprint: str,
+    config: GeneratorConfig,
+    transport: GatewayTransport,
+    budget: GatewayRenderedBudgetRoute,
+    end: float,
+) -> ScanLineOutcome:
+    """Return a private outcome from a scoped lookup and at most one guarded quote.
 
     The aggregate callback checks the same eligible pages and current scope.
     The independent image callback approves the selected page and exact
     question, original bytes, image, model, projector, route and answer use.
-    A miss, top-score tie or unsupported quote yields no answer.
+    A miss or top-score tie stops before image use. After a completed quote,
+    an absent, unmatched or ambiguous line withholds the answer and retains
+    only the disposition and available usage. Ordinary refusal raises the
+    same fixed error, and interruptions propagate. Outcomes convey no release
+    authority and must stay inside the trusted operation.
     """
     try:
         if (
@@ -170,8 +211,10 @@ def answer_scan_line(
         if not stable_pages():
             raise ValueError
         _check_hits(hits)
-        if not hits or (len(hits) == 2 and hits[0].score == hits[1].score):
-            return None
+        if not hits:
+            return ScanLineOutcome("no_hit", None, None)
+        if len(hits) == 2 and hits[0].score == hits[1].score:
+            return ScanLineOutcome("tied", None, None)
 
         if not stable_inputs():
             raise ValueError
@@ -234,10 +277,17 @@ def answer_scan_line(
             or (observation.quote is not None and type(observation.quote) is not str)
         ):
             raise ValueError
-        result = None
-        if observation.quote is not None:
+        observation = deepcopy(observation)
+        usage = observation.usage
+        if observation.quote is None:
+            outcome = ScanLineOutcome("unsupported", None, usage)
+        else:
             blocks = [block for block in hit.blocks if block.text == observation.quote]
-            if len(blocks) == 1:
+            if not blocks:
+                outcome = ScanLineOutcome("unmatched", None, usage)
+            elif len(blocks) > 1:
+                outcome = ScanLineOutcome("duplicate", None, usage)
+            else:
                 block = blocks[0]
                 if (
                     type(block) is not Block or block.kind != "visual"
@@ -247,9 +297,10 @@ def answer_scan_line(
                     or block.page_ref != f"page:{hit.page_number}"
                 ):
                     raise ValueError
-                result = ScanLineAnswer(hit, block, deepcopy(observation))
+                answer = ScanLineAnswer(hit, block, observation)
+                outcome = ScanLineOutcome("answered", answer, usage)
         if approved(end):
-            return result
+            return outcome
     except Exception:
         pass
     raise ValueError(_FAILURE) from None
