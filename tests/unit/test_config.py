@@ -405,3 +405,143 @@ def test_config_load_errors_are_typed(tmp_path):
     bad.write_text("{not json", encoding="utf-8")
     with pytest.raises(cfg.ConfigLoadError, match="not valid JSON"):
         cfg.load_config(bad)
+
+
+# ---------------------------------------------------------------------------
+# private serving process timing selection
+# (014: PAR-014-PRIVATE-SERVING-PROCESS-CONFIG-A)
+# ---------------------------------------------------------------------------
+
+
+def test_serving_process_opt_in_loads_the_exact_floats(tmp_path):
+    """The ordinary opt-in fixture: a private listener plus the two
+    independent timing values load through the normal application
+    loader, with a JSON integer and a decimal both becoming exact
+    finite positive floats."""
+    import json as _json
+
+    data = base_config()
+    data["serving_listener"] = {"host": "127.0.0.1", "port": 8471,
+                                "backlog": 8}
+    data["serving_process"] = {
+        "accept_wait_seconds": 2,
+        "operation_duration_seconds": 90.5,
+    }
+    path = tmp_path / "opt-in.json"
+    path.write_text(_json.dumps(data), encoding="utf-8")
+    config = cfg.load_config(path)
+    assert config.serving_listener is not None
+    process = config.serving_process
+    assert process is not None
+    assert process.accept_wait_seconds == 2.0
+    assert type(process.accept_wait_seconds) is float
+    assert process.operation_duration_seconds == 90.5
+    assert type(process.operation_duration_seconds) is float
+
+
+def test_listener_only_forms_retain_their_tested_behavior(tmp_path):
+    """The current example and the prior listener-only forms retain
+    their tested behavior: they load with their current listener
+    meaning and no process timing selection."""
+    data = base_config()
+    data["serving_listener"] = {"host": "127.0.0.1", "port": 8471,
+                                "backlog": 8}
+    config = cfg.RaggedizedConfig.model_validate(data)
+    assert config.serving_listener is not None
+    assert config.serving_process is None
+    example = cfg.load_config(
+        REPO_ROOT / "config/examples/example-config.json")
+    assert example.serving_process is None
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("accept_wait_seconds", True),
+        ("accept_wait_seconds", "1.5"),
+        ("accept_wait_seconds", float("inf")),
+        ("accept_wait_seconds", float("nan")),
+        ("accept_wait_seconds", 0),
+        ("accept_wait_seconds", -2),
+        ("operation_duration_seconds", False),
+        ("operation_duration_seconds", "30"),
+        ("operation_duration_seconds", float("inf")),
+        ("operation_duration_seconds", float("nan")),
+        ("operation_duration_seconds", 0),
+        ("operation_duration_seconds", -0.5),
+        ("accept_wait_seconds", None),
+        ("accept_wait_seconds", [5]),
+        ("operation_duration_seconds", {"seconds": 5}),
+    ],
+    ids=[
+        "wait-boolean", "wait-number-like-string", "wait-infinite",
+        "wait-nan", "wait-zero", "wait-negative", "duration-boolean",
+        "duration-number-like-string", "duration-infinite",
+        "duration-nan", "duration-zero", "duration-negative",
+        "wait-null", "wait-sequence", "duration-mapping",
+    ],
+)
+def test_malformed_serving_process_block_keeps_the_safe_validation_outcome(
+        field, value):
+    """The bounded validation fixture: a malformed process block
+    keeps the existing safe validation outcome at the pure
+    validation boundary - no socket is started, no request is
+    processed and no external resource is resolved."""
+    data = base_config()
+    data["serving_process"] = {
+        "accept_wait_seconds": 2.0,
+        "operation_duration_seconds": 90.5,
+    }
+    data["serving_process"][field] = value
+    with pytest.raises(ValidationError):
+        cfg.RaggedizedConfig.model_validate(data)
+
+
+@pytest.mark.parametrize(
+    "missing",
+    ["accept_wait_seconds", "operation_duration_seconds"],
+    ids=["missing-wait", "missing-duration"],
+)
+def test_serving_process_block_requires_both_timings(missing):
+    data = base_config()
+    block = {
+        "accept_wait_seconds": 2.0,
+        "operation_duration_seconds": 90.5,
+    }
+    del block[missing]
+    data["serving_process"] = block
+    with pytest.raises(ValidationError):
+        cfg.RaggedizedConfig.model_validate(data)
+
+
+def test_serving_process_block_forbids_extra_fields():
+    data = base_config()
+    data["serving_process"] = {
+        "accept_wait_seconds": 2.0,
+        "operation_duration_seconds": 90.5,
+        "spare": 1,
+    }
+    with pytest.raises(ValidationError, match="spare"):
+        cfg.RaggedizedConfig.model_validate(data)
+
+
+def test_generated_schema_bytes_match_the_checked_in_schema():
+    """The checked-in application schema is the exact deterministic
+    regeneration of the current model (indent 2, sorted keys), and
+    the two required process timings carry the positive budget as
+    exclusiveMinimum 0."""
+    import json as _json
+
+    schema = cfg.RaggedizedConfig.model_json_schema()
+    generated = _json.dumps(schema, indent=2, sort_keys=True) + "\n"
+    checked_in = (REPO_ROOT / "config/schema/app-config.schema.json"
+                  ).read_text(encoding="utf-8")
+    assert checked_in == generated
+    block = schema["$defs"]["ServingProcessConfig"]
+    assert block["required"] == [
+        "accept_wait_seconds", "operation_duration_seconds"
+    ]
+    for field in ("accept_wait_seconds", "operation_duration_seconds"):
+        property_schema = block["properties"][field]
+        assert property_schema["type"] == "number"
+        assert property_schema["exclusiveMinimum"] == 0

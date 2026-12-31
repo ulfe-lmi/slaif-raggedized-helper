@@ -1,0 +1,53 @@
+{
+  "at": "2026-12-28T04:50:58.998553+00:00",
+  "identifier": "014-r",
+  "pr": 16,
+  "base": "3299b07bd678e11755f31c82ed91c038ecee0690",
+  "main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "report_commit": "e5b4d60142700e6c266b155e4bdb909cf68c4e91",
+  "implementation": "eced8297268c0d560cf83d1c87b6d87a1418143f",
+  "product_tree": "685a1a08a85e7d8e2bb5de3e57bfff52e94f29b5",
+  "decision": "CLOSED_EXACT_014_R_RECEIVING_CONTINUATION",
+  "gate": "FULL_REQUIRED_HOSTED_VERIFICATION_SUCCEEDED_ON_EXACT_HEAD",
+  "exact_report_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-r-canonical-report-identity.json",
+    "bytes": 3574,
+    "sha256": "b8400db9387ead2173bb8deb210ab3c05257473e67e6fe54c688c7ec2cb1fe0b"
+  },
+  "independent_local_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-r-independent-exact-implementation-tests.json",
+    "bytes": 2798,
+    "sha256": "4e778a91fbdb46f72a6adf1ad6b7268909b0efaa963b8904c322e1530ddedf29"
+  },
+  "hosted_run": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52219632794-attempt-1/run.json",
+    "bytes": 13875,
+    "sha256": "acc25d716148704d08b064c8740a15024395e2708d7a13486cd989dbcdd7f3f7"
+  },
+  "hosted_proof": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52219632794-attempt-1/exact-required-proof.json",
+    "bytes": 1339,
+    "sha256": "91fe057036049589cc99a96ee81f5817ce4cb749de065b8994ed2b07c0de8392"
+  },
+  "exact_unit_proof": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52219632794-attempt-1/exact-unit-proof.json",
+    "bytes": 3461,
+    "sha256": "13e94cd1a61ec395672455dd81ecb4ba1834aab927576723b00d613aeac4530a"
+  },
+  "hosted_checkout_and_integration": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52219632794-attempt-1/checkout-and-integration-reconciliation.json",
+    "bytes": 3184,
+    "sha256": "17e3f1da3816594f9108a74fba0af02e85ebf825f787e5f2f00324630b6f8932"
+  },
+  "resolved_prior_nonpass": {
+    "path": "workorders/014-q-receiving-nonpass-resolution.json",
+    "bytes": 3502,
+    "sha256": "07c9d5739474d6e836cb1277cb3308c70ddc7bbbaa8e3f6c79d70356e8d5d49f"
+  },
+  "strongest_remaining_reason": "Private normal process, runtime readiness and live qualification remain separate scopes on this objective.",
+  "rationale": "The exact fixture correction makes the later expiry control deterministic while keeping the live staged withdrawal and response refusal. Independent synthetic and hosted checks completed for the bounded development step.",
+  "qualification": "SOFTWARE_FIXTURES_ONLY",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE",
+  "next_round": "014-s"
+}

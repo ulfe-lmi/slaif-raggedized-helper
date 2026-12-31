@@ -1,0 +1,539 @@
+"""Private bounded per-connection serving entry (objective 014,
+PAR-014-SERVING-CONNECTION-A).
+
+One private bounded composition of the reviewed serving layers over
+the serving owner's one already accepted private connected stream
+under one trusted operation end (ARCH 13.1-13.4, 15.4, 16.1-16.4
+and 19.5 boundary, provenance A/I): the existing input owner reads
+one request, the admitted envelope selects one already reviewed
+status, search, answer, revision or retained-span owner, the
+existing status stage remains the output of the status owner, the
+common response stage frames the existing content outcomes and
+finite refusals, the existing delivery owner writes the one
+response, and the connection owner accounts for the complete,
+incomplete or withheld outcome and closes the accepted stream once
+across every exit.  The enclosing listener and the operator
+resource selection are separate scopes: no listener is started, no
+second HTTP parser is introduced, no caller destination is
+accepted and no live service is configured in this slice.
+
+The trusted serving caller supplies the already accepted private
+connected stream, the trusted operation end, the server request
+identity, the selected bounded stage configuration and every
+route dependency: the reviewed serving operation slots for the
+search and answer owners, the trusted existing search and answer
+resources, the trusted retained-span and revision dependencies and
+the existing status observations.  The connection owner dispatches
+only by the fixed route enum the admitted envelope carries, with
+the original request identity and the same caller-owned end
+throughout, including on exceptions; it acquires no operation
+slot, replaces no admission and restarts no delivery.  The known
+image route currently has no available serving owner in this text
+slice: its non-disclosing unavailable result is the existing
+finite ready-for-delivery row, staged and delivered with zero
+image work and zero source disclosure.
+
+The entry returns the one bounded redacted account: the complete
+delivery of the one response, the finite incomplete delivery that
+establishes a close-only connection without restarting the
+accepted prefix, or the withheld response where the stage or the
+delivery released no usable bytes.  Every ordinary failure is one
+fixed content-free account: the existing typed refusals of the
+input and route owners are projected by the already established
+shared projection and delivered as their finite rows, and a
+non-Exception interruption propagates by identity after the
+accepted stream is closed exactly once.  The complete result
+stays content-free at this private boundary: no request text,
+supplied byte, policy material, identity detail, owner diagnostic
+or transport state leaves the account.  All synthetic and
+offline; the focused integration witnesses are the only execution.
+Baseline NOT_RUN.  DHA NONE.
+
+Safety structure:
+
+1. the accepted stream is admitted as the exact connected socket
+   type before any work, so the owned single close never touches a
+   foreign object, and the trusted end primitive and the bounded
+   request identity are admitted before any work with the fixed
+   setup accounts;
+2. the existing input owner reads one request under the one
+   caller-owned end and never closes the stream, and the admitted
+   envelope's fixed route enum is the only dispatch source, with
+   the exact nominal handoff re-admitted before any comparison;
+3. the status route already returns the existing stage type and is
+   delivered without another stage call, the other route arms pass
+   their existing transport-neutral result or typed refusal to the
+   common response stage with the same request identity and end,
+   and the image arm stages the existing finite ready-for-delivery
+   row with zero image work;
+4. every ordinary refusal - the typed input and route refusals of
+   any phase and the generic route failure of an ordinary phase
+   fault - is staged through the common response stage and
+   delivered as its fixed content-free row, while a non-Exception
+   interruption propagates by identity;
+5. the same caller-owned end feeds the input, the stage and the
+   delivery, including on exceptions, and the existing delivery
+   semantics own the bounded transfer: one response, no restart of
+   an accepted prefix, no second transfer after a fault;
+6. the connection owner closes the accepted stream exactly once
+   across every exit - terminal success, refusal, ordinary
+   failure and interruption - with one owned close attempt and no
+   transport fault replacing the account.
+"""
+from __future__ import annotations
+
+import math
+import socket
+from dataclasses import dataclass
+
+from . import private_online_http_envelope as hpe
+from . import private_online_http_response as phr
+from . import private_online_http_response_delivery as phrd
+from . import private_online_refusal_wire as prw
+from . import private_online_route_admission as pra
+from . import private_online_serving_answer as psoa
+from . import private_online_serving_input as psin
+from . import private_online_serving_response as psrv
+from . import private_online_serving_revision as psor
+from . import private_online_serving_search as pssr
+from . import private_online_serving_source_span as pssp
+from . import private_online_serving_status_route as psst
+
+__all__ = (
+    "CONNECTION_OUTCOME_KINDS",
+    "CONNECTION_REASONS",
+    "CONNECTION_SETUP_REASONS",
+    "KIND_COMPLETE",
+    "KIND_INCOMPLETE",
+    "KIND_WITHHELD",
+    "OnlineServingConnectionOutcome",
+    "serve_online_serving_connection",
+)
+
+# The bounded account vocabulary of the one response per accepted
+# stream: the complete delivery, the finite incomplete delivery
+# that establishes a close-only connection, and the withheld
+# response where no usable bytes were staged or written.
+KIND_COMPLETE = "complete"
+KIND_INCOMPLETE = "incomplete"
+KIND_WITHHELD = "withheld"
+CONNECTION_OUTCOME_KINDS = (
+    KIND_COMPLETE,
+    KIND_INCOMPLETE,
+    KIND_WITHHELD,
+)
+
+# The entry's own fixed content-free setup causes: the accepted
+# stream type, the trusted end primitive and the bounded request
+# identity, each refused before any work with no field, no prefix
+# and no usable value.
+REASON_STREAM = "connection stream refused"
+REASON_END = "connection end refused"
+REASON_REQUEST_ID = "connection request identity refused"
+CONNECTION_SETUP_REASONS = (
+    REASON_STREAM,
+    REASON_END,
+    REASON_REQUEST_ID,
+)
+
+# The fixed bounded outcome cause: one owning phase released a
+# result whose cause this entry cannot attribute to one of the
+# exact existing phase vocabularies, so the account keeps the
+# phase's boundedness with no field, no value and no owner
+# diagnostic.
+REASON_OUTCOME = "connection outcome refused"
+
+# The fixed content-free causes the account may carry: the entry's
+# setup and bounded outcome causes plus the exact existing serving
+# route response, stage and delivery cause vocabularies, nothing
+# else.
+CONNECTION_REASONS = (
+    (REASON_OUTCOME,)
+    + CONNECTION_SETUP_REASONS
+    + psrv.SERVING_ROUTE_RESPONSE_REASONS
+    + phrd.DELIVERY_INCOMPLETE_REASONS
+    + phrd.DELIVERY_REFUSAL_REASONS
+)
+
+# The existing finite ready-for-delivery row of the non-disclosing
+# unavailable result: the one private-resource unavailable 404 the
+# established wire vocabulary admits, field-free.
+_IMAGE_ROW = (404, "source-unavailable", "resource unavailable")
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class OnlineServingConnectionOutcome:
+    """Bounded redacted account of the one response per accepted
+    stream: the fixed complete, incomplete or withheld class and,
+    on the two non-complete classes, the one fixed content-free
+    cause the owning phase released.  No request text, supplied
+    byte, identity detail, owner diagnostic or transport state is
+    ever rendered or retained."""
+
+    kind: str
+    reason: str | None
+
+    def __post_init__(self):
+        if type(self.kind) is not str \
+                or self.kind not in CONNECTION_OUTCOME_KINDS:
+            raise ValueError("serving connection outcome")
+        if self.kind == KIND_COMPLETE:
+            if self.reason is not None:
+                raise ValueError("serving connection outcome")
+        elif type(self.reason) is not str \
+                or self.reason not in CONNECTION_REASONS:
+            raise ValueError("serving connection outcome")
+
+    def __repr__(self) -> str:
+        return "OnlineServingConnectionOutcome(<redacted>)"
+
+
+def _complete():
+    return OnlineServingConnectionOutcome(KIND_COMPLETE, None)
+
+
+def _incomplete(reason):
+    return OnlineServingConnectionOutcome(KIND_INCOMPLETE, reason)
+
+
+def _withheld(reason):
+    return OnlineServingConnectionOutcome(KIND_WITHHELD, reason)
+
+
+def _phase_reason(phase):
+    # The one fixed cause the account may carry: the owning
+    # phase's own fixed cause when the exact owned failure type
+    # released a cause in the account's exact cause vocabulary,
+    # the fixed bounded outcome cause for every other value.  The
+    # owned types are admitted before any reason field is read, so
+    # no foreign attribute is ever observed and no foreign reason
+    # field is ever rendered or retained.
+    if type(phase) is not phr.HTTPResponseStagingRefused \
+            and type(phase) is not phrd.HTTPResponseDeliveryIncomplete \
+            and type(phase) is not phrd.HTTPResponseDeliveryRefused:
+        return REASON_OUTCOME
+    reason = getattr(phase, "reason", None)
+    if type(reason) is str and reason in CONNECTION_REASONS:
+        return reason
+    return REASON_OUTCOME
+
+
+def _admit_setup(end, request_id):
+    # The trusted end primitive and the bounded request identity,
+    # admitted before any work: the exact finite float end and the
+    # same bounded strict UTF-8 identity the refusal wire admits,
+    # each with its one fixed content-free setup cause.
+    if type(end) is not float or not math.isfinite(end):
+        return REASON_END
+    if not prw._admit_request_id(request_id):
+        return REASON_REQUEST_ID
+    return None
+
+
+def _dispatch(handoff, request_id, end, *, max_result_count,
+              body_cap_bytes, slots, originals, derived, store_root,
+              encoder, composition, expected_snapshot_id,
+              expected_generation, owners, grants, restrictions,
+              template_id, policy, policy_observation,
+              default_result_count, count, budget, count_sequence,
+              generator, output_reserve, deadline_seconds,
+              support_plan, annotation_owner, address_owner,
+              byte_ceiling, reader, revision_bindings, runtime,
+              selection, snapshot, status_policy, gateway, profile,
+              fallback):
+    # The exact nominal handoff re-admitted before any comparison:
+    # the exact accepted input handoff type, the exact admitted
+    # envelope with its fixed route enum, and the same exact
+    # original end the caller owns.  A foreign, incomplete or
+    # changed binding keeps the existing fixed safe refusal, which
+    # the enclosing entry stages and delivers.  Every arm stages
+    # its owner result through the common response stage, except
+    # the status arm whose existing status stage is the output of
+    # the status owner, and the local handoff, envelope and result
+    # references clear on every exit so no interruption frame
+    # retains the accepted input handoff.
+    envelope = None
+    result = None
+    try:
+        if type(handoff) is not psin.ServingInputHandoff:
+            raise pra.OnlineRouteRefused(pra._REFUSED)
+        envelope = getattr(handoff, "envelope", None)
+        if type(envelope) is not hpe.AdmittedHTTPEnvelope:
+            raise pra.OnlineRouteRefused(pra._REFUSED)
+        if type(getattr(handoff, "end", None)) is not float:
+            raise pra.OnlineRouteRefused(pra._REFUSED)
+        if handoff.end != end:
+            raise pra.OnlineRouteRefused(pra._REFUSED)
+        route = envelope.route
+        if route is hpe.HTTPRouteKind.SEARCH:
+            # The reviewed serving search operation over the exact
+            # admitted envelope and the operator-configured slots:
+            # the owner releases its own slot, the connection
+            # acquires no second one, and the owner's existing
+            # transport-neutral result is framed by the common
+            # response stage.
+            result = pssr.execute_serving_search_operation(
+                handoff, request_id, end=end, slots=slots,
+                originals=originals, derived=derived,
+                store_root=store_root, encoder=encoder,
+                composition=composition,
+                expected_snapshot_id=expected_snapshot_id,
+                expected_generation=expected_generation,
+                owners=owners, grants=grants,
+                restrictions=restrictions,
+                template_id=template_id, policy=policy,
+                policy_observation=policy_observation,
+                default_result_count=default_result_count,
+                max_result_count=max_result_count,
+                byte_ceiling=byte_ceiling)
+            return psrv.stage_serving_route_response(
+                request_id, result, end=end,
+                body_ceiling_bytes=body_cap_bytes)
+        if route is hpe.HTTPRouteKind.ANSWER:
+            # The reviewed serving answer operation over the exact
+            # admitted envelope and the same operator-configured
+            # pool: the owner releases its own slot, and the
+            # owner's existing transport-neutral result is framed
+            # by the common response stage.
+            result = psoa.execute_online_serving_answer(
+                handoff, pool=slots, originals=originals,
+                derived=derived, store_root=store_root,
+                encoder=encoder, composition=composition,
+                expected_snapshot_id=expected_snapshot_id,
+                expected_generation=expected_generation,
+                owners=owners, grants=grants,
+                restrictions=restrictions,
+                template_id=template_id, policy=policy,
+                policy_observation=policy_observation, count=count,
+                budget=budget, count_sequence=count_sequence,
+                generator=generator, output_reserve=output_reserve,
+                deadline_seconds=deadline_seconds,
+                support_plan=support_plan,
+                annotation_owner=annotation_owner,
+                address_owner=address_owner, byte_ceiling=byte_ceiling)
+            return psrv.stage_serving_route_response(
+                request_id, result, end=end,
+                body_ceiling_bytes=body_cap_bytes)
+        if route is hpe.HTTPRouteKind.REVISION:
+            # The reviewed document-revision route over the finite
+            # trusted lookup and the reviewed metadata owner, the
+            # owner result framed by the common response stage.
+            result = psor.route_online_serving_revision(
+                handoff, revision_bindings, reader, byte_ceiling,
+                request_id=request_id, end=end,
+                restrictions=restrictions)
+            return psrv.stage_serving_route_response(
+                request_id, result, end=end,
+                body_ceiling_bytes=body_cap_bytes)
+        if route is hpe.HTTPRouteKind.RETAINED_SPAN:
+            # The reviewed retained-span route over the exact
+            # registered span and the existing historical source
+            # route: no operation slot at this boundary, the owner
+            # result framed by the common response stage.
+            result = pssp.read_online_serving_source_span(
+                handoff, address_owner, originals, derived,
+                store_root, reader, request_id=request_id,
+                byte_ceiling=byte_ceiling, end=end, owners=owners,
+                grants=grants, restrictions=restrictions,
+                template_id=template_id, policy=policy,
+                runtime=runtime,
+                policy_observation=policy_observation)
+            return psrv.stage_serving_route_response(
+                request_id, result, end=end,
+                body_ceiling_bytes=body_cap_bytes)
+        if route is hpe.HTTPRouteKind.IMAGE:
+            # No serving owner exists for the image route in this
+            # text slice: the existing finite ready-for-delivery
+            # row through the common response stage, with zero
+            # image work and zero source disclosure.
+            return psrv.stage_serving_route_response(
+                request_id,
+                prw.RouteRefusalWire(*_IMAGE_ROW, request_id, None),
+                end=end, body_ceiling_bytes=body_cap_bytes)
+        # The two owned status routes: the existing status stage
+        # is the output of the status owner, delivered without
+        # another stage call.
+        return psst.serve_status_route(
+            handoff, end=end, body_cap_bytes=body_cap_bytes,
+            selection=selection, snapshot=snapshot,
+            policy=status_policy, gateway=gateway, profile=profile,
+            fallback=fallback)
+    finally:
+        handoff = None
+        envelope = None
+        result = None
+
+
+def serve_online_serving_connection(
+    stream, *, end, request_id,
+    head_bound_bytes, read_bound_bytes, body_ceiling_bytes,
+    body_cap_bytes, send_chunk_bytes, max_result_count,
+    supported_retrieval_modes, supported_response_languages,
+    slots, originals, derived, store_root, encoder,
+    composition, expected_snapshot_id, expected_generation,
+    owners, grants, restrictions, template_id, policy,
+    policy_observation, default_result_count,
+    count, budget, count_sequence, generator, output_reserve,
+    deadline_seconds, support_plan, annotation_owner,
+    address_owner, byte_ceiling, revision_bindings, reader,
+    runtime=None, selection=None, snapshot=None,
+    status_policy=None, gateway=None, profile=None, fallback=None,
+):
+    """Serve one already accepted private connected stream under
+    one trusted operation end, closing it exactly once.
+
+    ``stream`` is the already accepted private connected stream of
+    the serving owner, ``end`` the trusted operation end and
+    ``request_id`` the server request identity, all received
+    explicitly.  The trusted configuration supplies the bounded
+    stage settings - the finite head bound, the finite read bound,
+    the request body ceiling, the response body cap and the
+    configured send size - and the selected request limits, and
+    the trusted caller supplies every route dependency: the
+    reviewed serving operation slots for the search and answer
+    owners, the trusted existing search and answer resources, the
+    trusted retained-span and revision dependencies and the
+    existing status observations.  The existing input owner reads
+    one request and never closes the stream; the admitted
+    envelope's fixed route enum selects the one already reviewed
+    status, search, answer, revision or retained-span owner, or
+    the existing finite ready-for-delivery row where the image
+    route has no available serving owner in this text slice.  The
+    status route's existing stage type is delivered without
+    another stage call, the other arms' existing results and typed
+    refusals are framed by the common response stage, and the
+    existing delivery owner writes the one response with the same
+    caller-owned end.  Returns the one bounded redacted account -
+    the complete delivery, the finite incomplete delivery that
+    establishes a close-only connection without restarting the
+    accepted prefix, or the withheld response where no usable
+    bytes were staged or written - and the accepted stream is
+    closed exactly once across every exit, including on a
+    non-Exception interruption, which propagates by identity.
+    """
+    if type(stream) is not socket.socket:
+        # A foreign stream is never owned by this entry: the fixed
+        # setup account with no close attempted on an object the
+        # connection does not own.
+        return _withheld(REASON_STREAM)
+    handoff = None
+    staged = None
+    delivered = None
+    primary = None
+    try:
+        # The trusted setup admission inside the owned cleanup
+        # span, before any work: the fixed setup account on a
+        # fault, no input read and no stage bytes, and the one
+        # owned close still owed on the accepted stream.
+        setup_fault = _admit_setup(end, request_id)
+        if setup_fault is not None:
+            return _withheld(setup_fault)
+        try:
+            # The existing input owner over the one accepted
+            # stream under the same caller-owned end: one request,
+            # no close, the typed application refusal propagating
+            # unchanged.
+            handoff = psin.read_online_serving_input(
+                stream,
+                end=end,
+                head_bound_bytes=head_bound_bytes,
+                read_bound_bytes=read_bound_bytes,
+                body_ceiling_bytes=body_ceiling_bytes,
+                request_id=request_id,
+                reader=reader,
+                max_result_count=max_result_count,
+                supported_retrieval_modes=supported_retrieval_modes,
+                supported_response_languages=supported_response_languages,
+            )
+            staged = _dispatch(
+                handoff, request_id, end,
+                max_result_count=max_result_count,
+                body_cap_bytes=body_cap_bytes, slots=slots,
+                originals=originals, derived=derived,
+                store_root=store_root, encoder=encoder,
+                composition=composition,
+                expected_snapshot_id=expected_snapshot_id,
+                expected_generation=expected_generation,
+                owners=owners, grants=grants,
+                restrictions=restrictions, template_id=template_id,
+                policy=policy,
+                policy_observation=policy_observation,
+                default_result_count=default_result_count,
+                count=count, budget=budget,
+                count_sequence=count_sequence, generator=generator,
+                output_reserve=output_reserve,
+                deadline_seconds=deadline_seconds,
+                support_plan=support_plan,
+                annotation_owner=annotation_owner,
+                address_owner=address_owner, byte_ceiling=byte_ceiling,
+                reader=reader, revision_bindings=revision_bindings,
+                runtime=runtime, selection=selection,
+                snapshot=snapshot, status_policy=status_policy,
+                gateway=gateway, profile=profile, fallback=fallback)
+        except (psin.ServingInputRefused, pra.OnlineRouteRefused) \
+                as refusal:
+            # The existing typed refusal of any phase - the input
+            # owner's re-issued fixed refusals and the typed
+            # application refusal, the route owner's propagated
+            # typed refusal and this entry's fixed safe refusal on
+            # a changed nominal handoff - projected by the already
+            # established shared projection into its finite row.
+            staged = psrv.stage_serving_route_response(
+                request_id, refusal, end=end,
+                body_ceiling_bytes=body_cap_bytes)
+        except Exception:
+            # An ordinary phase fault with no attributable typed
+            # refusal: the existing generic route failure, no
+            # original exception retained.
+            staged = psrv.stage_serving_route_response(
+                request_id, pra.OnlineRouteRefused("route"),
+                end=end, body_ceiling_bytes=body_cap_bytes)
+        if type(staged) is not phr.HTTPResponseStaged:
+            # The stage released no usable bytes: the withheld
+            # account under the bounded cause the owning phase
+            # released, with nothing written to the accepted
+            # stream.
+            return _withheld(_phase_reason(staged))
+        delivered = phrd.deliver_staged_http_response(
+            staged, stream, end=end, send_chunk_bytes=send_chunk_bytes)
+        if type(delivered) is phrd.HTTPResponseDeliveryComplete:
+            return _complete()
+        if type(delivered) is phrd.HTTPResponseDeliveryIncomplete:
+            # One finite incomplete outcome: close-only, no
+            # restart of the accepted prefix, the bounded cause.
+            return _incomplete(_phase_reason(delivered))
+        return _withheld(_phase_reason(delivered))
+    except BaseException as exc:
+        # The primary of the one response per accepted stream,
+        # recorded within the entry's own exception boundary: an
+        # exception already in flight on the caller never stands
+        # in for one.
+        primary = exc
+    finally:
+        # The accepted input handoff and every staged or delivered
+        # phase result clear from the entry frame on every exit, so
+        # no interruption frame retains the accepted input
+        # handoff, and the accepted stream is then closed exactly
+        # once across every exit - terminal success, refusal,
+        # ordinary failure and interruption - with one owned close
+        # attempt.
+        handoff = None
+        staged = None
+        delivered = None
+        try:
+            stream.close()
+        except OSError:
+            # An ordinary transport fault never replaces the
+            # account or the primary.
+            pass
+        except BaseException:
+            if primary is None:
+                # No primary recorded within the entry's own
+                # exception boundary: the interruption reported by
+                # the close itself propagates by identity.
+                raise
+            # A primary recorded within the entry's own exception
+            # boundary stays primary: an interruption reported by
+            # the close itself never replaces it.
+    if primary is not None:
+        raise primary
