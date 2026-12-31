@@ -127,9 +127,10 @@ from . import private_online_source_read as psr
 # The finite wire statuses this projection can emit: the fixed rows
 # of the external error contract for the attributable causes,
 # including the one fixed 429 admission/queue limit of the reviewed
-# serving slot outcome.
+# serving slot outcome and the one owned serving-profile
+# unavailable 503.
 WIRE_STATUSES = frozenset(
-    {400, 401, 403, 404, 413, 422, 429, 500, 502, 504})
+    {400, 401, 403, 404, 413, 422, 429, 500, 502, 503, 504})
 
 # The fixed content-free refusal-to-project kind and reasons: the
 # bound request identity failed admission, the outcome is a distinct
@@ -412,12 +413,32 @@ for _table in (_ENVELOPE_WIRES, _SLOT_WIRES, _BODY_READ_WIRES,
     for _entry in _table.values():
         _DOCUMENT_ROWS[_entry] = None
 # The special exact rows: the one private-resource unavailable 404
-# (the envelope unknown-route value) and the established typed
-# provider failure 502, both field-free.
+# (the envelope unknown-route value), the established typed
+# provider failure 502 and the one owned serving-profile
+# unavailable 503, all field-free.
 _DOCUMENT_ROWS[(404, "source-unavailable", "resource unavailable")] = (
     None)
 _DOCUMENT_ROWS[(502, "provider-failure",
                 "downstream service unavailable")] = None
+# The one owned serving-profile unavailable row: one finite HTTP
+# status, one stable code and one fixed safe message.
+_PROFILE_UNAVAILABLE_WIRE = (503, "profile-unavailable",
+                             "serving profile unavailable")
+_DOCUMENT_ROWS[_PROFILE_UNAVAILABLE_WIRE] = None
+# The finite pre-decode byte bound of the owned row: the exact
+# serialized row with an empty request identity, plus the
+# established request-ID length limit counted at up to six
+# serialized bytes per character for JSON escaping.  The verifier
+# rejects a longer body before any Unicode decoding or JSON
+# parsing, so the longest escaped canonical identity stays
+# admissible and an oversized foreign body reaches no decoder.
+_PROFILE_UNAVAILABLE_DOCUMENT_MAX_BYTES = (
+    len(json.dumps(
+        {"code": _PROFILE_UNAVAILABLE_WIRE[1],
+         "message": _PROFILE_UNAVAILABLE_WIRE[2], "request_id": ""},
+        ensure_ascii=False, separators=(",", ":")
+    ).encode("utf-8", errors="strict"))
+    + 6 * cr.MAX_REQUEST_ID)
 
 
 def _admit_request_id(request_id):
@@ -677,3 +698,65 @@ def render_refusal_document(value, request_id, body_cap_bytes):
         # trusted cap.
         return RefusalToProject(KIND_REFUSED, REASON_UNKNOWN)
     return RefusalDocument(status, body)
+
+
+def make_profile_unavailable_refusal(request_id):
+    """The one private owned serving-profile unavailable refusal
+    wire value for the exact trusted request identity.
+
+    ``request_id`` is the bounded UTF-8 trusted request identity,
+    received explicitly.  Returns the finite
+    :class:`RouteRefusalWire` with the fixed 503 status, the
+    stable profile-unavailable code and the fixed safe message,
+    carrying no field, or the fixed content-free refusal to
+    project for a mismatched or unbounded identity.  The normal
+    serving owner renders the released value through the existing
+    bounded document operation and stages it under the existing
+    original cutoff; the configured answer gate consumes this
+    refusal in its own later scope.
+    """
+    if not _admit_request_id(request_id):
+        return RefusalToProject(KIND_REFUSED, REASON_REQUEST_ID)
+    status, code, message = _PROFILE_UNAVAILABLE_WIRE
+    return RouteRefusalWire(status, code, message, request_id, None)
+
+
+def verify_profile_unavailable_document(body):
+    """The exact owned serving-profile unavailable document check.
+
+    ``body`` is the candidate complete byte value, received
+    explicitly.  Returns true only when the value is the exact
+    complete bounded UTF-8 JSON document of the owned row: the
+    complete ordered document carries code, message and
+    request_id with no field, the code and message are the fixed
+    safe row values, the request identity is bounded exactly as
+    the trusted owners bound it, and the bytes are the exact
+    canonical serialization.  A body longer than the finite
+    pre-decode byte bound of the owned row is withheld before
+    any Unicode decoding or JSON parsing.  A malformed document,
+    a foreign code, message or identity, an established field on
+    the row, or any non-canonical byte difference releases
+    nothing and no ordinary exception.
+    """
+    if type(body) is not bytes or not body:
+        return False
+    if len(body) > _PROFILE_UNAVAILABLE_DOCUMENT_MAX_BYTES:
+        # The finite pre-decode byte bound: an oversized foreign
+        # body is withheld before any Unicode decoding or JSON
+        # parsing.
+        return False
+    try:
+        document = json.loads(body.decode("utf-8", errors="strict"))
+    except (UnicodeDecodeError, ValueError):
+        return False
+    if (type(document) is not dict
+            or list(document) != ["code", "message", "request_id"]):
+        return False
+    if (document["code"], document["message"]) != (
+            _PROFILE_UNAVAILABLE_WIRE[1], _PROFILE_UNAVAILABLE_WIRE[2]):
+        return False
+    if not _admit_request_id(document["request_id"]):
+        return False
+    return json.dumps(
+        document, ensure_ascii=False, separators=(",", ":")
+    ).encode("utf-8", errors="strict") == body

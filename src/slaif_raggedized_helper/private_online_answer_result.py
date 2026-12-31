@@ -56,6 +56,12 @@ REASON_BOUND = "bound identity refused"
 REASON_CITATION_JOIN = "citation join refused"
 REASON_UNKNOWN = "unknown result refused"
 
+# The fixed outward limitation label of the bounded
+# clarification-required outcome: the model's unresolved follow-up
+# referent, a fixed content-safe vocabulary entry the model cannot
+# supply.
+CLARIFICATION_LIMITATION = "unresolved_referent"
+
 # The canonical retained snapshot identity.
 _SNAPSHOT_ID_RE = re.compile(r"sha256:[0-9a-f]{64}")
 
@@ -69,6 +75,9 @@ _PACK_INSUFFICIENT_REASONS = frozenset({
     pack_owner.INSUFF_EVIDENCE,
 })
 _CONSUMER_INSUFFICIENT_REASONS = frozenset({pack_owner.INSUFF_EVIDENCE})
+
+# The fixed clarification-required reason of the guarded consumer.
+_CONSUMER_CLARIFICATION_REASONS = frozenset({"clarification-required"})
 
 # The established fixed stage label and degradation reason
 # combinations of the reviewed retained rerank stage: a normal
@@ -164,9 +173,11 @@ class AnswerResultCandidate:
 @dataclass(frozen=True, slots=True)
 class InsufficientResultCandidate:
     """The honest bounded insufficient candidate: the explicit
-    insufficient-evidence outcome with its fixed reason, or the
-    genuine empty retained evidence selection with no reason and no
-    citations, bound to the exact trusted request and held snapshot."""
+    insufficient-evidence outcome with its fixed reason, the bounded
+    clarification-required outcome with its fixed limitation label,
+    or the genuine empty retained evidence selection with no reason
+    and no citations, bound to the exact trusted request and held
+    snapshot."""
 
     kind: str
     request_id: str
@@ -227,6 +238,15 @@ def project_answer_result(result, request_id, snapshot_id):
             return AnswerResultRefused(KIND_REFUSED, REASON_UNKNOWN)
         return InsufficientResultCandidate(
             KIND_INSUFFICIENT, request_id, snapshot_id, result.reason)
+    if type(result) is pegen.EvidenceClarification:
+        if (type(result.reason) is not str
+                or result.reason not in _CONSUMER_CLARIFICATION_REASONS):
+            return AnswerResultRefused(KIND_REFUSED, REASON_UNKNOWN)
+        # The bounded clarification outcome rides the existing
+        # no-answer carrier with its fixed outward limitation.
+        return InsufficientResultCandidate(
+            KIND_INSUFFICIENT, request_id, snapshot_id,
+            CLARIFICATION_LIMITATION)
     if type(result) is pegen.EvidenceProviderFailure:
         if (type(result.reason) is not str
                 or result.reason not in pegen.PROVIDER_REASONS):

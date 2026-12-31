@@ -1,0 +1,168 @@
+{
+  "at": "2026-12-28T05:52:24.704030+00:00",
+  "identifier": "014-t",
+  "pr": 16,
+  "state": "FINAL_CURRENT_READINESS_RECEIVING_INDEX",
+  "base": "e2a1ad38f2674730f418634491e02f0f21e820e3",
+  "product_tree": "85c8003fbff880e6292d765841aa38b9fe8115cb",
+  "accepted_main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "expected_active_after_predecessor": "014-s",
+  "predecessor_preview": {
+    "path": "audit/contextualization-order-preparation/Root-014-s-prospective-private-serving-receiving-index.json",
+    "bytes": 12745,
+    "sha256": "8d3bdb4800f013cba6fc1766e3c6ea707695cfcb3de477a01090d0e105f87b17"
+  },
+  "source_product_tree": "f0745cb12fe1544611217b2a82ff40510e1cb43a",
+  "source_composition": {
+    "path": "audit/contextualization-order-preparation/Root-014-local-serving-current-readiness-composition-resolution.json",
+    "bytes": 4146,
+    "sha256": "5c8f618d401bff1e45c7f442023bb0863d98e5111c90617d169a8450e54f9632"
+  },
+  "objects": {
+    "src/slaif_raggedized_helper/private_online_serving_policy_observation.py": {
+      "preimage": "ABSENT",
+      "blob": "804efc5a324ebe49912a9174f4248e1a62a96a4c",
+      "bytes": 9579,
+      "sha256": "7df9f1fc33ed9533d5489aa09c02962b2e8807d65809960ca43e0f99c65fddbc",
+      "donor_report": "4acef679a162aaf893daa638eadfebb990ac1438",
+      "donor_lane": "online-serving-current-policy-observation"
+    },
+    "tests/integration/test_private_online_serving_policy_observation.py": {
+      "preimage": "ABSENT",
+      "blob": "476a198217342bfdac83f2c9a4e724953edc8e4a",
+      "bytes": 28178,
+      "sha256": "badb951bec4b73f44786ac9340d03c6e4c817dfdc2bd6fbefc8da52a69cebed7",
+      "donor_report": "4acef679a162aaf893daa638eadfebb990ac1438",
+      "donor_lane": "online-serving-current-policy-observation"
+    },
+    "src/slaif_raggedized_helper/private_online_serving_connection.py": {
+      "preimage": "521028cd413cc3f2a722e5775c59c6d203572f57",
+      "blob": "24d52e79481d2e355ce991cba85707eaa2216beb",
+      "bytes": 27539,
+      "sha256": "7a81660a6b538bac23a8594a8a953f098cc68de53d30713bf692888cf85710d1",
+      "donor_report": "2b46e9aa8a956e3240f21259ad63fe5bb4ebf340",
+      "donor_lane": "online-serving-current-readiness"
+    },
+    "src/slaif_raggedized_helper/private_online_serving_status_route.py": {
+      "preimage": "71fc3f464e7088a1cb6c5e3c1b443ab0661ac446",
+      "blob": "f450689537159db31f59ea18319e183549d548ae",
+      "bytes": 18145,
+      "sha256": "1ab71f073bb64871e8fd2bd69eb60da55d4c2332d57a5e44750ed49c40facded",
+      "donor_report": "2b46e9aa8a956e3240f21259ad63fe5bb4ebf340",
+      "donor_lane": "online-serving-current-readiness"
+    },
+    "tests/integration/test_private_online_serving_current_readiness.py": {
+      "preimage": "ABSENT",
+      "blob": "9f4f23821f35cc4eca71cedd09340787d93dec00",
+      "bytes": 42023,
+      "sha256": "0d07ac033f799d75097780039060494411221c3ecf28aba024c58e019eb585f6",
+      "donor_report": "2b46e9aa8a956e3240f21259ad63fe5bb4ebf340",
+      "donor_lane": "online-serving-current-readiness"
+    }
+  },
+  "donors": [
+    {
+      "lane": "online-serving-current-policy-observation",
+      "report_commit": "4acef679a162aaf893daa638eadfebb990ac1438",
+      "implementation": "3819252046834bebec0ea7bfdb7feba61314314d",
+      "review": {
+        "path": "audit/contextualization-order-preparation/Root-online-serving-current-policy-observation-local-resolution.json",
+        "bytes": 1867,
+        "sha256": "e248591c2e647d58f3fa7fbca431460fe1f9aad733eb77799960d66f80dc7295"
+      },
+      "composition": {
+        "path": "audit/contextualization-order-preparation/Root-014-local-serving-current-policy-observation-composition-preview.json",
+        "bytes": 1594,
+        "sha256": "e064c5b856695e3bd5dec0e2659bda33bffdf250706fccf76bc6ef30ac0fe3e9"
+      }
+    },
+    {
+      "lane": "online-serving-current-readiness",
+      "report_commit": "2b46e9aa8a956e3240f21259ad63fe5bb4ebf340",
+      "implementation": "e3c75e865d0a366df74a0f1413bb4658d670feaa",
+      "review": {
+        "path": "audit/contextualization-order-preparation/Root-online-serving-current-readiness-local-resolution.json",
+        "bytes": 1860,
+        "sha256": "8cf6a9dd1d4d9a9e15102ea6832867bcf695d943a2fa2898fd2ebac33aa2dafa"
+      },
+      "composition": {
+        "path": "audit/contextualization-order-preparation/Root-014-local-serving-current-readiness-composition-preview.json",
+        "bytes": 1944,
+        "sha256": "8f23a022fe1e1251576bb2cbed8444b0832e6ac7f72c9d466948c32d88103030"
+      }
+    }
+  ],
+  "retained_withdrawal_fixture": {
+    "path": "tests/integration/test_private_online_answer_route.py",
+    "blob": "f3aa5abfb09f786d65827c33d2ac356ec62eb5ea"
+  },
+  "expected_hosted_inventories": {
+    "A": {
+      "count": 1722,
+      "sha256": "c4cc2a1ec46f02752daf0c99ee8cb7001d65d6434f7b5de8a050e4e335000da1",
+      "added": 0,
+      "removed": 0
+    },
+    "B": {
+      "count": 2918,
+      "sha256": "8bc6018ef3187f513c21995236a19848266517ab7b3aa06ad7bd863be5282b44",
+      "added": 0,
+      "removed": 0
+    },
+    "integration": {
+      "count": 2679,
+      "sha256": "3b69632ec9660acf406c69fc6994a50b5cc418702c7f191e84ec63b7f4721a5e",
+      "added": 31,
+      "removed": 0
+    }
+  },
+  "baseline": "NOT_RUN",
+  "DHA": "NONE",
+  "prior_report_commit": "e2a1ad38f2674730f418634491e02f0f21e820e3",
+  "expected_active": "014-s",
+  "source_preview": {
+    "path": "audit/contextualization-order-preparation/Root-014-t-prospective-current-readiness-receiving-index.json",
+    "bytes": 5251,
+    "sha256": "2e9fdab0245c490c08605d08de60336b9926c5e16c537c8dd02a2571b643b622"
+  },
+  "source_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-t-prospective-current-readiness-receiving-proof.json",
+    "bytes": 6244,
+    "sha256": "a2de686c1dac597637119979ff8e9cf4424391da065533209f581fe5de8a7214"
+  },
+  "canonical": {
+    "path": "audit/contextualization-order-preparation/Root-014-s-canonical-report-identity.json",
+    "bytes": 3462,
+    "sha256": "495fe347ecf1eb697baafe1da02a0bf446764e3652edb28c135eab326a79dcb4"
+  },
+  "branch": "oap/014-authenticated-answer-api",
+  "prior": {
+    "path": "workorders/014-s-receiving-resolution.json",
+    "bytes": 2761,
+    "sha256": "2466f9babfef295ebd277137a7106741e25dccf731d65185d656bd24cb880e2f"
+  },
+  "source_review": {
+    "path": "audit/contextualization-order-preparation/Root-014-t-bound-current-readiness-receiving-index.json",
+    "bytes": 6074,
+    "sha256": "a0ac5f6ccbc477e3d7bfc6ec1a40e58e8ffce6f40a40358bcc2b9d67090685a5"
+  },
+  "exact_local_boundary_tests": {
+    "path": "audit/contextualization-order-preparation/Root-014-t-bound-current-readiness-receiving-proof.json",
+    "bytes": 5865,
+    "sha256": "78d18ea1db34a35f6d9dfbb77ebb67085c5c982926e9a8e2760853f5ae1efbca"
+  },
+  "inventories": {
+    "3.12": {
+      "path": "audit/contextualization-order-preparation/014-t-bound-current-readiness-inventory-312/identity.json",
+      "bytes": 591,
+      "sha256": "9e9157f565566305fd7a413349c306fda83d5c8e1ccdae768b25391b919cc371"
+    },
+    "3.14": {
+      "path": "audit/contextualization-order-preparation/014-t-bound-current-readiness-inventory-314/identity.json",
+      "bytes": 591,
+      "sha256": "488edb20f739a91634037a0335833f1946487d79bfedf2583ea2d5dd3c531ead"
+    }
+  },
+  "architecture_sha256": "4b41905396a3838269fd6cf372614cd23cb2c3b6a37be09f29ed752803c0983a",
+  "governance_sha256": "27bde59cd3618a8bb82d979da1b2abedfd172c62dc3ae219dc5972e38c0b61bc"
+}

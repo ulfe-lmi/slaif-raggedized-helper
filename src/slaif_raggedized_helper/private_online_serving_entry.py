@@ -1,5 +1,6 @@
 """Private configured serving entry (objective 014,
-PAR-014-PRIVATE-SERVING-CONFIGURED-ENTRY-A).
+PAR-014-PRIVATE-SERVING-CONFIGURED-ENTRY-A and
+PAR-014-SERVING-CONFIGURED-STARTUP-ASSEMBLY-A).
 
 One trusted application entry over the reviewed application
 loader and the reviewed private bounded serving process
@@ -11,23 +12,36 @@ declaration and the serving process timing declaration - and
 forwards their exact typed values, the trusted stop state and
 the already acquired route resources into the reviewed
 process, returning the process account or its own fixed
-content-free configuration refusal.  The existing loader and
-process contracts retain their current responsibilities: the
-loader keeps the strict JSON admission, the exact typed
-configuration shapes and its fixed typed load error, and the
-process keeps the field-for-field re-admission, the one
-listener lifetime, the serial bounded turns and its own
-bounded account.  The entry keeps no raw file byte, path,
-load error text, request text, supplied byte, policy
-material, identity detail, owner diagnostic or transport
-state: a refused entry leaves only its one fixed
-content-free cause, and a forwarded entry leaves only the
-process's existing bounded account.  The configured wait
-duration and the operation duration remain independent: the
-entry forwards the two exact values separately and touches
-neither timing at this boundary.  All synthetic and offline;
-the focused integration witnesses are the only execution.
-Baseline NOT_RUN.  DHA NONE.
+content-free configuration refusal.  The optional trusted
+startup selection input carries the two explicit configured
+profile names of the trusted operator composition, the
+independently supplied current code, model and runtime
+scopes and the one finite absolute monotonic startup end:
+with it the entry runs the reviewed startup observation
+under the exact startup end over the already present
+trusted policy reader, the borrowed selected snapshot, the
+source stores and the opened CPU encoder dependencies, and
+derives the configured online selection from the same
+already loaded configuration and the exact observation, so
+the exact derived selection and exact snapshot observation
+reach the process instead of separately supplied pair
+values.  The existing loader and process contracts retain
+their current responsibilities: the loader keeps the strict
+JSON admission, the exact typed configuration shapes and
+its fixed typed load error, and the process keeps the
+field-for-field re-admission, the one listener lifetime,
+the serial bounded turns and its own bounded account.  The
+entry keeps no raw file byte, path, load error text,
+request text, supplied byte, policy material, identity
+detail, owner diagnostic or transport state: a refused
+entry leaves only its one fixed content-free cause, and a
+forwarded entry leaves only the process's existing bounded
+account.  The configured wait duration and the operation
+duration remain independent: the entry forwards the two
+exact values separately and touches neither timing at this
+boundary.  All synthetic and offline; the focused
+integration witnesses are the only execution.  Baseline
+NOT_RUN.  DHA NONE.
 
 Safety structure:
 
@@ -66,14 +80,49 @@ Safety structure:
    process with its one fixed content-free cause, leaves
    only the process's existing bounded redacted account,
    and the entry adds no field, value or diagnostic of its
-   own.
+   own;
+7. the optional trusted startup selection input is the
+   exact immutable nominal form re-admitted before any
+   value is read: the two explicit configured profile
+   names, the independently supplied current code, model
+   and runtime scopes as exact non-empty bounded strings
+   and the one exact finite float startup end, so a
+   malformed or partial nominal input and a foreign input
+   keep the one fixed content-free configuration refusal
+   before startup observation and process bootstrap; a
+   separately supplied selection, snapshot or fallback
+   observation conflicts with the derived pair and keeps
+   the same fixed refusal before any startup observation
+   or process bootstrap; the reviewed startup observation
+   runs under the exact startup end referenced to the
+   original startup end over the already present trusted
+   policy reader, borrowed selected snapshot, source
+   stores and opened CPU encoder dependencies, and its
+   exact observation reaches the reviewed configured
+   selection owner with the same already loaded
+   configuration; the exact derived selection and exact
+   snapshot observation reach the process, while the
+   ordinary bounded startup observation refusal, the
+   bounded configured selection refusal or expiry before
+   the derived pair is forwarded leaves the process with
+   the absent selection and snapshot, so health remains
+   available and readiness stays unavailable; the
+   independently supplied actual gateway and worker
+   profile observations and the existing per-request
+   policy reader reach the process unchanged on every
+   ask, and the borrowed stores and encoder stay
+   caller-owned.
 """
 from __future__ import annotations
 
+import math
+import time
 from dataclasses import dataclass
 
 from . import config as cfg
+from . import private_online_serving_policy_observation as psop
 from . import private_online_serving_process as proc
+from . import private_online_serving_status as pss
 
 __all__ = (
     "ENTRY_OUTCOME_KINDS",
@@ -81,6 +130,7 @@ __all__ = (
     "KIND_REFUSED",
     "REASON_CONFIG",
     "PrivateServingEntryOutcome",
+    "PrivateServingStartupSelection",
     "serve_private_serving_entry",
 )
 
@@ -124,6 +174,69 @@ class PrivateServingEntryOutcome:
         return "PrivateServingEntryOutcome(<redacted>)"
 
 
+@dataclass(frozen=True, slots=True, repr=False)
+class PrivateServingStartupSelection:
+    """The optional trusted startup selection input of the
+    configured entry: the two explicit configured profile
+    names of the trusted operator composition, the
+    independently supplied current code, model and runtime
+    scopes, and the one finite absolute monotonic startup
+    end.  No route identity, policy material, publication
+    state or owner diagnostic is declared here, and the
+    outward representation is redacted."""
+
+    rerank_profile: str
+    query_profile: str
+    code_scope: str
+    model_scope: str
+    runtime_scope: str
+    startup_end: float
+
+    def __repr__(self) -> str:
+        return "PrivateServingStartupSelection(<redacted>)"
+
+
+# The nominal input field bounds: the configured profile
+# name bound and the existing canonical scope bounds of the
+# status admission.
+_NAME_MAX = 128
+_CODE_SCOPE_MAX = 128
+_MODEL_SCOPE_MAX = 256
+_RUNTIME_SCOPE_MAX = 256
+_MISSING = object()
+
+
+def _admit_startup_selection(startup):
+    # The exact immutable nominal form re-admitted before any
+    # value is read: the exact class with every declared
+    # slot present, the two configured profile names and the
+    # three current scopes as exact non-empty bounded strings,
+    # and the one exact finite float startup end.  A spent
+    # startup end is the observation owner's bounded
+    # refusal, not a malformed nominal input.
+    if type(startup) is not PrivateServingStartupSelection:
+        return False
+    rerank = getattr(startup, "rerank_profile", _MISSING)
+    query = getattr(startup, "query_profile", _MISSING)
+    code = getattr(startup, "code_scope", _MISSING)
+    model = getattr(startup, "model_scope", _MISSING)
+    runtime = getattr(startup, "runtime_scope", _MISSING)
+    end = getattr(startup, "startup_end", _MISSING)
+    for name in (rerank, query):
+        if type(name) is not str or not 1 <= len(name) <= _NAME_MAX:
+            return False
+    if type(code) is not str or not 1 <= len(code) <= _CODE_SCOPE_MAX:
+        return False
+    if type(model) is not str or not 1 <= len(model) <= _MODEL_SCOPE_MAX:
+        return False
+    if type(runtime) is not str \
+            or not 1 <= len(runtime) <= _RUNTIME_SCOPE_MAX:
+        return False
+    if type(end) is not float or not math.isfinite(end):
+        return False
+    return True
+
+
 def serve_private_serving_entry(
     config_path, *, stop_requested,
     head_bound_bytes, read_bound_bytes, body_ceiling_bytes,
@@ -138,6 +251,7 @@ def serve_private_serving_entry(
     revision_bindings, reader,
     runtime=None, selection=None, snapshot=None, status_policy=None,
     gateway=None, profile=None, fallback=None,
+    startup_selection=None,
 ) -> proc.PrivateServingProcessOutcome | PrivateServingEntryOutcome:
     """Load the approved configuration and serve through the process.
 
@@ -155,7 +269,30 @@ def serve_private_serving_entry(
     before process bootstrap, and every forwarded outcome
     returns the process account by identity: the stopped
     class, or the refused process with its one fixed
-    content-free cause.
+    content-free cause.  With the optional trusted
+    ``startup_selection`` - the exact immutable nominal form
+    of the two explicit configured profile names, the
+    independently supplied current code, model and runtime
+    scopes and the one finite absolute monotonic startup
+    end - the entry runs the reviewed startup observation
+    under the exact startup end and derives the configured
+    online selection from the same already loaded
+    configuration and the exact observation: the exact
+    derived selection and exact snapshot observation reach
+    the process, while a malformed or partial nominal
+    input, a foreign input or a conflicting separately
+    supplied selection, snapshot or fallback observation
+    keeps the fixed configuration refusal before startup
+    observation and process bootstrap, and the ordinary
+    bounded startup observation refusal, the bounded
+    configured selection refusal or expiry before the
+    derived pair is forwarded leaves the process with the
+    absent selection and snapshot, so health remains
+    available and readiness stays unavailable.  The
+    independently supplied actual gateway and worker
+    profile observations and the existing per-request
+    policy reader reach the process unchanged, and the
+    borrowed stores and encoder stay caller-owned.
     """
     try:
         config = cfg.load_config(config_path)
@@ -192,6 +329,68 @@ def serve_private_serving_entry(
     # reviewed process unchanged: the process re-admits every
     # field before any socket work and keeps its own bounded
     # account.
+    derived_selection = selection
+    derived_snapshot = snapshot
+    if startup_selection is not None:
+        # The optional trusted startup selection input: the
+        # exact immutable nominal form is re-admitted before
+        # any value is read, so a malformed or partial
+        # nominal input and a foreign input keep the one
+        # fixed content-free configuration refusal before
+        # startup observation and process bootstrap.
+        if not _admit_startup_selection(startup_selection):
+            return PrivateServingEntryOutcome(
+                KIND_REFUSED, REASON_CONFIG)
+        # The startup input derives the selection and
+        # snapshot pair itself: a separately supplied
+        # selection, snapshot or fallback observation
+        # conflicts with the derived pair and keeps the same
+        # fixed refusal before any startup observation or
+        # process bootstrap.
+        if (selection is not None or snapshot is not None
+                or fallback is not None):
+            return PrivateServingEntryOutcome(
+                KIND_REFUSED, REASON_CONFIG)
+        # The reviewed startup observation under the exact
+        # startup end, over the already present trusted
+        # policy reader, the borrowed selected snapshot, the
+        # source stores and the opened CPU encoder.
+        snapshot_observation = psop.observe_startup_snapshot_policy(
+            reader, expected_snapshot_id, expected_generation,
+            originals, derived, store_root, encoder,
+            owners=owners, grants=grants,
+            restrictions=restrictions,
+            template_id=template_id, policy=policy,
+            runtime=runtime,
+            policy_observation=policy_observation,
+            end=startup_selection.startup_end)
+        derived_selection = None
+        derived_snapshot = None
+        if type(snapshot_observation) is pss.SnapshotObservation:
+            # The reviewed configured selection over the same
+            # already loaded configuration and the exact
+            # observation; its fixed refusal keeps the
+            # derived pair absent.
+            try:
+                derived_selection, _ = (
+                    pss.configured_online_selection(
+                        config, snapshot_observation,
+                        startup_selection.rerank_profile,
+                        startup_selection.query_profile,
+                        code_scope=startup_selection.code_scope,
+                        model_scope=startup_selection.model_scope,
+                        runtime_scope=startup_selection.runtime_scope))
+            except pss.ServingStatusError:
+                snapshot_observation = None
+            # The original startup end crossed after the
+            # selection and before the derived pair is
+            # forwarded, so the deterministic crossing keeps
+            # the derived selection and snapshot observation
+            # absent.
+            if time.monotonic() >= startup_selection.startup_end:
+                derived_selection = None
+                snapshot_observation = None
+            derived_snapshot = snapshot_observation
     return proc.serve_private_serving_process(
         listener.host, listener.port, listener.backlog,
         accept_wait_seconds=process.accept_wait_seconds,
@@ -222,6 +421,7 @@ def serve_private_serving_entry(
         annotation_owner=annotation_owner,
         address_owner=address_owner, byte_ceiling=byte_ceiling,
         revision_bindings=revision_bindings, reader=reader,
-        runtime=runtime, selection=selection,
-        snapshot=snapshot, status_policy=status_policy,
+        runtime=runtime, selection=derived_selection,
+        snapshot=derived_snapshot,
+        status_policy=status_policy,
         gateway=gateway, profile=profile, fallback=fallback)

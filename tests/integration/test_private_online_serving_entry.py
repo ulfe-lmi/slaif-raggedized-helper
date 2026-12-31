@@ -1,5 +1,6 @@
 """Bounded private configured serving entry witnesses (objective
-014, PAR-014-PRIVATE-SERVING-CONFIGURED-ENTRY-A).
+014, PAR-014-PRIVATE-SERVING-CONFIGURED-ENTRY-A and
+PAR-014-SERVING-CONFIGURED-STARTUP-ASSEMBLY-A).
 
 Offline and fully synthetic: one local JSON application file
 supplies the explicit private listener and both timing values as
@@ -21,10 +22,32 @@ models each returning the fixed redacted configuration refusal
 before process bootstrap, with zero process calls, zero waits
 and no captured raw bytes, the load interruption preserving its
 original identity, and the canonical process refusal preserving
-the process's existing bounded account.  The retained loader,
-listener, turn and process witnesses pass in the isolated local
-profile on both supported Python versions.  Baseline NOT_RUN.
-DHA NONE.
+the process's existing bounded account.  The optional trusted
+startup selection input is witnessed over the real policy-bound
+selected enriched startup observation, the real reviewed capture
+reader, the real configured selection owner and the real
+resident CPU session over the controlled synthetic worker
+fixture: the entry loads once, runs the existing startup
+observation under the original end, derives the selection using
+the same configuration, and the existing process receives the
+exact derived selection and snapshot objects with the
+independently supplied gateway and worker observations, the
+same policy reader and the two independent configured timing
+values, the original owner retaining the borrowed resources,
+zero encoding or model calls and no publication mutation, with
+the missing observation evidence keeping the existing bounded
+unavailable readiness outcome; the malformed or partial nominal
+startup input, the foreign input and the conflicting separately
+supplied selection, snapshot or fallback observation keep the
+fixed configuration refusal before any startup observation or
+process bootstrap, the ordinary bounded startup observation
+refusal, the bounded configured selection refusal and the spent
+original startup end leave the process with the absent selection
+and snapshot so health remains available and readiness stays
+unavailable, and the observation interruption preserves its
+original identity.  The retained loader, listener, turn and
+process witnesses pass in the isolated local profile on both
+supported Python versions.  Baseline NOT_RUN. DHA NONE.
 """
 
 from __future__ import annotations
@@ -33,6 +56,7 @@ import dataclasses
 import hashlib
 import inspect
 import json
+import math
 import socket
 import time
 import types
@@ -57,7 +81,43 @@ from slaif_raggedized_helper import private_online_serving_source_span as pssp
 from slaif_raggedized_helper import private_online_serving_status as pss
 from slaif_raggedized_helper import private_online_serving_status_route as ssr
 from slaif_raggedized_helper import private_online_serving_turn as turn
+from slaif_raggedized_helper import (
+    private_online_serving_policy_observation as psop
+)
+from slaif_raggedized_helper import private_policy_capture as ppc
+from slaif_raggedized_helper import query_embedding as q
 from slaif_raggedized_helper import rerank_profile_readiness as rpr
+from slaif_raggedized_helper.model_clients.gateway import (
+    gateway_backend_fingerprint,
+)
+
+from test_contextualization_owned_reuse import (  # noqa: E402
+    POLICY,
+)
+from test_enriched_snapshot_query_composition import (  # noqa: E402
+    TEXT,
+)
+from test_enriched_snapshot_selection_composition import (  # noqa: E402
+    tree,
+)
+from test_enriched_verified_partition_composition import (  # noqa: E402
+    _owners,
+)
+from test_owned_enriched_dual_partition_composition import (  # noqa: F401
+    dual,
+)
+from test_parent_request_seam_composition import (  # noqa: E402
+    GRANTS_OK,
+    TEMPLATE_ID,
+)
+from test_private_online_serving_configured_selection import (  # noqa: E402, F401
+    _count_encode,
+    _count_loads,
+    _make_root,
+    _PAYLOAD,
+    configured_online_world,
+    GENERATION,
+)
 
 CEILING = 4096
 CAP = 1024
@@ -79,6 +139,14 @@ CODE_SCOPE = "code-synthetic-a"
 MODEL_SCOPE = "model-synthetic-a"
 RUNTIME_SCOPE = "runtime-synthetic-a"
 EPOCH = 3
+
+# The two explicit configured profile names and the explicit
+# synthetic gateway route of the startup selection fixture.
+RERANK_NAME = "entry-configured-rerank-a"
+QUERY_NAME = "entry-configured-query-a"
+ROUTE_BASE_URL = "http://127.0.0.1:8140/v1"
+ROUTE_MODEL = "synthetic-entry-model-a"
+ROUTE_TIMEOUT = 30.5
 
 EXAMPLE_CONFIG = (Path(__file__).resolve().parents[2] / "config"
                   / "examples" / "example-config.json")
@@ -531,7 +599,7 @@ def test_module_origin_is_assigned_worktree():
     # check.
     src = Path(__file__).resolve().parents[2] / "src"
     for module in (entry, cfg, proc, pol, turn, psin, conn, psrv,
-                   hrd, hpr):
+                   hrd, hpr, psop, ppc, q, pss):
         path = Path(module.__file__).resolve()
         assert path.is_relative_to(src), \
             "module origin outside assigned worktree"
@@ -544,13 +612,14 @@ def test_public_api_surface():
         "KIND_REFUSED",
         "REASON_CONFIG",
         "PrivateServingEntryOutcome",
+        "PrivateServingStartupSelection",
         "serve_private_serving_entry",
     ]
     assert entry.ENTRY_OUTCOME_KINDS == (entry.KIND_REFUSED,)
     assert entry.ENTRY_REFUSAL_REASONS == (entry.REASON_CONFIG,)
     signature = inspect.signature(entry.serve_private_serving_entry)
     params = list(signature.parameters)
-    assert len(params) == 44
+    assert len(params) == 45
     assert params[0] == "config_path"
     assert (signature.parameters["config_path"].kind
             is inspect.Parameter.POSITIONAL_OR_KEYWORD)
@@ -558,6 +627,7 @@ def test_public_api_surface():
     for name in params[1:]:
         assert (signature.parameters[name].kind
                 is inspect.Parameter.KEYWORD_ONLY)
+    assert params[-1] == "startup_selection"
     refused = entry.PrivateServingEntryOutcome(
         entry.KIND_REFUSED, entry.REASON_CONFIG)
     assert dataclasses.is_dataclass(refused)
@@ -572,6 +642,17 @@ def test_public_api_surface():
             entry.KIND_REFUSED, "canary-foreign")
     with pytest.raises(ValueError):
         entry.PrivateServingEntryOutcome(entry.KIND_REFUSED, None)
+    startup = entry.PrivateServingStartupSelection(
+        "rerank-a", "query-a", "code-a", "model-a", "runtime-a",
+        1.0)
+    assert dataclasses.is_dataclass(startup)
+    assert [field.name for field in dataclasses.fields(startup)] == [
+        "rerank_profile", "query_profile", "code_scope",
+        "model_scope", "runtime_scope", "startup_end"]
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        startup.startup_end = 2.0
+    assert not hasattr(startup, "__dict__")
+    assert repr(startup) == "PrivateServingStartupSelection(<redacted>)"
 
 
 def test_outcome_keeps_the_exact_string_primitives():
@@ -959,5 +1040,796 @@ def test_canonical_process_refusal_is_returned_unchanged(
     assert type(outcome) is proc.PrivateServingProcessOutcome
     assert outcome.kind == proc.KIND_REFUSED
     assert outcome.reason == proc.REASON_STARTUP
+    assert turn_calls == []
+    assert closes["close"] == 0
+
+
+# ------------------------------------------------------------------ startup
+
+
+def _startup_fixture_payload():
+    # The startup selection fixture: the standard entry fixture
+    # with the explicit configured gateway route and the two
+    # configured profiles of the trusted operator composition.
+    payload = _fixture_payload()
+    payload["generator"] = dict(
+        route={"base_url": ROUTE_BASE_URL, "model": ROUTE_MODEL,
+               "api": "v1-responses", "timeout_seconds": ROUTE_TIMEOUT},
+        context_expected_tokens=32768,
+        output_reserve_tokens=1536,
+        deadline_seconds=120,
+        max_inflight=1)
+    payload["profiles"] = [
+        {"name": RERANK_NAME, "purpose": "online_rerank",
+         "device": "gpu", "dtype": "fp16"},
+        {"name": QUERY_NAME, "purpose": "online_query_embedding",
+         "device": "cpu", "dtype": "fp32"},
+    ]
+    return payload
+
+
+def _startup(**overrides):
+    base = dict(rerank_profile=RERANK_NAME, query_profile=QUERY_NAME,
+                code_scope=CODE_SCOPE, model_scope=MODEL_SCOPE,
+                runtime_scope=RUNTIME_SCOPE,
+                startup_end=time.monotonic() + 30.0)
+    base.update(overrides)
+    return entry.PrivateServingStartupSelection(**base)
+
+
+def _malformed_startup(case):
+    # The bounded malformed, partial or foreign nominal startup
+    # input fixtures of the admission witnesses.
+    valid = _startup()
+    if case == "foreign_namespace":
+        return types.SimpleNamespace(**dataclasses.asdict(valid))
+    if case == "foreign_class":
+
+        class _Foreign:
+            pass
+
+        foreign = _Foreign()
+        for name, value in dataclasses.asdict(valid).items():
+            setattr(foreign, name, value)
+        return foreign
+    if case == "foreign_sequence":
+        return list(dataclasses.asdict(valid).values())
+    if case == "foreign_text":
+        return "startup"
+    if case == "partial":
+        partial = object.__new__(entry.PrivateServingStartupSelection)
+        object.__setattr__(partial, "rerank_profile",
+                           valid.rerank_profile)
+        object.__setattr__(partial, "query_profile",
+                           valid.query_profile)
+        return partial
+    if case == "empty_rerank":
+        return _startup(rerank_profile="")
+    if case == "long_rerank":
+        return _startup(rerank_profile="r" * 129)
+    if case == "foreign_query":
+        return _startup(query_profile=5)
+    if case == "empty_code":
+        return _startup(code_scope="")
+    if case == "long_code":
+        return _startup(code_scope="c" * 129)
+    if case == "long_model":
+        return _startup(model_scope="m" * 257)
+    if case == "long_runtime":
+        return _startup(runtime_scope="t" * 257)
+    if case == "bytes_runtime":
+        return _startup(runtime_scope=b"runtime-synthetic-a")
+    if case == "int_end":
+        return _startup(startup_end=7)
+    if case == "bool_end":
+        return _startup(startup_end=True)
+    if case == "text_end":
+        return _startup(startup_end="7.0")
+    if case == "bytes_end":
+        return _startup(startup_end=b"7.0")
+    if case == "none_end":
+        return _startup(startup_end=None)
+    if case == "inf_end":
+        return _startup(startup_end=math.inf)
+    if case == "nan_end":
+        return _startup(startup_end=math.nan)
+    raise AssertionError("unbounded malformed case: " + case)
+
+
+def _observation_spy(monkeypatch, record):
+    # The reviewed startup observation owner: every ask recorded
+    # with its exact arguments and its existing bounded result
+    # before returning.
+    real = psop.observe_startup_snapshot_policy
+
+    def spy(*args, **kwargs):
+        result = real(*args, **kwargs)
+        record.append((args, kwargs, result))
+        return result
+
+    monkeypatch.setattr(psop, "observe_startup_snapshot_policy", spy)
+
+
+def _selection_spy(monkeypatch, record):
+    # The reviewed configured selection owner: every ask recorded
+    # with its exact arguments, the released pair appended after a
+    # success while a fixed refusal keeps the two-field ask.
+    real = pss.configured_online_selection
+
+    def spy(*args, **kwargs):
+        record.append((args, kwargs))
+        result = real(*args, **kwargs)
+        record[-1] = record[-1] + (result,)
+        return result
+
+    monkeypatch.setattr(pss, "configured_online_selection", spy)
+
+
+def _full_turn_witness(monkeypatch, base, stop):
+    # The shared two-turn witness: the test-owned real loopback
+    # listener handed to the process, the trusted stop after the
+    # second turn, the two real queued peers sending the health
+    # and ready heads before the entry, and the one terminal
+    # listener close.
+    boot_calls = []
+    _bootstrap_record(monkeypatch, boot_calls, base)
+    turn_calls = []
+    real_turn = turn.serve_private_serving_turn
+
+    def stopping_turn(listener, **kwargs):
+        result = real_turn(listener, **kwargs)
+        turn_calls.append((listener, kwargs, result))
+        if len(turn_calls) == 2:
+            stop.requested = True
+        return result
+
+    monkeypatch.setattr(turn, "serve_private_serving_turn",
+                        stopping_turn)
+    accept_calls = []
+    _accept_spy(monkeypatch, accept_calls)
+    closes = _counting_close(monkeypatch)
+    peer_one = socket.create_connection(
+        (pol.EXACT_LOOPBACK_HOST, base.getsockname()[1]), timeout=5)
+    peer_two = socket.create_connection(
+        (pol.EXACT_LOOPBACK_HOST, base.getsockname()[1]), timeout=5)
+    peer_one.sendall(_health_head())
+    peer_two.sendall(_ready_head())
+    return dict(boot=boot_calls, turns=turn_calls,
+                accepts=accept_calls, closes=closes,
+                peer_one=peer_one, peer_two=peer_two)
+
+
+def test_startup_selection_derives_the_exact_pair_for_the_process(
+        configured_online_world, tmp_path, monkeypatch):  # noqa: F811
+    # The startup selection over the real policy-bound selected
+    # enriched startup observation, the real reviewed capture
+    # reader, the real configured selection owner and the real
+    # resident CPU session: the entry loads once, runs the
+    # existing startup observation under the original end, derives
+    # the selection using the same configuration, and the existing
+    # process receives the exact derived selection and snapshot
+    # objects with the independently supplied gateway and worker
+    # observations, the same policy reader and the two independent
+    # configured timing values, the original owner retaining the
+    # borrowed resources, zero encoding or model calls and no
+    # publication mutation, with the missing observation evidence
+    # keeping the existing bounded unavailable readiness outcome.
+    w = configured_online_world
+    policy_root = _make_root(tmp_path / "policy-root", GENERATION,
+                             _PAYLOAD)
+    reader = ppc.PolicyCaptureReader(str(policy_root))
+    fixture = _write_fixture(
+        tmp_path, "entry-startup-config.json",
+        _startup_fixture_payload())
+    encoded = _count_encode(monkeypatch)
+    loads = _count_loads(monkeypatch)
+    end = time.monotonic() + 30.0
+    startup = _startup(startup_end=end)
+    load_records = []
+    real_load = cfg.load_config
+
+    def recording_load(path):
+        result = real_load(path)
+        load_records.append((path, result))
+        return result
+
+    monkeypatch.setattr(cfg, "load_config", recording_load)
+    route = real_load(str(fixture)).generator.route
+    route_identity = gateway_backend_fingerprint(route)
+    gateway = _gateway_observation(
+        route_identity=route_identity, policy_epoch=GENERATION,
+        route_evidence=_evidence(route_identity=route_identity))
+    profile = _nominal_profile_report()
+    observation_calls = []
+    _observation_spy(monkeypatch, observation_calls)
+    selection_calls = []
+    _selection_spy(monkeypatch, selection_calls)
+    process_calls = []
+    _process_spy(monkeypatch, process_calls)
+    current_calls = []
+    real_current = psop.observe_current_serving_policy
+
+    def current_spy(r, *, end):
+        result = real_current(r, end=end)
+        current_calls.append((r, end, result))
+        return result
+
+    monkeypatch.setattr(psop, "observe_current_serving_policy",
+                        current_spy)
+    before = tree(w["root"])
+    base = _loopback_listener()
+    stop = _StopState()
+    witness = _full_turn_witness(monkeypatch, base, stop)
+    slots = sots.ServingOperationSlots(2, 1)
+    bindings = {}
+    owners = _owners(w["d"])
+
+    def policy_observation():
+        return POLICY
+
+    outcome = _entry(
+        str(fixture), stop, slots=slots, revision_bindings=bindings,
+        reader=reader, originals=w["d"]["store"],
+        derived=w["d"]["derived"], store_root=str(w["root"]),
+        encoder=w["encoder"], expected_snapshot_id=w["final_id"],
+        expected_generation=1, owners=owners, grants=GRANTS_OK,
+        template_id=TEMPLATE_ID, policy=POLICY,
+        policy_observation=policy_observation,
+        gateway=gateway, profile=profile,
+        startup_selection=startup)
+    assert type(outcome) is proc.PrivateServingProcessOutcome
+    assert outcome.kind == proc.KIND_STOPPED
+    assert outcome.reason is None
+    assert len(load_records) == 1
+    assert load_records[0][0] == str(fixture)
+    assert witness["boot"] == [(pol.EXACT_LOOPBACK_HOST, 0, 64)]
+    # The reviewed startup observation once under the exact
+    # original end, over the already present trusted policy
+    # reader, the borrowed selected snapshot, the source stores
+    # and the opened CPU encoder.
+    assert len(observation_calls) == 1
+    oargs, okwargs, oresult = observation_calls[0]
+    assert oargs == (reader, w["final_id"], 1, w["d"]["store"],
+                     w["d"]["derived"], str(w["root"]), w["encoder"])
+    assert okwargs == dict(owners=owners, grants=GRANTS_OK,
+                           restrictions=None, template_id=TEMPLATE_ID,
+                           policy=POLICY, runtime=None,
+                           policy_observation=policy_observation,
+                           end=end)
+    assert okwargs["policy_observation"]() is POLICY
+    assert type(oresult) is pss.SnapshotObservation
+    assert oresult == pss.SnapshotObservation(
+        w["final_id"], GENERATION, True)
+    # The reviewed configured selection once over the same already
+    # loaded configuration and the exact observation.
+    assert len(selection_calls) == 1
+    sargs, skwargs, sresult = selection_calls[0]
+    assert len(sargs) == 4
+    assert sargs[0] is load_records[0][1]
+    assert sargs[1] is oresult
+    assert sargs[2] == RERANK_NAME
+    assert sargs[3] == QUERY_NAME
+    assert skwargs == dict(code_scope=CODE_SCOPE,
+                           model_scope=MODEL_SCOPE,
+                           runtime_scope=RUNTIME_SCOPE)
+    derived_selection, evidence = sresult
+    assert type(derived_selection) is pss.ServingStatusSelection
+    assert derived_selection.serving_mode == pss.SERVING_MODE_ONLINE
+    assert derived_selection.snapshot_id == w["final_id"]
+    assert derived_selection.policy_epoch == GENERATION
+    assert derived_selection.route_identity == route_identity
+    assert derived_selection.code_scope == CODE_SCOPE
+    assert derived_selection.model_scope == MODEL_SCOPE
+    assert derived_selection.runtime_scope == RUNTIME_SCOPE
+    assert derived_selection.fallback_name is None
+    assert derived_selection.fallback_scope is None
+    assert derived_selection.fallback_allowed_modes == ()
+    assert derived_selection.rerank_profile == rpr.ProfileIdentity(
+        RERANK_NAME, pss.RERANK_ROLE_PURPOSE, "gpu", "fp16")
+    assert derived_selection.query_profile == rpr.ProfileIdentity(
+        QUERY_NAME, pss.QUERY_ROLE_PURPOSE, "cpu", "fp32")
+    assert type(evidence) is pss.RouteEvidence
+    assert evidence.route_identity == route_identity
+    assert evidence.api == pss.GATEWAY_RESPONSES_API
+    assert evidence.qualification is None
+    # The process receives the exact derived pair, the same
+    # trusted policy reader and the two independent configured
+    # timing values.
+    assert len(process_calls) == 1
+    pargs, pkwargs, forwarded = process_calls[0]
+    assert outcome is forwarded
+    assert pkwargs["selection"] is derived_selection
+    assert pkwargs["snapshot"] is oresult
+    assert pkwargs["status_policy"] is None
+    assert pkwargs["fallback"] is None
+    assert pkwargs["runtime"] is None
+    assert pkwargs["reader"] is reader
+    assert pkwargs["gateway"] is gateway
+    assert pkwargs["profile"] is profile
+    assert type(pkwargs["accept_wait_seconds"]) is float
+    assert pkwargs["accept_wait_seconds"] == ACCEPT_WAIT
+    assert type(pkwargs["operation_duration_seconds"]) is float
+    assert pkwargs["operation_duration_seconds"] == OPERATION_DURATION
+    assert (pkwargs["accept_wait_seconds"]
+            != pkwargs["operation_duration_seconds"])
+    # The same pair reaches every turn, with the trusted stop
+    # after the second one.
+    turns = witness["turns"]
+    assert len(turns) == 2
+    assert len(witness["accepts"]) == 2
+    assert stop.observations == 3
+    for listener, kwargs, result in turns:
+        assert listener is base
+        assert kwargs["selection"] is derived_selection
+        assert kwargs["snapshot"] is oresult
+        assert kwargs["reader"] is reader
+        assert kwargs["slots"] is slots
+        assert kwargs["revision_bindings"] is bindings
+        assert type(result) is turn.PrivateServingTurnOutcome
+        assert result.kind == turn.KIND_SERVED
+    # The per-request policy observation over the same reader,
+    # once for the readiness ask under the admitted original end.
+    assert len(current_calls) == 1
+    creader, cend, cresult = current_calls[0]
+    assert creader is reader
+    assert type(cend) is float
+    assert cresult == pss.PolicyObservation(GENERATION, True)
+    # The exact existing response bytes on the two wires: the
+    # missing observation evidence keeps the existing bounded
+    # unavailable readiness outcome.
+    assert _read_all(witness["peer_one"]) == (
+        _head_bytes(200, hpr.CONTENT_STATUS, 5) + b"alive")
+    assert _read_all(witness["peer_two"]) == (
+        _head_bytes(503, hpr.CONTENT_STATUS, 11) + b"unavailable")
+    # The observation-time work is the one bounded enriched load
+    # and no encoder work of any kind.
+    assert loads == [1]
+    assert encoded == []
+    # No publication mutation, the pointer intact, the one
+    # terminal listener close, and the borrowed encoder stays
+    # available for normal use.
+    assert tree(w["root"]) == before
+    assert (w["root"] / "current.json").read_bytes() == w["pointer"]
+    assert witness["closes"]["close"] == 3
+    assert base.fileno() == -1
+    query = w["encoder"].encode_query(TEXT)
+    assert type(query) is q.QueryEmbedding
+    witness["peer_one"].close()
+    witness["peer_two"].close()
+
+
+@pytest.mark.parametrize("case", [
+    "foreign_namespace",
+    "foreign_class",
+    "foreign_sequence",
+    "foreign_text",
+    "partial",
+    "empty_rerank",
+    "long_rerank",
+    "foreign_query",
+    "empty_code",
+    "long_code",
+    "long_model",
+    "long_runtime",
+    "bytes_runtime",
+    "int_end",
+    "bool_end",
+    "text_end",
+    "bytes_end",
+    "none_end",
+    "inf_end",
+    "nan_end",
+])
+def test_malformed_or_partial_startup_input_refuses_before_observation(
+        monkeypatch, tmp_path, case):
+    # The bounded malformed or partial nominal startup input, and
+    # the foreign input: the exact immutable nominal form is
+    # re-admitted before any value is read, keeping the fixed
+    # redacted configuration refusal before startup observation
+    # and process bootstrap, with zero observation calls, zero
+    # selection calls, zero process calls, zero waits and zero
+    # closes.
+    fixture = _write_fixture(
+        tmp_path, "entry-startup-config.json",
+        _startup_fixture_payload())
+    load_calls = []
+    _load_spy(monkeypatch, load_calls)
+    observation_calls = []
+    _observation_spy(monkeypatch, observation_calls)
+    selection_calls = []
+    _selection_spy(monkeypatch, selection_calls)
+    process_calls = []
+    _process_spy(monkeypatch, process_calls)
+    turn_calls = []
+    _turn_spy(monkeypatch, turn_calls)
+    accept_calls = []
+    _accept_spy(monkeypatch, accept_calls)
+    closes = _counting_close(monkeypatch)
+    outcome = _entry(str(fixture), _StopState(),
+                     startup_selection=_malformed_startup(case))
+    _fixed_refusal(outcome, str(fixture))
+    assert load_calls == [str(fixture)]
+    assert observation_calls == []
+    assert selection_calls == []
+    assert process_calls == []
+    assert turn_calls == []
+    assert accept_calls == []
+    assert closes["close"] == 0
+
+
+@pytest.mark.parametrize("case", [
+    "selection",
+    "snapshot",
+    "fallback",
+])
+def test_conflicting_separately_supplied_observation_refuses(
+        monkeypatch, tmp_path, case):
+    # A startup input deriving the pair itself conflicts with a
+    # separately supplied selection, snapshot or fallback
+    # observation: the fixed redacted configuration refusal before
+    # any startup observation or process bootstrap, with zero
+    # observation calls, zero selection calls, zero process calls
+    # and zero closes.
+    fixture = _write_fixture(
+        tmp_path, "entry-startup-config.json",
+        _startup_fixture_payload())
+    overrides = {}
+    if case == "selection":
+        overrides["selection"] = _selection()
+    elif case == "snapshot":
+        overrides["snapshot"] = _snapshot_observation()
+    else:
+        overrides["fallback"] = pss.FallbackObservation(
+            name="fallback-synthetic-a",
+            current_scope="scope-synthetic-a", qualified=True)
+    load_calls = []
+    _load_spy(monkeypatch, load_calls)
+    observation_calls = []
+    _observation_spy(monkeypatch, observation_calls)
+    selection_calls = []
+    _selection_spy(monkeypatch, selection_calls)
+    process_calls = []
+    _process_spy(monkeypatch, process_calls)
+    turn_calls = []
+    _turn_spy(monkeypatch, turn_calls)
+    accept_calls = []
+    _accept_spy(monkeypatch, accept_calls)
+    closes = _counting_close(monkeypatch)
+    outcome = _entry(str(fixture), _StopState(),
+                     startup_selection=_startup(), **overrides)
+    _fixed_refusal(outcome, str(fixture))
+    assert load_calls == [str(fixture)]
+    assert observation_calls == []
+    assert selection_calls == []
+    assert process_calls == []
+    assert turn_calls == []
+    assert accept_calls == []
+    assert closes["close"] == 0
+
+
+def test_spent_startup_end_keeps_the_pair_absent(
+        configured_online_world, tmp_path, monkeypatch):  # noqa: F811
+    # The spent original startup end: the reviewed startup
+    # observation keeps its bounded observation refusal with zero
+    # reader work, the selection owner is never asked, and the
+    # process runs with the absent selection and snapshot so
+    # health remains available and readiness keeps the existing
+    # bounded unavailable outcome.
+    w = configured_online_world
+    policy_root = _make_root(tmp_path / "policy-root", GENERATION,
+                             _PAYLOAD)
+    reader = ppc.PolicyCaptureReader(str(policy_root))
+    fixture = _write_fixture(
+        tmp_path, "entry-startup-config.json",
+        _startup_fixture_payload())
+    encoded = _count_encode(monkeypatch)
+    loads = _count_loads(monkeypatch)
+    spent_end = time.monotonic() - 0.001
+    observation_calls = []
+    _observation_spy(monkeypatch, observation_calls)
+    selection_calls = []
+    _selection_spy(monkeypatch, selection_calls)
+    process_calls = []
+    _process_spy(monkeypatch, process_calls)
+    base = _loopback_listener()
+    stop = _StopState()
+    witness = _full_turn_witness(monkeypatch, base, stop)
+    owners = _owners(w["d"])
+
+    def policy_observation():
+        return POLICY
+
+    outcome = _entry(
+        str(fixture), stop, slots=sots.ServingOperationSlots(2, 1),
+        revision_bindings={}, reader=reader,
+        originals=w["d"]["store"], derived=w["d"]["derived"],
+        store_root=str(w["root"]), encoder=w["encoder"],
+        expected_snapshot_id=w["final_id"], expected_generation=1,
+        owners=owners, grants=GRANTS_OK, template_id=TEMPLATE_ID,
+        policy=POLICY, policy_observation=policy_observation,
+        gateway=_gateway_observation(),
+        profile=_nominal_profile_report(),
+        startup_selection=_startup(startup_end=spent_end))
+    assert type(outcome) is proc.PrivateServingProcessOutcome
+    assert outcome.kind == proc.KIND_STOPPED
+    assert outcome.reason is None
+    assert len(observation_calls) == 1
+    oargs, okwargs, oresult = observation_calls[0]
+    assert oargs[0] is reader
+    assert okwargs["end"] == spent_end
+    assert type(oresult) is psop.PrivatePolicyObservationRefusal
+    assert (oresult.kind, oresult.reason) == (
+        psop.KIND_REFUSED, psop.REASON_OBSERVATION)
+    assert selection_calls == []
+    assert len(process_calls) == 1
+    pargs, pkwargs, forwarded = process_calls[0]
+    assert outcome is forwarded
+    assert pkwargs["selection"] is None
+    assert pkwargs["snapshot"] is None
+    assert pkwargs["reader"] is reader
+    assert len(witness["turns"]) == 2
+    assert len(witness["accepts"]) == 2
+    assert stop.observations == 3
+    for listener, kwargs, result in witness["turns"]:
+        assert listener is base
+        assert kwargs["selection"] is None
+        assert kwargs["snapshot"] is None
+        assert kwargs["reader"] is reader
+        assert result.kind == turn.KIND_SERVED
+    assert _read_all(witness["peer_one"]) == (
+        _head_bytes(200, hpr.CONTENT_STATUS, 5) + b"alive")
+    assert _read_all(witness["peer_two"]) == b""
+    assert loads == []
+    assert encoded == []
+    assert witness["closes"]["close"] == 3
+    assert base.fileno() == -1
+    witness["peer_one"].close()
+    witness["peer_two"].close()
+
+
+def test_foreign_reader_keeps_the_pair_absent(monkeypatch, tmp_path):
+    # The absent trusted policy reader: the reviewed startup
+    # observation keeps its bounded observation refusal, the
+    # selection owner is never asked, and the process runs with
+    # the absent selection and snapshot over the default borrowed
+    # resources: the trusted stop observed before the first accept
+    # wait keeps the process stopped, with the process's own
+    # listener closed once.
+    fixture = _write_fixture(
+        tmp_path, "entry-startup-config.json",
+        _startup_fixture_payload())
+    observation_calls = []
+    _observation_spy(monkeypatch, observation_calls)
+    selection_calls = []
+    _selection_spy(monkeypatch, selection_calls)
+    process_calls = []
+    _process_spy(monkeypatch, process_calls)
+    turn_calls = []
+    _turn_spy(monkeypatch, turn_calls)
+    closes = _counting_close(monkeypatch)
+    stop = _StopState(requested=True)
+    outcome = _entry(str(fixture), stop, startup_selection=_startup())
+    assert type(outcome) is proc.PrivateServingProcessOutcome
+    assert outcome.kind == proc.KIND_STOPPED
+    assert outcome.reason is None
+    assert len(observation_calls) == 1
+    oargs, okwargs, oresult = observation_calls[0]
+    assert oargs == (None, None, None, None, None, None, None)
+    assert type(oresult) is psop.PrivatePolicyObservationRefusal
+    assert (oresult.kind, oresult.reason) == (
+        psop.KIND_REFUSED, psop.REASON_OBSERVATION)
+    assert selection_calls == []
+    assert len(process_calls) == 1
+    pargs, pkwargs, forwarded = process_calls[0]
+    assert outcome is forwarded
+    assert pkwargs["selection"] is None
+    assert pkwargs["snapshot"] is None
+    assert pkwargs["reader"] is None
+    assert turn_calls == []
+    assert stop.observations == 1
+    assert closes["close"] == 1
+
+
+def test_bounded_selection_refusal_keeps_the_pair_absent(
+        configured_online_world, tmp_path, monkeypatch):  # noqa: F811
+    # The bounded configured selection refusal: the startup
+    # observation releases the ready observation over the real
+    # reader and the borrowed resources, the configured selection
+    # over the absent configured profile name keeps its fixed
+    # refusal, and the process runs with the absent selection and
+    # snapshot: the trusted stop before the first accept wait
+    # keeps the process stopped, with the process's own listener
+    # closed once.
+    w = configured_online_world
+    policy_root = _make_root(tmp_path / "policy-root", GENERATION,
+                             _PAYLOAD)
+    reader = ppc.PolicyCaptureReader(str(policy_root))
+    fixture = _write_fixture(
+        tmp_path, "entry-startup-config.json",
+        _startup_fixture_payload())
+    encoded = _count_encode(monkeypatch)
+    loads = _count_loads(monkeypatch)
+    observation_calls = []
+    _observation_spy(monkeypatch, observation_calls)
+    selection_calls = []
+    _selection_spy(monkeypatch, selection_calls)
+    process_calls = []
+    _process_spy(monkeypatch, process_calls)
+    turn_calls = []
+    _turn_spy(monkeypatch, turn_calls)
+    closes = _counting_close(monkeypatch)
+    stop = _StopState(requested=True)
+    outcome = _entry(
+        str(fixture), stop, reader=reader,
+        originals=w["d"]["store"], derived=w["d"]["derived"],
+        store_root=str(w["root"]), encoder=w["encoder"],
+        expected_snapshot_id=w["final_id"], expected_generation=1,
+        owners=_owners(w["d"]), grants=GRANTS_OK,
+        template_id=TEMPLATE_ID, policy=POLICY,
+        policy_observation=lambda: POLICY,
+        startup_selection=_startup(
+            rerank_profile="absent-rerank-profile-a"))
+    assert type(outcome) is proc.PrivateServingProcessOutcome
+    assert outcome.kind == proc.KIND_STOPPED
+    assert outcome.reason is None
+    assert len(observation_calls) == 1
+    oargs, okwargs, oresult = observation_calls[0]
+    assert oargs[0] is reader
+    assert type(oresult) is pss.SnapshotObservation
+    assert oresult == pss.SnapshotObservation(
+        w["final_id"], GENERATION, True)
+    assert len(selection_calls) == 1
+    assert len(selection_calls[0]) == 2
+    sargs, skwargs = selection_calls[0]
+    assert sargs[2] == "absent-rerank-profile-a"
+    assert skwargs == dict(code_scope=CODE_SCOPE,
+                           model_scope=MODEL_SCOPE,
+                           runtime_scope=RUNTIME_SCOPE)
+    assert len(process_calls) == 1
+    pargs, pkwargs, forwarded = process_calls[0]
+    assert outcome is forwarded
+    assert pkwargs["selection"] is None
+    assert pkwargs["snapshot"] is None
+    assert pkwargs["reader"] is reader
+    assert turn_calls == []
+    assert stop.observations == 1
+    assert loads == [1]
+    assert encoded == []
+    assert closes["close"] == 1
+
+
+def test_startup_end_crossing_after_selection_keeps_the_pair_absent(
+        configured_online_world, tmp_path, monkeypatch):  # noqa: F811
+    # The deterministic crossing of the original startup end after
+    # the configured selection and before the derived pair is
+    # forwarded: the entry keeps the derived selection and
+    # snapshot observation absent, and the process retains the
+    # existing account over the absent pair, with health available
+    # and readiness keeping the existing bounded unavailable
+    # outcome.
+    w = configured_online_world
+    policy_root = _make_root(tmp_path / "policy-root", GENERATION,
+                             _PAYLOAD)
+    reader = ppc.PolicyCaptureReader(str(policy_root))
+    fixture = _write_fixture(
+        tmp_path, "entry-startup-config.json",
+        _startup_fixture_payload())
+    end = time.monotonic() + 30.0
+    startup = _startup(startup_end=end)
+    observation_calls = []
+    _observation_spy(monkeypatch, observation_calls)
+    selection_calls = []
+    crossed = {"value": False}
+    real_selection = pss.configured_online_selection
+
+    def crossing_selection(*args, **kwargs):
+        result = real_selection(*args, **kwargs)
+        crossed["value"] = True
+        selection_calls.append((args, kwargs, result))
+        return result
+
+    monkeypatch.setattr(pss, "configured_online_selection",
+                        crossing_selection)
+    real_clock = time.monotonic
+
+    def crossed_clock():
+        if crossed["value"]:
+            return end + 1.0
+        return real_clock()
+
+    monkeypatch.setattr(entry, "time",
+                        types.SimpleNamespace(monotonic=crossed_clock))
+    process_calls = []
+    _process_spy(monkeypatch, process_calls)
+    base = _loopback_listener()
+    stop = _StopState()
+    witness = _full_turn_witness(monkeypatch, base, stop)
+    owners = _owners(w["d"])
+
+    def policy_observation():
+        return POLICY
+
+    outcome = _entry(
+        str(fixture), stop, slots=sots.ServingOperationSlots(2, 1),
+        revision_bindings={}, reader=reader,
+        originals=w["d"]["store"], derived=w["d"]["derived"],
+        store_root=str(w["root"]), encoder=w["encoder"],
+        expected_snapshot_id=w["final_id"], expected_generation=1,
+        owners=owners, grants=GRANTS_OK, template_id=TEMPLATE_ID,
+        policy=POLICY, policy_observation=policy_observation,
+        gateway=_gateway_observation(),
+        profile=_nominal_profile_report(),
+        startup_selection=startup)
+    assert type(outcome) is proc.PrivateServingProcessOutcome
+    assert outcome.kind == proc.KIND_STOPPED
+    assert outcome.reason is None
+    assert len(observation_calls) == 1
+    oargs, okwargs, oresult = observation_calls[0]
+    assert oargs[0] is reader
+    assert type(oresult) is pss.SnapshotObservation
+    assert oresult == pss.SnapshotObservation(
+        w["final_id"], GENERATION, True)
+    assert len(selection_calls) == 1
+    sargs, skwargs, sresult = selection_calls[0]
+    assert sargs[1] is oresult
+    assert len(process_calls) == 1
+    pargs, pkwargs, forwarded = process_calls[0]
+    assert outcome is forwarded
+    assert pkwargs["selection"] is None
+    assert pkwargs["snapshot"] is None
+    assert pkwargs["reader"] is reader
+    assert len(witness["turns"]) == 2
+    assert len(witness["accepts"]) == 2
+    assert stop.observations == 3
+    for listener, kwargs, result in witness["turns"]:
+        assert listener is base
+        assert kwargs["selection"] is None
+        assert kwargs["snapshot"] is None
+        assert result.kind == turn.KIND_SERVED
+    assert _read_all(witness["peer_one"]) == (
+        _head_bytes(200, hpr.CONTENT_STATUS, 5) + b"alive")
+    assert _read_all(witness["peer_two"]) == b""
+    assert witness["closes"]["close"] == 3
+    assert base.fileno() == -1
+    witness["peer_one"].close()
+    witness["peer_two"].close()
+
+
+def test_observation_interruption_preserves_its_identity(
+        configured_online_world, tmp_path, monkeypatch):  # noqa: F811
+    # The non-Exception interruption of the startup observation
+    # reader: the original identity propagates across the entry
+    # boundary before process bootstrap, with zero process calls,
+    # zero waits and zero closes.
+    w = configured_online_world
+    policy_root = _make_root(tmp_path / "policy-root", GENERATION,
+                             _PAYLOAD)
+    reader = ppc.PolicyCaptureReader(str(policy_root))
+    fixture = _write_fixture(
+        tmp_path, "entry-startup-config.json",
+        _startup_fixture_payload())
+    interrupt = KeyboardInterrupt("entry-startup-interruption")
+
+    def interrupted_capture(*args, **kwargs):
+        raise interrupt
+
+    reader.capture = interrupted_capture
+    process_calls = []
+    _process_spy(monkeypatch, process_calls)
+    turn_calls = []
+    _turn_spy(monkeypatch, turn_calls)
+    closes = _counting_close(monkeypatch)
+    with pytest.raises(KeyboardInterrupt) as excinfo:
+        _entry(
+            str(fixture), _StopState(), reader=reader,
+            originals=w["d"]["store"], derived=w["d"]["derived"],
+            store_root=str(w["root"]), encoder=w["encoder"],
+            expected_snapshot_id=w["final_id"], expected_generation=1,
+            owners=_owners(w["d"]), grants=GRANTS_OK,
+            template_id=TEMPLATE_ID, policy=POLICY,
+            policy_observation=lambda: POLICY,
+            startup_selection=_startup())
+    assert excinfo.value is interrupt
+    assert process_calls == []
     assert turn_calls == []
     assert closes["close"] == 0

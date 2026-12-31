@@ -1,0 +1,54 @@
+{
+  "at": "2026-12-28T08:32:05.224489+00:00",
+  "identifier": "014-u",
+  "pr": 16,
+  "base": "815c2e41ecc797318c09e36f50b59f27fa174668",
+  "main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "report_commit": "1440e7aa27256fd9826503eafa0413a390f53a9c",
+  "implementation": "6588a8ae32eaa87f39987c40f5bedc17dc4806c2",
+  "product_tree": "2bc710f206a70bb6d4a4af7025282c5fae169256",
+  "decision": "CLOSED_EXACT_014_U_RECEIVING_CONTINUATION",
+  "gate": "FULL_REQUIRED_HOSTED_VERIFICATION_SUCCEEDED_ON_EXACT_HEAD",
+  "exact_report_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-u-canonical-report-identity.json",
+    "bytes": 4169,
+    "sha256": "36387f59bc3d8a3d8e93c87711f1b07e45b95044006e7caec5813aae2977b47f"
+  },
+  "independent_local_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-u-independent-exact-implementation-tests.json",
+    "bytes": 4954,
+    "sha256": "490d4512cd2e889ddc75660fb70310fd7f412b1f3e51add37666a9ea2e42b829"
+  },
+  "hosted_run": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52247348987-attempt-1/run.json",
+    "bytes": 13878,
+    "sha256": "ede3741930d7b1fb3bfdd67546fc1704119409371f49a36c79b5a100ee340e5d"
+  },
+  "hosted_proof": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52247348987-attempt-1/exact-required-proof.json",
+    "bytes": 1339,
+    "sha256": "97c504f7418a41a3e76eb0e8a97e27ed470fa29abd8705d3e0b91947beb5df96"
+  },
+  "exact_unit_proof": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52247348987-attempt-1/exact-unit-proof.json",
+    "bytes": 3461,
+    "sha256": "046bf7a895d3e612b16a3c5a9d336c74dbe34c1dadb8ad58b2473d30c90ce4ae"
+  },
+  "hosted_checkout_and_integration": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52247348987-attempt-1/checkout-and-integration-reconciliation.json",
+    "bytes": 3185,
+    "sha256": "71a1a9cc4447ccbd52d8fb74cffbb0203d00b056568219a232dd2e95f0cbb437"
+  },
+  "previous_resolution": {
+    "path": "workorders/014-t-receiving-timeout-resolution.json",
+    "bytes": 2815,
+    "sha256": "48add790ae0719c14edc230622dc0c4fbd8b0bd2357cfc0f5e2e7de9055bc96e"
+  },
+  "reviewed_product_tree": "0cf99f043eccb840a4b82013d67e283f1e97b61f",
+  "strongest_remaining_reason": "Startup selection and normal resource assembly remain separate. Live qualification remains open.",
+  "rationale": "The exact bounded follow-up preserves retained policy and the original cutoff. Both hosted job legs completed the full locked integration suite under the bounded allowance. Independent synthetic and hosted checks completed for this development step.",
+  "qualification": "SOFTWARE_FIXTURES_ONLY",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE",
+  "next_round": "014-v"
+}

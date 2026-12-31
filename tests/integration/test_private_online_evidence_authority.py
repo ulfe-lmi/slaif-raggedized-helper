@@ -1665,20 +1665,17 @@ def test_authority_real_retained_projection_pack_guard(
     # first current evidence observation is kept unchanged, and the
     # admission keeps its genuine detached nominal authority value.
     base_owner = fixture["annotation_owner"]
-    def annotation_owner_for(admission):
-        return enriched_snapshot_partitions.OwnerDeclaration(
-            base_owner.chunk_id,
-            base_owner.journal_root,
-            base_owner.plan_bytes,
-            make_builder(
-                base_owner.builder._registry,
-                grants=admission.grants,
-                restrictions=None,
-                model=v2.MODEL_ROUTE,
-            ),
-        )
-
-    scoped_annotation_owner = annotation_owner_for(operation.admission)
+    scoped_annotation_owner = enriched_snapshot_partitions.OwnerDeclaration(
+        base_owner.chunk_id,
+        base_owner.journal_root,
+        base_owner.plan_bytes,
+        make_builder(
+            base_owner.builder._registry,
+            grants=operation.admission.grants,
+            restrictions=None,
+            model=v2.MODEL_ROUTE,
+        ),
+    )
     # The revoked evidence: the exact current policy minus the real
     # retained pair of the selected document.
     doc0 = key[0]
@@ -1730,6 +1727,12 @@ def test_authority_real_retained_projection_pack_guard(
         observations.append((boundary, identity))
         return target(boundary, adm, identity)
 
+    def authorize_revoke_after(boundary, adm, identity):
+        observations.append((boundary, identity))
+        if boundary == "after_completion":
+            return revoked_provider(boundary, adm, identity)
+        return provider(boundary, adm, identity)
+
     def authorize_revoke(boundary, adm, identity):
         observations.append((boundary, identity))
         return revoked_provider(boundary, adm, identity)
@@ -1759,19 +1762,18 @@ def test_authority_real_retained_projection_pack_guard(
         model=ModelIdentity(name=MODEL),
         max_output_tokens=RESERVE,
         deadline_seconds=DEADLINE,
-        instructions=generation.EVIDENCE_INSTRUCTIONS,
+        # The fixed non-empty HISTORY of this fixture selects the
+        # admitted follow-up trusted instruction bytes.
+        instructions=generation.EVIDENCE_INSTRUCTIONS_FOLLOWUP,
     )
     response = json.dumps(
         dict(status="answered", answer="synthetic answer", citations=["E1"])
     )
     support_kwargs = _support_kwargs(fixture)
+    support_kwargs["annotation_owner"] = scoped_annotation_owner
 
-    def invoke(
-        authorizer, budget, *, end=fixture["end"], annotation_owner=scoped_annotation_owner,
-        peer=None,
-    ):
-        if peer is None:
-            peer = loopback_scenario(server, answer_text=response)
+    def invoke(authorizer, budget):
+        peer = loopback_scenario(server, answer_text=response)
         config = make_config(peer.url)
         exact_payload = expected_payload(expected_request, config)
         capacity = count_units(exact_payload) + RESERVE
@@ -1787,7 +1789,7 @@ def test_authority_real_retained_projection_pack_guard(
             fixture["owner"],
             authorizer,
             count=1,
-            end=end,
+            end=fixture["end"],
             request_id=request_id,
             budget=budget,
             count_sequence=_character_count,
@@ -1796,7 +1798,7 @@ def test_authority_real_retained_projection_pack_guard(
             generator=generator,
             output_reserve=RESERVE,
             deadline_seconds=DEADLINE,
-            **(support_kwargs | {"annotation_owner": annotation_owner}),
+            **support_kwargs,
         )
         return result, peer, exact_payload, attempts
 
@@ -1857,40 +1859,96 @@ def test_authority_real_retained_projection_pack_guard(
     # The revoked evidence at after_completion: a successful peer
     # response followed by a fresh refusal at the after-completion guard
     # releases neither answer nor citations, with one POST.
-    # This independent request starts a new lifetime before either
-    # witness admission. Earlier requests keep their original cutoff.
-    final_end = time.monotonic() + 30.0
-    _, _final_reader, final_operation = _witness_admission(
-        tmp_path, "policy-root-final", payload, end=final_end
-    )
-    _, _final_revoked_reader, final_revoked_operation = _witness_admission(
-        tmp_path, "policy-root-final-revoked", _witness_payload(revoked_pairs), end=final_end
-    )
-    final_provider = poea.prepare_online_evidence_authority(final_operation, fixture["owner"])
-    final_revoked_provider = poea.prepare_online_evidence_authority(
-        final_revoked_operation, fixture["owner"]
-    )
-    final_annotation_owner = annotation_owner_for(final_operation.admission)
+    # This independent case binds its own fresh genuine admission and
+    # its own original bounded end - the same fixture's pattern for
+    # the later narrowed operation - so its pack preparation does not
+    # cross the shared original end of the earlier distinct requests;
+    # its annotation owner is rebuilt around the fresh scope's exact
+    # stable checked Grants, so the contextual builder's fixed
+    # object-identity gate keeps the same checked reference.
+    after_end = time.monotonic() + 30.0
 
-    def authorize_revoke_after(boundary, adm, identity):
+    def invoke_after(authorizer, budget, support, *, peer):
+        config = make_config(peer.url)
+        exact_payload = expected_payload(expected_request, config)
+        capacity = count_units(exact_payload) + RESERVE
+        observe, attempts, counts = make_observe(
+            capacity, gateway_backend_fingerprint(config.route)
+        )
+        generator = _guarded_generator(config, observe=observe, capacity=capacity)
+        result = normal.compose_normal_evidence_answer(
+            fixture["result"],
+            world["store"],
+            world["derived"],
+            str(fixture["root"]),
+            fixture["owner"],
+            authorizer,
+            count=1,
+            end=after_end,
+            request_id=request_id,
+            budget=budget,
+            count_sequence=_character_count,
+            question=QUESTION,
+            history=HISTORY,
+            generator=generator,
+            output_reserve=RESERVE,
+            deadline_seconds=DEADLINE,
+            **support,
+        )
+        return result, peer, exact_payload, attempts
+
+    _after_root, _after_reader, after_operation = _witness_admission(
+        tmp_path, "policy-root-after-completion", payload, end=after_end,
+    )
+    after_scope = poea._prepare_answer_support_scope(
+        after_operation, fixture["owner"]
+    )
+    assert after_scope.grants is after_operation.admission.grants
+    assert after_scope.owner is fixture["owner"]
+    assert after_scope.end == after_end
+    scoped_after_owner = enriched_snapshot_partitions.OwnerDeclaration(
+        base_owner.chunk_id,
+        base_owner.journal_root,
+        base_owner.plan_bytes,
+        make_builder(
+            base_owner.builder._registry,
+            grants=after_scope.grants,
+            restrictions=after_scope.restrictions,
+            model=v2.MODEL_ROUTE,
+        ),
+    )
+    assert scoped_after_owner.builder._grants is after_scope.grants
+    assert scoped_after_owner.builder._restrictions is after_scope.restrictions
+    after_support_kwargs = dict(support_kwargs)
+    after_support_kwargs["annotation_owner"] = scoped_after_owner
+    _after_revoked_root, _after_revoked_reader, after_revoked_operation = (
+        _witness_admission(
+            tmp_path, "policy-root-after-completion-revoked",
+            _witness_payload(revoked_pairs), end=after_end,
+        )
+    )
+    after_revoked_provider = poea.prepare_online_evidence_authority(
+        after_revoked_operation, fixture["owner"]
+    )
+
+    def authorize_revoke_after_ac(boundary, adm, identity):
         observations.append((boundary, identity))
         if boundary == "after_completion":
-            return final_revoked_provider(boundary, adm, identity)
-        return final_provider(boundary, adm, identity)
+            return after_revoked_provider(boundary, adm, identity)
+        return after_scope.provider(boundary, adm, identity)
 
     observations.clear()
-    final_peer = loopback_scenario(server, answer_text=response)
+    after_peer = loopback_scenario(server, answer_text=response)
     with pytest.raises(generation.EvidenceGenerationRefused) as exc:
-        invoke(
-            authorize_revoke_after, source_budget, end=final_end,
-            annotation_owner=final_annotation_owner, peer=final_peer,
+        invoke_after(
+            authorize_revoke_after_ac, source_budget, after_support_kwargs, peer=after_peer
         )
     assert exc.value.reason == "release"
     assert [stage for stage, _identity in observations[-1:]] == ["after_completion"]
     assert observations[-2:] == [("before_exposure", key), ("after_completion", key)]
-    assert final_peer.count(RESPONSES_PATH) == 1
-    assert final_peer.paths == [RESPONSES_PATH]
-    assert time.monotonic() < final_end
+    assert after_peer.count(RESPONSES_PATH) == 1
+    assert after_peer.paths == [RESPONSES_PATH]
+    assert time.monotonic() < after_end
 
     # -------------------------------------------------------------
     # The prepared answer support scope: the bounded private

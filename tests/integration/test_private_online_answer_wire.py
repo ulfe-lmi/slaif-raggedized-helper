@@ -197,7 +197,9 @@ def test_genuine_answered_candidate_stages_the_16_3_document(
         request_id=request_id, purpose=GeneratorPurpose.ANSWER,
         items=items, model=ModelIdentity(name=MODEL),
         max_output_tokens=RESERVE, deadline_seconds=DEADLINE,
-        instructions=generation.EVIDENCE_INSTRUCTIONS)
+        # The fixed non-empty HISTORY of this fixture selects the
+        # admitted follow-up trusted instruction bytes.
+        instructions=generation.EVIDENCE_INSTRUCTIONS_FOLLOWUP)
     response = json.dumps(dict(
         status="answered", answer="synthetic answer",
         citations=["E1"]))

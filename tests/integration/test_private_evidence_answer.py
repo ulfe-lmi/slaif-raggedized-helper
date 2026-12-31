@@ -196,7 +196,10 @@ def test_normal_composition(
     expected_request = GeneratorRequest(
         request_id=request_id, purpose=GeneratorPurpose.ANSWER, items=items,
         model=ModelIdentity(name=MODEL), max_output_tokens=RESERVE,
-        deadline_seconds=DEADLINE, instructions=generation.EVIDENCE_INSTRUCTIONS,
+        deadline_seconds=DEADLINE,
+        # The fixed non-empty HISTORY of this module selects the
+        # admitted follow-up trusted instruction bytes.
+        instructions=generation.EVIDENCE_INSTRUCTIONS_FOLLOWUP,
     )
     citation = "E999" if phase == "invalid_id" else "E1"
     response = json.dumps(dict(status="answered", answer="synthetic answer", citations=[citation]))

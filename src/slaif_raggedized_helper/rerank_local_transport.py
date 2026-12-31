@@ -1570,6 +1570,15 @@ class RerankLocalClient:
     the server against the SO_PEERCRED-verified peer.  Each reply is
     correlated to the exact admitted request through the wire donor's
     bounded decode.
+
+    The private fixed-end readiness entry (``_readiness_fixed_end``)
+    serves a startup owner that holds a trusted external absolute end:
+    the end enters before request encoding and I/O, the one existing
+    readiness GET, bounded decode and expected model and tokenizer
+    definition fingerprints are reused, the retained client cap can make
+    the exchange end earlier than the operation end, and the release
+    check follows construction of the complete observation.  The
+    existing relative ``readiness()`` entry retains its caller contract.
     """
 
     def __init__(
@@ -1771,10 +1780,14 @@ class RerankLocalClient:
         if len(raw) > limit:
             raise RerankTransportRefusal("reply bound exceeded")
 
-    def readiness(self) -> RerankReadiness:
-        """The bounded readiness observation; an identity mismatch refuses."""
-        end = self._exchange_end(None, None)
-        raw, _ = self._exchange("GET", READINESS_PATH, b"", _READINESS_REPLY_LIMIT, end)
+    def _readiness_value(self, raw: bytes) -> RerankReadiness:
+        """The bounded decode of the readiness reply into the observation.
+
+        The reply must be exactly the wire status plus the two configured
+        definition fingerprints; anything else, and any identity mismatch
+        against the client's expected model and tokenizer definition
+        fingerprints, refuses.
+        """
         try:
             root = json.loads(raw.decode("utf-8"), object_pairs_hook=_object_pairs_hook)
         except Exception:
@@ -1793,8 +1806,47 @@ class RerankLocalClient:
             or root["tokenizer_fingerprint"] != self._expected_tokenizer
         ):
             raise RerankTransportRefusal("identity mismatch")
-        self._release_check(end)
         return RerankReadiness(status, root["model_fingerprint"], root["tokenizer_fingerprint"])
+
+    def readiness(self) -> RerankReadiness:
+        """The bounded readiness observation; an identity mismatch refuses."""
+        end = self._exchange_end(None, None)
+        raw, _ = self._exchange("GET", READINESS_PATH, b"", _READINESS_REPLY_LIMIT, end)
+        value = self._readiness_value(raw)
+        self._release_check(end)
+        return value
+
+    def _readiness_fixed_end(self, operation_end: float) -> RerankReadiness:
+        """The private fixed-end readiness observation for a startup owner.
+
+        The trusted external absolute ``operation_end`` enters before
+        request encoding and I/O: the single end is the client's retained
+        budget clipped (never extended) by it, so the retained client cap
+        can make the exchange end earlier than the operation end.  The
+        same readiness route, bounded decode and expected model and
+        tokenizer definition fingerprints apply; the release check
+        follows construction of the complete RerankReadiness value, so
+        the outward observation is clipped to that same single absolute
+        end.  The existing relative ``readiness()`` entry retains its
+        caller contract.
+        """
+        if (
+            operation_end is None
+            or type(operation_end) is bool
+            or type(operation_end) not in (int, float)
+        ):
+            raise RerankTransportError("operation end refused")
+        try:
+            end_value = float(operation_end)
+        except OverflowError:
+            raise RerankTransportError("operation end refused") from None
+        if not math.isfinite(end_value):
+            raise RerankTransportError("operation end refused")
+        end = self._exchange_end(None, operation_end)
+        raw, _ = self._exchange("GET", READINESS_PATH, b"", _READINESS_REPLY_LIMIT, end)
+        value = self._readiness_value(raw)
+        self._release_check(end)
+        return value
 
     def rerank(
         self,

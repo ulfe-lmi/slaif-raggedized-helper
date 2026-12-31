@@ -1,0 +1,54 @@
+{
+  "at": "2026-12-28T05:52:15.029995+00:00",
+  "identifier": "014-s",
+  "pr": 16,
+  "base": "e5b4d60142700e6c266b155e4bdb909cf68c4e91",
+  "main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "report_commit": "e2a1ad38f2674730f418634491e02f0f21e820e3",
+  "implementation": "de769bf23169172a2c0d2ea7bead87c9d8fe3643",
+  "product_tree": "55f857b2722d1b5378a26d37f86144c9af798579",
+  "decision": "CLOSED_EXACT_014_S_RECEIVING_CONTINUATION",
+  "gate": "FULL_REQUIRED_HOSTED_VERIFICATION_SUCCEEDED_ON_EXACT_HEAD",
+  "exact_report_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-s-canonical-report-identity.json",
+    "bytes": 3462,
+    "sha256": "495fe347ecf1eb697baafe1da02a0bf446764e3652edb28c135eab326a79dcb4"
+  },
+  "independent_local_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-s-independent-exact-implementation-tests.json",
+    "bytes": 5277,
+    "sha256": "b9e21274d6f4dafe948d3f50b4c33e710fdd7f15b7748ffcc6ca887f7e21c602"
+  },
+  "hosted_run": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52227930862-attempt-1/run.json",
+    "bytes": 13886,
+    "sha256": "d6c73bf0d5d7d6b5d1aa70c86824b952669417fb23bd85992eddb8ce51051e0b"
+  },
+  "hosted_proof": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52227930862-attempt-1/exact-required-proof.json",
+    "bytes": 1339,
+    "sha256": "3a0d660754e97385a7f707b2eddbe5d9a3badb9b813741cb5644904166e65ef8"
+  },
+  "exact_unit_proof": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52227930862-attempt-1/exact-unit-proof.json",
+    "bytes": 3461,
+    "sha256": "8e6bd2ae2a78c58961e4e25c67b6978e4b563af710894dcfcdd4a5a8f0d7c019"
+  },
+  "hosted_checkout_and_integration": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52227930862-attempt-1/checkout-and-integration-reconciliation.json",
+    "bytes": 3192,
+    "sha256": "9b497e5905013d1dfa556006aea6ec9c01856bcc351131517a4fbaa4df1208e6"
+  },
+  "previous_resolution": {
+    "path": "workorders/014-r-receiving-resolution.json",
+    "bytes": 2667,
+    "sha256": "4508e843ed293f6256441c0aec2c83c3ce707128e2400ae54c749f124e6fad99"
+  },
+  "reviewed_product_tree": "d9dad48f6a12529a6c08f2e8b3eafb392a190df1",
+  "strongest_remaining_reason": "Connected current readiness, bounded follow-up, normal resource assembly and live qualification still require their own gates.",
+  "rationale": "The exact reviewed transfer serves the private configured loopback within the owned accept and operation bounds and retains the corrected withdrawal fixture. Independent synthetic and hosted checks completed for this development step.",
+  "qualification": "SOFTWARE_FIXTURES_ONLY",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE",
+  "next_round": "014-t"
+}

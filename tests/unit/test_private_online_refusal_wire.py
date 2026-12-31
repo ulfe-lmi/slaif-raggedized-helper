@@ -299,7 +299,7 @@ def test_public_api_surface():
         field.name for field in dataclasses.fields(wire.RefusalToProject)
     ] == ["kind", "reason"]
     assert wire.WIRE_STATUSES == frozenset(
-        {400, 401, 403, 404, 413, 422, 429, 500, 502, 504})
+        {400, 401, 403, 404, 413, 422, 429, 500, 502, 503, 504})
     assert wire.KIND_REFUSED == "REFUSED"
     assert wire.REASON_REQUEST_ID == "request identity refused"
     assert wire.REASON_SUCCESS == "success outcome refused"
@@ -1833,6 +1833,16 @@ def test_document_public_api_surface():
     assert list(parameters) == ["value", "request_id", "body_cap_bytes"]
     for parameter in parameters.values():
         assert parameter.kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
+    parameters = inspect.signature(
+        wire.make_profile_unavailable_refusal).parameters
+    assert list(parameters) == ["request_id"]
+    for parameter in parameters.values():
+        assert parameter.kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
+    parameters = inspect.signature(
+        wire.verify_profile_unavailable_document).parameters
+    assert list(parameters) == ["body"]
+    for parameter in parameters.values():
+        assert parameter.kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
     # The exact document rows are built once from the current
     # projection tables and the special exact rows, with the
     # established field association per row: the 422 shape rows
@@ -1850,6 +1860,8 @@ def test_document_public_api_surface():
                    "resource unavailable")] = None
     expected_rows[(502, "provider-failure",
                    "downstream service unavailable")] = None
+    expected_rows[(503, "profile-unavailable",
+                   "serving profile unavailable")] = None
     assert wire._DOCUMENT_ROWS == expected_rows
     for (status, code, message), field in wire._DOCUMENT_ROWS.items():
         assert status in wire.WIRE_STATUSES
@@ -2336,6 +2348,275 @@ def test_document_staged_through_existing_stage():
         end=time.monotonic() + 20.0,
         body_cap_bytes=len(expected) - 1)
     assert type(refused) is resp.HTTPResponseStagingRefused
+
+
+# ------------------- owned serving-profile unavailable refusal row
+# The one private owned application refusal: the fixed 503 status,
+# the stable profile-unavailable code and the fixed safe message,
+# produced by the private refusal producer, rendered by the exact
+# bounded document operation and staged by the existing stage for
+# the exact fixed HTTP framing.  The configured answer gate
+# consumes this refusal in its own later scope.
+
+
+def test_profile_unavailable_producer_and_row():
+    # The private refusal producer releases the finite wire value
+    # for the exact trusted request identity, with the fixed safe
+    # row and no field; the bounded identity admission is its only
+    # refusal.
+    value = wire.make_profile_unavailable_refusal(REQUEST_ID)
+    assert (value.status, value.code, value.message,
+            value.request_id, value.field) == (
+        503, "profile-unavailable", "serving profile unavailable",
+        REQUEST_ID, None)
+    assert value.status in wire.WIRE_STATUSES
+    assert wire._PROFILE_UNAVAILABLE_WIRE == (
+        503, "profile-unavailable", "serving profile unavailable")
+    assert wire._DOCUMENT_ROWS[wire._PROFILE_UNAVAILABLE_WIRE] is None
+    for invalid in ("", "r" * 129, b"req", 5, None, "\ud800"):
+        refused = wire.make_profile_unavailable_refusal(invalid)
+        assert type(refused) is wire.RefusalToProject
+        assert (refused.kind, refused.reason) == (
+            wire.KIND_REFUSED, wire.REASON_REQUEST_ID)
+    value = wire.make_profile_unavailable_refusal(MULTIBYTE_REQUEST_ID)
+    assert value.request_id == MULTIBYTE_REQUEST_ID
+    # The finite pre-decode byte bound of the owned row is
+    # re-derived on the test side: the exact serialized row with
+    # an empty request identity, plus the request identity limit
+    # counted at six serialized bytes per character for JSON
+    # escaping.
+    bound = (len(_document_bytes(
+                 "profile-unavailable", "serving profile unavailable",
+                 request_id=""))
+             + 6 * cr.MAX_REQUEST_ID)
+    assert wire._PROFILE_UNAVAILABLE_DOCUMENT_MAX_BYTES == bound
+
+
+def test_profile_unavailable_document_exact_bytes_and_cap():
+    # The exact bounded JSON renderer keeps the complete ordered
+    # document, the projected status with no separate body field,
+    # the exact encoded byte count and the trusted cap.
+    value = wire.make_profile_unavailable_refusal(REQUEST_ID)
+    expected = _document_bytes(
+        "profile-unavailable", "serving profile unavailable")
+    document = wire.render_refusal_document(
+        value, REQUEST_ID, len(expected))
+    assert type(document) is wire.RefusalDocument
+    assert document.status == 503
+    assert document.body == expected
+    # The multibyte request identifier: the UTF-8 encoded byte
+    # count, not the character count, is what the trusted cap
+    # admits.
+    value = wire.make_profile_unavailable_refusal(MULTIBYTE_REQUEST_ID)
+    expected = _document_bytes(
+        "profile-unavailable", "serving profile unavailable",
+        request_id=MULTIBYTE_REQUEST_ID)
+    document = wire.render_refusal_document(
+        value, MULTIBYTE_REQUEST_ID, len(expected))
+    assert type(document) is wire.RefusalDocument
+    assert document.body == expected
+    # The one-byte-over cap and a mismatched server identity
+    # withhold the document.
+    _refused_document(value, MULTIBYTE_REQUEST_ID, len(expected) - 1)
+    document = wire.render_refusal_document(
+        value, REQUEST_ID, 8192)
+    assert (document.kind, document.reason) == (
+        wire.KIND_REFUSED, wire.REASON_REQUEST_ID)
+
+
+def test_profile_unavailable_mixed_rows_and_field_refuse():
+    # The projection's complete finite status, code, message and
+    # field associations are the sole admission source: a mixed
+    # status, code or message on the owned row, and any validation
+    # field on the row, release no document bytes.
+    for mismatched in (
+        wire.RouteRefusalWire(
+            503, "capacity-exhausted", "serving profile unavailable",
+            REQUEST_ID, None),
+        wire.RouteRefusalWire(
+            503, "profile-unavailable", "resource unavailable",
+            REQUEST_ID, None),
+        wire.RouteRefusalWire(
+            502, "profile-unavailable", "serving profile unavailable",
+            REQUEST_ID, None),
+        wire.RouteRefusalWire(
+            429, "profile-unavailable", "serving profile unavailable",
+            REQUEST_ID, None),
+        wire.RouteRefusalWire(
+            503, "profile-unavailable", "serving profile unavailable",
+            REQUEST_ID, "question"),
+        wire.RouteRefusalWire(
+            503, "profile-unavailable", "serving profile unavailable",
+            REQUEST_ID, "limit"),
+    ):
+        _refused_document(mismatched, REQUEST_ID, 8192)
+
+
+@pytest.mark.parametrize(
+    ("body", "owned"),
+    [
+        pytest.param(
+            _document_bytes("profile-unavailable",
+                            "serving profile unavailable"),
+            True, id="exact"),
+        pytest.param(
+            _document_bytes("profile-unavailable",
+                            "serving profile unavailable",
+                            request_id=MULTIBYTE_REQUEST_ID),
+            True, id="multibyte"),
+        pytest.param(b"", False, id="empty"),
+        pytest.param(b"{}", False, id="empty-document"),
+        pytest.param(b"malformed", False, id="malformed"),
+        pytest.param(
+            _document_bytes("profile-unavailable", "changed message"),
+            False, id="changed-message"),
+        pytest.param(
+            _document_bytes("capacity-exhausted",
+                            "serving profile unavailable"),
+            False, id="mixed-code"),
+        pytest.param(
+            json.dumps(
+                {"message": "serving profile unavailable",
+                 "request_id": REQUEST_ID,
+                 "code": "profile-unavailable"},
+                separators=(",", ":")).encode("utf-8"),
+            False, id="reordered-keys"),
+        pytest.param(
+            _document_bytes("profile-unavailable",
+                            "serving profile unavailable",
+                            field="question"),
+            False, id="established-field"),
+        pytest.param(
+            _document_bytes("profile-unavailable",
+                            "serving profile unavailable") + b" ",
+            False, id="trailing-byte"),
+        pytest.param(
+            _document_bytes("profile-unavailable",
+                            "serving profile unavailable",
+                            request_id="r" * 129),
+            False, id="unbounded-identity"),
+        pytest.param("profile-unavailable document", False,
+                     id="not-bytes"),
+    ],
+)
+def test_profile_unavailable_document_verification(body, owned):
+    # The exact owned document check admits only the complete
+    # bounded document of the owned row; a malformed document, a
+    # foreign code, message or identity, an established field on
+    # the row, or any non-canonical byte difference releases
+    # nothing and no ordinary exception.
+    assert wire.verify_profile_unavailable_document(body) is owned
+
+
+def test_profile_unavailable_staged_through_existing_stage():
+    # The staged synthetic fixture: the private refusal producer
+    # and the existing serving route response stage, proving the
+    # literal 503 Service Unavailable, application/json, the exact
+    # byte length and the fixed Connection close over the bounded
+    # complete UTF-8 JSON with code, message and the exact trusted
+    # request ID.
+    value = wire.make_profile_unavailable_refusal(REQUEST_ID)
+    expected = _document_bytes(
+        "profile-unavailable", "serving profile unavailable")
+    document = wire.render_refusal_document(
+        value, REQUEST_ID, len(expected))
+    assert type(document) is wire.RefusalDocument
+    assert document.status == 503
+    assert document.body == expected
+    staged = resp.stage_http_response(
+        document.status, resp.CONTENT_JSON, document.body,
+        end=time.monotonic() + 20.0, body_cap_bytes=len(expected))
+    assert type(staged) is resp.HTTPResponseStaged
+    assert staged.status == 503
+    assert staged.body is document.body
+    assert staged.head == (
+        b"HTTP/1.1 503 Service Unavailable\r\n"
+        b"Content-Type: application/json\r\n"
+        b"Content-Length: " + str(len(expected)).encode("ascii")
+        + b"\r\nConnection: close\r\n\r\n")
+    # The multibyte request identifier: the declared length is the
+    # encoded byte count of the complete body.
+    value = wire.make_profile_unavailable_refusal(MULTIBYTE_REQUEST_ID)
+    expected = _document_bytes(
+        "profile-unavailable", "serving profile unavailable",
+        request_id=MULTIBYTE_REQUEST_ID)
+    document = wire.render_refusal_document(
+        value, MULTIBYTE_REQUEST_ID, len(expected))
+    staged = resp.stage_http_response(
+        document.status, resp.CONTENT_JSON, document.body,
+        end=time.monotonic() + 20.0, body_cap_bytes=len(expected))
+    assert type(staged) is resp.HTTPResponseStaged
+    assert staged.status == 503
+    assert staged.body is document.body
+    assert (f"Content-Length: {len(expected)}\r\n").encode("ascii") \
+        in staged.head
+    # The stage's own cap withholds the over-cap document, and a
+    # mixed-row document under the explicit 503 keeps the fixed
+    # combination refusal.
+    refused = resp.stage_http_response(
+        document.status, resp.CONTENT_JSON, document.body,
+        end=time.monotonic() + 20.0,
+        body_cap_bytes=len(expected) - 1)
+    assert type(refused) is resp.HTTPResponseStagingRefused
+    assert refused.reason == resp.REASON_CAP
+    foreign = _document_bytes(
+        "capacity-exhausted", "capacity unavailable")
+    refused = resp.stage_http_response(
+        503, resp.CONTENT_JSON, foreign,
+        end=time.monotonic() + 20.0, body_cap_bytes=len(foreign))
+    assert type(refused) is resp.HTTPResponseStagingRefused
+    assert refused.reason == resp.REASON_COMBINATION
+
+
+def test_profile_unavailable_longest_escaped_identity_reaches_bound():
+    # The longest admissible identity that JSON escaping stretches
+    # to the bound: every ESC character serializes to six bytes,
+    # so the complete owned document reaches exactly the finite
+    # pre-decode byte bound and is still admitted, while one byte
+    # past the bound is withheld before decoding.
+    longest = "\x1b" * cr.MAX_REQUEST_ID
+    value = wire.make_profile_unavailable_refusal(longest)
+    assert type(value) is wire.RouteRefusalWire
+    expected = _document_bytes(
+        "profile-unavailable", "serving profile unavailable",
+        request_id=longest)
+    assert len(expected) == wire._PROFILE_UNAVAILABLE_DOCUMENT_MAX_BYTES
+    document = wire.render_refusal_document(
+        value, longest, len(expected))
+    assert type(document) is wire.RefusalDocument
+    assert document.body == expected
+    assert wire.verify_profile_unavailable_document(document.body) is True
+    assert wire.verify_profile_unavailable_document(
+        document.body + b" ") is False
+
+
+def test_profile_unavailable_verifier_pre_decode_bound(monkeypatch):
+    # The oversized foreign body is withheld before any Unicode
+    # decoding or JSON parsing: the decoder is never called, and
+    # the existing stage refuses it without staged bytes.
+    bound = wire._PROFILE_UNAVAILABLE_DOCUMENT_MAX_BYTES
+    oversized = b"x" * (bound + 1)
+    calls = []
+
+    class _RecorderJson:
+        def loads(self, *args, **kwargs):
+            calls.append("loads")
+            return json.loads(*args, **kwargs)
+
+        def __getattr__(self, name):
+            return getattr(json, name)
+
+    monkeypatch.setattr(wire, "json", _RecorderJson())
+    assert wire.verify_profile_unavailable_document(oversized) is False
+    assert calls == []
+    refused = resp.stage_http_response(
+        503, resp.CONTENT_JSON, oversized,
+        end=time.monotonic() + 20.0, body_cap_bytes=len(oversized))
+    assert type(refused) is resp.HTTPResponseStagingRefused
+    assert refused.reason == resp.REASON_COMBINATION
+    assert calls == []
+    assert not hasattr(refused, "head")
+    assert not hasattr(refused, "body")
 
 
 def test_document_content_free(tmp_path):

@@ -197,7 +197,9 @@ def _rendered_request(ex_x, ex_y):
         model=ModelIdentity(name=MODEL),
         max_output_tokens=RESERVE,
         deadline_seconds=DEADLINE,
-        instructions=pegen.EVIDENCE_INSTRUCTIONS,
+        # The fixed non-empty HISTORY of this fixture selects the
+        # admitted follow-up trusted instruction bytes.
+        instructions=pegen.EVIDENCE_INSTRUCTIONS_FOLLOWUP,
     ), evidence
 
 
