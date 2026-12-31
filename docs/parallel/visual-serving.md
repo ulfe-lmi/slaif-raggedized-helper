@@ -147,6 +147,17 @@ reconciliation.
   `404 source-unavailable` after admission. Visual answers have no
   native fallback.
 
+The quote prompt asks for one complete visible line that answers the
+question on its own. It asks for a null quote when the answer needs a
+separate header or unit, a chart-to-legend association, or illegible
+context. A bare label or detached value lacks the context needed for a
+value question. A complete legend line can answer a label question even
+when an unrelated area is unreadable.
+
+The scan answer path checks that the quote matches exactly one
+independently reviewed line. That check verifies the literal text.
+Whether the line answers the question still requires independent review.
+
 The [visual dispatch journey](../../tests/integration/test_private_visual_dispatch_journey.py)
 uses disposable scan evidence, synthetic Gateway responses and a real
 loopback listener. The [Gateway association cases](../../tests/integration/test_private_visual_gateway.py)

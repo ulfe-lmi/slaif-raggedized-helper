@@ -150,6 +150,8 @@ def quote_page(
     budget: GatewayRenderedBudgetRoute,
     authorize: Callable[[OriginalPageImageBinding, float], bool],
     end: float,
+    record_result: Callable[[str, CompletionOutcome, UsageMetrics | None, float], bool]
+    | None = None,
 ) -> PageQuote:
     """Request one provisional verbatim line from an approved original page.
 
@@ -158,11 +160,18 @@ def quote_page(
     for the exact page, question and producer under each supplied cutoff.
     Human review, binding to reviewed source lines, citation and release belong
     to the outer operation. A null quote records that the model found no line.
+
+    The optional trusted callback receives the attributed one-attempt result's
+    request ID, outcome, copied nullable usage and clipped absolute cutoff.
+    It runs before parsing or final authorization and must return exact True
+    within the cutoff. The later serving disposition accounts for the
+    completed answer operation separately.
     """
     return _guarded_page(
         binding, png, request_id=request_id, model=model,
         projector_fingerprint=projector_fingerprint, config=config, transport=transport,
-        budget=budget, authorize=authorize, end=end, quote=True, question=question,
+        budget=budget, authorize=authorize, end=end, record_result=record_result,
+        quote=True, question=question,
     )
 
 
