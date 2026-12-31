@@ -37,7 +37,8 @@ from .private_online_serving_plan import _MAX_TOTAL_BUDGET, _valid_pin
 from .private_online_serving_stores import PageStoreCustody
 from .private_page_transcription import _checked_config, _transport_matches
 from .private_page_visual_blocks import _check_revision
-from .private_scan_profile import ScanProfile
+from .private_scan_profile import ScanProfile, _pin_layout_review
+from .private_scan_serving import LayoutReview
 from .private_visual_lookup import ReviewedPage, _page_identity
 from .schema import Capability, CompletionOutcome, ModelIdentity, UsageMetrics
 from .source_evidence import _json
@@ -62,6 +63,7 @@ class ScanPlanApproval:
     record_result: (
         Callable[[str, CompletionOutcome, UsageMetrics | None, float], bool] | None
     ) = None
+    layout_review: LayoutReview | None = None
 
 
 def _check_roster(approval, page_records, nominal, model_name):
@@ -135,6 +137,8 @@ def bind_scan_profile(
         ):
             raise ValueError
 
+        layout_review = approval.layout_review
+        review_matches = _pin_layout_review(layout_review)
         record_result = approval.record_result
         if record_result is not None and not callable(record_result):
             raise ValueError
@@ -183,7 +187,10 @@ def bind_scan_profile(
             "output_reserve_tokens": output_reserve,
             "deadline_seconds": min(deadline_seconds, config.deadline_seconds),
         })
-        if approval.record_result is not record_result or not monotonic() < end:
+        if (
+            approval.record_result is not record_result
+            or not review_matches(approval.layout_review) or not monotonic() < end
+        ):
             raise ValueError
         transport = generator._transport_instance()
         endpoint = resolve_endpoint_url(config.route.base_url, RESPONSES_PATH)
@@ -195,9 +202,12 @@ def bind_scan_profile(
             approve_citation=approval.approve_citation, model=approval.model,
             projector_fingerprint=approval.projector_fingerprint, config=config,
             transport=transport, budget=image, record_usage=approval.record_usage,
-            record_result=record_result,
+            record_result=record_result, layout_review=layout_review,
         )
-        if approval.record_result is record_result and monotonic() < end:
+        if (
+            approval.record_result is record_result
+            and review_matches(approval.layout_review) and monotonic() < end
+        ):
             return result
     except Exception:
         pass
