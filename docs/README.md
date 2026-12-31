@@ -24,6 +24,7 @@ for the current software boundary before interpreting earlier reports.
 | Extract blocks and build chunks | [Ingestion operator](ingestion-operator.md) · [Adapters and budgets](ingestion.md) · [External tools and Office checks](parallel/external-tool-requirements.md) |
 | Prepare a serving batch | [Document preparation](parallel/document-preparation.md) · [Contextualization](contextualization.md) |
 | Review index construction | [Embedding scope](embedding-software-boundary.md) · [Raw hybrid retrieval](retrieval.md) · [Contextual retrieval](benchmarks/contextual-retrieval.md) |
+| Set document access | [Operator access guide](operator-access.md) |
 | Check a plan and its counters | [Offline inspection](parallel/serve-plan-inspection.md) · [Count references](parallel/count-reference.md) |
 | Start the private process | [Approved plan run](parallel/serving-plan-run.md) · [Operator prerequisites](api.md#operator-prerequisites-and-runtime-limits) · [Reranker](reranker.md) |
 
