@@ -62,6 +62,7 @@ from . import private_citation_source as pcs
 from . import private_online_historical_source_owner as hiso
 from . import private_online_serving_stores as oss
 from . import private_online_source_wire as ssw
+from .private_policy_capture import _root_path_ok
 
 __all__ = (
     "OnlineSourceRouteResult",
@@ -256,7 +257,8 @@ def read_historical_source_route_owned_pair(address_owner, revision_id,
                                             end, owners, grants,
                                             restrictions, template_id,
                                             policy, runtime=None,
-                                            policy_observation=None):
+                                            policy_observation=None,
+                                            store_custody=None):
     """Route one exact registered historical source span end to end
     over the caller's exact empty existing store pair.
 
@@ -296,6 +298,12 @@ def read_historical_source_route_owned_pair(address_owner, revision_id,
     ``policy``, ``runtime`` and ``policy_observation`` the same
     approved stores and profile of the fixed enriched route.
 
+    An exact initialized ``RetainedSpanStoreCustody`` is also
+    supported with ``store_pair=None`` and the approved roots.
+    The route reserves and attaches a fresh pair only after current
+    source authorization. A pending or competing holder keeps the
+    established source-unavailable result and retains its exact state.
+
     Every outcome keeps the established fixed content-free result
     of the borrowed entry: the ordinary unknown, unavailable and
     denied source outcomes, a bounded store-acquisition refusal
@@ -333,7 +341,7 @@ def read_historical_source_route_owned_pair(address_owner, revision_id,
                 original_root, derived_root, store_root, reader,
                 supplied, request_id, byte_ceiling, end, owners,
                 grants, restrictions, template_id, policy, runtime,
-                policy_observation)
+                policy_observation, store_custody)
         except hiso._HistoricalSourceDeadline:
             # A definite observed request timeout, where the
             # controller has that evidence: the established fixed
@@ -366,6 +374,7 @@ def read_historical_source_route_owned_pair(address_owner, revision_id,
         # propagation of a non-Exception BaseException.
         supplied = None
         request_identity = None
+        store_pair = store_custody = original_root = derived_root = store_root = None
 
 
 def _read_historical_source_route(address_owner, revision_id, span_id,
@@ -447,8 +456,9 @@ def _read_historical_source_route_owned_pair(address_owner, revision_id,
                                              request_id, byte_ceiling, end,
                                              owners, grants, restrictions,
                                              template_id, policy, runtime,
-                                             policy_observation):
-    acquired = False
+                                             policy_observation, store_custody=None):
+    acquired = reserved = False
+    primary = None
     span = staged = result = None
     originals = derived = None
     admission = authorization = None
@@ -458,16 +468,18 @@ def _read_historical_source_route_owned_pair(address_owner, revision_id,
         # content-free failure.
         if type(byte_ceiling) is not int or byte_ceiling < 1:
             raise _RouteFailed()
-        # The exact empty pair the caller holds before setup: the
-        # exact single-use owner type, unclaimed, with no attached
-        # handle and the same original absolute end as the
-        # retained-span operation: a different shape is the
-        # content-free failure before any store work.
-        if (type(store_pair) is not oss.ExistingStorePair
-                or store_pair._claimed
-                or store_pair.original is not None
-                or store_pair.derived is not None
-                or store_pair.end != end):
+        if store_custody is None:
+            if (type(store_pair) is not oss.ExistingStorePair
+                    or store_pair._claimed
+                    or store_pair.original is not None
+                    or store_pair.derived is not None
+                    or store_pair.end != end):
+                raise _RouteFailed()
+        elif (store_pair is not None
+                or type(store_custody) is not oss.RetainedSpanStoreCustody
+                or not store_custody._initialized()
+                or not all(_root_path_ok(root) for root in
+                           (original_root, derived_root, store_root))):
             raise _RouteFailed()
         # The existing address lookup and the one current
         # authorization under the same original end, before any
@@ -476,6 +488,11 @@ def _read_historical_source_route_owned_pair(address_owner, revision_id,
         admission, authorization = hiso._admit_owned_historical_source(
             address_owner, revision_id, span_id, reader, supplied,
             end=end, restrictions=restrictions)
+        if store_custody is not None:
+            store_custody.reserve()
+            reserved = True
+            store_pair = oss.ExistingStorePair(end)
+            store_custody.attach(store_pair)
         # Exactly one fresh pair under the same original end: the
         # caller's exact single-use owner acquires the two approved
         # roots only through the existing-only typed opens, with
@@ -523,42 +540,31 @@ def _read_historical_source_route_owned_pair(address_owner, revision_id,
         # from here.
         acquired = False
         store_pair.release()
-        # The same original absolute end is observed after the
-        # pair cleanup, immediately before the already complete
-        # route result is released: a definite observed crossing
-        # there withholds the usable release behind the
-        # established fixed result.
-        if not time.monotonic() < end:
-            raise hiso._HistoricalSourceDeadline()
-        return result
     except BaseException as fault:
+        primary = fault
         if acquired:
-            # The independent pair cleanup when held resources
-            # remain: one release attempt that never obscures the
-            # in-flight fault, where the earliest actual
-            # interruption keeps its identity over any ordinary
-            # cleanup fault and an ordinary cleanup fault is not
-            # released outward.
             try:
                 store_pair.release()
             except BaseException as cleanup_fault:
-                if (isinstance(fault, Exception)
-                        and not isinstance(cleanup_fault, Exception)):
-                    raise cleanup_fault
-        raise
+                primary = oss._first_fault(primary, cleanup_fault)
     finally:
-        # The raw supplied wire bytes, the held admission and the
-        # exact authorization and every other held observation are
-        # cleared from this frame's own retained state on success
-        # and on every failure, including the preserved
-        # non-Exception interruption path, where this frame can
-        # survive in the traceback.
-        supplied = None
-        originals = None
-        derived = None
-        span = None
-        staged = None
-        result = None
-        admission = None
-        authorization = None
-        acquired = False
+        if reserved:
+            try:
+                confirmed = store_custody.settle()
+                if primary is None and not confirmed:
+                    raise oss.StorePairError(oss._REFUSAL)
+            except BaseException as settlement_fault:
+                primary = oss._first_fault(primary, settlement_fault)
+        supplied = originals = derived = None
+        span = staged = admission = authorization = None
+        store_pair = store_custody = original_root = derived_root = store_root = None
+    try:
+        if primary is not None:
+            raise primary
+        # The complete result stays local through cleanup and settlement
+        # under the same original cutoff.
+        if not time.monotonic() < end:
+            raise hiso._HistoricalSourceDeadline()
+        return result
+    finally:
+        primary = result = None

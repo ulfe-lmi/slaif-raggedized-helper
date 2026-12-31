@@ -1,0 +1,54 @@
+{
+  "at": "2026-12-29T13:57:59.357156+00:00",
+  "identifier": "014-ab",
+  "pr": 16,
+  "base": "908984c8166269e7d183e2299627d41353b89235",
+  "main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "report_commit": "af3cb6c6157c86eb3f3aa0daa45377a4d4f17001",
+  "implementation": "7031bf6eb7e71d145e015a8cc76f32faaa4c3157",
+  "product_tree": "c738aa15acd7346f970712c7fd3c88dd54a4c647",
+  "decision": "CLOSED_EXACT_014_AB_RECEIVING_CONTINUATION",
+  "gate": "FULL_REQUIRED_HOSTED_VERIFICATION_SUCCEEDED_ON_EXACT_HEAD",
+  "exact_report_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-ab-canonical-report-identity.json",
+    "bytes": 3542,
+    "sha256": "ec23f9315e132ca6e67e022b7b27279205a21bf2fa8b22b51831c5372bd66dbb"
+  },
+  "independent_local_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-ab-independent-exact-implementation-tests.json",
+    "bytes": 3285,
+    "sha256": "b067e51fcaf05ce452081016dde37ca073fcd93ef2d05cad7a7a1cb9f83fb298"
+  },
+  "hosted_run": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52338755709-attempt-1/run.json",
+    "bytes": 13875,
+    "sha256": "abe4562bd851c2ba977acbd0a8d8424b61deb85275ca46f7ab8624840b76876b"
+  },
+  "hosted_proof": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52338755709-attempt-1/exact-required-proof.json",
+    "bytes": 1339,
+    "sha256": "33d677e55ff80d9f04e11520b933d76ad521221fa1555e45281355b4aca2a898"
+  },
+  "exact_unit_proof": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52338755709-attempt-1/exact-unit-proof.json",
+    "bytes": 3461,
+    "sha256": "90888afce17356c6faa4e46f1aeef478d282044389d41ee6f28c857fe033d36b"
+  },
+  "hosted_checkout_and_integration": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52338755709-attempt-1/checkout-and-integration-reconciliation.json",
+    "bytes": 3930,
+    "sha256": "1bc1a8429608f451394c4121a21a171895c77d03db1356690613575cac2ddba6"
+  },
+  "previous_resolution": {
+    "path": "workorders/014-aa-receiving-resolution.json",
+    "bytes": 3064,
+    "sha256": "50c9ffebc21ab6f0102ca6320d7946374b2c5af45c0c7ab125d7b8f4443c1abc"
+  },
+  "reviewed_product_tree": "dc9d2cf9debbc5b060d2827b21b54afffd76aeae",
+  "strongest_remaining_reason": "The approved input files still depend on caller authority and request resource handling remains open. The local temporary proof directory expired at restart.",
+  "rationale": "Eight exact paths preserve checked job limits, selected input identity, caller deadlines and process stop restoration. The durable independent runs passed 34 cases per version. Both full hosted suites and three OAP jobs passed on the same tree. This resolves the transfer only. PR 16 stays open.",
+  "qualification": "SOFTWARE_FIXTURES_ONLY",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE",
+  "next_round": "014-ac"
+}

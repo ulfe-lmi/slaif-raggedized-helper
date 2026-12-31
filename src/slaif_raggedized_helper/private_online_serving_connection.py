@@ -171,6 +171,7 @@ from . import private_online_serving_status as pss
 from . import private_online_serving_status_route as psst
 from . import private_policy_capture as ppc
 from . import policy_selection as psl
+from .config import ServingStoreRootsConfig
 
 __all__ = (
     "CONNECTION_OUTCOME_KINDS",
@@ -406,6 +407,19 @@ def _answer_readiness_gate(handoff, request_id, end, expected_snapshot_id,
     return False
 
 
+def _matching_store_roots(roots, store_root):
+    """Select the nominal role block bound to the trusted publication root."""
+    try:
+        if type(roots) is not ServingStoreRootsConfig or type(store_root) is not str:
+            return None
+        snapshot_root = getattr(roots, "snapshots", None)
+        if type(snapshot_root) is not str or snapshot_root != store_root:
+            return None
+        return roots
+    finally:
+        roots = None
+
+
 def _dispatch(handoff, request_id, end, *, max_result_count,
               body_cap_bytes, slots, originals, derived, store_root,
               encoder, composition, expected_snapshot_id,
@@ -416,7 +430,8 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
               support_plan, annotation_owner, address_owner,
               byte_ceiling, reader, revision_bindings, runtime,
               selection, snapshot, status_policy, gateway, profile,
-              fallback):
+              fallback, store_custody, store_roots, answer_store_custody,
+              span_store_custody):
     # The exact nominal handoff re-admitted before any comparison:
     # the exact accepted input handoff type, the exact admitted
     # envelope with its fixed route enum, and the same exact
@@ -465,7 +480,8 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
             # common response stage.
             result = pssr._execute_connected_serving_search_operation(
                 handoff, request_id, end=end, slots=slots,
-                originals=originals, derived=derived,
+                originals=None if store_custody is not None else originals,
+                derived=None if store_custody is not None else derived,
                 store_root=store_root, encoder=encoder,
                 composition=composition,
                 expected_snapshot_id=expected_snapshot_id,
@@ -479,7 +495,12 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
                 byte_ceiling=byte_ceiling,
                 selection=selection, snapshot=snapshot,
                 gateway=gateway, profile=profile,
-                fallback=fallback)
+                fallback=fallback,
+                store_custody=store_custody,
+                store_roots=(store_roots
+                             if store_custody is not None or (
+                                 answer_store_custody is None and span_store_custody is None
+                             ) else None))
             return psrv.stage_serving_route_response(
                 request_id, result, end=end,
                 body_ceiling_bytes=body_cap_bytes)
@@ -527,9 +548,19 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
             # The owner releases its own slot, and the owner's
             # existing transport-neutral result is framed by the
             # common response stage.
-            result = psoa.execute_online_serving_answer(
-                handoff, pool=slots, originals=originals,
-                derived=derived, store_root=store_root,
+            if answer_store_custody is None:
+                answer_entry = psoa.execute_online_serving_answer
+                answer_stores = dict(originals=originals, derived=derived)
+            else:
+                answer_entry = psoa._execute_online_serving_answer_store_pair
+                store_roots = _matching_store_roots(store_roots, store_root)
+                answer_stores = dict(
+                    store_pair=None, store_custody=answer_store_custody,
+                    original_root=getattr(store_roots, "originals", None),
+                    derived_root=getattr(store_roots, "derived", None),
+                )
+            result = answer_entry(
+                handoff, pool=slots, store_root=store_root,
                 encoder=encoder, composition=composition,
                 expected_snapshot_id=expected_snapshot_id,
                 expected_generation=expected_generation,
@@ -542,7 +573,8 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
                 deadline_seconds=deadline_seconds,
                 support_plan=support_plan,
                 annotation_owner=annotation_owner,
-                address_owner=address_owner, byte_ceiling=byte_ceiling)
+                address_owner=address_owner, byte_ceiling=byte_ceiling,
+                **answer_stores)
             return psrv.stage_serving_route_response(
                 request_id, result, end=end,
                 body_ceiling_bytes=body_cap_bytes)
@@ -562,14 +594,24 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
             # registered span and the existing historical source
             # route: no operation slot at this boundary, the owner
             # result framed by the common response stage.
-            result = pssp.read_online_serving_source_span(
-                handoff, address_owner, originals, derived,
-                store_root, reader, request_id=request_id,
-                byte_ceiling=byte_ceiling, end=end, owners=owners,
-                grants=grants, restrictions=restrictions,
-                template_id=template_id, policy=policy,
-                runtime=runtime,
-                policy_observation=policy_observation)
+            if span_store_custody is None:
+                span_entry = pssp.read_online_serving_source_span
+                span_stores = (originals, derived)
+                span_options = {}
+            else:
+                span_entry = pssp.read_online_serving_source_span_owned_pair
+                store_roots = _matching_store_roots(store_roots, store_root)
+                span_stores = (
+                    None, getattr(store_roots, "originals", None),
+                    getattr(store_roots, "derived", None),
+                )
+                span_options = {"store_custody": span_store_custody}
+            result = span_entry(
+                handoff, address_owner, *span_stores, store_root, reader,
+                request_id=request_id, byte_ceiling=byte_ceiling, end=end,
+                owners=owners, grants=grants, restrictions=restrictions,
+                template_id=template_id, policy=policy, runtime=runtime,
+                policy_observation=policy_observation, **span_options)
             return psrv.stage_serving_route_response(
                 request_id, result, end=end,
                 body_ceiling_bytes=body_cap_bytes)
@@ -618,6 +660,9 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
         handoff = None
         envelope = None
         result = None
+        answer_entry = answer_stores = None
+        span_entry = span_stores = span_options = None
+        store_custody = store_roots = answer_store_custody = span_store_custody = None
 
 
 def serve_online_serving_connection(
@@ -634,6 +679,8 @@ def serve_online_serving_connection(
     address_owner, byte_ceiling, revision_bindings, reader,
     runtime=None, selection=None, snapshot=None,
     status_policy=None, gateway=None, profile=None, fallback=None,
+    store_custody=None, store_roots=None, answer_store_custody=None,
+    span_store_custody=None,
 ):
     """Serve one already accepted private connected stream under
     one trusted operation end, closing it exactly once.
@@ -666,6 +713,11 @@ def serve_online_serving_connection(
     bytes were staged or written - and the accepted stream is
     closed exactly once across every exit, including on a
     non-Exception interruption, which propagates by identity.
+    The independent search, answer and span holders use the approved
+    store roots only on their configured branches. Each lower owner
+    decides reservation, typed acquisition and pending-pair cleanup.
+    Borrowed store handles remain available to each route without its
+    configured holder. Custody references clear through interruption.
     """
     if type(stream) is not socket.socket:
         # A foreign stream is never owned by this entry: the fixed
@@ -725,7 +777,10 @@ def serve_online_serving_connection(
                 reader=reader, revision_bindings=revision_bindings,
                 runtime=runtime, selection=selection,
                 snapshot=snapshot, status_policy=status_policy,
-                gateway=gateway, profile=profile, fallback=fallback)
+                gateway=gateway, profile=profile, fallback=fallback,
+                store_custody=store_custody, store_roots=store_roots,
+                answer_store_custody=answer_store_custody,
+                span_store_custody=span_store_custody)
         except (psin.ServingInputRefused, pra.OnlineRouteRefused) \
                 as refusal:
             # The existing typed refusal of any phase - the input
@@ -776,6 +831,7 @@ def serve_online_serving_connection(
         handoff = None
         staged = None
         delivered = None
+        store_custody = store_roots = answer_store_custody = span_store_custody = None
         try:
             stream.close()
         except OSError:

@@ -56,6 +56,7 @@ from __future__ import annotations
 import math
 import threading
 import time
+from _thread import LockType
 
 from .derived_store import Store as _DerivedStore
 from .source_admission import OriginalStore as _OriginalStore
@@ -197,12 +198,10 @@ class ExistingStorePair:
         return None
 
 
-class SearchStoreCustody:
-    """One redacted caller-retained custody slot for one search store pair.
+class _StorePairCustody:
+    """One caller-retained custody slot for one operation store pair.
 
-    The trusted caller creates the custody before execution and
-    supplies it with the exact typed serving-store roots at the
-    private connected search leaf.  ``reserve`` takes the one bounded
+    ``reserve`` takes the one bounded
     nonblocking reservation that serializes the custody object across
     a request and its cleanup and one quiescent caller-owned retry:
     the nonblocking acquisition runs first, and a retained pending
@@ -231,6 +230,12 @@ class SearchStoreCustody:
         self.pair = None
         self._reservation = threading.Lock()
 
+    def _initialized(self) -> bool:
+        return (
+            type(getattr(self, "_reservation", None)) is LockType
+            and type(getattr(self, "pair", self)) in (type(None), ExistingStorePair)
+        )
+
     def reserve(self) -> None:
         """Take the one bounded nonblocking reservation.
 
@@ -256,12 +261,12 @@ class SearchStoreCustody:
         reservation."""
         self.pair = pair
 
-    def settle(self) -> None:
-        """Reconcile the exact attached pair from the actual
-        attached-store states after the leaf's attempted cleanup,
-        detach a confirmed clean pair, and release the reservation on
-        every exit.  A pending or uncertain pair stays attached and
-        reachable.
+    def _settle(self) -> bool:
+        """Confirm and detach a clean pair under the held reservation.
+
+        The return value belongs to this settlement, even if a later retry
+        subsequently clears a retained pair. Pending and uncertain pairs
+        stay attached when the reservation is released.
         """
         try:
             pair = self.pair
@@ -275,6 +280,7 @@ class SearchStoreCustody:
                     clean = False
             if clean:
                 self.pair = None
+            return clean
         finally:
             self._reservation.release()
 
@@ -313,3 +319,24 @@ class SearchStoreCustody:
             if not store._closed or store._pending:
                 return False
         return True
+
+
+class SearchStoreCustody(_StorePairCustody):
+    """Caller-retained pair custody for the connected search leaf."""
+
+    def settle(self) -> None:
+        self._settle()
+
+
+class RetainedSpanStoreCustody(_StorePairCustody):
+    """Caller-retained pair custody for the historical span route."""
+
+    def settle(self) -> bool:
+        return self._settle()
+
+
+class AnswerStoreCustody(_StorePairCustody):
+    """Caller-retained pair custody for the admitted answer route."""
+
+    def settle(self) -> bool:
+        return self._settle()

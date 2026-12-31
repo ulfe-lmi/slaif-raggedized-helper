@@ -118,14 +118,18 @@ from __future__ import annotations
 import math
 import time
 from dataclasses import dataclass
+from pathlib import Path
 
 from . import config as cfg
 from . import native_tokenizers as native
 from . import private_online_revision_binding as bindings
 from . import private_online_serving_encoder as pse
 from . import private_online_serving_gateway as psg
+from . import private_online_serving_operator_input as operator_input
+from . import private_online_serving_operator_resources as operator_resources
 from . import private_online_serving_policy_observation as psop
 from . import private_online_serving_process as proc
+from . import private_online_serving_slots as serving_slots
 from . import private_online_serving_startup_store_lease as startup_lease
 from . import private_online_serving_status as pss
 from . import private_online_serving_stores as stores
@@ -133,7 +137,7 @@ from . import private_online_source_address as osa
 from . import raw_snapshot_query as rsq
 from . import rerank_local_transport as rlt
 from . import rerank_profile_readiness as rpr
-from .private_policy_capture import _root_path_ok
+from .private_policy_capture import PolicyCaptureReader, _root_path_ok
 from .schema import ModelManifest, QualificationRecord
 
 __all__ = (
@@ -369,6 +373,93 @@ def _admit_startup_resources(startup, roots, store_root, end):
         startup = resident = pair = roots = None
 
 
+def _admit_store_custody(custody, nominal_type, roots, store_root):
+    """Admit one configured route's holder and publication-root roles."""
+    try:
+        if (
+            type(custody) is not nominal_type
+            or not nominal_type._initialized(custody)
+            or type(roots) is not cfg.ServingStoreRootsConfig
+            or type(store_root) is not str
+        ):
+            return False
+        for role in ("originals", "derived", "snapshots"):
+            cfg.ServingStoreRootsConfig._check_path(getattr(roots, role, _MISSING))
+        return roots.snapshots == store_root
+    except ValueError:
+        return False
+    finally:
+        custody = roots = None
+
+
+def _admit_prepared_config(
+    bundle, startup_selection, startup_resources, reader, slots,
+    expected_snapshot_id, expected_generation, stop_requested,
+):
+    """Recover the one admitted config and verify its prepared handoff."""
+    prepared = declaration = config = None
+    try:
+        prepared = getattr(bundle, "prepared", None)
+        if type(prepared) is not operator_input.PreparedOperatorInput:
+            return None
+        declaration = getattr(prepared, "declaration", None)
+        config = getattr(prepared, "config", None)
+        if (
+            type(declaration) is not operator_input.OperatorInput
+            or type(config) is not cfg.RaggedizedConfig
+        ):
+            return None
+        for field, role, nominal in (
+            ("listener", "serving_listener", cfg.PrivateListenerConfig),
+            ("process", "serving_process", cfg.ServingProcessConfig),
+            ("roots", "serving_store_roots", cfg.ServingStoreRootsConfig),
+        ):
+            block = getattr(prepared, field, None)
+            if type(block) is not nominal or block is not getattr(config, role, None):
+                return None
+        listener = prepared.listener
+        process = prepared.process
+        if proc._admit_setup(
+            getattr(listener, "host", None),
+            getattr(listener, "port", None),
+            getattr(listener, "backlog", None),
+            getattr(process, "accept_wait_seconds", None),
+            getattr(process, "operation_duration_seconds", None),
+            stop_requested,
+        ) is not None:
+            return None
+        if (
+            type(reader) is not PolicyCaptureReader
+            or reader is not getattr(bundle, "reader", None)
+            or type(slots) is not serving_slots.ServingOperationSlots
+            or slots is not getattr(bundle, "slots", None)
+            or type(startup_resources) is not PrivateServingStartupSourceViews
+            or startup_resources is not getattr(bundle, "startup_resources", None)
+            or startup_selection is not getattr(bundle, "startup_selection", None)
+            or not _admit_startup_selection(startup_selection)
+            or startup_selection.startup_end is not getattr(prepared, "startup_end", None)
+        ):
+            return None
+        for field in (
+            "rerank_profile", "query_profile", "code_scope", "model_scope", "runtime_scope",
+        ):
+            declared = getattr(declaration, field, None)
+            if type(declared) is not str or declared != getattr(startup_selection, field):
+                return None
+        for field, value, nominal in (
+            ("expected_snapshot_id", expected_snapshot_id, str),
+            ("expected_generation", expected_generation, int),
+        ):
+            declared = getattr(declaration, field, None)
+            if type(value) is not nominal or type(declared) is not nominal or value != declared:
+                return None
+        return config
+    finally:
+        bundle = prepared = declaration = config = block = None
+        listener = process = None
+        startup_selection = startup_resources = reader = slots = None
+
+
 def serve_private_serving_entry(
     config_path, *, stop_requested,
     head_bound_bytes, read_bound_bytes, body_ceiling_bytes,
@@ -384,12 +475,16 @@ def serve_private_serving_entry(
     runtime=None, selection=None, snapshot=None, status_policy=None,
     gateway=None, profile=None, fallback=None,
     startup_selection=None, startup_gateway=None, startup_rerank=None, startup_resources=None,
+    store_custody=None, answer_store_custody=None, span_store_custody=None,
 ) -> proc.PrivateServingProcessOutcome | PrivateServingEntryOutcome:
-    """Load the approved configuration and serve through the process.
+    """Use one admitted configuration and serve through the process.
 
-    ``config_path`` is the one operator-approved configuration
-    file loaded exactly once through the normal loader,
-    ``stop_requested`` the trusted zero-argument stop state,
+    ``config_path`` is the operator-approved application path or the
+    exact private prepared resource form carrying its loaded config.
+    The pathname arm loads through the normal loader once. The prepared
+    arm reuses its config and verifies the caller supplies the same
+    startup owners, original end, selection and snapshot expectation.
+    ``stop_requested`` is the trusted zero-argument stop state,
     and the trusted caller supplies every already acquired
     route resource the reviewed process requires.  The entry
     requires both nominal private serving blocks and forwards
@@ -446,21 +541,27 @@ def serve_private_serving_entry(
     source-view form in the same slot adds the bounded revision-binding
     lease and one process address owner, with both supplied source slots
     empty.
+    The independent caller-held search, answer and span custody holders
+    require the exact configured store roots and their trusted snapshot
+    root agreement. They reach only their respective operation owners.
+    Each route keeps its borrowed stores when its holder is absent.
     """
     acquired_resident = startup_encoder = startup_roots = None
+    store_roots = None
     startup_source_views = source_binding_result = startup_address_owner = None
     outcome = None
     try:
-        try:
-            config = cfg.load_config(config_path)
-        except (cfg.ConfigLoadError, UnicodeDecodeError):
-            # The normal loader's fixed typed load error and the
-            # malformed byte decoding fault, both admitted at the
-            # entry boundary only: the missing or unreadable file,
-            # the malformed JSON, the failed strict validation or
-            # the malformed file bytes keeps the one fixed
-            # content-free configuration refusal with no raw file
-            # byte, path or load error text retained.
+        if type(config_path) is operator_resources.PreparedServingOperatorResources:
+            config = _admit_prepared_config(
+                config_path, startup_selection, startup_resources, reader, slots,
+                expected_snapshot_id, expected_generation, stop_requested,
+            )
+        elif issubclass(type(config_path), (str, Path)):
+            try:
+                config = cfg.load_config(config_path)
+            except (cfg.ConfigLoadError, UnicodeDecodeError):
+                return PrivateServingEntryOutcome(KIND_REFUSED, REASON_CONFIG)
+        else:
             return PrivateServingEntryOutcome(KIND_REFUSED, REASON_CONFIG)
         if type(config) is not cfg.RaggedizedConfig:
             # The exact top-level model is re-admitted before any
@@ -513,6 +614,32 @@ def serve_private_serving_entry(
                 return PrivateServingEntryOutcome(KIND_REFUSED, REASON_CONFIG)
         if startup_resources is not None and (startup_selection is None or encoder is not None):
             return PrivateServingEntryOutcome(KIND_REFUSED, REASON_CONFIG)
+        if (
+            store_custody is not None
+            or answer_store_custody is not None
+            or span_store_custody is not None
+        ):
+            # Independent holders use the exact approved role block.
+            # Their lower owners decide reservation and pending state under
+            # the accepted operation's live bindings.
+            store_roots = getattr(config, "serving_store_roots", None)
+            if (
+                store_custody is not None
+                and not _admit_store_custody(
+                    store_custody, stores.SearchStoreCustody, store_roots, store_root,
+                )
+            ) or (
+                answer_store_custody is not None
+                and not _admit_store_custody(
+                    answer_store_custody, stores.AnswerStoreCustody, store_roots, store_root,
+                )
+            ) or (
+                span_store_custody is not None
+                and not _admit_store_custody(
+                    span_store_custody, stores.RetainedSpanStoreCustody, store_roots, store_root,
+                )
+            ):
+                return PrivateServingEntryOutcome(KIND_REFUSED, REASON_CONFIG)
         derived_selection = selection
         derived_snapshot = snapshot
         if startup_selection is not None:
@@ -712,7 +839,10 @@ def serve_private_serving_entry(
                 runtime=runtime, selection=derived_selection,
                 snapshot=derived_snapshot,
                 status_policy=status_policy,
-                gateway=gateway, profile=profile, fallback=fallback)
+                gateway=gateway, profile=profile, fallback=fallback,
+                store_custody=store_custody, store_roots=store_roots,
+                answer_store_custody=answer_store_custody,
+                span_store_custody=span_store_custody)
     except BaseException as failure:
         if acquired_resident is not None:
             try:
@@ -732,6 +862,7 @@ def serve_private_serving_entry(
                         proc.KIND_REFUSED, proc.REASON_RUNTIME)
         return outcome
     finally:
+        config_path = config = listener = process = None
         startup_resources = acquired_resident = startup_encoder = startup_roots = None
         startup_source_views = source_binding_result = startup_address_owner = None
         address_owner = revision_bindings = None
@@ -744,3 +875,4 @@ def serve_private_serving_entry(
         gateway = None
         composition = None
         profile = None
+        store_custody = answer_store_custody = span_store_custody = store_roots = None

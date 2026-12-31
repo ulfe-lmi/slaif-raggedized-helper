@@ -119,8 +119,11 @@ from . import private_online_operation_admission as pooa
 from . import private_online_refusal_wire as prw
 from . import private_online_request as online_request
 from . import private_online_route_admission as pra
+from . import private_online_serving_slots as sots
+from . import private_online_serving_stores as ess
 from . import private_online_source_address as osa
 from . import private_policy_request as ppr
+from .private_policy_capture import _root_path_ok
 from .private_policy_request import _MAX_DEADLINE_MS
 
 # The one fixed safe status of the released route result: a fixed
@@ -519,6 +522,217 @@ def _release_answered(admission, staged, citation_ids, handoff,
     return result
 
 
+def _execute_owned_answer_owner(
+    store_pair, original_root, derived_root,
+    admission, bound_route, bound_request, bound_operation,
+    bound_record, request_identity, bound_end, store_root,
+    encoder, *, composition, expected_snapshot_id,
+    expected_generation, owners, grants, restrictions,
+    template_id, policy, policy_observation, count, budget,
+    count_sequence, generator, output_reserve,
+    deadline_seconds, support_plan, annotation_owner, store_custody=None,
+):
+    """The static private owned mode of the shared answer tail:
+    the exact caller-held existing store pair under the operation's
+    original end is acquired after the readiness, slot and binding
+    checks and feeds its exact handle objects to the one
+    store-dependent answer owner call, with the pair closed derived
+    then original after the real pin and the retained answer-owner
+    observation and before any strict staging or address work,
+    while the original slot stays held.
+
+    The pair is the operation's exact nominal form: a foreign or
+    already claimed explicit pair shape, a non-finite recorded end or
+    a mismatched original end refuses with the existing safe generic
+    route failure before any owned open. The custody form reserves and
+    attaches one fresh pair before the first typed open. Its settlement
+    confirmation belongs to that reservation even if a later retry
+    detaches the same pair. The one acquisition runs
+    under the same alias-clearing boundary as the owned work: it
+    keeps the pair's own fixed content-free refusal and its
+    existing partial rollback, with the caller-held known-open
+    state retained for the supported later retry: the consumer
+    release belongs only after the successful acquisition, so a
+    failed acquisition keeps exactly the pair's own lower rollback
+    attempt with the same pending handle attached for the explicit
+    caller retry, and a bounded acquisition interruption leaves
+    the original interruption identity while clearing this
+    helper's owning aliases.  The
+    captured live binding is re-verified across the
+    acquisition-to-owner cut, and a drifted binding refuses with
+    the existing safe generic route failure after the pair
+    cleanup.  After the owner returns or interrupts, every held
+    close is attempted independently in reverse order, even across
+    a non-Exception interruption: an earlier non-Exception
+    interruption stays primary by identity, otherwise the first
+    cleanup interruption propagates by identity even if the
+    original end has crossed, and an ordinary pending-close fault
+    keeps the existing safe generic route failure and the
+    caller-owned pending state.  A clean success observes the
+    exact released handoff after both closes and returns it
+    unchanged, while the usable detached handoff is otherwise
+    retained only under the same end: the strict post-release
+    clock belongs only on the staged success path after the
+    ownership cleanup, so a definite observed crossing after the
+    clean release keeps the existing definite deadline cause
+    before strict staging or any registry work without replacing
+    an earlier interruption or bypassing the alias clearing.  The
+    newly
+    retained owning local references are cleared from this frame
+    on every exit, so no escaping interruption traceback frame
+    retains them.
+    """
+    primary = None
+    cleanup_fault = None
+    handoff = None
+    acquired = reserved = False
+    confirmed = True
+    try:
+        if store_custody is not None:
+            store_custody.reserve()
+            reserved = True
+            store_pair = ess.ExistingStorePair(bound_end)
+            store_custody.attach(store_pair)
+        elif (type(store_pair) is not ess.ExistingStorePair
+                or store_pair._claimed
+                or type(store_pair.end) is not float
+                or not math.isfinite(store_pair.end)
+                or store_pair.end != bound_end):
+            raise pra.OnlineRouteRefused(_GENERIC_ROUTE)
+        # The single acquisition onto the exact caller-held pair
+        # under the same original end, with the pair's own partial
+        # rollback: its fixed content-free refusal keeps the
+        # caller-held known-open state for the supported later
+        # retry and the existing safe generic route failure, with
+        # no answer work, and a bounded acquisition interruption
+        # keeps its identity across the alias-clearing cleanup
+        # below.
+        try:
+            store_pair.acquire(original_root, derived_root)
+        except ess.StorePairError:
+            raise pra.OnlineRouteRefused(_GENERIC_ROUTE) from None
+        acquired = True
+        # The captured live binding re-verified across the
+        # acquisition-to-owner cut: a drifted binding keeps the
+        # existing safe generic route failure, with the pair
+        # cleanup below.
+        if not sots._live_binding_held(
+                admission, bound_route, bound_request,
+                bound_operation, bound_record, request_identity,
+                bound_end):
+            raise pra.OnlineRouteRefused(_GENERIC_ROUTE)
+        # The one store-dependent answer owner call over the exact
+        # pair handle objects under the same original end: the real
+        # pin, the ranked originals and the guarded support all
+        # consume these exact handle objects, and the pin is closed
+        # by its own owner before this call returns.
+        handoff = pao._execute_admitted_online_answer_owner(
+            admission,
+            store_pair.original,
+            store_pair.derived,
+            store_root,
+            encoder,
+            composition=composition,
+            expected_snapshot_id=expected_snapshot_id,
+            expected_generation=expected_generation,
+            owners=owners,
+            grants=grants,
+            restrictions=restrictions,
+            template_id=template_id,
+            policy=policy,
+            policy_observation=policy_observation,
+            count=count,
+            budget=budget,
+            count_sequence=count_sequence,
+            generator=generator,
+            output_reserve=output_reserve,
+            deadline_seconds=deadline_seconds,
+            support_plan=support_plan,
+            annotation_owner=annotation_owner,
+        )
+    except BaseException as exc:
+        primary = exc
+        raise
+    finally:
+        # The consumer release belongs only after the successful
+        # acquisition, closing the caller-held pair derived then
+        # original after the real pin and the retained
+        # answer-owner observation while the original slot is
+        # still held: the pair already owns the partial rollback
+        # for the failed-acquisition state, so no second lower
+        # rollback attempt runs here, and every held close is
+        # attempted independently in reverse order, even across a
+        # non-Exception interruption, with the pair's fixed
+        # content-free refusal for an ordinary pending close and
+        # the first actual interruption keeping its identity.
+        if acquired:
+            try:
+                store_pair.release()
+            except BaseException as exc:
+                cleanup_fault = exc
+        if reserved:
+            try:
+                confirmed = store_custody.settle()
+            except BaseException as exc:
+                cleanup_fault = ess._first_fault(cleanup_fault, exc)
+        # The newly retained owning local references are cleared
+        # from this frame on every exit, so no escaping
+        # interruption traceback frame retains them; the clean
+        # success handoff stays for the return, and the original
+        # end stays for the strict post-release clock read.
+        store_pair = None
+        store_custody = None
+        original_root = None
+        derived_root = None
+        admission = None
+        bound_route = None
+        bound_request = None
+        bound_operation = None
+        bound_record = None
+        request_identity = None
+        store_root = None
+        encoder = None
+        composition = None
+        expected_snapshot_id = None
+        expected_generation = None
+        owners = None
+        grants = None
+        restrictions = None
+        template_id = None
+        policy = None
+        policy_observation = None
+        count = None
+        budget = None
+        count_sequence = None
+        generator = None
+        output_reserve = None
+        deadline_seconds = None
+        support_plan = None
+        annotation_owner = None
+        # The cleanup precedence: an earlier non-Exception
+        # interruption stays primary by identity, and otherwise
+        # the first cleanup interruption propagates by identity
+        # even if the original end has crossed.
+        if (cleanup_fault is not None
+                and not isinstance(cleanup_fault, Exception)
+                and (primary is None
+                     or isinstance(primary, Exception))):
+            raise cleanup_fault
+    # The ordinary pending-close fault keeps the existing safe
+    # generic route failure and the caller-owned pending state,
+    # with no staging or address work.
+    if cleanup_fault is not None or confirmed is not True:
+        raise pra.OnlineRouteRefused(_GENERIC_ROUTE)
+    # The strict post-release clock belongs only on the staged
+    # success path after the ownership cleanup and alias clearing:
+    # a definite observed crossing after the clean release keeps
+    # the existing definite deadline cause before strict staging
+    # or any registry work.
+    if not time.monotonic() < bound_end:
+        raise pra.OnlineRouteRefused(pooa._DEADLINE_EXPIRED)
+    return handoff
+
+
 def _release_admitted_online_answer(
     admission, request_identity, bound_end,
     originals, derived, store_root, encoder,
@@ -527,6 +741,7 @@ def _release_admitted_online_answer(
     policy_observation, count, budget, count_sequence,
     generator, output_reserve, deadline_seconds,
     support_plan, annotation_owner, address_owner, byte_ceiling,
+    store_pair=None, original_root=None, derived_root=None, store_custody=None,
 ):
     """The shared processing tail of both answer route entries
     after the admitted envelope is bound: the exact admitted
@@ -541,8 +756,15 @@ def _release_admitted_online_answer(
     exact bound input captured at entry, the only work of either
     entry after its own admission: no second application
     admission, no additional policy capture and no extra result
-    stage.  An ambiguous staging refusal, a staged association
-    that differs from the approved one, the definite observed
+    stage.  The one admitted resource form is decided before
+    either owner work: exactly the complete borrowed stores
+    with no owned form or role roots, or the complete owned pair or
+    initialized custody holder with its two approved role roots and
+    empty borrowed handles. Every mixed or partial form is the existing safe
+    generic route refusal before the borrowed owner entry or the
+    owned pair acquisition.  An ambiguous staging refusal, a
+    staged association that differs from the approved one, the
+    definite observed
     expiry of the original end, the established typed provider
     failure, or any other ordinary failure of the owned answer or
     of the release maps to its fixed content-free wire value
@@ -566,6 +788,19 @@ def _release_admitted_online_answer(
     bound_record = None
     bound_route = None
     try:
+        borrowed_form = (store_pair is None and store_custody is None
+                         and original_root is None and derived_root is None
+                         and originals is not None and derived is not None)
+        explicit_pair = (store_pair is not None and store_custody is None
+                         and original_root is not None and derived_root is not None)
+        custody_form = (store_pair is None
+                        and type(store_custody) is ess.AnswerStoreCustody
+                        and store_custody._initialized()
+                        and all(_root_path_ok(root) for root in
+                                (original_root, derived_root, store_root)))
+        owned_form = originals is None and derived is None and (explicit_pair or custody_form)
+        if not (owned_form or borrowed_form):
+            raise pra.OnlineRouteRefused(_GENERIC_ROUTE)
         # The exact admitted typed answer request, route,
         # operation and policy record captured before the owned
         # answer: the live envelope must still bind them
@@ -578,31 +813,62 @@ def _release_admitted_online_answer(
         # The normal owned answer over the admitted envelope: no
         # second application admission, no additional policy
         # capture and no extra result stage after the accepted
-        # handoff.
-        handoff = pao._execute_admitted_online_answer_owner(
-            admission,
-            originals,
-            derived,
-            store_root,
-            encoder,
-            composition=composition,
-            expected_snapshot_id=expected_snapshot_id,
-            expected_generation=expected_generation,
-            owners=owners,
-            grants=grants,
-            restrictions=restrictions,
-            template_id=template_id,
-            policy=policy,
-            policy_observation=policy_observation,
-            count=count,
-            budget=budget,
-            count_sequence=count_sequence,
-            generator=generator,
-            output_reserve=output_reserve,
-            deadline_seconds=deadline_seconds,
-            support_plan=support_plan,
-            annotation_owner=annotation_owner,
-        )
+        # handoff.  The static private owned mode acquires the
+        # exact caller-held pair under the same original end and
+        # feeds its exact handle objects to this one store-
+        # dependent owner call, with the pair closed derived then
+        # original before any staging or address work; the
+        # borrowed stores pass through on their own admitted form.
+        if borrowed_form:
+            handoff = pao._execute_admitted_online_answer_owner(
+                admission,
+                originals,
+                derived,
+                store_root,
+                encoder,
+                composition=composition,
+                expected_snapshot_id=expected_snapshot_id,
+                expected_generation=expected_generation,
+                owners=owners,
+                grants=grants,
+                restrictions=restrictions,
+                template_id=template_id,
+                policy=policy,
+                policy_observation=policy_observation,
+                count=count,
+                budget=budget,
+                count_sequence=count_sequence,
+                generator=generator,
+                output_reserve=output_reserve,
+                deadline_seconds=deadline_seconds,
+                support_plan=support_plan,
+                annotation_owner=annotation_owner,
+            )
+        else:
+            handoff = _execute_owned_answer_owner(
+                store_pair, original_root, derived_root,
+                admission, bound_route, bound_request,
+                bound_operation, bound_record, request_identity,
+                bound_end, store_root, encoder,
+                composition=composition,
+                expected_snapshot_id=expected_snapshot_id,
+                expected_generation=expected_generation,
+                owners=owners,
+                grants=grants,
+                restrictions=restrictions,
+                template_id=template_id,
+                policy=policy,
+                policy_observation=policy_observation,
+                count=count,
+                budget=budget,
+                count_sequence=count_sequence,
+                generator=generator,
+                output_reserve=output_reserve,
+                deadline_seconds=deadline_seconds,
+                support_plan=support_plan,
+                annotation_owner=annotation_owner,
+                store_custody=store_custody,
+            )
         if type(handoff) is pao.AnswerOwnerHandoff:
             # Stage the complete verified response bytes through
             # the existing strict answer wire under the trusted
@@ -724,6 +990,10 @@ def _release_admitted_online_answer(
         annotation_owner = None
         address_owner = None
         byte_ceiling = None
+        store_pair = None
+        store_custody = None
+        original_root = None
+        derived_root = None
 
 
 def _execute_admitted_online_answer_route(
@@ -906,6 +1176,7 @@ def _execute_admitted_online_answer_route_admitted(
     policy_observation, count, budget, count_sequence,
     generator, output_reserve, deadline_seconds,
     support_plan, annotation_owner, address_owner, byte_ceiling,
+    store_pair=None, original_root=None, derived_root=None, store_custody=None,
 ):
     """One trusted answer request route over the already admitted
     factory envelope: the matching trusted server request
@@ -1062,7 +1333,8 @@ def _execute_admitted_online_answer_route_admitted(
                 policy_observation, count, budget,
                 count_sequence, generator, output_reserve,
                 deadline_seconds, support_plan, annotation_owner,
-                address_owner, byte_ceiling)
+                address_owner, byte_ceiling,
+                store_pair, original_root, derived_root, store_custody)
         except pra.OnlineRouteRefused as exc:
             # The existing attributable route refusal with its
             # fixed cause: the shared mapper projects it to its
@@ -1120,3 +1392,7 @@ def _execute_admitted_online_answer_route_admitted(
         annotation_owner = None
         address_owner = None
         byte_ceiling = None
+        store_pair = None
+        store_custody = None
+        original_root = None
+        derived_root = None

@@ -59,6 +59,7 @@ from slaif_raggedized_helper import private_online_serving_slots as sots
 from slaif_raggedized_helper import private_online_serving_source_span as pssp
 from slaif_raggedized_helper import private_online_serving_status as pss
 from slaif_raggedized_helper import private_online_serving_status_route as ssr
+from slaif_raggedized_helper import private_online_serving_stores as stores
 from slaif_raggedized_helper import private_online_serving_turn as turn
 from slaif_raggedized_helper import rerank_profile_readiness as rpr
 
@@ -491,7 +492,7 @@ def test_public_api_surface():
         proc.REASON_STARTUP, proc.REASON_RUNTIME)
     signature = inspect.signature(proc.serve_private_serving_process)
     params = list(signature.parameters)
-    assert len(params) == 48
+    assert len(params) == 52
     assert params[0] == "host"
     assert params[1] == "port"
     assert params[2] == "backlog"
@@ -504,6 +505,11 @@ def test_public_api_surface():
     for name in params[3:]:
         assert (signature.parameters[name].kind
                 is inspect.Parameter.KEYWORD_ONLY)
+    assert signature.parameters["store_custody"].default is None
+    assert list(signature.parameters)[-2:] == ["answer_store_custody", "span_store_custody"]
+    assert signature.parameters["answer_store_custody"].default is None
+    assert signature.parameters["span_store_custody"].default is None
+    assert signature.parameters["store_roots"].default is None
     stopped = proc.PrivateServingProcessOutcome(proc.KIND_STOPPED, None)
     refused = proc.PrivateServingProcessOutcome(
         proc.KIND_REFUSED, proc.REASON_STARTUP)
@@ -1124,3 +1130,134 @@ def test_cleanup_interruption_over_ordinary_fault_keeps_the_cleanup_identity(
     assert closes["close"] == 0
     assert wrapper.fileno() >= 0
     socket.socket.close(wrapper)
+
+
+# ------------------------------------------------------------------ custody
+
+
+@pytest.mark.parametrize("form", ["paired", "absent"])
+def test_custody_pair_forwards_to_the_turn_unchanged(monkeypatch, form):
+    # The optional paired caller-held custody and its exact typed
+    # serving-store roots reach the turn unchanged, and the absent
+    # form keeps the existing borrowed call shape with both new
+    # forwarding forms absent: one real loopback listener, one
+    # served health turn and the trusted stop after it, with the
+    # existing listener close.
+    custody = stores.SearchStoreCustody() if form == "paired" else None
+    answer_custody = stores.AnswerStoreCustody() if form == "paired" else None
+    span_custody = stores.RetainedSpanStoreCustody() if form == "paired" else None
+    roots = None
+    if form == "paired":
+        roots = cfg.ServingStoreRootsConfig(
+            originals="/process-custody-o", derived="/process-custody-d",
+            snapshots="/process-custody-snap")
+    selection, facts = _plain_facts()
+    base = _loopback_listener()
+    boot_calls = []
+    _bootstrap_spy(monkeypatch, boot_calls, base)
+    stop = _StopState()
+    real_turn = turn.serve_private_serving_turn
+    turn_calls = []
+
+    def stopping_turn(listener, **kwargs):
+        result = real_turn(listener, **kwargs)
+        turn_calls.append((listener, kwargs, result))
+        stop.requested = True
+        return result
+
+    monkeypatch.setattr(turn, "serve_private_serving_turn", stopping_turn)
+    client = socket.create_connection(
+        (pol.EXACT_LOOPBACK_HOST, base.getsockname()[1]), timeout=5)
+    client.sendall(_health_head())
+    closes = _counting_close(monkeypatch)
+    outcome = _process(
+        pol.EXACT_LOOPBACK_HOST, 0, 64, 0.25, 0.75, stop,
+        selection=selection, snapshot=facts["snapshot"],
+        status_policy=facts["policy"], gateway=facts["gateway"],
+        profile=facts["profile"],
+        store_custody=custody, store_roots=roots,
+        answer_store_custody=answer_custody, span_store_custody=span_custody)
+    assert outcome.kind == proc.KIND_STOPPED
+    assert len(turn_calls) == 1
+    assert turn_calls[0][1]["store_custody"] is custody
+    assert turn_calls[0][1]["answer_store_custody"] is answer_custody
+    assert turn_calls[0][1]["span_store_custody"] is span_custody
+    assert turn_calls[0][1]["store_roots"] is roots
+    wire = _head_bytes(200, hpr.CONTENT_STATUS, 5) + b"alive"
+    assert _read_all(client) == wire
+    assert closes["close"] == 2  # one peer by the existing owner, one listener
+    assert base.fileno() == -1
+    client.close()
+
+
+def test_custody_interruption_clears_the_process_references(monkeypatch):
+    # The non-Exception interruption of the second turn under the
+    # paired custody form: the first turn serves a real health
+    # peer, the second keeps the paired forwarding forms until the
+    # interruption, and the original identity propagates across
+    # the process's owned listener close with the new custody
+    # references cleared from the process frame.
+    custody = stores.SearchStoreCustody()
+    answer_custody = stores.AnswerStoreCustody()
+    span_custody = stores.RetainedSpanStoreCustody()
+    roots = cfg.ServingStoreRootsConfig(
+        originals="/process-custody-i-o",
+        derived="/process-custody-i-d",
+        snapshots="/process-custody-i-snap")
+    selection, facts = _plain_facts()
+    base = _loopback_listener()
+    boot_calls = []
+    _bootstrap_spy(monkeypatch, boot_calls, base)
+    stop = _StopState()
+    interrupt = KeyboardInterrupt("process-custody-interruption")
+    turn_calls = 0
+    real_turn = turn.serve_private_serving_turn
+
+    def interrupting_turn(listener, **kwargs):
+        nonlocal turn_calls
+        turn_calls += 1
+        assert kwargs["store_custody"] is custody
+        assert kwargs["answer_store_custody"] is answer_custody
+        assert kwargs["span_store_custody"] is span_custody
+        assert kwargs["store_roots"] is roots
+        if turn_calls == 1:
+            return real_turn(listener, **kwargs)
+        raise interrupt
+
+    monkeypatch.setattr(turn, "serve_private_serving_turn",
+                        interrupting_turn)
+    client_one = socket.create_connection(
+        (pol.EXACT_LOOPBACK_HOST, base.getsockname()[1]), timeout=5)
+    client_two = socket.create_connection(
+        (pol.EXACT_LOOPBACK_HOST, base.getsockname()[1]), timeout=5)
+    client_one.sendall(_health_head())
+    client_two.sendall(_health_head())
+    closes = _counting_close(monkeypatch)
+    with pytest.raises(KeyboardInterrupt) as caught:
+        _process(
+            pol.EXACT_LOOPBACK_HOST, 0, 64, 0.25, 0.75, stop,
+            selection=selection, snapshot=facts["snapshot"],
+            status_policy=facts["policy"], gateway=facts["gateway"],
+            profile=facts["profile"],
+            store_custody=custody, store_roots=roots,
+            answer_store_custody=answer_custody, span_store_custody=span_custody)
+    assert caught.value is interrupt
+    assert turn_calls == 2
+    assert closes["close"] == 2  # peer one by the existing owner, the listener
+    assert base.fileno() == -1
+    frames = []
+    traceback = caught.value.__traceback__
+    while traceback is not None:
+        frame = traceback.tb_frame
+        if frame.f_globals.get("__name__") == proc.__name__:
+            frames.append(frame)
+        traceback = traceback.tb_next
+    assert len(frames) == 1
+    assert frames[0].f_locals["store_custody"] is None
+    assert frames[0].f_locals["answer_store_custody"] is None
+    assert frames[0].f_locals["span_store_custody"] is None
+    assert frames[0].f_locals["store_roots"] is None
+    assert all(value is not custody and value is not answer_custody and value is not span_custody
+               for value in frames[0].f_locals.values())
+    client_one.close()
+    client_two.close()

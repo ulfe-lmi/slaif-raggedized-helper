@@ -1,0 +1,218 @@
+"""Join approved operator inputs for one private configured serving launch."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from . import native_tokenizers as native
+from . import private_evidence_generation as generation
+from . import private_evidence_pack as evidence
+from . import private_online_serving_entry as entry
+from . import private_online_serving_gateway_budget as gateway_budget
+from . import private_online_serving_gateway_current_file as gateway_current_file
+from . import private_online_serving_launch as launch
+from . import private_online_serving_rerank_attachment as attachment
+from . import private_online_serving_status as status
+from . import private_online_serving_stores as stores
+from . import rerank_profile_readiness as readiness
+from .config import SecretRef
+from .context_command_input import CommandInputError, _check_end
+from .private_online_serving_gateway import ServingGatewayEvidence
+from .probes import SecretResolution, _header_value_unsafe_reason, resolve_secret_reference
+from .provenance_records import Grants, Restrictions
+from .schema import ModelManifest, QualificationRecord
+
+__all__ = [
+    "RerankAttachmentInputs",
+    "PreparedServingOperatorSupply",
+    "prepare_serving_operator_supply",
+]
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class RerankAttachmentInputs:
+    """Approved local attachment inputs with independent worker evidence."""
+
+    private_root: str
+    client_exchange_cap: float
+    manifest: ModelManifest
+    worker: readiness.WorkerObservation | None
+    serving_scope: readiness.TrustedServingScope
+    gate_evidence: dict[str, QualificationRecord]
+    definition: native.Definition
+    runtime: native.Runtime
+    limit: int
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class PreparedServingOperatorSupply:
+    """The exact values and cleanup owners retained by the private caller."""
+
+    prepared: launch.PreparedPrivateServingLaunch
+    startup_gateway: entry.PrivateServingStartupGateway
+    startup_rerank: entry.PrivateServingStartupRerank
+    search_store_custody: stores.SearchStoreCustody
+    answer_store_custody: stores.AnswerStoreCustody
+    span_store_custody: stores.RetainedSpanStoreCustody
+    count: int
+    budget: int
+    count_sequence: Callable[[tuple[tuple[str, ...], ...]], int]
+    output_reserve: int
+    deadline_seconds: float
+
+    def __repr__(self) -> str:
+        return "PreparedServingOperatorSupply(<redacted>)"
+
+
+def _usable_transport_input(value: object) -> bool:
+    return type(value) is str and bool(value) and _header_value_unsafe_reason(value) is None
+
+
+def prepare_serving_operator_supply(
+    declaration_path: str,
+    config_path: str,
+    batch_path: str,
+    expected_batch_sha256: str,
+    *,
+    startup_end: float,
+    grants: Grants,
+    restrictions: Restrictions | None,
+    template_id: str,
+    policy: str,
+    policy_observation: Callable[[], str],
+    gateway_count: gateway_budget.GatewayTextCountDeclaration,
+    rerank: RerankAttachmentInputs,
+    count: int,
+    budget: int,
+    count_sequence: Callable[[tuple[tuple[str, ...], ...]], int],
+    output_reserve: int,
+    deadline_seconds: float,
+    runtime: str | None = None,
+    gateway_current: ServingGatewayEvidence | None = None,
+    gateway_current_path: str | None = None,
+    expected_gateway_current_sha256: str | None = None,
+    gateway_api_key: str | None = None,
+    use_configured_gateway_input: bool = False,
+) -> PreparedServingOperatorSupply | entry.PrivateServingEntryOutcome:
+    """Prepare checked files and attach supplied runtime declarations.
+
+    Both count callbacks remain dormant. The configured entry owns current
+    readiness and the warm observation. The caller retains the prepared
+    launch, attachment and independent holders for their existing lifetimes.
+    Current Gateway evidence can be supplied directly or read from an
+    approved path with a separately supplied expected SHA-256. The file is
+    read under the original preparation end after the checked launch inputs.
+    The configured Gateway form selects the admitted application's reference
+    and uses the existing resolver under the original preparation end.
+    """
+    prepared = application = config = rendered_budget = startup_rerank = result = None
+    reference = resolution = None
+    try:
+        _check_end(startup_end)
+        if (
+            type(grants) is not Grants
+            or type(restrictions) not in (type(None), Restrictions)
+            or not evidence._admit_annotation_configuration(
+                template_id, policy, policy_observation, runtime,
+            )
+            or type(gateway_count) is not gateway_budget.GatewayTextCountDeclaration
+            or type(gateway_current) not in (type(None), ServingGatewayEvidence)
+            or ((gateway_current_path is None) != (expected_gateway_current_sha256 is None))
+            or (gateway_current is not None and gateway_current_path is not None)
+            or type(rerank) is not RerankAttachmentInputs
+            or type(use_configured_gateway_input) is not bool
+            or (use_configured_gateway_input and gateway_api_key is not None)
+            or type(count) is not int or count < 1
+            or type(budget) is not int or budget < 1
+            or not callable(count_sequence)
+        ):
+            return launch._configuration_refused()
+        generation._admit_reserve(output_reserve)
+        generation._admit_deadline(deadline_seconds)
+        if gateway_current is not None:
+            status._scope(gateway_current.runtime_scope, status.ERROR_GATEWAY, 256)
+            if type(gateway_current.observation) is not status.GatewayObservation:
+                return launch._configuration_refused()
+            status._validate_gateway(gateway_current.observation)
+        if gateway_api_key is not None and not _usable_transport_input(gateway_api_key):
+            return launch._configuration_refused()
+
+        prepared = launch.prepare_private_serving_launch(
+            declaration_path, config_path, batch_path, expected_batch_sha256,
+            startup_end=startup_end, grants=grants, restrictions=restrictions,
+            template_id=template_id, policy=policy, runtime=runtime,
+            policy_observation=policy_observation,
+        )
+        if type(prepared) is entry.PrivateServingEntryOutcome:
+            return prepared
+        if gateway_current_path is not None:
+            _check_end(startup_end)
+            gateway_current = gateway_current_file.read_approved_serving_gateway_current(
+                gateway_current_path, expected_gateway_current_sha256, startup_end,
+            )
+            if gateway_current is None:
+                return launch._configuration_refused()
+            _check_end(startup_end)
+        application = prepared.resources.prepared.config
+        config = application.generator
+        if use_configured_gateway_input and config.api_key_ref is not None:
+            reference = application.secrets.get(config.api_key_ref)
+            if type(reference) is not SecretRef:
+                return launch._configuration_refused()
+            _check_end(startup_end)
+            try:
+                resolution = resolve_secret_reference(reference)
+            except OSError:
+                return launch._configuration_refused()
+            _check_end(startup_end)
+            if (
+                type(resolution) is not SecretResolution
+                or resolution.status != "resolved"
+                or resolution.reason is not None
+                or not _usable_transport_input(resolution.value)
+            ):
+                return launch._configuration_refused()
+            gateway_api_key = resolution.value
+            reference = resolution = None
+        if config.api_key_ref is not None and gateway_api_key is None:
+            return launch._configuration_refused()
+        rendered_budget = gateway_budget.prepare_serving_gateway_budget(
+            config, prepared.resources.startup_selection.runtime_scope,
+            gateway_count, end=startup_end,
+        )
+        startup_rerank = attachment.prepare_serving_rerank_attachment(
+            rerank.private_root, end=startup_end,
+            client_exchange_cap=rerank.client_exchange_cap,
+            manifest=rerank.manifest, worker=rerank.worker,
+            serving_scope=rerank.serving_scope, gate_evidence=rerank.gate_evidence,
+            definition=rerank.definition, runtime=rerank.runtime, limit=rerank.limit,
+        )
+        result = PreparedServingOperatorSupply(
+            prepared=prepared,
+            startup_gateway=entry.PrivateServingStartupGateway(
+                current=gateway_current, budget=rendered_budget, api_key=gateway_api_key,
+            ),
+            startup_rerank=startup_rerank,
+            search_store_custody=stores.SearchStoreCustody(),
+            answer_store_custody=stores.AnswerStoreCustody(),
+            span_store_custody=stores.RetainedSpanStoreCustody(),
+            count=count, budget=budget, count_sequence=count_sequence,
+            output_reserve=output_reserve, deadline_seconds=deadline_seconds,
+        )
+        _check_end(startup_end)
+        return result
+    except (
+        AttributeError,
+        CommandInputError,
+        generation.EvidenceGenerationRefused,
+        status.ServingStatusError,
+        gateway_budget.ServingGatewayBudgetError,
+        attachment.ServingRerankAttachmentError,
+    ):
+        return launch._configuration_refused()
+    finally:
+        prepared = application = config = rendered_budget = startup_rerank = result = None
+        reference = resolution = None
+        declaration_path = config_path = batch_path = expected_batch_sha256 = None
+        grants = restrictions = policy_observation = count_sequence = None
+        gateway_count = gateway_current = gateway_api_key = rerank = None
+        gateway_current_path = expected_gateway_current_sha256 = None

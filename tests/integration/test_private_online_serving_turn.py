@@ -61,6 +61,7 @@ from slaif_raggedized_helper import private_online_serving_slots as sots
 from slaif_raggedized_helper import private_online_serving_source_span as pssp
 from slaif_raggedized_helper import private_online_serving_status as pss
 from slaif_raggedized_helper import private_online_serving_status_route as ssr
+from slaif_raggedized_helper import private_online_serving_stores as stores
 from slaif_raggedized_helper import private_online_serving_turn as turn
 from slaif_raggedized_helper import rerank_profile_readiness as rpr
 from slaif_raggedized_helper import source_admission as sa
@@ -706,7 +707,7 @@ def test_public_api_surface():
         turn.REASON_ACCEPT_REFUSED)
     signature = inspect.signature(turn.serve_private_serving_turn)
     params = list(signature.parameters)
-    assert len(params) == 45
+    assert len(params) == 49
     assert params[0] == "listener"
     assert (signature.parameters["listener"].kind
             is inspect.Parameter.POSITIONAL_OR_KEYWORD)
@@ -715,6 +716,11 @@ def test_public_api_surface():
     for name in params[1:]:
         assert (signature.parameters[name].kind
                 is inspect.Parameter.KEYWORD_ONLY)
+    assert signature.parameters["store_custody"].default is None
+    assert list(signature.parameters)[-2:] == ["answer_store_custody", "span_store_custody"]
+    assert signature.parameters["answer_store_custody"].default is None
+    assert signature.parameters["span_store_custody"].default is None
+    assert signature.parameters["store_roots"].default is None
     connection = conn.OnlineServingConnectionOutcome(
         conn.KIND_COMPLETE, None)
     served = turn.PrivateServingTurnOutcome(turn.KIND_SERVED, None,
@@ -1353,5 +1359,108 @@ def test_served_turn_starts_no_second_accept_delivery_or_slot_acquisition(
     assert len(calls["status"]) == 1
     for name in ("search", "answer", "span", "revision"):
         assert calls[name] == []
+    client.close()
+    wrapper.close()
+
+
+# ------------------------------------------------------------------ custody
+
+
+@pytest.mark.parametrize("form", ["paired", "absent"])
+def test_custody_pair_forwards_to_the_connected_entry(monkeypatch, form):
+    # The optional paired caller-held custody and its exact typed
+    # serving-store roots reach the connected entry unchanged, and
+    # the absent form keeps the existing borrowed call shape with
+    # both new forwarding forms absent: one served health turn
+    # over the real loopback listener and the existing response
+    # bytes.
+    custody = stores.SearchStoreCustody() if form == "paired" else None
+    answer_custody = stores.AnswerStoreCustody() if form == "paired" else None
+    span_custody = stores.RetainedSpanStoreCustody() if form == "paired" else None
+    roots = None
+    if form == "paired":
+        roots = cfg.ServingStoreRootsConfig(
+            originals="/turn-custody-o", derived="/turn-custody-d",
+            snapshots="/turn-custody-snap")
+    owner = _loopback_listener()
+    wrapper = _wrap_listener(owner, _CountingAcceptListener)
+    wrapper.settimeout(1.25)
+    owner.close()
+    client = socket.create_connection(
+        (pol.EXACT_LOOPBACK_HOST, wrapper.getsockname()[1]), timeout=5)
+    client.sendall(_health_head())
+    calls = []
+    _connection_spy(monkeypatch, calls)
+    outcome = _turn(wrapper, _end(), 1.0,
+                    store_custody=custody, store_roots=roots,
+                    answer_store_custody=answer_custody, span_store_custody=span_custody)
+    assert outcome.kind == turn.KIND_SERVED
+    assert outcome.connection.kind == conn.KIND_COMPLETE
+    assert len(calls) == 1
+    assert calls[0][1]["store_custody"] is custody
+    assert calls[0][1]["answer_store_custody"] is answer_custody
+    assert calls[0][1]["span_store_custody"] is span_custody
+    assert calls[0][1]["store_roots"] is roots
+    wire = _head_bytes(200, hpr.CONTENT_STATUS, 5) + b"alive"
+    assert _read_all(client) == wire
+    client.close()
+    wrapper.close()
+
+
+def test_custody_interruption_clears_the_turn_references(monkeypatch):
+    # The non-Exception interruption inside the connected owner
+    # under the paired custody form: the original identity
+    # propagates across the one terminal cleanup with the new
+    # custody references cleared from the turn frame and the
+    # listener kept caller-owned.
+    custody = stores.SearchStoreCustody()
+    answer_custody = stores.AnswerStoreCustody()
+    span_custody = stores.RetainedSpanStoreCustody()
+    roots = cfg.ServingStoreRootsConfig(
+        originals="/turn-custody-i-o",
+        derived="/turn-custody-i-d",
+        snapshots="/turn-custody-i-snap")
+    interrupt = KeyboardInterrupt("turn-custody-interruption")
+
+    def interrupting():
+        raise interrupt
+
+    monkeypatch.setattr(pss, "project_liveness", interrupting)
+    calls = []
+    _connection_spy(monkeypatch, calls)
+    owner = _loopback_listener()
+    wrapper = _wrap_listener(owner, _CountingAcceptListener)
+    wrapper.settimeout(1.25)
+    owner.close()
+    client = socket.create_connection(
+        (pol.EXACT_LOOPBACK_HOST, wrapper.getsockname()[1]), timeout=5)
+    client.sendall(_health_head())
+    closes = _counting_close(monkeypatch)
+    with pytest.raises(KeyboardInterrupt) as caught:
+        _turn(wrapper, _end(), 1.0,
+              store_custody=custody, store_roots=roots,
+              answer_store_custody=answer_custody, span_store_custody=span_custody)
+    assert caught.value is interrupt
+    assert len(calls) == 1
+    assert calls[0][1]["store_custody"] is custody
+    assert calls[0][1]["answer_store_custody"] is answer_custody
+    assert calls[0][1]["span_store_custody"] is span_custody
+    assert calls[0][1]["store_roots"] is roots
+    assert closes["close"] == 1
+    frames = []
+    traceback = caught.value.__traceback__
+    while traceback is not None:
+        frame = traceback.tb_frame
+        if frame.f_globals.get("__name__") == turn.__name__:
+            frames.append(frame)
+        traceback = traceback.tb_next
+    assert len(frames) == 1
+    assert frames[0].f_locals["store_custody"] is None
+    assert frames[0].f_locals["answer_store_custody"] is None
+    assert frames[0].f_locals["span_store_custody"] is None
+    assert frames[0].f_locals["store_roots"] is None
+    assert all(value is not custody and value is not answer_custody and value is not span_custody
+               for value in frames[0].f_locals.values())
+    assert wrapper.fileno() >= 0
     client.close()
     wrapper.close()

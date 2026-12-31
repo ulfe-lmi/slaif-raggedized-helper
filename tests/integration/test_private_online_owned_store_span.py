@@ -45,10 +45,12 @@ Baseline NOT_RUN.  DHA NONE.
 import dataclasses
 import inspect
 import json
+import os
 import socket
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest  # noqa: F401
 
@@ -267,14 +269,15 @@ def _direct_handoff(revision_id, span_id, end, **over):
 def _op_call(handoff, address_owner, pair, original_root, derived_root,
              store_root, *, end, reader=None, request_id=SPAN_REQUEST_ID,
              byte_ceiling=CEILING, owners=None, grants=None,
-             template_id=None, policy=None, policy_observation=None):
+             template_id=None, policy=None, policy_observation=None,
+             store_custody=None):
     return ssin.read_online_serving_source_span_owned_pair(
         handoff, address_owner, pair, original_root, derived_root,
         store_root, reader,
         request_id=request_id, byte_ceiling=byte_ceiling, end=end,
         owners=owners, grants=grants, restrictions=None,
         template_id=template_id, policy=policy,
-        policy_observation=policy_observation,
+        policy_observation=policy_observation, store_custody=store_custody,
     )
 
 
@@ -492,7 +495,7 @@ def test_module_origin_and_public_surface():
             "handoff", "address_owner", "store_pair", "original_root",
             "derived_root", "store_root", "reader", "request_id",
             "byte_ceiling", "end", "owners", "grants", "restrictions",
-            "template_id", "policy", "runtime", "policy_observation",
+            "template_id", "policy", "runtime", "policy_observation", "store_custody",
         ]
     assert list(inspect.signature(
         psor.read_historical_source_route_owned_pair).parameters) == [
@@ -500,7 +503,7 @@ def test_module_origin_and_public_surface():
             "original_root", "derived_root", "store_root", "reader",
             "supplied", "request_id", "byte_ceiling", "end", "owners",
             "grants", "restrictions", "template_id", "policy", "runtime",
-            "policy_observation",
+            "policy_observation", "store_custody",
         ]
 
 
@@ -1255,3 +1258,406 @@ def test_owned_pair_bounded_faults_keep_the_established_rows(
     finally:
         client.close()
         transport.close()
+
+
+def test_retained_span_custody_refuses_incomplete_foreign_and_mixed_forms(monkeypatch):
+    end = time.monotonic() + 10.0
+    handoff = _direct_handoff("sha256:" + "a" * 64, "b" * 64, end)
+    custody = esp.RetainedSpanStoreCustody()
+    pair = esp.ExistingStorePair(end)
+    partial_custody = object.__new__(esp.RetainedSpanStoreCustody)
+    missing_pair_slot = esp.RetainedSpanStoreCustody()
+    del missing_pair_slot.pair
+    roots = ("/owned-originals", "/owned-derived", "/owned-publication")
+    cases = (
+        (None, None, roots),
+        (None, object(), roots),
+        (None, esp.SearchStoreCustody(), roots),
+        (None, partial_custody, roots),
+        (None, missing_pair_slot, roots),
+        (pair, custody, roots),
+        (None, custody, ("relative", *roots[1:])),
+        (None, custody, (roots[0], None, roots[2])),
+        (None, custody, (*roots[:2], "/")),
+    )
+
+    def no_source_work(*args, **kwargs):
+        pytest.fail("malformed custody reached source admission or reservation")
+
+    monkeypatch.setattr(psor.hiso, "_admit_owned_historical_source", no_source_work)
+    monkeypatch.setattr(esp.RetainedSpanStoreCustody, "reserve", no_source_work)
+    for given_pair, given_custody, given_roots in cases:
+        result = _op_call(
+            handoff, None, given_pair, *given_roots, end=end, store_custody=given_custody,
+        )
+        assert result == psor.OnlineSourceRouteResult(
+            SPAN_REQUEST_ID, psor.STATUS_ROUTE_FAILED, b"",
+        )
+    assert custody.pair is None and not custody._reservation.locked()
+    assert not pair._claimed and pair.original is pair.derived is None
+
+
+@pytest.fixture
+def span_custody_world(retained_proof_world, tmp_path, monkeypatch, server):  # noqa: F811
+    registered = _witness(retained_proof_world, tmp_path, monkeypatch, server, "span-custody")
+    fx, d, reader, _, _, _, entries, address_owner, worker, client, sel, revision_id, span_id = (
+        registered
+    )
+    try:
+        source_principal = (PRINCIPAL_ID, VERIFIER, OPERATIONS_SRC, CORPORA, ("1",), LABELS)
+        _, _, source_reader, _ = _install_policy_world(
+            tmp_path, monkeypatch, "policy-span-custody", source_principal,
+            _policy_documents(entries),
+        )
+        yield SimpleNamespace(
+            fx=fx, roots=tuple(str(d[key]) for key in ("store_root", "derived_root", "root")),
+            owners=d["owners"], reader=reader, source_reader=source_reader,
+            address_owner=address_owner, selector=sel, revision_id=revision_id, span_id=span_id,
+            source_principal=source_principal, entries=entries,
+        )
+    finally:
+        client.close()
+        worker.close()
+
+
+def _custody_span(world, custody, *, end=None, handoff=None, span_id=None, reader=None):
+    if end is None:
+        end = time.monotonic() + 25.0
+    if handoff is None:
+        handoff = _direct_handoff(world.revision_id, span_id or world.span_id, end)
+    return _op_call(
+        handoff, world.address_owner, None, *world.roots, end=end,
+        reader=world.source_reader if reader is None else reader, owners=world.owners,
+        grants=GRANTS_OK, template_id=TEMPLATE_ID, policy=v2.POLICY,
+        policy_observation=lambda: v2.POLICY, store_custody=custody,
+    )
+
+
+@pytest.mark.parametrize("crossed", (False, True), ids=("release", "cutoff"))
+def test_retained_span_custody_releases_after_actual_authorization_and_settlement(
+    span_custody_world, monkeypatch, crossed,
+):
+    world = span_custody_world
+    custody = esp.RetainedSpanStoreCustody()
+    end = time.monotonic() + 25.0
+    raw_owner, raw_peer = _pair()
+    suffix = b"following-bytes"
+    with raw_owner, raw_peer:
+        raw_owner.settimeout(1.25)
+        raw_peer.sendall(_span_head(_span_target(world.revision_id, world.span_id), AUTH) + suffix)
+        handoff = _input_call(raw_owner, world.reader, end=end)
+    assert handoff.end is end and handoff.unconsumed_suffix == suffix
+
+    phases, pairs, terminal = [], [], []
+    opens = _spy_existing_opens(monkeypatch)
+    starts = _spy_pin_starts(monkeypatch, phases)
+    _spy_pin_closes(monkeypatch, phases)
+    _spy_store_closes(monkeypatch, phases)
+    staged = _spy_wire(monkeypatch)
+    real_admit = psor.hiso._admit_owned_historical_source
+    real_terminal = psor.hiso._terminal_historical_source_release
+    real_reserve = custody.reserve
+    real_attach = custody.attach
+    real_settle = custody.settle
+    real_clock = time.monotonic
+
+    def admit(*args, **kwargs):
+        assert kwargs["end"] is end
+        admission, authorization = real_admit(*args, **kwargs)
+        assert authorization is admission.authorization
+        phases.append("authorization")
+        return admission, authorization
+
+    def reserve():
+        assert phases == ["authorization"] and opens == []
+        real_reserve()
+        phases.append("reserve")
+
+    def attach(pair):
+        assert phases == ["authorization", "reserve"] and opens == []
+        assert type(pair) is esp.ExistingStorePair and pair.end is end
+        assert pair.original is pair.derived is None and not pair._claimed
+        real_attach(pair)
+        pairs.append(pair)
+        phases.append("attach")
+
+    def terminal_check(admission, authorization, cutoff):
+        assert cutoff is end and authorization is admission.authorization
+        assert len(staged) == 1 and not pairs[0].derived._closed
+        real_terminal(admission, authorization, cutoff)
+        terminal.append(authorization)
+        phases.append("terminal")
+
+    def clock():
+        if phases[-1:] == ["settled"]:
+            phases.append("final-cutoff")
+            return end if crossed else real_clock()
+        return real_clock()
+
+    def settle():
+        assert phases[-3:] == ["terminal", "derived", "original"]
+        assert custody.pair is pairs[0]
+        confirmed = real_settle()
+        assert confirmed is True
+        assert custody.pair is None and not custody._reservation.locked()
+        phases.append("settled")
+        return confirmed
+
+    monkeypatch.setattr(psor.hiso, "_admit_owned_historical_source", admit)
+    monkeypatch.setattr(psor.hiso, "_terminal_historical_source_release", terminal_check)
+    monkeypatch.setattr(custody, "reserve", reserve)
+    monkeypatch.setattr(custody, "attach", attach)
+    monkeypatch.setattr(custody, "settle", settle)
+    monkeypatch.setattr(psor, "time", SimpleNamespace(monotonic=clock))
+
+    result = _custody_span(world, custody, end=end, handoff=handoff)
+
+    pair, = pairs
+    assert opens == [
+        ("original", world.roots[0], end, pair.original),
+        ("derived", world.roots[1], end, pair.derived),
+    ]
+    assert opens[0][2] is opens[1][2] is end
+    assert starts == [(pair.original, pair.derived)] and len(terminal) == 1
+    assert phases == [
+        "authorization", "reserve", "attach", ("pin-start", pair.original, pair.derived),
+        ("pin-close", "ACTIVE", "CLOSED"), "terminal", "derived", "original", "settled",
+        "final-cutoff",
+    ]
+    assert pair.original._owner.fds == pair.derived._owner.fds == set()
+    assert result.request_id == SPAN_REQUEST_ID and handoff.unconsumed_suffix == suffix
+    if crossed:
+        assert (result.status, result.payload) == (psor.STATUS_DEADLINE_EXPIRED, b"")
+    else:
+        assert result.status == psor.STATUS_SUCCESS and result.payload == staged[0].payload
+        document = json.loads(result.payload)
+        assert document["revision_id"] == world.revision_id
+        assert document["excerpt"].encode() == world.fx["oracle"]["neighbor_bytes"][:32]
+
+
+def test_retained_span_custody_pending_pair_keeps_source_order_and_retries(
+    span_custody_world, tmp_path, monkeypatch,
+):
+    world = span_custody_world
+    custody = esp.RetainedSpanStoreCustody()
+    pair_events, attempts = [], []
+    opens = _spy_existing_opens(monkeypatch)
+    admissions = _spy_admissions(monkeypatch)
+    _spy_store_closes(monkeypatch, attempts)
+    staged = _spy_wire(monkeypatch)
+    real_reserve = custody.reserve
+    real_attach = custody.attach
+    real_derived_close = derived_store.Store.close
+
+    def reserve():
+        assert type(admissions[-1]) is psr.SourceSpanAdmission
+        pair_events.append("reserve")
+        real_reserve()
+
+    def attach(pair):
+        pair_events.append("attach")
+        real_attach(pair)
+
+    def busy_close(store):
+        attempts.append("derived-busy")
+        raise derived_store.StoreError("bounded close-entry fixture")
+
+    monkeypatch.setattr(custody, "reserve", reserve)
+    monkeypatch.setattr(custody, "attach", attach)
+    monkeypatch.setattr(derived_store.Store, "close", busy_close)
+
+    result = _custody_span(world, custody)
+    pending = custody.pair
+
+    unavailable = psor.OnlineSourceRouteResult(SPAN_REQUEST_ID, psor.STATUS_SOURCE_UNAVAILABLE, b"")
+    assert result == unavailable and len(staged) == 1
+    assert type(pending) is esp.ExistingStorePair and not custody._reservation.locked()
+    assert pending.original._closed and pending.original._owner.fds == set()
+    assert not pending.derived._closed and pending.derived._owner.fds
+    assert attempts == ["derived-busy", "original"]
+    assert pair_events == ["reserve", "attach"] and len(opens) == 2
+
+    assert _custody_span(world, custody) == unavailable
+    assert custody.pair is pending and pair_events == ["reserve", "attach", "reserve"]
+    assert _custody_span(world, custody, span_id="f" * 64) == unavailable
+    assert type(admissions[-1]) is psr.SourceSpanRefused
+    withdrawn = next(
+        (row.revision_id, row.source_scope_sha256)
+        for row in world.entries
+        if row.revision_id == world.revision_id
+        and row.scope_bytes == pcs._scope_bytes(world.selector.scope)
+    )
+    _, _, denied_reader, denied_counts = _install_policy_world(
+        tmp_path, monkeypatch, "policy-span-custody-denied", world.source_principal,
+        _policy_documents(world.entries, withdraw=(world.selector.document_id, withdrawn)),
+    )
+    assert _custody_span(world, custody, reader=denied_reader) == unavailable
+    assert denied_counts["capture"] == denied_counts["admit"] == 1
+    assert pair_events == ["reserve", "attach", "reserve"]
+    assert len(opens) == 2 and len(staged) == 1 and len(admissions) == 4
+    assert attempts == ["derived-busy", "original"]
+    assert custody.pair is pending
+
+    monkeypatch.setattr(derived_store.Store, "close", real_derived_close)
+    custody.retry_release()
+    assert custody.pair is None and not custody._reservation.locked()
+    assert pending.derived._closed and pending.derived._owner.fds == set()
+    assert attempts == ["derived-busy", "original", "derived", "original"]
+
+
+def _assert_custody_references_cleared(fault):
+    names = {
+        "read_online_serving_source_span_owned_pair", "read_historical_source_route_owned_pair",
+        "_read_historical_source_route_owned_pair",
+    }
+    observed = set()
+    trace = fault.__traceback__
+    while trace is not None:
+        frame = trace.tb_frame
+        if frame.f_code.co_name in names:
+            observed.add(frame.f_code.co_name)
+            assert all(frame.f_locals[name] is None for name in (
+                "store_custody", "store_pair", "original_root", "derived_root", "store_root",
+            ))
+        trace = trace.tb_next
+    assert observed == names
+
+
+def test_retained_span_custody_keeps_uncertain_close_and_first_interruption(
+    span_custody_world, monkeypatch,
+):
+    world = span_custody_world
+    custody = esp.RetainedSpanStoreCustody()
+    fault = KeyboardInterrupt("bounded span pin interruption")
+    cleanup_fault = SystemExit("bounded lower close interruption")
+    hits = []
+    opens = _spy_existing_opens(monkeypatch)
+    real_close = os.close
+    real_derived_close = derived_store.Store.close
+
+    def interrupting_pin(*args, **kwargs):
+        raise fault
+
+    def uncertain_close(store):
+        targets = set(store._owner.fds)
+        target = min(targets)
+
+        def interrupted(fd):
+            if fd == target:
+                hits.append(fd)
+                real_close(fd)
+                raise cleanup_fault
+            return real_close(fd)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "close", interrupted)
+            return real_derived_close(store)
+
+    monkeypatch.setattr(
+        pin.SourceOnlyPinOwner, "_acquire_admitted_historical_source", interrupting_pin,
+    )
+    monkeypatch.setattr(derived_store.Store, "close", uncertain_close)
+    with pytest.raises(KeyboardInterrupt) as caught:
+        _custody_span(world, custody)
+
+    assert caught.value is fault
+    _assert_custody_references_cleared(fault)
+    pending = custody.pair
+    assert type(pending) is esp.ExistingStorePair and len(hits) == 1
+    assert pending.derived._closed and pending.derived._owner.unknown == set(hits)
+    assert pending.original._closed and pending.original._owner.fds == set()
+    assert pending.derived._owner.fds == set() and not custody._reservation.locked()
+    def retry_close(fd):
+        assert fd not in hits
+        return real_close(fd)
+
+    monkeypatch.setattr(derived_store.Store, "close", real_derived_close)
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "close", retry_close)
+        with pytest.raises(esp.StorePairError):
+            custody.retry_release()
+    assert custody.pair is pending and pending.derived._owner.unknown == set(hits)
+    assert _custody_span(world, custody).status == psor.STATUS_SOURCE_UNAVAILABLE
+    assert custody.pair is pending and len(opens) == 2 and len(hits) == 1
+
+
+def test_retained_span_custody_partial_rollback_and_competing_reservation(
+    span_custody_world, monkeypatch,
+):
+    world = span_custody_world
+    custody = esp.RetainedSpanStoreCustody()
+    opens = _spy_existing_opens(monkeypatch)
+    admissions = _spy_admissions(monkeypatch)
+    end = time.monotonic() + 20.0
+    real_original_close = OriginalStore.close
+    unavailable = psor.OnlineSourceRouteResult(SPAN_REQUEST_ID, psor.STATUS_SOURCE_UNAVAILABLE, b"")
+
+    custody.reserve()
+    try:
+        assert _custody_span(world, custody, end=end) == unavailable
+        assert custody._reservation.locked() and custody.pair is None
+        assert len(admissions) == 1 and opens == []
+    finally:
+        custody.settle()
+
+    def faulting_open(_cls, root, *, end):
+        assert root == world.roots[1] and end is cutoff
+        raise OSError("bounded second open fixture")
+
+    def busy_original_close(store):
+        raise AdmissionError("bounded rollback close fixture")
+
+    cutoff = time.monotonic() + 20.0
+    monkeypatch.setattr(derived_store.Store, "_open_existing", classmethod(faulting_open))
+    monkeypatch.setattr(OriginalStore, "close", busy_original_close)
+    assert _custody_span(world, custody, end=cutoff) == unavailable
+    pending = custody.pair
+    assert type(pending) is esp.ExistingStorePair and pending.end is cutoff
+    assert len(opens) == 1 and opens[0][3] is pending.original
+    assert pending.derived is None and not pending.original._closed
+    assert pending.original._owner.fds and not custody._reservation.locked()
+    monkeypatch.setattr(OriginalStore, "close", real_original_close)
+    custody.retry_release()
+    assert custody.pair is None and pending.original._closed
+    assert pending.original._owner.fds == set() and len(admissions) == 2
+
+
+def test_retained_span_later_retry_cannot_supply_earlier_settlement_confirmation(
+    span_custody_world, monkeypatch,
+):
+    world = span_custody_world
+    custody = esp.RetainedSpanStoreCustody()
+    real_confirm = custody._confirmed_clean
+    real_settle = custody.settle
+    checked = []
+    staged = _spy_wire(monkeypatch)
+
+    def confirm(pair):
+        assert custody._reservation.locked()
+        checked.append(pair)
+        if len(checked) == 1:
+            raise OSError("bounded settlement observation fault")
+        return real_confirm(pair)
+
+    def settle_then_retry():
+        confirmed = real_settle()
+        retained = custody.pair
+        assert type(retained) is esp.ExistingStorePair and checked == [retained]
+        assert retained.original._closed and retained.derived._closed
+        assert not custody._reservation.locked()
+        # The later explicit retry confirms the same pair and clears the slot
+        # before the earlier operation sees its own settlement result.
+        custody.retry_release()
+        assert checked == [retained, retained] and custody.pair is None
+        return confirmed
+
+    monkeypatch.setattr(custody, "_confirmed_clean", confirm)
+    monkeypatch.setattr(custody, "settle", settle_then_retry)
+
+    result = _custody_span(world, custody)
+
+    assert len(staged) == 1 and len(checked) == 2
+    assert result == psor.OnlineSourceRouteResult(
+        SPAN_REQUEST_ID, psor.STATUS_SOURCE_UNAVAILABLE, b"",
+    )
+    assert custody.pair is None and not custody._reservation.locked()

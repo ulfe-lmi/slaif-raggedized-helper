@@ -106,6 +106,7 @@ from slaif_raggedized_helper import private_online_serving_slots as sots
 from slaif_raggedized_helper import private_online_serving_source_span as pssp
 from slaif_raggedized_helper import private_online_serving_status as pss
 from slaif_raggedized_helper import private_online_serving_status_route as ssr
+from slaif_raggedized_helper import private_online_serving_stores as stores
 from slaif_raggedized_helper import private_online_source_route as psrc
 from slaif_raggedized_helper import rerank_profile_readiness as rpr
 from slaif_raggedized_helper import source_admission as sa
@@ -882,13 +883,18 @@ def test_public_api_surface():
     assert conn.CONNECTION_REASONS[0] == conn.REASON_OUTCOME
     signature = inspect.signature(conn.serve_online_serving_connection)
     params = list(signature.parameters)
-    assert len(params) == 45
+    assert len(params) == 49
     assert params[0] == "stream"
     assert (signature.parameters["stream"].kind
             is inspect.Parameter.POSITIONAL_OR_KEYWORD)
     for name in params[1:]:
         assert (signature.parameters[name].kind
                 is inspect.Parameter.KEYWORD_ONLY)
+    assert signature.parameters["store_custody"].default is None
+    assert list(signature.parameters)[-2:] == ["answer_store_custody", "span_store_custody"]
+    assert signature.parameters["answer_store_custody"].default is None
+    assert signature.parameters["span_store_custody"].default is None
+    assert signature.parameters["store_roots"].default is None
     complete = conn.OnlineServingConnectionOutcome(conn.KIND_COMPLETE,
                                                    None)
     withheld = conn.OnlineServingConnectionOutcome(
@@ -1424,8 +1430,14 @@ def test_search_readiness_ready_dispatches_the_admitted_handoff(
     delivery_calls = []
     _delivery_spy(monkeypatch, delivery_calls)
     closes = _counting_close(monkeypatch)
+    span_custody = stores.RetainedSpanStoreCustody() if retrieval_mode == "hybrid" else None
+    roots = cfg.ServingStoreRootsConfig(
+        originals="/source-original", derived="/source-derived", snapshots="/source-snapshot",
+    ) if span_custody is not None else None
+    original, derived = object(), object()
     outcome = _call(
-        owner, end, slots=slots, reader=reader,
+        owner, end, slots=slots, reader=reader, originals=original, derived=derived,
+        store_roots=roots, store_root="/source-snapshot", span_store_custody=span_custody,
         expected_snapshot_id=SNAPSHOT_ID, selection=_selection(),
         snapshot=_snapshot_observation(), gateway=_ready_gateway(),
         profile=_ready_profile())
@@ -1450,6 +1462,9 @@ def test_search_readiness_ready_dispatches_the_admitted_handoff(
     assert admitted_adm is admitted.route_admission
     assert admitted_id == REQUEST_ID
     assert admitted_kwargs["end"] is end
+    assert admitted_kwargs["originals"] is original and admitted_kwargs["derived"] is derived
+    if span_custody is not None:
+        assert span_custody.pair is None and not span_custody._reservation.locked()
     # The owned slot was released exactly once after the work,
     # with the capacity recovered.
     assert slots._active == 0
@@ -2367,3 +2382,115 @@ def test_close_interruption_never_replaces_the_primary(monkeypatch):
         _call(owner, end)
     assert retained.value is primary
     assert closes["close"] == 1
+
+
+# ------------------------------------------------------------------ custody
+
+
+@pytest.mark.parametrize(
+    "form", ["paired", "answer-only", "span-only", "paired-with-span", "roots-only", "absent"],
+)
+def test_search_custody_form_reaches_the_leaf_on_the_search_branch(
+        monkeypatch, form):
+    # The configured search branch hands the paired caller-held
+    # custody form to the reviewed search leaf with the borrowed
+    # search handles replaced by the absent form, and the absent
+    # form keeps the existing borrowed call shape with the
+    # borrowed handles forwarded by identity: the synthetic exact
+    # search dispatch over the private connected entry with the
+    # same caller-owned end and operator slots.
+    owner, peer = _pair()
+    owner.settimeout(1.25)
+    end = _end()
+    handoff = _search_handoff(end)
+    slots = sots.ServingOperationSlots(2, 1)
+    payload = b'{"results":[]}'
+    result = psr.OnlineSearchRouteResult(REQUEST_ID, psr.STATUS_SUCCESS,
+                                         payload)
+    selection = _selection()
+    snapshot = _snapshot_observation()
+    gateway = _ready_gateway()
+    profile = _ready_profile()
+    paired = form in ("paired", "paired-with-span")
+    custody = stores.SearchStoreCustody() if paired else None
+    span_custody = (stores.RetainedSpanStoreCustody()
+                    if form in ("span-only", "paired-with-span") else None)
+    answer_custody = stores.AnswerStoreCustody() if form == "answer-only" else None
+    roots = None
+    if form != "absent":
+        roots = cfg.ServingStoreRootsConfig(
+            originals="/conn-custody-o", derived="/conn-custody-d",
+            snapshots="/conn-custody-snap")
+    borrowed_originals = object()
+    borrowed_derived = object()
+    calls = []
+    monkeypatch.setattr(
+        pssr, "_execute_connected_serving_search_operation",
+        lambda *args, **kwargs: calls.append((args, kwargs)) or result)
+    _stub_input(monkeypatch, handoff)
+    stage_calls = []
+    _stage_spy(monkeypatch, stage_calls)
+    closes = _counting_close(monkeypatch)
+    outcome = _call(
+        owner, end, slots=slots, expected_snapshot_id=SNAPSHOT_ID,
+        originals=borrowed_originals, derived=borrowed_derived,
+        store_root="/conn-custody-snap",
+        selection=selection, snapshot=snapshot, gateway=gateway,
+        profile=profile, store_custody=custody, store_roots=roots,
+        answer_store_custody=answer_custody, span_store_custody=span_custody)
+    assert outcome.kind == conn.KIND_COMPLETE
+    assert len(calls) == 1
+    args, kwargs = calls[0]
+    assert args[0] is handoff
+    assert args[1] == REQUEST_ID
+    assert kwargs["end"] is end
+    assert kwargs["slots"] is slots
+    assert kwargs["store_custody"] is custody
+    assert kwargs["store_roots"] is (None if form in ("answer-only", "span-only") else roots)
+    assert kwargs["store_root"] == "/conn-custody-snap"
+    if paired:
+        assert kwargs["originals"] is None
+        assert kwargs["derived"] is None
+    else:
+        assert kwargs["originals"] is borrowed_originals
+        assert kwargs["derived"] is borrowed_derived
+    assert len(stage_calls) == 1
+    _assert_witness_wire(peer, payload)
+    assert closes["close"] == 1
+
+
+
+def test_direct_roots_only_search_keeps_the_fixed_refusal(tmp_path, monkeypatch):
+    end = _end()
+    handoff = _admitted_search_handoff(tmp_path, end)
+    _stub_input(monkeypatch, handoff)
+    roots = cfg.ServingStoreRootsConfig(
+        originals="/role-originals", derived="/role-derived", snapshots="/role-snapshots",
+    )
+    slots = sots.ServingOperationSlots(2, 1)
+    readiness = []
+    real_project = pss.project_readiness
+
+    def project(*args, **kwargs):
+        result = real_project(*args, **kwargs)
+        readiness.append(result.status)
+        return result
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("the roots-only search reached store or query work")
+
+    monkeypatch.setattr(pss, "project_readiness", project)
+    monkeypatch.setattr(stores.ExistingStorePair, "acquire", unexpected)
+    monkeypatch.setattr(psr, "_execute_admitted_online_search_route_admitted", unexpected)
+    owner, peer = _pair()
+    with owner, peer:
+        outcome = _call(
+            owner, end, slots=slots, store_roots=roots, store_root=roots.snapshots,
+            originals=object(), derived=object(), expected_snapshot_id=SNAPSHOT_ID,
+            selection=_selection(), snapshot=_snapshot_observation(),
+            gateway=_ready_gateway(), profile=_ready_profile(),
+        )
+        expected = _refusal_document(500, "route-internal", "internal route failure")
+        assert _read_all(peer) == _head_bytes(500, hpr.CONTENT_JSON, len(expected)) + expected
+        assert outcome.kind == conn.KIND_COMPLETE and owner.fileno() == -1
+    assert readiness == [pss.READINESS_READY] and slots._active == 0

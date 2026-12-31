@@ -41,12 +41,15 @@ import dataclasses
 import hashlib
 import inspect
 import json
+import logging
 import os
 import socket
 import sys
 import threading
 import time
 import types
+from concurrent.futures import Future
+from contextlib import ExitStack
 from pathlib import Path
 
 import pytest
@@ -54,6 +57,7 @@ import pytest
 from slaif_raggedized_helper import private_online_http_envelope as hpe
 from slaif_raggedized_helper import private_online_http_request_head as hrh
 from slaif_raggedized_helper import private_online_operation_admission as pooa
+from slaif_raggedized_helper import private_online_refusal_wire as refusal_wire
 from slaif_raggedized_helper import private_online_request_body as rob
 from slaif_raggedized_helper import private_online_route_admission as pra
 from slaif_raggedized_helper import private_policy_capture as capture
@@ -164,11 +168,12 @@ def _write_private(path, data, mode=0o400):
     os.chmod(str(path), mode)
 
 
-def _make_root(directory, operations=SEARCH_OPERATIONS, generation=1):
+def _make_root(directory, operations=SEARCH_OPERATIONS, generation=1, *, payload=None):
     directory = Path(directory)
     directory.mkdir(mode=0o700)
     os.chmod(str(directory), 0o700)
-    payload = _payload(operations)
+    if payload is None:
+        payload = _payload(operations)
     _write_private(
         directory / _SELECTION,
         _render_selection(generation, len(payload), _digest(payload)),
@@ -570,6 +575,143 @@ def test_positive_answer_route_admits_once_with_the_answer_tuple(
     assert counts["match"] == 1
     owner.close()
     peer.close()
+
+
+def test_overlapping_private_inputs_keep_request_bindings_and_diagnostics_separate(
+    tmp_path, monkeypatch, caplog, capfd
+):
+    supplied = (b"synthetic-overlap-alpha-" + b"a" * 19, b"synthetic-overlap-beta-" + b"b" * 20)
+    principal_ids = ("overlap-principal-alpha", "overlap-principal-beta")
+    grants = (("answer", *SEARCH_OPERATIONS), SEARCH_OPERATIONS)
+    corpora = ("overlap-corpus-alpha", "overlap-corpus-beta")
+    labels = ("overlap-label-alpha", "overlap-label-beta")
+    request_ids = ("overlap-server-alpha", "overlap-server-beta")
+    questions = ("synthetic overlap question alpha", "synthetic overlap question beta")
+    payload = encode_policy(
+        [
+            (principal_id, hashlib.sha256(raw).digest(), ops, (corpus,), (), (label,))
+            for principal_id, raw, ops, corpus, label in zip(
+                principal_ids, supplied, grants, corpora, labels, strict=True
+            )
+        ],
+        [(DOC_ID, [(REVISION_ID, SCOPE_DIGEST)])],
+    )
+    reader = _reader(_make_root(tmp_path / "policy", payload=payload))
+    bodies = [
+        json.dumps({"question": question, "corpus_ids": [corpus], "limit": limit}).encode()
+        for limit, (question, corpus) in enumerate(zip(questions, corpora, strict=True), 1)
+    ]
+    auth = [b"Bearer " + raw for raw in supplied]
+    refused_id = "overlap-server-refused"
+    refused_question = "synthetic overlap refused question"
+    refused_body = json.dumps({"question": refused_question, "corpus_ids": [corpora[1]]}).encode()
+
+    alpha_observed = threading.Event()
+    release_alpha = threading.Event()
+    calling_thread = threading.current_thread()
+    read_selection = reader.read_selection
+
+    def observe_selection(*, deadline_ms):
+        selection = read_selection(deadline_ms=deadline_ms)
+        if threading.current_thread() is not calling_thread:
+            # Alpha has reached its genuine post-match reread. The reader
+            # has released its own guard while the admission is still open.
+            alpha_observed.set()
+            if not release_alpha.wait(timeout=8):
+                raise TimeoutError("overlap fixture gate expired")
+        return selection
+
+    monkeypatch.setattr(reader, "read_selection", observe_selection)
+    caplog.set_level(logging.DEBUG)
+    with ExitStack() as sockets:
+        owners = []
+        for wire in (
+            _search_head(bodies[0], auth[0]) + bodies[0],
+            _search_head(bodies[1], auth[1]) + bodies[1],
+            _answer_head(refused_body, auth[1]) + refused_body,
+        ):
+            owner, peer = _pair()
+            owners.append(sockets.enter_context(owner))
+            sockets.enter_context(peer)
+            peer.settimeout(1.25)
+            peer.sendall(wire)
+
+        start = time.monotonic()
+        ends = (start + 12.0, start + 13.0)
+        alpha_result = Future()
+
+        def read_alpha():
+            try:
+                alpha_result.set_result(
+                    _call(owners[0], reader, end=ends[0], request_id=request_ids[0])
+                )
+            except BaseException as error:
+                alpha_result.set_exception(error)
+
+        alpha = threading.Thread(target=read_alpha, daemon=True)
+        alpha.start()
+        try:
+            assert alpha_observed.wait(timeout=5), "alpha did not reach the policy reread"
+            beta = _call(owners[1], reader, end=ends[1], request_id=request_ids[1])
+            with pytest.raises(pra.OnlineRouteRefused) as exc:
+                _call(owners[2], reader, end=start + 14.0, request_id=refused_id)
+            assert beta.route_admission.operation.admission.recheck(deadline_ms=1000)
+            assert not alpha_result.done()
+        finally:
+            release_alpha.set()
+            alpha.join(timeout=5)
+            assert not alpha.is_alive(), "alpha did not leave the serving-input call"
+        results = (alpha_result.result(timeout=0), beta)
+
+    refusal = exc.value
+    assert str(refusal) == "online route request refused"
+    assert (refusal.reason, refusal.field) == ("online-operation-denied", None)
+    assert refusal.__cause__ is refusal.__context__ is None
+    projected = refusal_wire.project_route_refusal(refusal, refused_id)
+    document = refusal_wire.render_refusal_document(projected, refused_id, CEILING)
+    assert type(document) is refusal_wire.RefusalDocument
+    assert document.status == 403
+    assert json.loads(document.body) == {
+        "code": "operation-denied", "message": "request refused", "request_id": refused_id,
+    }
+
+    diagnostics = [str(refusal), repr(refusal), repr(projected), document.body.decode()]
+    routes = [result.route_admission for result in results]
+    bindings = [route.operation.admission for route in routes]
+    assert results[0] is not results[1]
+    assert routes[0] is not routes[1]
+    assert routes[0].request is not routes[1].request
+    assert routes[0].operation is not routes[1].operation
+    assert bindings[0] is not bindings[1]
+    assert bindings[0].policy_id == bindings[1].policy_id
+    assert bindings[0].selection.selection_bytes == bindings[1].selection.selection_bytes
+    for index, (result, route, binding) in enumerate(zip(results, routes, bindings, strict=True)):
+        assert result.envelope.route is hpe.HTTPRouteKind.SEARCH
+        assert result.envelope.body_length == len(bodies[index])
+        assert result.end == route.end == binding._end == ends[index]
+        assert result.supplied_form == supplied[index]
+        assert result.unconsumed_suffix == b""
+        assert route.route is rob.OnlineRoute.SEARCH
+        assert route.request_id == request_ids[index]
+        assert route.request.question == questions[index]
+        assert route.request.corpus_ids == (corpora[index],)
+        assert route.request.limit == index + 1
+        assert route.operation.required_operations == SEARCH_OPERATIONS
+        assert type(binding) is ppr.PolicyRequestAdmission
+        assert binding.principal_id == principal_ids[index]
+        assert binding.operations == grants[index]
+        assert binding.grants.corpora == (corpora[index],)
+        assert binding.grants.labels == (labels[index],)
+        assert binding._reader is reader
+        assert binding.recheck(deadline_ms=1000)
+        diagnostics.extend((repr(result), repr(route), repr(route.operation), repr(binding)))
+
+    streams = capfd.readouterr()
+    diagnostics.extend((streams.out, streams.err, caplog.text))
+    diagnostics.extend(repr(vars(record)) for record in caplog.records)
+    markers = (*questions, refused_question, *principal_ids, *corpora, *labels,
+               *(raw.decode("ascii") for raw in supplied))
+    assert all(marker not in surface for marker in markers for surface in diagnostics)
 
 
 def test_body_free_source_span_handoff_leaves_the_usable_supplied_form(
