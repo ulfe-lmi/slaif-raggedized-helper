@@ -948,7 +948,7 @@ def _build_parser() -> argparse.ArgumentParser:
              "or inspect a stored revision (local operator tool)")
     subparsers.add_parser("chunk", help="prepare or inspect a private native ingestion bundle")
     subparsers.add_parser("serve", help="inspect a pinned serving plan offline (plan only)")
-    subparsers.add_parser("document", help="review or run approved private document jobs")
+    subparsers.add_parser("document", help="review, run or export approved private document jobs")
     doctor = subparsers.add_parser(
         "doctor",
         help="validate configuration and inspect model manifests offline "
@@ -1127,6 +1127,10 @@ def main(argv: list[str] | None = None) -> int:
             from .private_document_run_cli import main as document_run
 
             return document_run(arguments[2:])
+        if arguments[1:2] == ["export"]:
+            from .private_document_export_cli import main as document_export
+
+            return document_export(arguments[2:])
         from .private_document_review_cli import main as document_main
 
         return document_main(arguments[1:])
