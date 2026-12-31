@@ -44,6 +44,7 @@ def stored(tmp_path):
             )
             for name, rights, media in (
                 ("allowed", "allowed", "application/pdf"),
+                ("peer", "allowed", "application/pdf"),
                 ("prohibited", "prohibited", "application/pdf"),
                 ("unknown", "unknown", "application/pdf"),
                 ("text", "allowed", "text/plain"),
@@ -232,3 +233,218 @@ def test_close_fault_blocks_render_and_preserves_read_interruption(stored, monke
             _render(root, revisions["allowed"].revision_id)
         assert caught.value.__cause__ is caught.value.__context__ is None
     assert len(closed) == 1 and closed[0]._closed
+
+
+def _inventory(root, pages, **overrides):
+    options = dict(
+        max_pages=32, max_bytes=32 * len(_PNG), tool_sha256=_TOOL,
+        runtime_sha256=_RUNTIME, end=monotonic() + 10,
+    )
+    return render.prepare_rendered_page_inventory(root, pages, **(options | overrides))
+
+
+def test_inventory_groups_render_reads_and_revalidates_exact_order(stored, monkeypatch):
+    root, revisions, pdf = stored
+    first = revisions["allowed"]
+    peer = revisions["peer"]
+    assert first.blob == peer.blob and first != peer
+    pages = ((first.revision_id, 2), (peer.revision_id, 2), (first.revision_id, 1))
+    end = monotonic() + 10
+    real_read = OriginalStore.read_verified
+    real_close = OriginalStore.close
+    events = []
+    opened = []
+    pairs = []
+
+    def read(store, revision_id, *, max_bytes):
+        assert store._end is end and max_bytes == 2_000_000
+        opened.append(store)
+        events.append(("read", revision_id))
+        return real_read(store, revision_id, max_bytes=max_bytes)
+
+    def close(store):
+        real_close(store)
+        assert store._closed and not store._pending
+        events.append(("close", store))
+
+    def process(body, page, *, tool_sha256, end):
+        assert body == pdf and tool_sha256 == _TOOL and end is cutoff
+        assert all(store._closed for store in opened)
+        events.append(("render", page))
+        return _PNG
+
+    def handoff(path, items, *, max_pages, max_bytes, end):
+        assert (path, max_pages, max_bytes) == (root, 3, 3 * len(_PNG))
+        assert end is cutoff and all(store._closed for store in opened)
+        keys = tuple((binding.source_revision, binding.page_number) for binding, _ in items)
+        assert keys == pages
+        events.append(("handoff",))
+        pairs.extend(items)
+        return prepare_stored_page_inventory(
+            path, items, max_pages=max_pages, max_bytes=max_bytes, end=end,
+        )
+
+    cutoff = end
+    monkeypatch.setattr(OriginalStore, "read_verified", read)
+    monkeypatch.setattr(OriginalStore, "close", close)
+    monkeypatch.setattr(render.private_page_render_process, "render_page_bytes", process)
+    monkeypatch.setattr(render, "prepare_stored_page_inventory", handoff)
+    inventory = _inventory(root, pages, max_pages=3, max_bytes=3 * len(_PNG), end=end)
+
+    assert events[:8] == [
+        ("read", first.revision_id), ("close", opened[0]), ("render", 2), ("render", 1),
+        ("read", peer.revision_id), ("close", opened[1]), ("render", 2), ("handoff",),
+    ]
+    assert len(opened) == 2 and len(events) == 9
+    assert events[-1][0] == "close" and events[-1][1] not in opened
+    image_ids = {binding.image_ref.image_id for binding, _ in pairs}
+    assert len(image_ids) == 3
+    for binding, png in pairs:
+        record = inventory.lookup(binding.image_ref.image_id)
+        assert record.binding == binding and record.png is png is _PNG
+        assert record.revision.revision_id == binding.source_revision
+        assert record.binding.original_sha256 == first.blob
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("pages", ()), ("pages", [("sha256:" + _TOOL, 1)]),
+    ("pages", (["sha256:" + _TOOL, 1],)),
+    ("pages", (("sha256:" + _TOOL, 1, 2),)),
+    ("pages", (("sha256:" + _TOOL, 1),) * 2),
+    ("pages", tuple(("sha256:" + _TOOL, n) for n in range(1, 33)) + (("sha256:" + _RUNTIME, 1),)),
+    ("pages", (("sha256:" + _TOOL, 1), ("sha256:invalid", 2))),
+    ("pages", (("sha256:" + _TOOL, True),)), ("pages", (("sha256:" + _TOOL, 33),)),
+    ("root", "relative"), ("root", Path("/synthetic")), ("max_pages", 0), ("max_pages", True),
+    ("max_pages", 1.0), ("max_bytes", 0), ("max_bytes", False), ("max_bytes", 100.0),
+    ("tool_sha256", "invalid"), ("runtime_sha256", "invalid"),
+    ("end", float("nan")), ("end", 0.0), ("end", 10 ** 30.0),
+])
+def test_bad_inventory_arguments_refuse_before_open(monkeypatch, field, value):
+    monkeypatch.setattr(OriginalStore, "_open_existing", _dormant)
+    options = dict(root="/synthetic/store", pages=(("sha256:" + _TOOL, 1),))
+    options[field] = value
+    with pytest.raises(ValueError, match=_FAILURE) as caught:
+        _inventory(**options)
+    assert caught.value.__cause__ is caught.value.__context__ is None
+
+
+def test_inventory_count_cap_refuses_before_open(monkeypatch):
+    monkeypatch.setattr(OriginalStore, "_open_existing", _dormant)
+    pages = (("sha256:" + _TOOL, 1), ("sha256:" + _TOOL, 2))
+    with pytest.raises(ValueError, match=_FAILURE):
+        _inventory("/synthetic/store", pages, max_pages=1)
+
+
+@pytest.mark.parametrize(("extra", "expected"), [(0, [1]), (len(_PNG) - 1, [1, 2])])
+def test_inventory_aggregate_cap_stops_before_more_work(stored, monkeypatch, extra, expected):
+    root, revisions, _ = stored
+    revision = revisions["allowed"].revision_id
+    pages = ((revision, 1), (revision, 2), (revisions["peer"].revision_id, 1))
+    calls = []
+    validated = []
+    real_validate = render.private_page_render_png.validate_rendered_png
+
+    def process(pdf, page, **kwargs):
+        calls.append(page)
+        return _PNG
+
+    def validate(png, *, end):
+        validated.append(png)
+        return real_validate(png, end=end)
+
+    monkeypatch.setattr(render.private_page_render_process, "render_page_bytes", process)
+    monkeypatch.setattr(render.private_page_render_png, "validate_rendered_png", validate)
+    monkeypatch.setattr(render, "prepare_stored_page_inventory", _dormant)
+    with pytest.raises(ValueError, match=_FAILURE):
+        _inventory(root, pages, max_bytes=len(_PNG) + extra)
+    assert calls == expected and validated == [_PNG]
+
+
+def test_inventory_missing_later_page_releases_no_partial_result(stored, monkeypatch):
+    root, revisions, _ = stored
+    revision = revisions["allowed"].revision_id
+    calls = []
+
+    def process(pdf, page, **kwargs):
+        calls.append(page)
+        if page == 3:
+            raise OSError("the synthetic renderer reported an absent page")
+        return _PNG
+
+    monkeypatch.setattr(render.private_page_render_process, "render_page_bytes", process)
+    monkeypatch.setattr(render, "prepare_stored_page_inventory", _dormant)
+    with pytest.raises(ValueError, match=_FAILURE) as caught:
+        _inventory(root, ((revision, 1), (revision, 3), (revision, 2)))
+    assert calls == [1, 3]
+    assert caught.value.__cause__ is caught.value.__context__ is None
+
+
+@pytest.mark.parametrize("kind", ["prohibited", "unknown", "text"])
+def test_inventory_denied_revision_releases_no_partial_result(stored, monkeypatch, kind):
+    root, revisions, _ = stored
+    calls = []
+
+    def process(pdf, page, **kwargs):
+        calls.append(page)
+        return _PNG
+
+    monkeypatch.setattr(render.private_page_render_process, "render_page_bytes", process)
+    monkeypatch.setattr(render, "prepare_stored_page_inventory", _dormant)
+    with pytest.raises(ValueError, match=_FAILURE):
+        _inventory(root, ((revisions["allowed"].revision_id, 1),
+                          (revisions[kind].revision_id, 2)))
+    assert calls == [1]
+
+
+@pytest.mark.parametrize("phase", ["render", "handoff"])
+def test_inventory_cutoff_prevents_more_work_or_final_release(stored, monkeypatch, phase):
+    root, revisions, _ = stored
+    revision = revisions["allowed"].revision_id
+    end = monotonic() + 10
+    events = []
+
+    def expire():
+        monkeypatch.setattr(render, "monotonic", lambda: end)
+
+    def process(pdf, page, **kwargs):
+        assert kwargs["end"] is end
+        events.append(page)
+        if phase == "render":
+            expire()
+        return _PNG
+
+    def handoff(*args, **kwargs):
+        assert phase == "handoff" and kwargs["end"] is end
+        result = prepare_stored_page_inventory(*args, **kwargs)
+        events.append("handoff")
+        expire()
+        return result
+
+    monkeypatch.setattr(render.private_page_render_process, "render_page_bytes", process)
+    monkeypatch.setattr(render, "prepare_stored_page_inventory", handoff)
+    with pytest.raises(ValueError, match=_FAILURE):
+        _inventory(root, ((revision, 1), (revision, 2)), end=end)
+    assert events == ([1] if phase == "render" else [1, 2, "handoff"])
+
+
+def test_inventory_close_fault_preserves_read_interruption(stored, monkeypatch):
+    root, revisions, _ = stored
+    fault = KeyboardInterrupt("synthetic non-authoritative marker")
+    real_close = OriginalStore.close
+    closed = []
+
+    def read(*args, **kwargs):
+        raise fault
+
+    def close(store):
+        real_close(store)
+        closed.append(store)
+        raise OSError("synthetic cleanup fault")
+
+    monkeypatch.setattr(OriginalStore, "read_verified", read)
+    monkeypatch.setattr(OriginalStore, "close", close)
+    monkeypatch.setattr(render.private_page_render_process, "render_page_bytes", _dormant)
+    monkeypatch.setattr(render, "prepare_stored_page_inventory", _dormant)
+    with pytest.raises(KeyboardInterrupt) as caught:
+        _inventory(root, ((revisions["allowed"].revision_id, 1),))
+    assert caught.value is fault and len(closed) == 1 and closed[0]._closed

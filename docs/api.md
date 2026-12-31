@@ -255,14 +255,21 @@ operators.
 ### Provision approved citation pages
 
 The [checked plan entry](parallel/serving-plan-run.md) accepts an optional
-`page_inventory` from trusted Python code in the serving process. Before
-preparation, the operator approves complete, valid, immutable full-page
-PNGs and verifies their
+`page_inventory` from trusted Python code in the serving process. For pages
+prepared externally, the operator approves complete, valid, immutable
+full-page PNGs and verifies their
 [full-page provenance](../src/slaif_raggedized_helper/private_online_page_image.py)
 from a qualified renderer. Follow the
 [external tool qualification checks](parallel/external-tool-requirements.md#qualification-before-use)
 and [plan input approval checks](parallel/serving-plan-run.md#approve-the-inputs)
 as separate steps.
+
+For explicitly selected stored PDF revisions and page numbers, see
+[preparing an inventory from approved stored PDF pages](parallel/external-tool-requirements.md#prepare-an-inventory-from-approved-stored-pdf-pages).
+In builds with `prepare_rendered_page_inventory`, the batch helper uses one
+preparation deadline, independent count and byte caps, and approved renderer
+and runtime pins. Review the resulting inventory before handoff. Current
+authorization and original revision checks still apply to each page read.
 
 For an existing original store, use `prepare_stored_page_inventory` with
 its absolute path as a string and a nonempty tuple of approved in-memory
@@ -307,8 +314,9 @@ requires an independently authorized fresh read.
 
 With an inventory and approved plan and counter inputs, invoke the checked
 entry on the main thread in the supervised serving process. The example
-below shows the direct-record preparation path. If you used the store
-helper, pass its returned inventory to the same entry.
+below shows the direct-record preparation path. If you prepared the
+inventory from stored pages, pass that returned inventory to the same
+entry.
 
 ```python
 from time import monotonic
