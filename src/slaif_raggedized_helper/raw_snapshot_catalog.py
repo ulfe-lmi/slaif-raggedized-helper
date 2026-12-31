@@ -9,6 +9,29 @@ granting no query authority.
 The fixed private retained entry materializes the same exact catalog
 through one active held enriched pin, revalidating the held data before
 and after materialization, while granting no query authority.
+The fixed private historical entry materializes the same exact
+catalog through one active source-only historical capture,
+borrowing the owner guard continuously across the protected work,
+confirming the active state and borrowed binding under the held
+guard before any revalidation or association, capturing the
+actual held envelope, its authorization with its own stored end,
+the held value and their common finite original end under the
+guard before the first revalidation, starting the relative cap at
+entry and clipping the work to the preserved original end,
+revalidating the held source-only state under that original end
+before protected work and again after the exact catalog is
+staged, keeping the captured envelope, admission, authorization
+and bound end by identity at both observations and the final
+decision, with the authorization's own stored end required to
+stay the captured original end at every guarded cut - before the
+first observation, before the protected work, before the
+terminal observation and at the final decision - requiring the
+captured source-span admission's registered snapshot identity to
+equal the exact held snapshot identity at every guarded cut as
+well, checking the same effective deadline immediately before
+the terminal observation as well as after it, and requiring the
+rebuilt catalog identity to equal the registered one read from
+the captured envelope, while granting no query authority.
 """
 
 from dataclasses import asdict, dataclass
@@ -502,3 +525,164 @@ def _load_retained_enriched(owner, originals, derived, root, deadline_ms):
         rows,
         catalog_id,
     )
+
+
+def load_historical_source_catalog(owner, originals, derived, store_root, *, deadline_ms=120000):
+    """Load DATA through one source-only historical capture; grants no query authority."""
+    try:
+        return _load_historical_source_catalog(owner, originals, derived, store_root, deadline_ms)
+    except Exception:
+        raise CatalogError("catalog refused") from None
+
+
+def _load_historical_source_catalog(owner, originals, derived, root, deadline_ms):
+    # Boundary shapes: content-free, before any revalidation or load.
+    _check(type(owner) is pin.SourceOnlyPinOwner)
+    _check(owner.state == "ACTIVE")
+    _check(owner.originals is originals and owner.derived is derived)
+    _check(
+        type(root) is str
+        and root.startswith("/")
+        and root != "/"
+        and len(root.encode("utf-8")) <= 4096
+        and all(unicodedata.category(c) != "Cc" for c in root)
+        and all(p not in ("", ".", "..") for p in root[1:].split("/"))
+    )
+    _check(root == owner.op.path)
+    _check(type(deadline_ms) is int and 1 <= deadline_ms <= 120000)
+    # The optional relative cap starts at entry: the first held
+    # observation and every later check count against it.
+    entry_cap = time.monotonic() + deadline_ms / 1000
+    # The continuous borrow of the existing source-only owner guard:
+    # the nonblocking creator guard is held across the protected
+    # work and released on every exit, preserving the caller-owned
+    # lifetime.  A failed or busy borrow leaves the control and the
+    # state unchanged.
+    owner._enter()
+    try:
+        # Under the actual held guard, before any revalidation or
+        # association: the borrowed owner is still the exact active
+        # capture for these stores and root.
+        _check(owner.state == "ACTIVE")
+        _check(owner.originals is originals and owner.derived is derived)
+        _check(root == owner.op.path)
+        # The actual held envelope, its authorization, the held
+        # value and their common finite original end, captured
+        # under the guard before the first revalidation.
+        envelope_ref = owner.value
+        _check(type(envelope_ref) is pin.SourceOnlyPinData)
+        data_ref = envelope_ref.data
+        _check(type(data_ref) is raw_snapshot_files.BoundEnrichedSnapshotData)
+        snapshot_id = envelope_ref.snapshot_id
+        _check(data_ref.snapshot_id == snapshot_id)
+        admission_ref = owner.source_admission
+        authorization_ref = admission_ref.authorization
+        original_end = envelope_ref.end
+        _check(original_end == owner.op.end)
+        # The expected catalog identity is read from the captured
+        # envelope.
+        expected_catalog_id = admission_ref.catalog_id
+        # The registered snapshot identity of the captured
+        # admission is the exact held snapshot identity.
+        _check(admission_ref.snapshot_id == snapshot_id)
+        # The exact finite original end carried by the held value
+        # bounds the work, further tightened by the relative cap
+        # started at entry.
+        end = min(entry_cap, original_end)
+
+        def deadline():
+            _check(time.monotonic() < end)
+
+        # Before the first observation: the captured envelope,
+        # admission, authorization with its own stored end, and
+        # their exact bound end.
+        _check(
+            owner.value is envelope_ref
+            and owner.source_admission is admission_ref
+            and admission_ref.snapshot_id == snapshot_id
+            and owner.source_admission.authorization is authorization_ref
+            and owner.source_admission.authorization._end == original_end
+            and owner.value.end == original_end
+            and owner.op.end == original_end
+        )
+        deadline()
+        # The first bounded revalidation of the exact held
+        # source-only target and its fresh source authority, under
+        # the preserved original end, inside the same continuous
+        # guard span as the terminal one.
+        held = owner._historical_held_revalidation()
+        _check(held is envelope_ref)
+        # After the first observation: the same binding, with the
+        # authorization's own stored end, checked immediately
+        # before any protected work.
+        _check(
+            owner.value is envelope_ref
+            and owner.source_admission is admission_ref
+            and admission_ref.snapshot_id == snapshot_id
+            and owner.source_admission.authorization is authorization_ref
+            and owner.source_admission.authorization._end == original_end
+            and owner.value.end == original_end
+        )
+        deadline()
+        budget = _Budget()
+        (core, map_bytes, membership_bytes, revisions, dependencies, blocks, rows) = (
+            _materialize_enriched(originals, derived, data_ref, budget, deadline)
+        )
+        deadline()
+        catalog_id = _enriched_catalog_identity(
+            snapshot_id, core, map_bytes, membership_bytes, revisions, dependencies, blocks, rows
+        )
+        # The rebuilt catalog identity must equal the registered
+        # one read from the captured envelope.
+        _check(catalog_id == expected_catalog_id)
+        budget.retain(catalog_id.encode("utf-8"))
+        # The exact catalog is staged with the computed identity,
+        # which is reused without another full identity scan after
+        # the terminal observation.
+        result = EnrichedCatalog(
+            snapshot_id,
+            core,
+            map_bytes,
+            membership_bytes,
+            revisions,
+            dependencies,
+            blocks,
+            rows,
+            catalog_id,
+        )
+        # Before the terminal observation: the original envelope,
+        # admission and authorization are still the live binding,
+        # with the authorization's own stored end still the
+        # captured exact original end, so the terminal genuine
+        # read runs only under the exact original admission.
+        _check(
+            owner.value is envelope_ref
+            and owner.source_admission is admission_ref
+            and admission_ref.snapshot_id == snapshot_id
+            and owner.source_admission.authorization is authorization_ref
+            and owner.source_admission.authorization._end == original_end
+            and owner.value.end == original_end
+        )
+        # The same effective deadline immediately before the
+        # terminal observation, after the staged construction.
+        deadline()
+        # The terminal genuine held/current observation runs after
+        # the staged construction.
+        held2 = owner._historical_held_revalidation()
+        _check(held2 is envelope_ref and held2.data is data_ref)
+        # The final decision: the captured identities, the exact
+        # bound end, the authorization's own stored end and the
+        # cutoff.
+        _check(
+            owner.value is envelope_ref
+            and owner.source_admission is admission_ref
+            and admission_ref.snapshot_id == snapshot_id
+            and owner.source_admission.authorization is authorization_ref
+            and owner.source_admission.authorization._end == original_end
+            and owner.value.end == original_end
+            and owner.op.end == original_end
+        )
+        deadline()
+        return result
+    finally:
+        owner.guard.release()

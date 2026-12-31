@@ -1,0 +1,22 @@
+{
+  "at": "2026-12-23T22:35:27.682858+00:00",
+  "identifier": "014-h",
+  "decision": "EXACT_INTERIM_RECEIVING_ROUND_VERIFIED",
+  "pr": 16,
+  "main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "report_commit": "e97418913ef2c9706f20e547673cb9ccf6e307c7",
+  "exact_report_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-h-canonical-report-identity.json",
+    "bytes": 2599,
+    "sha256": "9be8e1fcbbfc86f3738d47532942bbefe3bbf3ad27930d9a3c94953d7b156fea"
+  },
+  "hosted": {
+    "path": "audit/contextualization-order-preparation/014-hosted-51431538942-attempt-1/exact-required-proof.json",
+    "bytes": 1339,
+    "sha256": "dcf67598d9a3027fe7538ac6f753d512f2adb39734dd361164dc917fa060aab5"
+  },
+  "next_round": "014-i",
+  "qualification": "SOFTWARE_FIXTURES_ONLY",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}

@@ -23,6 +23,25 @@ class PinData:
     data: object
 
 
+@dataclass(frozen=True, slots=True)
+class SourceOnlyPinData:
+    """Nominal held value of the source-only historical capture.
+
+    A type distinct from the selected ``PinData``: the retained
+    selection evidence is the nominal ``None`` pointer, and the
+    one original absolute monotonic end of the admitted fresh
+    source authorization is carried beside the verified retained
+    data, so the private historical held revalidation preserves
+    the original end and the exact source authority without any
+    selected evidence, full load or ordinary selected check.
+    """
+
+    pointer: None
+    data: object
+    snapshot_id: str
+    end: float
+
+
 def _admit(originals, derived, root, deadline_ms, snapshot_id=None, end=None):
     directory._check(type(originals) is OriginalStore and type(derived) is derived_store.Store)
     publication._path_check(root)
@@ -49,6 +68,65 @@ def _target_lock(op, fd, exclusive):
             return
         except BlockingIOError:
             time.sleep(min(0.01, max(0, op.end - time.monotonic())))
+
+
+def _source_span_admission_end(admission):
+    # The admitted source-span route requires the exact factory-
+    # owned pre-acquisition source-span admission before any
+    # namespace resource: the factory-only admission type with
+    # the exact fresh source-only authorization, created in this
+    # process and not latched invalid, under the authorization's
+    # one original absolute monotonic end with at most 30
+    # seconds remaining, and a registered context consistent
+    # with that authority.  The admission supplies the one
+    # original monotonic end; no separate end is taken.
+    from . import citation_registry
+    from . import private_citation_source as citation_source
+    from . import private_online_source_read as span_read
+    from . import private_source_read as source_read
+
+    directory._check(type(admission) is span_read.SourceSpanAdmission)
+    authorization = admission.authorization
+    directory._check(
+        type(authorization) is source_read.SourceReadAuthorization)
+    directory._check(
+        authorization.operations == source_read._SOURCE_READ_OPERATIONS)
+    directory._check(os.getpid() == authorization._owner_pid)
+    directory._check(authorization._invalid is False)
+    end = authorization._end
+    directory._check(type(end) is float and math.isfinite(end))
+    directory._check(0 < end - time.monotonic() <= 30.0)
+    # The registered context is consistent with the exact
+    # authority: the exact typed selector's canonical scope
+    # bytes are the authorization's own bound scope bytes, the
+    # held snapshot is the admission's immutable target, the
+    # retained catalog is a complete canonical identity, the
+    # record's precise document and revision are the
+    # selector's own, and the registration's verified span
+    # identifiers are present.
+    selector = admission.selector
+    directory._check(
+        type(selector) is citation_registry.CitationSpanSelector)
+    directory._check(
+        citation_source._scope_bytes(selector.scope)
+        == authorization.scope_bytes)
+    directory._check(selector.snapshot_id == admission.snapshot_id)
+    directory._check(
+        type(admission.catalog_id) is str
+        and re.fullmatch(r"sha256:[0-9a-f]{64}", admission.catalog_id)
+        is not None
+    )
+    directory._check(
+        authorization.document_id == selector.document_id
+        and authorization.revision_id == selector.revision_id
+    )
+    directory._check(
+        type(admission.chunk_id) is str
+        and admission.chunk_id != ""
+        and type(admission.representation_id) is str
+        and admission.representation_id != ""
+    )
+    return end
 
 
 class _Capture:
@@ -99,6 +177,41 @@ class _Capture:
         self.originals, self.derived = originals, derived
         self.op = selection._Operation(root, deadline_ms)
         self.op.end = started + deadline_ms / 1000
+        # The operation's construction guard is not the capture's method guard.
+        self.op.guard.release()
+
+    def _start_expected_operation(
+        self,
+        originals,
+        derived,
+        root,
+        started,
+        end,
+        enriched_directory=None,
+    ):
+        # Bounded by the existing 120-second acquisition ceiling, and
+        # an already elapsed end is refused before any namespace
+        # resource.
+        remaining = end - started
+        directory._check(0 < remaining <= 120.0)
+        self.originals, self.derived = originals, derived
+        if enriched_directory is None:
+            self.op = selection._Operation(root, math.ceil(remaining * 1000))
+        else:
+            # The fixed private enriched route: the distinct enriched
+            # pointer kind and the actual enriched directory reader
+            # given only the explicit trusted in-process owner
+            # declarations, which require the exact admitted final
+            # validation policy and passed identity.
+            self.op = selection._Operation(
+                root,
+                math.ceil(remaining * 1000),
+                kind=selection._ENRICHED_KIND,
+                directory=enriched_directory,
+            )
+        # The working operation is fixed to the original absolute end,
+        # not a re-derived relative one, before any namespace work.
+        self.op.end = end
         # The operation's construction guard is not the capture's method guard.
         self.op.guard.release()
 
@@ -259,6 +372,7 @@ class PinOwner(_Capture):
         self.state = "ACTIVE"
         return self.value
 
+
     def acquire_selected_data(self, originals, derived, store_root, *, deadline_ms=30000):
         self._enter()
         try:
@@ -278,47 +392,27 @@ class PinOwner(_Capture):
         derived,
         root,
         snapshot_id,
-        generation,
         end,
+        generation,
         enriched_directory=None,
     ):
+        # The selected expected route requires the mandatory exact
+        # canonical snapshot ID and the mandatory exact selected
+        # generation: both are refused here, before any namespace
+        # resource, and _admit's existing canonical regex performs
+        # the exact snapshot type and shape check.
         directory._check(self.state == "NEW")
         self.state = "ACQUIRING"
         started = time.monotonic()
-        # The expected route requires the mandatory exact canonical
-        # snapshot ID: the optional legacy sentinel is refused here,
-        # before any namespace resource, and _admit's existing
-        # canonical regex performs the exact type and shape check.
         directory._check(snapshot_id is not None)
-        _admit(originals, derived, root, None, snapshot_id, end)
         directory._check(
-            type(generation) is int and 1 <= generation <= selection._MAX_GENERATION
+            type(generation) is int
+            and 1 <= generation <= selection._MAX_GENERATION
         )
-        # Bounded by the existing 120-second acquisition ceiling, and
-        # an already elapsed end is refused before any namespace
-        # resource.
-        remaining = end - started
-        directory._check(0 < remaining <= 120.0)
-        self.originals, self.derived = originals, derived
-        if enriched_directory is None:
-            self.op = selection._Operation(root, math.ceil(remaining * 1000))
-        else:
-            # The fixed private enriched route: the distinct enriched
-            # pointer kind and the actual enriched directory reader
-            # given only the explicit trusted in-process owner
-            # declarations, which require the exact admitted final
-            # validation policy and passed identity.
-            self.op = selection._Operation(
-                root,
-                math.ceil(remaining * 1000),
-                kind=selection._ENRICHED_KIND,
-                directory=enriched_directory,
-            )
-        # The working operation is fixed to the original absolute end,
-        # not a re-derived relative one, before any namespace work.
-        self.op.end = end
-        # The operation's construction guard is not the capture's method guard.
-        self.op.guard.release()
+        _admit(originals, derived, root, None, snapshot_id, end)
+        self._start_expected_operation(
+            originals, derived, root, started, end, enriched_directory
+        )
 
     def _acquire_expected_selected_data(
         self,
@@ -356,7 +450,7 @@ class PinOwner(_Capture):
             try:
                 self._start_expected(
                     originals, derived, store_root, expected_snapshot_id,
-                    expected_generation, end)
+                    end, expected_generation)
                 op = self.op
                 # The existing open may open namespace descriptors
                 # before its own first deadline check, so the expected
@@ -394,7 +488,7 @@ class PinOwner(_Capture):
         directory._check(type(end) is float and math.isfinite(end))
         directory._check(0 < end - time.monotonic() <= 30.0)
         self._start_expected(originals, derived, root, snapshot_id,
-                             generation, end)
+                             end, generation)
 
     def _acquire_guarded_expected_selected_data(
         self,
@@ -525,8 +619,8 @@ class PinOwner(_Capture):
                     derived,
                     store_root,
                     expected_snapshot_id,
-                    expected_generation,
                     end,
+                    expected_generation,
                     selection._enriched_directory(
                         owners,
                         grants,
@@ -580,59 +674,14 @@ class PinOwner(_Capture):
         # enriched directory route carries as its explicit trusted
         # in-process declarations.  The source admission supplies
         # the one original monotonic end; no separate end is taken.
-        from . import citation_registry
-        from . import private_citation_source as citation_source
-        from . import private_online_source_read as span_read
-        from . import private_source_read as source_read
-
-        directory._check(type(admission) is span_read.SourceSpanAdmission)
-        authorization = admission.authorization
-        directory._check(
-            type(authorization) is source_read.SourceReadAuthorization)
-        directory._check(
-            authorization.operations == source_read._SOURCE_READ_OPERATIONS)
-        directory._check(os.getpid() == authorization._owner_pid)
-        directory._check(authorization._invalid is False)
-        end = authorization._end
-        directory._check(type(end) is float and math.isfinite(end))
-        directory._check(0 < end - time.monotonic() <= 30.0)
-        # The registered context is consistent with the exact
-        # authority: the exact typed selector's canonical scope
-        # bytes are the authorization's own bound scope bytes, the
-        # held snapshot is the admission's immutable target, the
-        # retained catalog is a complete canonical identity, the
-        # record's precise document and revision are the
-        # selector's own, and the registration's verified span
-        # identifiers are present.
-        selector = admission.selector
-        directory._check(
-            type(selector) is citation_registry.CitationSpanSelector)
-        directory._check(
-            citation_source._scope_bytes(selector.scope)
-            == authorization.scope_bytes)
-        directory._check(selector.snapshot_id == admission.snapshot_id)
-        directory._check(
-            type(admission.catalog_id) is str
-            and re.fullmatch(r"sha256:[0-9a-f]{64}", admission.catalog_id)
-            is not None
-        )
-        directory._check(
-            authorization.document_id == selector.document_id
-            and authorization.revision_id == selector.revision_id
-        )
-        directory._check(
-            type(admission.chunk_id) is str
-            and admission.chunk_id != ""
-            and type(admission.representation_id) is str
-            and admission.representation_id != ""
-        )
+        end = _source_span_admission_end(admission)
         self._start_expected(
             originals,
             derived,
             root,
             admission.snapshot_id,
-            generation,
             end,
+            generation,
             selection._enriched_directory(
                 owners,
                 grants,
@@ -845,8 +894,8 @@ class PinOwner(_Capture):
             derived,
             root,
             snapshot_id,
-            generation,
             end,
+            generation,
             selection._enriched_directory(
                 owners,
                 grants,
@@ -975,6 +1024,359 @@ class PinOwner(_Capture):
                 self.op.end = time.monotonic() + deadline_ms / 1000
                 self._association()
                 return self._held_revalidation()
+            except Exception:
+                raise PinError("snapshot lifetime refused") from None
+        finally:
+            self.guard.release()
+
+
+class SourceOnlyPinOwner(_Capture):
+    """Caller-owned source-only pin of a retained historical target.
+
+    A nominal owner distinct from the selected ``PinOwner``: the
+    one private source-only acquisition of the exact admitted
+    immutable target, and the nominal ``SourceOnlyPinData`` held
+    value, so the selected query and catalog owners refuse this
+    capture on their existing exact owner check before any
+    namespace, validation or original work, while its private
+    historical held revalidation preserves the one original end
+    and the exact source authority without any selected
+    evidence, full load or ordinary selected check.
+    """
+
+    def __init_subclass__(cls, **kwargs):
+        raise TypeError("SourceOnlyPinOwner cannot be subclassed")
+
+    def __init__(self):
+        super().__init__()
+        # The exact factory-owned pre-acquisition source-span
+        # admission whose fresh source authority the private
+        # historical held revalidation reobserves through the
+        # bounded genuine recheck under the preserved original
+        # end.
+        self.source_admission = None
+
+    def _historical_acquisition(self, op, originals, derived, snapshot_id,
+                                admission):
+        """One actual source-only historical acquisition body,
+        shared by no other route: after the original
+        guard and creator/type checks already ran in the
+        start, the real shared snapshots-parent selection lock,
+        the actual target descriptor and its shared lifetime
+        lock bound before the protected full reads under the
+        established namespace-before-target lock order, the
+        first genuine source-authority observation immediately
+        before the first full validation, the real initial
+        full load of the exact admitted immutable target, the
+        association without any selection evidence, the second
+        genuine source-authority observation, the second exact
+        full equality, the final genuine source-authority
+        observation and the existing lock handoff.  The admitted
+        registered
+        snapshot ID is the only selectable target for this
+        private source acquisition: the current selection pointer
+        is never read, compared or retained, so neither the
+        current selected pointer nor a generated generation can
+        attest to an older retained target, and no selection
+        evidence is manufactured: the capture keeps the nominal
+        source-only held value with the nominal None pointer,
+        the verified retained data and the one original
+        absolute monotonic end.  The exact nominal fresh source
+        authorization is observed through the bounded genuine
+        recheck under the remaining original end immediately
+        before the first full validation, observed again at the
+        second existing full-load boundary before the second
+        full load, and observed once more at the final handoff,
+        in every case under the preserved original end and exact
+        owner, with the final cooperative cut at that end
+        refusing a late result before the open state becomes
+        usable.  The nested directory loaders finish their own
+        work under their existing independent cooperative bound;
+        late output is refused at the operation's fixed end by
+        the deadline checks around each protected step, not by
+        claiming an in-flight OS/native call is interrupted.
+        """
+        from . import private_policy_pin_eligibility as pin_eligibility
+        directory._check(op.open(False))
+        # The actual target descriptor and its shared lifetime
+        # lock are bound before the protected full reads, under
+        # the established namespace-before-target lock order: the
+        # genuine shared snapshots-parent selection lock is held,
+        # and the exact admitted immutable target is the only
+        # selectable target for this private source acquisition.
+        self.target = op.owner.open(
+            snapshot_id[7:], directory._DIR, parent=op.parent
+        )
+        directory._private(os.fstat(self.target), 0o500, True)
+        _target_lock(op, self.target, False)
+        # The first genuine observation: under the remaining
+        # original end and immediately before the protected start
+        # of the first full validation; the observation holds no
+        # snapshot lock of its own, and the selection pointer is
+        # never read.
+        pin_eligibility._genuine_recheck(admission, op.end)
+        data = self._load(snapshot_id)
+        # No selection evidence: the nominal source-only held
+        # value carries the nominal None pointer, the verified
+        # retained data and the one original absolute monotonic
+        # end, so the actually opened target, the verified
+        # retained data and their actual immutable identity are
+        # the only captured binding.
+        self.value = SourceOnlyPinData(None, data, snapshot_id, op.end)
+        self._association()
+        # The second existing full-load boundary: the same fresh
+        # source authorization is observed again under the
+        # preserved original end and exact owner immediately before
+        # the second full load.
+        pin_eligibility._genuine_recheck(admission, op.end)
+        directory._check(self._load(snapshot_id) == data)
+        self._association()
+        independent = op.owner.open("snapshots", directory._DIR, parent=op.root)
+        directory._check(
+            selection._identity(independent) == selection._identity(op.parent)
+        )
+        locked = op.parent
+        op.parent = independent
+        op.owner.close(locked)
+        self._association()
+        # The final handoff: the same fresh source authorization is
+        # observed once more after the actual lock handoff, and the
+        # final cooperative cut at the preserved original end
+        # refuses a late result immediately before the open state
+        # becomes usable.
+        pin_eligibility._genuine_recheck(admission, op.end)
+        op.deadline()
+        self.state = "ACTIVE"
+        return self.value
+
+    def _start_admitted_historical_source(
+        self,
+        admission,
+        originals,
+        derived,
+        root,
+        owners,
+        grants,
+        restrictions,
+        template_id,
+        policy,
+        runtime,
+        policy_observation,
+    ):
+        # The admitted historical source-only route requires the
+        # exact factory-owned pre-acquisition source-span
+        # admission before any namespace resource: the factory-only
+        # admission type with the exact fresh source-only
+        # authorization, created in this process and not latched
+        # invalid, under the authorization's one original absolute
+        # monotonic end with at most 30 seconds remaining, and a
+        # registered context consistent with that authority.
+        # The admitted registered snapshot ID is the only immutable
+        # target; no selected generation is taken, compared or
+        # retained, and a separately selected target and its
+        # generation are unrelated to the committed binding.  The
+        # trusted owner supplies the existing bounded admitted
+        # resource configuration, which the fixed enriched
+        # directory route carries as its explicit trusted
+        # in-process declarations.  The source admission supplies
+        # the one original monotonic end; no separate end is taken.
+        end = _source_span_admission_end(admission)
+        directory._check(self.state == "NEW")
+        self.state = "ACQUIRING"
+        started = time.monotonic()
+        # The admitted registered snapshot ID is the only immutable
+        # target, and _admit's existing canonical regex performs
+        # the exact type and shape check before any namespace
+        # resource.
+        _admit(originals, derived, root, None, admission.snapshot_id, end)
+        self._start_expected_operation(
+            originals,
+            derived,
+            root,
+            started,
+            end,
+            selection._enriched_directory(
+                owners,
+                grants,
+                restrictions,
+                template_id,
+                policy,
+                runtime,
+                policy_observation,
+            ),
+        )
+
+    def _acquire_admitted_historical_source(
+        self,
+        admission,
+        originals,
+        derived,
+        store_root,
+        *,
+        owners,
+        grants,
+        restrictions,
+        template_id,
+        policy,
+        runtime=None,
+        policy_observation=None,
+    ):
+        """Bounded private owned source-only historical enriched
+        pin start from the exact factory-owned pre-acquisition
+        source-span admission, over already opened, approved
+        stores.
+
+        Takes the factory-owned admission, the current exact store
+        types and root and the existing bounded admitted resource
+        configuration of the enriched route; the admitted
+        registered snapshot ID is the only immutable target, no
+        selected generation is taken, compared or retained, and
+        the exact fresh source-only authorization supplies the one
+        original monotonic end.  The admission's exact type,
+        source-only operations, creator and owner state, the
+        authorization's original end with at most 30 seconds
+        remaining, the exact typed selector whose canonical scope
+        bytes are the authorization's own bound scope bytes, and
+        the registered context consistency are required before any
+        namespace resource, and the fixed expected enriched start
+        then fixes the working operation to that same original end.
+        Reuses the owned guard, the exact source admission under
+        the original deadline, the trusted directory declarations,
+        the bounded finalized enriched directory reader, the
+        the descriptor association, the shared target lock, the
+        cleanup and the repeated exact full validation: the
+        actual target descriptor and its shared lifetime lock
+        are bound before the protected full reads under the
+        established namespace-before-target lock order, the
+        bounded genuine recheck of the same source authorization
+        runs under the remaining original end immediately before
+        the first full validation, the same authorization is
+        observed again at the second existing full-load boundary
+        and once more at the final handoff, in every case under
+        the preserved original end and exact owner, with the
+        final cooperative cut at that end refusing a late result
+        before the open state becomes usable, so a
+        separately selected target and its generation release no
+        usable pin of the admitted retained target.  The capture
+        provides the actually opened target, the verified retained
+        data and their actual immutable identity without
+        manufacturing selection evidence: the current selection
+        pointer is never read, compared or retained, so neither
+        the current selected pointer nor a generated generation
+        can attest to an older retained target, and the nominal
+        source-only held value is refused by the selected query
+        and catalog owners before any protected work while its
+        private historical held revalidation preserves the one
+        original end and refuses the expired or detached state
+        before any loader without the ordinary selected check.
+        The source-only capture grants no query, search or answer
+        capability, and
+        the factory-owned source authority is preserved for the
+        next owner to consume: the pin start performs no source
+        excerpt release, no consume and no latch.  The existing
+        independent finite cleanup, truthful pending ownership and
+        non-Exception interruption propagation apply.  No
+        authorization, alternate loader, callback, clock or new
+        public API is added.
+        """
+        self._enter()
+        try:
+            if self.state != "NEW":
+                raise PinError("snapshot lifetime refused")
+            try:
+                # The exact factory-owned source-span admission is
+                # retained for the private historical held
+                # revalidation's bounded genuine recheck of the
+                # same fresh source authority under the preserved
+                # original end.
+                self.source_admission = admission
+                self._start_admitted_historical_source(
+                    admission,
+                    originals,
+                    derived,
+                    store_root,
+                    owners,
+                    grants,
+                    restrictions,
+                    template_id,
+                    policy,
+                    runtime,
+                    policy_observation,
+                )
+                op = self.op
+                # The existing open may open namespace descriptors
+                # before its own first deadline check, so the
+                # historical source-only route checks the fixed
+                # original end immediately before it; the first
+                # genuine observation then runs in the shared
+                # acquisition body immediately before the first
+                # full load.
+                op.deadline()
+                return self._historical_acquisition(
+                    op,
+                    originals,
+                    derived,
+                    admission.snapshot_id,
+                    admission.authorization,
+                )
+            except BaseException as exc:
+                self._failure(exc)
+        finally:
+            self.guard.release()
+
+    def _historical_held_revalidation(self):
+        """Fixed non-reacquiring held revalidation body of the
+        source-only historical capture, shared by no other route.
+
+        Called only while the caller already holds the owner's
+        guard; it preserves the one original absolute monotonic
+        end of the admitted fresh source authorization carried on
+        the nominal held value and the working operation, which
+        is never re-derived or reset here, refuses the expired or
+        detached state before any loader, performs no full load
+        and never invokes the ordinary selected check: the held
+        target descriptor must still be the private 0500 target
+        directory and the target must still be linked under the
+        held namespace parent with its exact immutable identity.
+        A scope comparison alone is not a current authorization
+        observation, so the exact fresh source authority is
+        reobserved through the bounded genuine recheck under the
+        remaining original end before the usable held value is
+        returned.
+        """
+        held = self.value
+        directory._check(type(held) is SourceOnlyPinData)
+        # The one original absolute monotonic end: carried on the
+        # nominal held value and unchanged on the working
+        # operation, never re-derived here.
+        directory._check(held.end == self.op.end)
+        directory._check(time.monotonic() < held.end)
+        # The expired or detached state is refused before any
+        # loader: the held target descriptor and its exact
+        # immutable identity under the held namespace parent.
+        self._association()
+        # The current authorization observation: the exact fresh
+        # source authority is reobserved through the bounded
+        # genuine recheck under the remaining original end before
+        # the usable held value is returned.
+        from . import private_policy_pin_eligibility as pin_eligibility
+        pin_eligibility._genuine_recheck(
+            self.source_admission.authorization, self.op.end
+        )
+        return held
+
+    def check(self, *, deadline_ms=30000):
+        self._enter()
+        try:
+            try:
+                directory._check(self.state == "ACTIVE")
+                directory._check(type(deadline_ms) is int and 1 <= deadline_ms <= 120000)
+                # The source-only historical capture keeps the
+                # private historical seam: the one original
+                # absolute monotonic end is preserved, no full
+                # load runs and the ordinary selected check is
+                # never invoked.
+                return self._historical_held_revalidation()
             except Exception:
                 raise PinError("snapshot lifetime refused") from None
         finally:
