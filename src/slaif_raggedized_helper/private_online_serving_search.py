@@ -108,6 +108,43 @@ from this entry's own frame on all exits, and no request content,
 policy material, identity or slot state appears in any outward
 value.  All synthetic and offline; the focused integration
 witnesses are the only execution.  Baseline NOT_RUN.  DHA NONE.
+
+The private connected entry admits one further optional paired
+caller-held custody form at the same leaf: the exact redacted
+caller-retained custody owner and the exact nominal typed
+serving-store roots role block, admitted together at the input
+boundary, where the trusted snapshot root must equal the
+declaration's exact snapshots string and no legacy mode member may
+be present - a foreign or partial form, a mismatched snapshot root
+or a mixed new and legacy mode keeps the existing fixed generic
+route result before any slot, runtime or store work.  A ready
+custody operation reserves the custodian after the readiness
+decision and the validated mode, before the existing slot: a
+retained pending custody, an active competing call or a reentrant
+claim keeps the same fixed result with no wait, no second
+attachment and no slot or store work, and a bounded slot-limit
+refusal releases the reservation without creating a pair.  Only
+after the actual slot, the original-end and live-binding checks and
+any existing per-request rerank binding does the leaf construct one
+fresh empty pair under the exact captured operation end and attach
+it to the custodian before the first typed open; the attached pair
+supplies both genuine typed existing-store opens from the typed
+declaration's approved roots, and the normal freshness, pin,
+reranked query and evidence, staging and terminal observation run
+unchanged.  Across each exit the existing pair cleanup runs once
+when acquired, before the independent slot cleanup, the acquisition
+owner keeps its own partial-open rollback, the original cutoff
+still gates any released result, and the finalizer reconciles the
+exact attached pair from the actual attached-store states, detaches
+a confirmed clean pair, releases the reservation and clears the
+owning frame's trusted references through interruption while the
+earliest actual interruption keeps its identity.  A confirmed
+clean pair clears the custody slot, and a known-open or uncertain
+attached pair stays reachable from the original caller object for
+the one explicit quiescent caller retry, which frees only the same
+held pair on a confirmed clean result.  The existing borrowed and
+explicit-pair inputs and their behavior stay unchanged, and the
+public entry's signature stays unchanged.
 """
 
 from __future__ import annotations
@@ -115,6 +152,7 @@ from __future__ import annotations
 import math
 import time
 
+from . import config
 from . import private_online_http_envelope as hpe
 from . import private_online_operation_admission as pooa
 from . import private_online_refusal_wire as prw
@@ -376,6 +414,7 @@ def _execute_search_operation_body(
     byte_ceiling,
     readiness_gate=None,
     store_pair=None, original_root=None, derived_root=None,
+    store_custody=None, store_roots=None,
 ):
     """The shared private serving search operation body.
 
@@ -404,7 +443,23 @@ def _execute_search_operation_body(
     A connected caller may supply an unused store pair under the
     same original end and two approved roots. The search borrows
     the opened handles through route cleanup and releases the
-    pair before releasing its slot.
+    pair before releasing its slot.  A connected caller may
+    instead supply the paired caller-held custody form: the exact
+    redacted caller-retained custody owner and the exact nominal
+    typed serving-store roots role block, whose snapshots string
+    must equal the trusted snapshot root and whose approved
+    originals and derived roots feed the typed pair opens.  The
+    custody input is admitted after the established readiness
+    decision, the custodian is reserved after the validated mode,
+    before the existing slot, and one fresh empty pair under
+    the exact captured operation end is attached to the custodian
+    before the first typed open.  Across each exit the existing
+    pair cleanup runs once when acquired, before the independent
+    slot cleanup, and the finalizer reconciles the exact attached
+    pair from the actual attached-store states, detaches a
+    confirmed clean pair and releases the reservation, with a
+    pending or uncertain pair left reachable from the caller-held
+    object for the one explicit quiescent retry.
     """
     result = None
     refusal = None
@@ -422,10 +477,12 @@ def _execute_search_operation_body(
     bound_record = None
     gate_refusal = None
     use_owned_stores = (
-        store_pair is not None or original_root is not None or derived_root is not None
+        store_pair is not None or original_root is not None
+        or derived_root is not None or store_custody is not None
     )
     pair_acquired = False
-    primary = pair_fault = slot_fault = None
+    custody_reserved = False
+    primary = pair_fault = slot_fault = custody_fault = None
     try:
         try:
             # The input boundary precedes the slot cut: the exact
@@ -579,6 +636,41 @@ def _execute_search_operation_body(
                 elif gate_refusal is not None:
                     raise pra.OnlineRouteRefused(pra._REFUSED)
             if result is None:
+                # The paired optional caller-held custody form,
+                # admitted after the established readiness decision
+                # and before the reservation: the exact redacted
+                # caller-retained custody owner and the exact nominal
+                # typed serving-store roots role block, with the
+                # trusted snapshot root equal to the declaration's
+                # exact snapshots string and no legacy mode member
+                # present.  A foreign or partial form, a mismatched
+                # snapshot root or a mixed new and legacy mode keeps
+                # the existing fixed generic route result before any
+                # reservation, slot, runtime or store work.
+                if store_custody is not None or store_roots is not None:
+                    if (store_custody is None or store_roots is None
+                            or type(store_custody) is not stores.SearchStoreCustody
+                            or type(store_roots) is not config.ServingStoreRootsConfig
+                            or store_root != store_roots.snapshots
+                            or store_pair is not None
+                            or original_root is not None
+                            or derived_root is not None
+                            or originals is not None
+                            or derived is not None):
+                        raise pra.OnlineRouteRefused("route")
+                # The paired custody form reserves the caller-held
+                # custodian after the readiness decision and the
+                # validated mode, before the existing slot: a
+                # retained pending custody, an active competing call
+                # or a reentrant claim keeps the existing fixed
+                # generic route result, with no wait, no second
+                # attachment and no slot or store work.
+                if store_custody is not None:
+                    try:
+                        store_custody.reserve()
+                    except stores.StorePairError:
+                        raise pra.OnlineRouteRefused("route")
+                    custody_reserved = True
                 # The reviewed slot cut over the captured envelope and
                 # the operator-configured pool under the same original
                 # end: the actual owned slot, or the fixed
@@ -623,25 +715,50 @@ def _execute_search_operation_body(
                                 request_identity, bound_end):
                             raise pra.OnlineRouteRefused(pra._REFUSED)
                     if use_owned_stores:
-                        if (originals is not None or derived is not None
-                                or type(store_pair) is not stores.ExistingStorePair
-                                or store_pair.end is not bound_end
-                                or store_pair._claimed is not False
-                                or store_pair.original is not None
-                                or store_pair.derived is not None):
-                            raise pra.OnlineRouteRefused("route")
-                        publication._path_check(original_root)
-                        publication._path_check(derived_root)
-                        if original_root.count("/") > 64 or derived_root.count("/") > 64:
-                            raise pra.OnlineRouteRefused("route")
-                        try:
-                            store_pair.acquire(original_root, derived_root)
-                        except stores.StorePairError:
-                            # The pair owns its partial-open rollback and
-                            # retains any known pending handle for its caller.
-                            pass
+                        if store_custody is not None:
+                            # The paired custody form constructs one
+                            # fresh empty pair under the exact
+                            # captured operation end and attaches it
+                            # to the caller-held custodian before the
+                            # first typed open; the typed declaration
+                            # supplies the two approved roots, and
+                            # its spelling admission belongs to the
+                            # existing config model, so no second raw
+                            # path check occurs at this leaf.
+                            store_pair = stores.ExistingStorePair(bound_end)
+                            store_custody.attach(store_pair)
+                            try:
+                                store_pair.acquire(
+                                    store_roots.originals,
+                                    store_roots.derived)
+                            except stores.StorePairError:
+                                # The pair owns its partial-open
+                                # rollback and retains any known
+                                # pending handle for its caller.
+                                pass
+                            else:
+                                pair_acquired = True
                         else:
-                            pair_acquired = True
+                            if (originals is not None or derived is not None
+                                    or type(store_pair) is not stores.ExistingStorePair
+                                    or store_pair.end is not bound_end
+                                    or store_pair._claimed is not False
+                                    or store_pair.original is not None
+                                    or store_pair.derived is not None):
+                                raise pra.OnlineRouteRefused("route")
+                            publication._path_check(original_root)
+                            publication._path_check(derived_root)
+                            if original_root.count("/") > 64 or derived_root.count("/") > 64:
+                                raise pra.OnlineRouteRefused("route")
+                            try:
+                                store_pair.acquire(original_root, derived_root)
+                            except stores.StorePairError:
+                                # The pair owns its partial-open rollback
+                                # and retains any known pending handle
+                                # for its caller.
+                                pass
+                            else:
+                                pair_acquired = True
                         if not time.monotonic() < bound_end:
                             raise pra.OnlineRouteRefused(pooa._DEADLINE_EXPIRED)
                         if not pair_acquired:
@@ -734,6 +851,18 @@ def _execute_search_operation_body(
                 raise
             slot_fault = exc
         finally:
+            # The paired custody form reconciles the exact attached
+            # pair from the actual attached-store states after the
+            # attempted pair cleanup and the independent slot
+            # cleanup: a confirmed clean pair detaches and clears
+            # the custody slot, a pending or uncertain pair stays
+            # reachable from the caller-held object, and the
+            # reservation releases on every exit.
+            if custody_reserved:
+                try:
+                    store_custody.settle()
+                except BaseException as exc:
+                    custody_fault = exc
             handoff = None
             envelope = None
             admission = None
@@ -753,6 +882,9 @@ def _execute_search_operation_body(
             originals = None
             derived = None
             store_pair = None
+            store_custody = None
+            store_roots = None
+            custody_reserved = None
             original_root = None
             derived_root = None
             store_root = None
@@ -771,8 +903,10 @@ def _execute_search_operation_body(
             byte_ceiling = None
             slots = None
     # The scoped pair's first interruption takes precedence over
-    # ordinary faults from the work and independent cleanup.
-    fault = stores._first_fault(primary, pair_fault, slot_fault) if use_owned_stores else None
+    # ordinary faults from the work, the independent cleanup and the
+    # custody reconciliation.
+    fault = (stores._first_fault(primary, pair_fault, slot_fault, custody_fault)
+             if use_owned_stores else None)
     if fault is not None:
         result = None
         if not isinstance(fault, Exception):
@@ -797,6 +931,7 @@ def _execute_connected_serving_search_operation(
     policy_observation, default_result_count, max_result_count,
     byte_ceiling, selection, snapshot, gateway, profile,
     fallback, store_pair=None, original_root=None, derived_root=None,
+    store_custody=None, store_roots=None,
 ):
     """The private connected serving search operation entry.
 
@@ -818,6 +953,17 @@ def _execute_connected_serving_search_operation(
     interruption propagates by identity. The optional caller-held
     store pair and its two approved roots supply the operation
     handles. The publication root remains the trusted snapshot root.
+    The optional paired caller-held custody form supplies the
+    operation handles instead: the exact redacted caller-retained
+    custody owner and the exact nominal typed serving-store roots
+    role block, whose snapshots string must equal the trusted
+    snapshot root; the custodian is reserved before the existing
+    slot, one fresh empty pair under the exact captured operation
+    end is attached to it before the first typed open, and the
+    finalizer reconciles, detaches a confirmed clean pair, releases
+    the reservation and clears the trusted custody references from
+    this entry's own frame on all exits.  The existing borrowed and
+    explicit-pair inputs and their behavior stay unchanged.
     """
     result = None
     gate = None
@@ -857,7 +1003,8 @@ def _execute_connected_serving_search_operation(
             max_result_count=max_result_count,
             byte_ceiling=byte_ceiling,
             readiness_gate=gate, store_pair=store_pair,
-            original_root=original_root, derived_root=derived_root)
+            original_root=original_root, derived_root=derived_root,
+            store_custody=store_custody, store_roots=store_roots)
     finally:
         gate = None
         handoff = None
@@ -871,6 +1018,8 @@ def _execute_connected_serving_search_operation(
         originals = None
         derived = None
         store_pair = None
+        store_custody = None
+        store_roots = None
         original_root = None
         derived_root = None
         store_root = None

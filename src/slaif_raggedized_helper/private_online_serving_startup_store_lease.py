@@ -88,7 +88,9 @@ established.  Baseline NOT_RUN. DHA NONE.
 from __future__ import annotations
 
 import time
+from dataclasses import dataclass
 
+from . import private_online_revision_binding as bindings
 from . import private_online_serving_policy_observation as pso
 from . import private_online_serving_stores as stores
 from .private_online_serving_status import SnapshotObservation
@@ -201,31 +203,10 @@ def lease_startup_observation(
                 is not pso.PrivatePolicyObservationRefusal
             ):
                 observation = _refused()
-        if interrupted is not None:
-            # The one real pair cleanup is still attempted, and the
-            # first actual interruption keeps its identity over every
-            # cleanup fault.
-            try:
-                pair.release()
-            except BaseException:
-                pass
-            raise interrupted
-        # The temporary pair closes once before any usable
-        # observation escapes, on every observer outcome.
-        release_fault = None
-        try:
-            pair.release()
-        except BaseException as exc:
-            release_fault = exc
-        if release_fault is not None:
-            if not isinstance(release_fault, Exception):
-                raise release_fault
-            # An ordinary release fault: the earlier phase's ordinary
-            # outcome takes precedence, and a ready observation never
-            # escapes over a pending close.
-            if isinstance(observation, pso.PrivatePolicyObservationRefusal):
-                return observation
-            raise release_fault
+        if not _release_pair(
+            pair, isinstance(observation, pso.PrivatePolicyObservationRefusal), interrupted,
+        ):
+            return observation
         # Phase 4: only after an in-time clean release does the
         # matched observation escape: the captured original end is
         # rechecked after cleanup and the exact original pair end is
@@ -253,3 +234,110 @@ def lease_startup_observation(
         policy = None
         runtime = None
         policy_observation = None
+
+        observation = None
+        interrupted = None
+
+
+def _release_pair(pair, earlier_refusal, interruption):
+    """Release once and preserve the first interruption or the earlier ordinary refusal."""
+    release_fault = None
+    try:
+        try:
+            pair.release()
+        except BaseException as exc:
+            release_fault = exc
+        if interruption is not None:
+            raise interruption
+        if release_fault is None:
+            return True
+        if earlier_refusal and isinstance(release_fault, Exception):
+            return False
+        raise release_fault
+    finally:
+        pair = None
+        interruption = None
+        release_fault = None
+
+
+@dataclass(frozen=True, repr=False, slots=True)
+class _StartupSourceBindingOptions:
+    aggregate_read_cap: int
+
+
+def _lease_startup_source_bindings(
+    pair, original_root, derived_root, reader, expected_snapshot_id, expected_generation,
+    store_root, encoder, *, options, owners, grants, restrictions, template_id, policy,
+    runtime=None, policy_observation=None,
+):
+    """Prepare the full binding map, release the pair and confirm current startup inputs.
+
+    The exact caller-owned pair and resident encoder have their original
+    lifetimes. The post-release pointer and policy observations are sequential
+    checks under the same end.
+    """
+    stage = None
+    interruption = None
+    result = None
+    try:
+        if type(options) is not _StartupSourceBindingOptions or (
+            not bindings._valid_aggregate_read_cap(getattr(options, "aggregate_read_cap", None))
+        ):
+            return _refused()
+        if type(pair) is not stores.ExistingStorePair:
+            return _refused()
+        end = pair.end
+        # Acquisition owns its partial rollback. Once it succeeds the shared
+        # release accounts for both independent closes.
+        pair.acquire(original_root, derived_root)
+        try:
+            stage = pso._stage_startup_source_bindings(
+                reader, expected_snapshot_id, expected_generation, pair.original,
+                pair.derived, store_root, encoder, owners=owners, grants=grants,
+                restrictions=restrictions, template_id=template_id, policy=policy,
+                runtime=runtime, policy_observation=policy_observation,
+                aggregate_read_cap=options.aggregate_read_cap, end=end,
+            )
+            if type(stage) not in (
+                pso._StartupSourceBindingStage, pso.PrivatePolicyObservationRefusal,
+            ):
+                stage = _refused()
+        except Exception:
+            stage = _refused()
+        except BaseException as exc:
+            interruption = exc
+        earlier_refusal = type(stage) is pso.PrivatePolicyObservationRefusal
+        if not _release_pair(pair, earlier_refusal, interruption) or earlier_refusal:
+            return stage
+        try:
+            if time.monotonic() >= end or pair.end is not end:
+                return _refused()
+            result = pso._finish_startup_source_bindings(reader, store_root, stage, end)
+            if type(result) is not pso._StartupSourceBindingResult:
+                return _refused()
+            if time.monotonic() >= end or pair.end is not end:
+                return _refused()
+            return result
+        except Exception:
+            return _refused()
+    finally:
+        pair = None
+        original_root = None
+        derived_root = None
+        reader = None
+        expected_snapshot_id = None
+        expected_generation = None
+        store_root = None
+        encoder = None
+        options = None
+        owners = None
+        grants = None
+        restrictions = None
+        template_id = None
+        policy = None
+        runtime = None
+        policy_observation = None
+        end = None
+        stage = None
+        interruption = None
+        result = None

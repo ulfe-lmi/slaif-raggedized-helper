@@ -1,0 +1,85 @@
+{
+  "at": "2026-12-28T15:13:54.582290+00:00",
+  "identifier": "014-aa",
+  "pr": 16,
+  "state": "FINAL_UNIT_FIXTURE_PROCESS_ISOLATION_RECEIVING_INDEX",
+  "branch": "oap/014-authenticated-answer-api",
+  "expected_active": "014-z",
+  "accepted_main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "base": "267f969384b004d574c0ddfeb31754298f852e5e",
+  "prior_report_commit": "267f969384b004d574c0ddfeb31754298f852e5e",
+  "prior": {
+    "path": "workorders/014-z-receiving-resolution.json",
+    "bytes": 1327,
+    "sha256": "bbdd7f64164dfd1163089bbbf4fc2a3f6582f7608f147bdae84ddfc5f5d3459a"
+  },
+  "source_review": {
+    "path": "audit/contextualization-order-preparation/Root-online-unit-fixture-process-isolation-12367a19d8ab0795989bc64e5e2b80f1615f0f28-source-review.json",
+    "bytes": 2608,
+    "sha256": "612109201f652cdf916a78d400b738b3ec5c121295a9e0b747ae038baf766545"
+  },
+  "canonical": {
+    "path": "audit/contextualization-order-preparation/Root-014-z-canonical-report-identity.json",
+    "bytes": 3575,
+    "sha256": "549710fb6c72c3b91826c5cb7693d239014bce59c2478f3b9ed0b999ae1b954a"
+  },
+  "exact_local_boundary_tests": {
+    "path": "audit/contextualization-order-preparation/Root-014-aa-unit-fixture-process-isolation-receiving-proof.json",
+    "bytes": 2130,
+    "sha256": "48779daf0f2d1030b27886b67bd92cdec1defeac79c67cd369feb8c52fd1e7dd"
+  },
+  "tested_tree": "12367a19d8ab0795989bc64e5e2b80f1615f0f28",
+  "product_tree": "0b2fca5685c5ecde02f5a6c334adcc7f44778d86",
+  "objects": {
+    "tests/unit/test_cpu_worker_backend_setup_v2.py": {
+      "blob": "c59be20d06a2efc493c856e0d0d7cc2c45cddd2d",
+      "mode": "100644",
+      "preimage": "d9aebb5321e6a315ec7403875d200822860946fc",
+      "bytes": 7204,
+      "sha256": "da397dcbb15e5769cdd57b5fc9a56d7b7746756c57214a9d869002428828ce9c",
+      "donor_report": "43a3cd78a98eb4bb6711a1e4d1b43e9c0492cd0f"
+    }
+  },
+  "inventories": {
+    "3.12": {
+      "path": "audit/contextualization-order-preparation/014-aa-unit-fixture-preview-312/identity.json",
+      "bytes": 590,
+      "sha256": "bff37652b5a4a599746870b9072d9f0246f934f25c74e71e4016e42a10a7e1bd"
+    },
+    "3.14": {
+      "path": "audit/contextualization-order-preparation/014-aa-unit-fixture-preview-314/identity.json",
+      "bytes": 590,
+      "sha256": "6cd9129d864d989a3b880baab3ca1b04d542ac04448f282230db8377d0266675"
+    }
+  },
+  "expected_hosted_inventories": {
+    "A": {
+      "count": 1762,
+      "sha256": "135e0533f8586d8f50da24120d078e5aaa70a17d418d00e4d21800b19c39e3da"
+    },
+    "B": {
+      "count": 3029,
+      "sha256": "3090e4a28582389b95f0a022a1d6b894801c190a26ecfd910fd8ffe474e3c3fd"
+    },
+    "integration": {
+      "count": 3283,
+      "sha256": "ea12cd2159d64d0119ff67c2434a992497a77f815fdec6e8a1d2e5c4e4e83498"
+    }
+  },
+  "retained_withdrawal_fixture": {
+    "path": "tests/integration/test_private_online_answer_route.py",
+    "blob": "f3aa5abfb09f786d65827c33d2ac356ec62eb5ea"
+  },
+  "inherited_workflow": {
+    "path": ".github/workflows/oap.yml",
+    "postimage": {
+      "blob": "505ed8f49d56d449fd17a0b591aad9d4147eebf8",
+      "bytes": 14235,
+      "sha256": "951b13f0092db7998aa723d8c735e7c1a589647030a4acb1bbaa5999cd0e5b6f"
+    }
+  },
+  "architecture_sha256": "4b41905396a3838269fd6cf372614cd23cb2c3b6a37be09f29ed752803c0983a",
+  "governance_sha256": "27bde59cd3618a8bb82d979da1b2abedfd172c62dc3ae219dc5972e38c0b61bc",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE"
+}

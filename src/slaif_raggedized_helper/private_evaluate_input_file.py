@@ -1,4 +1,4 @@
-"""Bounded private raw-byte input reader for the named evaluate files.
+"""Checked private input reads for named evaluation and serving declarations.
 
 This module is under construction and does not expose a product interface.
 
@@ -10,6 +10,9 @@ and the exact finite float original monotonic end with positive remaining
 time within 30 seconds, all before any filesystem work, and returns the
 exact raw bytes of the admitted leaf.  The existing parser later supplies
 semantic admission; this reader owns only the physical bytes.
+
+``read_serving_declaration`` owns the separate serving declaration read
+with a fixed 16,384-byte cap and its own fixed refusal.
 
 Safety structure:
 
@@ -77,6 +80,7 @@ from .raw_snapshot_directory import _FILE, _Owner
 __all__ = ("InputFileError", "read")
 
 _MESSAGE = "private named evaluate input file refused"
+_SERVING_MESSAGE = "private serving declaration file refused"
 
 _KIND_CAPS = {
     "declaration": 65536,
@@ -88,6 +92,7 @@ _KIND_CAPS = {
 }
 
 _CHUNK = 1048576
+_SERVING_DECLARATION_CAP = 16384
 
 
 class InputFileError(ValueError):
@@ -97,6 +102,15 @@ class InputFileError(ValueError):
 
     def __init__(self):
         super().__init__(_MESSAGE)
+
+
+class ServingDeclarationFileError(ValueError):
+    """Content-free refusal of one checked serving declaration file."""
+
+    __slots__ = ()
+
+    def __init__(self):
+        super().__init__(_SERVING_MESSAGE)
 
 
 class _Slot:
@@ -117,12 +131,10 @@ class _Slot:
         self.owner.close(fd)
 
 
-def _admit(kind, path, end):
-    # Admission only: no filesystem work before the exact kind, the
-    # existing bounded absolute reference grammar and the exact finite
-    # float original end with positive remaining time within 30 seconds.
-    if type(kind) is not str or kind not in _KIND_CAPS:
-        raise ValueError
+def _admit(path, end):
+    # Admission only: the existing bounded absolute reference grammar
+    # and the exact finite original end with positive remaining time
+    # within 30 seconds.
     if not _root_path_ok(path):
         raise ValueError
     if type(end) is not float or not math.isfinite(end):
@@ -130,7 +142,6 @@ def _admit(kind, path, end):
     remaining = end - time.monotonic()
     if not 0 < remaining <= 30.0:
         raise ValueError
-    return _KIND_CAPS[kind]
 
 
 def _directory_ok(st):
@@ -247,11 +258,23 @@ def read(kind, path, end):
     suppression; ``BaseException`` subclasses keep their identity
     unchanged, even under unrelated caller recovery.
     """
+    if type(kind) is not str or kind not in _KIND_CAPS:
+        raise InputFileError() from None
+    return _read_checked(path, end, _KIND_CAPS[kind], InputFileError)
+
+
+def read_serving_declaration(path, end):
+    """Read one approved serving declaration under the original end."""
+    return _read_checked(path, end, _SERVING_DECLARATION_CAP, ServingDeclarationFileError)
+
+
+def _read_checked(path, end, cap, refusal):
+    """Share checked read and release while keeping each entry's refusal."""
     owner = _Owner()
     result = None
     error = None
     try:
-        cap = _admit(kind, path, end)
+        _admit(path, end)
         result = _read(owner, path, cap, end)
     except BaseException as exc:
         error = exc
@@ -275,14 +298,14 @@ def read(kind, path, end):
         else:
             if expired:
                 result = None
-                error = InputFileError()
+                error = refusal()
     if error is None and (owner.fds or owner.unknown):
-        error = InputFileError()
+        error = refusal()
     if error is not None:
         # Clear the outer failed-result path's owned payload reference
         # from this retained frame before propagation.
         result = None
         if isinstance(error, Exception):
-            raise InputFileError() from None
+            raise refusal() from None
         raise error
     return result

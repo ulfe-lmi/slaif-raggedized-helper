@@ -1,4 +1,5 @@
 """Focused ownership witnesses for the private online serving store pair."""
+import contextlib
 import sys
 from pathlib import Path
 
@@ -21,8 +22,14 @@ PAYLOAD = b"derived witness payload " * 400
 FIXED = "existing store pair unavailable"
 ORIG_SUBS = ("", "blobs", "revisions")
 DERIV_SUBS = ("", "derived", "derived/v1", "derived/v1/objects", "derived/v1/manifests")
+# The deliberate custody amendment admits only the one
+# synchronization primitive of the bounded reservation: the bare
+# thread-start tokens stay banned along with every other transport,
+# worker and process token.
 FORBIDDEN = (
-    "threading",
+    "Thread(",
+    "start_new_thread(",
+    "Process(",
     "subprocess",
     "urllib",
     "http.client",
@@ -35,6 +42,18 @@ FORBIDDEN = (
     "Popen(",
     "fork(",
 )
+
+
+@contextlib.contextmanager
+def monkeypatch_close(fn):
+    # The bounded os.close interception for the interruption witnesses.
+    real = os.close
+    os.close = fn
+    try:
+        yield
+    finally:
+        os.close = real
+
 
 
 def fd_count():
@@ -151,6 +170,7 @@ def test_public_surface_and_origin():
     assert module_path.parent.name == "slaif_raggedized_helper"
     assert pair_owner.__all__ == [
         "ExistingStorePair",
+        "SearchStoreCustody",
         "StorePairError",
     ]
     assert issubclass(pair_owner.StorePairError, ValueError)
@@ -167,12 +187,34 @@ def test_public_surface_and_origin():
     assert list(inspect.signature(pair_owner.ExistingStorePair.release).parameters) == [
         "self",
     ]
+    assert list(inspect.signature(pair_owner.SearchStoreCustody.__init__).parameters) == [
+        "self",
+    ]
+    assert list(inspect.signature(pair_owner.SearchStoreCustody.reserve).parameters) == [
+        "self",
+    ]
+    assert list(inspect.signature(pair_owner.SearchStoreCustody.attach).parameters) == [
+        "self",
+        "pair",
+    ]
+    assert list(inspect.signature(pair_owner.SearchStoreCustody.settle).parameters) == [
+        "self",
+    ]
+    assert list(inspect.signature(pair_owner.SearchStoreCustody.retry_release).parameters) == [
+        "self",
+    ]
 
 
 def test_module_source_keeps_the_bounded_scan():
     source = Path(pair_owner.__file__).resolve().read_text("utf8")
     for token in FORBIDDEN:
         assert token not in source
+    # The deliberate amendment admits only the one synchronization
+    # primitive of the bounded custody reservation, with no thread
+    # start and no transport or worker machinery.
+    assert "import threading" in source
+    assert source.count("threading.") == 1
+    assert "threading.Lock()" in source
 
 
 def test_malformed_or_spent_end_is_refused_before_any_typed_open(tmp_path, monkeypatch):
@@ -658,3 +700,372 @@ def test_release_keeps_the_first_interruption_identity(tmp_path, monkeypatch):
     assert pair3.derived._closed is True and pair3.original._closed is True
     assert pair3.derived._owner.fds == set() and pair3.original._owner.fds == set()
     assert fd_count() == baseline
+
+
+def test_custody_reservation_serializes_one_request_and_one_retry(tmp_path):
+    original_root, _revision_id, derived_root, _ident = build_existing_pair(tmp_path)
+    baseline = fd_count()
+    custody = pair_owner.SearchStoreCustody()
+    assert custody.pair is None
+    # The reservation is taken with nothing attached and no contention.
+    custody.reserve()
+    # A reentrant or competing claim on the held reservation is refused
+    # before changing any state, with no wait and no second attachment.
+    with pytest.raises(pair_owner.StorePairError, match=FIXED):
+        custody.reserve()
+    # The first request attaches one fresh pair under its own end.
+    end = time.monotonic() + 15.0
+    pair = pair_owner.ExistingStorePair(end)
+    custody.attach(pair)
+    pair = pair.acquire(original_root, derived_root)
+    # A second reservation is refused while the first request and its
+    # attached pair are held.
+    with pytest.raises(pair_owner.StorePairError, match=FIXED):
+        custody.reserve()
+    # The leaf's own cleanup closes the pair; settle reconciles the
+    # confirmed clean pair and clears the slot.
+    pair.release()
+    custody.settle()
+    assert custody.pair is None
+    assert pair.original._closed is True and pair.derived._closed is True
+    assert pair.original._owner.fds == set() and pair.derived._owner.fds == set()
+    assert fd_count() == baseline
+    # A fresh request under a distinct operation end is admitted on the
+    # same caller-held custody.
+    end2 = time.monotonic() + 15.0
+    assert end2 != end
+    custody.reserve()
+    fresh = pair_owner.ExistingStorePair(end2)
+    custody.attach(fresh)
+    fresh = fresh.acquire(original_root, derived_root)
+    fresh.release()
+    custody.settle()
+    assert custody.pair is None
+    assert fd_count() == baseline
+    # A retry with nothing retained is refused before any work.
+    custody.reserve()
+    custody.settle()
+    with pytest.raises(pair_owner.StorePairError, match=FIXED):
+        custody.retry_release()
+
+
+def test_custody_settle_detaches_a_confirmed_clean_pair(tmp_path):
+    original_root, _revision_id, derived_root, _ident = build_existing_pair(tmp_path)
+    baseline = fd_count()
+    custody = pair_owner.SearchStoreCustody()
+    custody.reserve()
+    pair = pair_owner.ExistingStorePair(time.monotonic() + 15.0)
+    pair = pair.acquire(original_root, derived_root)
+    custody.attach(pair)
+    # The leaf's own cleanup runs first and closes both handles cleanly.
+    pair.release()
+    # Settle reconciles the confirmed clean pair and clears the slot.
+    custody.settle()
+    assert custody.pair is None
+    assert pair.original._closed is True and pair.derived._closed is True
+    assert pair.original._owner.fds == set() and pair.derived._owner.fds == set()
+    assert fd_count() == baseline
+
+
+def test_custody_keeps_a_faulted_partial_open_reachable(tmp_path, monkeypatch):
+    original_root, _revision_id, _derived_root, _ident = build_existing_pair(tmp_path)
+    bad_root = tmp_path / "custody-derived-bare"
+    bad_root.mkdir(mode=0o700)
+    baseline = fd_count()
+    # A synthetic compensating close fault leaves the known-open original
+    # handle attached to the pair after the partial-open rollback.
+    real_original_close = OriginalStore.close
+    close_faults = []
+
+    def faulting_original_close(self):
+        if not close_faults:
+            close_faults.append(1)
+            raise AdmissionError("store close refused")
+        return real_original_close(self)
+
+    monkeypatch.setattr(OriginalStore, "close", faulting_original_close)
+    custody = pair_owner.SearchStoreCustody()
+    custody.reserve()
+    pair = pair_owner.ExistingStorePair(time.monotonic() + 15.0)
+    with pytest.raises(pair_owner.StorePairError, match=FIXED):
+        pair.acquire(original_root, str(bad_root))
+    assert close_faults == [1]
+    assert pair.derived is None
+    assert type(pair.original) is OriginalStore
+    assert pair.original._closed is False
+    assert len(pair.original._owner.fds) == 3
+    assert fd_count() == baseline + 3
+    custody.attach(pair)
+    # Settle sees the known-open handle and keeps the pair reachable.
+    custody.settle()
+    assert custody.pair is pair
+    # A second reservation is refused while the pending custody is held.
+    with pytest.raises(pair_owner.StorePairError, match=FIXED):
+        custody.reserve()
+    # The one explicit quiescent retry closes the known-open handle and
+    # frees only the same held pair.
+    custody.retry_release()
+    assert custody.pair is None
+    assert pair.original._closed is True
+    assert pair.original._owner.fds == set() and pair.original._owner.unknown == set()
+    assert fd_count() == baseline
+
+
+def test_custody_keeps_a_pending_busy_handle_latched_across_retries(tmp_path):
+    original_root, _revision_id, derived_root, _ident = build_existing_pair(tmp_path)
+    baseline = fd_count()
+    custody = pair_owner.SearchStoreCustody()
+    custody.reserve()
+    pair = pair_owner.ExistingStorePair(time.monotonic() + 15.0)
+    pair = pair.acquire(original_root, derived_root)
+    custody.attach(pair)
+    held = set(pair.derived._owner.fds)
+    # A real busy-read guard holds the derived store: the leaf's cleanup
+    # closes the original, leaves the derived known-open, and settle keeps
+    # the pair reachable for the retry.
+    assert pair.derived._read_guard.acquire(blocking=False)
+    with pytest.raises(pair_owner.StorePairError, match=FIXED):
+        pair.release()
+    assert pair.original._closed is True
+    assert pair.derived._closed is False
+    assert pair.derived._owner.fds == held
+    custody.settle()
+    assert custody.pair is pair
+    # A second reservation is refused while the pending custody is held.
+    with pytest.raises(pair_owner.StorePairError, match=FIXED):
+        custody.reserve()
+    # The quiescent retry meets the same busy guard: the pending handle
+    # stays latched, with no repeated numerical close.
+    with pytest.raises(pair_owner.StorePairError, match=FIXED):
+        custody.retry_release()
+    assert custody.pair is pair
+    assert pair.derived._closed is False
+    assert pair.derived._owner.fds == held
+    assert fd_count() == baseline + 5
+    # Once the guard releases, the same supported retry closes the handle
+    # and frees the held pair.
+    pair.derived._read_guard.release()
+    custody.retry_release()
+    assert custody.pair is None
+    assert pair.derived._closed is True
+    assert pair.derived._owner.fds == set() and pair.derived._owner.unknown == set()
+    assert fd_count() == baseline
+
+
+def test_custody_uncertain_lower_close_stays_latched(tmp_path, monkeypatch):
+    original_root, _revision_id, derived_root, _ident = build_existing_pair(tmp_path)
+    baseline = fd_count()
+    custody = pair_owner.SearchStoreCustody()
+    custody.reserve()
+    pair = pair_owner.ExistingStorePair(time.monotonic() + 15.0)
+    pair = pair.acquire(original_root, derived_root)
+    custody.attach(pair)
+    held = set(pair.derived._owner.fds)
+    sentinel = KeyboardInterrupt("custody close interruption witness")
+    real_close_fd = os.close
+    hits = []
+
+    def interrupting_close(fd):
+        if fd in held:
+            hits.append(fd)
+            real_close_fd(fd)
+            raise sentinel
+        return real_close_fd(fd)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "close", interrupting_close)
+        with pytest.raises(KeyboardInterrupt):
+            pair.release()
+    # The interruption leaves the derived store closed but uncertain:
+    # the lower close is latched with the unknown descriptor identity.
+    assert pair.derived._closed is True
+    assert pair.derived._owner.fds == set() and pair.derived._owner.unknown == held
+    assert pair.original._closed is True
+    custody.settle()
+    assert custody.pair is pair
+    # The latched uncertain lower close refuses the retry without a
+    # repeated numerical close of the unknown descriptor.
+    with pytest.raises(pair_owner.StorePairError, match=FIXED):
+        custody.retry_release()
+    assert custody.pair is pair
+    assert sorted(hits) == sorted(held)
+    assert pair.derived._owner.unknown == held
+    assert fd_count() == baseline
+
+
+def test_custody_retry_preserves_the_first_interruption_identity(tmp_path):
+    original_root, _revision_id, derived_root, _ident = build_existing_pair(tmp_path)
+    baseline = fd_count()
+    custody = pair_owner.SearchStoreCustody()
+    custody.reserve()
+    pair = pair_owner.ExistingStorePair(time.monotonic() + 15.0)
+    pair = pair.acquire(original_root, derived_root)
+    custody.attach(pair)
+    held = set(pair.derived._owner.fds)
+    # A real busy-read guard holds the derived store: the leaf's cleanup
+    # closes the original, leaves the derived known-open, and settle
+    # keeps the pair attached and releases the reservation.
+    assert pair.derived._read_guard.acquire(blocking=False)
+    with pytest.raises(pair_owner.StorePairError, match=FIXED):
+        pair.release()
+    custody.settle()
+    assert custody.pair is pair
+    # The quiescent retry meets the same busy guard: latched, no close.
+    with pytest.raises(pair_owner.StorePairError, match=FIXED):
+        custody.retry_release()
+    assert custody.pair is pair
+    assert pair.derived._closed is False and pair.derived._owner.fds == held
+    # Once the guard releases, the retry closes the known-open handle;
+    # the first actual interruption inside that release keeps its
+    # identity, the reservation still releases, and the pair stays
+    # reachable for a later retry.
+    pair.derived._read_guard.release()
+    sentinel = KeyboardInterrupt("custody retry interruption witness")
+    real_close_fd = os.close
+    hits = []
+
+    def fault_close(fd):
+        if fd in held:
+            hits.append(fd)
+            real_close_fd(fd)
+            raise sentinel
+        return real_close_fd(fd)
+
+    with monkeypatch_close(fault_close):
+        with pytest.raises(KeyboardInterrupt) as excinfo:
+            custody.retry_release()
+    assert excinfo.value is sentinel
+    assert sorted(hits) == sorted(held)
+    assert custody.pair is pair
+    assert pair.derived._closed is True
+    assert pair.derived._owner.fds == set() and pair.derived._owner.unknown == held
+    assert pair.original._closed is True
+    assert pair.original._owner.fds == set() and pair.original._owner.unknown == set()
+    assert fd_count() == baseline
+    # The reservation released across the interruption: a fresh claim
+    # succeeds on the latched custody.
+    assert custody._reservation.acquire(blocking=False)
+    custody._reservation.release()
+    # And the latched uncertain lower close still refuses a repeat.
+    with pytest.raises(pair_owner.StorePairError, match=FIXED):
+        custody.retry_release()
+    assert custody.pair is pair
+    assert pair.derived._owner.unknown == held
+    assert fd_count() == baseline
+
+
+class _ReservationSpy:
+    """One whitebox recorder over the custody's real reservation.
+
+    Counts each successful acquisition and each release, so an
+    acquired refusal is witnessed as exactly one release for the one
+    acquired reservation."""
+
+    def __init__(self, real):
+        self._real = real
+        self.acquired = 0
+        self.released = 0
+
+    def acquire(self, blocking=True):
+        got = self._real.acquire(blocking=blocking)
+        if got:
+            self.acquired += 1
+        return got
+
+    def release(self):
+        self.released += 1
+        self._real.release()
+
+
+def test_custody_reserve_refuses_a_pair_retained_at_acquisition(tmp_path):
+    original_root, _revision_id, derived_root, _ident = build_existing_pair(tmp_path)
+    baseline = fd_count()
+    custody = pair_owner.SearchStoreCustody()
+    custody.reserve()
+    pair = pair_owner.ExistingStorePair(time.monotonic() + 15.0)
+    pair = pair.acquire(original_root, derived_root)
+    custody.attach(pair)
+    # No cleanup ran: settle keeps the retained pair reachable and
+    # releases the reservation, leaving the latched custody.
+    custody.settle()
+    assert custody.pair is pair
+    assert pair.original._closed is False and pair.derived._closed is False
+    latched = fd_count()
+    release_calls = []
+    real_release = pair.release
+
+    def spy_release():
+        release_calls.append(1)
+        return real_release()
+
+    pair.release = spy_release
+    real_reservation = custody._reservation
+    spy = _ReservationSpy(real_reservation)
+    custody._reservation = spy
+    # The next request's reserve acquires the free reservation and
+    # observes the retained pair at acquisition: the fixed refusal, no
+    # state change, no release call, one release of the reservation.
+    with pytest.raises(pair_owner.StorePairError, match=FIXED):
+        custody.reserve()
+    assert spy.acquired == 1
+    assert spy.released == 1
+    assert custody.pair is pair
+    assert release_calls == []
+    assert pair.original._closed is False and pair.derived._closed is False
+    assert fd_count() == latched
+    # The latched pair is still usable by the supported retry: the
+    # reservation is free after the acquired refusal.
+    custody.retry_release()
+    assert custody.pair is None
+    assert release_calls == [1]
+    assert pair.original._closed is True and pair.derived._closed is True
+    assert fd_count() == baseline
+    # The real reservation is free: one release for the acquired
+    # refusal and one for the retry, nothing else.
+    assert spy.acquired == 2 and spy.released == 2
+    assert real_reservation.acquire(blocking=False)
+    real_reservation.release()
+
+
+def test_custody_retry_refuses_a_pair_cleared_at_acquisition(tmp_path):
+    original_root, _revision_id, derived_root, _ident = build_existing_pair(tmp_path)
+    baseline = fd_count()
+    custody = pair_owner.SearchStoreCustody()
+    custody.reserve()
+    pair = pair_owner.ExistingStorePair(time.monotonic() + 15.0)
+    pair = pair.acquire(original_root, derived_root)
+    custody.attach(pair)
+    # The leaf's cleanup closes both handles and settle detaches the
+    # confirmed clean pair with the reservation released.
+    pair.release()
+    custody.settle()
+    assert custody.pair is None
+    assert pair.original._closed is True and pair.derived._closed is True
+    assert fd_count() == baseline
+    release_calls = []
+    real_release = pair.release
+
+    def spy_release():
+        release_calls.append(1)
+        return real_release()
+
+    pair.release = spy_release
+    real_reservation = custody._reservation
+    spy = _ReservationSpy(real_reservation)
+    custody._reservation = spy
+    # The quiescent retry acquires the free reservation and observes
+    # the cleared slot at acquisition: the same fixed refusal, with no
+    # release call on the freed pair and one release of the
+    # reservation.
+    with pytest.raises(pair_owner.StorePairError, match=FIXED):
+        custody.retry_release()
+    assert spy.acquired == 1
+    assert spy.released == 1
+    assert release_calls == []
+    assert custody.pair is None
+    assert pair.original._closed is True and pair.derived._closed is True
+    assert fd_count() == baseline
+    # The real reservation is free again: exactly one release for the
+    # acquired refusal.
+    assert real_reservation.acquire(blocking=False)
+    real_reservation.release()

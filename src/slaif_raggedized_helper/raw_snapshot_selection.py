@@ -39,9 +39,9 @@ bounded result, with the single existing outer ownership cleanup
 closing the operation exactly once and the original absolute end
 checked once more after the fully constructed bounded result is
 admitted, with the borrowed stores and encoder left caller-owned.
-The result is bounded selected data or bounded selected identity
-only: no current request authorization, no long-lived capture and
-no pin authority is granted.  DHA NONE.
+The explicit startup source view also projects the verified membership
+into ordered revision IDs and source-scope digests. The startup results
+confer no request authorization, retained-data decision or pin authority.  DHA NONE.
 """
 
 import fcntl
@@ -56,6 +56,7 @@ from dataclasses import dataclass
 
 from . import query_embedding
 from . import raw_snapshot_directory as reader, raw_snapshot_publication as publication
+from . import raw_snapshot_membership as membership
 
 
 class SelectionError(ValueError):
@@ -89,6 +90,15 @@ class StartupSelectionIdentity:
     """Bounded selected startup identity; no data, pin or authority."""
     snapshot_id: str
     generation: int
+
+
+@dataclass(frozen=True, slots=True)
+class StartupSelectionSourceView:
+    """Selected startup identity and ordered (revision ID, source-scope SHA-256) pairs."""
+
+    snapshot_id: str
+    generation: int
+    revisions: tuple[tuple[str, str], ...]
 
 
 _KIND = "raw-snapshot-selection-data-v1"
@@ -623,23 +633,133 @@ def observe_selected_enriched_startup(
     returned.  No current request authorization, pin or retention
     authority is granted.  DHA NONE.
     """
-    if (
-        type(op_end) is not float
-        or not math.isfinite(op_end)
-        or time.monotonic() >= op_end
-        or type(expected_snapshot_id) is not str
-        or re.fullmatch(r"sha256:[0-9a-f]{64}", expected_snapshot_id) is None
-        or type(expected_generation) is not int
-        or not 1 <= expected_generation <= _MAX_GENERATION
-        or type(encoder) is not query_embedding.ResidentQueryEncoder
-    ):
-        raise SelectionError() from None
+    return _observe_selected_enriched_startup(
+        op_end, expected_snapshot_id, expected_generation, originals, derived, store_root, encoder,
+        owners=owners, grants=grants, restrictions=restrictions, template_id=template_id,
+        policy=policy, runtime=runtime, policy_observation=policy_observation, source_view=False,
+    )
+
+
+def observe_selected_enriched_startup_source_view(
+    op_end,
+    expected_snapshot_id,
+    expected_generation,
+    originals,
+    derived,
+    store_root,
+    encoder,
+    *,
+    owners,
+    grants,
+    restrictions,
+    template_id,
+    policy,
+    runtime=None,
+    policy_observation=None,
+) -> StartupSelectionSourceView:
+    """Project the verified selected membership under the original startup end.
+
+    The same selection owner loads and confirms the snapshot once. The result
+    carries the complete ordered roster of revision identities and their verified
+    source-scope digests, with the matched snapshot ID and generation. The
+    selection is confirmed before owning cleanup and the final clock check
+    against the same end. The borrowed stores and encoder stay with the caller.
+    """
+    return _observe_selected_enriched_startup(
+        op_end, expected_snapshot_id, expected_generation, originals, derived, store_root, encoder,
+        owners=owners, grants=grants, restrictions=restrictions, template_id=template_id,
+        policy=policy, runtime=runtime, policy_observation=policy_observation, source_view=True,
+    )
+
+
+def _startup_source_revisions(selected_membership):
+    reader._check(type(selected_membership) is membership.EnrichedMembership)
+    entries = selected_membership.entries
+    # Use the verified membership's existing bound and preserve its order.
+    reader._check(type(entries) is tuple and len(entries) <= 128)
+    revisions = []
+    previous_revision = ""
+    for entry in entries:
+        reader._check(type(entry) is membership.Entry)
+        membership._hex(entry.revision_id, "sha256:")
+        membership._hex(entry.source_scope_sha256)
+        reader._check(previous_revision < entry.revision_id)
+        revisions.append((entry.revision_id, entry.source_scope_sha256))
+        previous_revision = entry.revision_id
+    return tuple(revisions)
+
+
+def _startup_expectation(op_end, snapshot_id, generation):
+    return (
+        type(op_end) is float
+        and math.isfinite(op_end)
+        and time.monotonic() < op_end
+        and type(snapshot_id) is str
+        and re.fullmatch(r"sha256:[0-9a-f]{64}", snapshot_id) is not None
+        and type(generation) is int
+        and 1 <= generation <= _MAX_GENERATION
+    )
+
+
+def _startup_deadline_ms(op_end):
     try:
         deadline_ms = int((op_end - time.monotonic()) * 1000)
     except OverflowError:
         deadline_ms = 0
     if not 1 <= deadline_ms <= 120000:
         raise SelectionError() from None
+    return deadline_ms
+
+
+def _confirm_selected_enriched_startup_pointer(op_end, expected_snapshot_id, expected_generation,
+                                              store_root):
+    """Confirm the exact current enriched pointer without loading snapshot data."""
+    try:
+        if not _startup_expectation(op_end, expected_snapshot_id, expected_generation):
+            raise SelectionError() from None
+        deadline_ms = _startup_deadline_ms(op_end)
+
+        def confirm(op):
+            reader._check(op.open(False))
+            current = op.pointer()
+            op.namespace()
+            reader._check(
+                current is not None
+                and current.snapshot_id == expected_snapshot_id
+                and current.generation == expected_generation
+            )
+
+        _run(store_root, deadline_ms, confirm, kind=_ENRICHED_KIND, end=op_end)
+    finally:
+        op_end = None
+        expected_snapshot_id = None
+        expected_generation = None
+        store_root = None
+
+
+def _observe_selected_enriched_startup(
+    op_end,
+    expected_snapshot_id,
+    expected_generation,
+    originals,
+    derived,
+    store_root,
+    encoder,
+    *,
+    owners,
+    grants,
+    restrictions,
+    template_id,
+    policy,
+    runtime,
+    policy_observation,
+    source_view,
+):
+    if not _startup_expectation(op_end, expected_snapshot_id, expected_generation) or (
+        type(encoder) is not query_embedding.ResidentQueryEncoder
+    ):
+        raise SelectionError() from None
+    deadline_ms = _startup_deadline_ms(op_end)
 
     def observe(op):
         op.deadline()
@@ -663,12 +783,15 @@ def observe_selected_enriched_startup(
                 declared["query_execution_fingerprint"],
             ),
         )
+        revisions = _startup_source_revisions(selected.data.membership) if source_view else None
         op.namespace()
         reader._check(op.pointer() == current)
         reader._check(
             current.snapshot_id == expected_snapshot_id
             and current.generation == expected_generation
         )
+        if revisions is not None:
+            return StartupSelectionSourceView(expected_snapshot_id, expected_generation, revisions)
         return StartupSelectionIdentity(expected_snapshot_id, expected_generation)
 
     return _run(

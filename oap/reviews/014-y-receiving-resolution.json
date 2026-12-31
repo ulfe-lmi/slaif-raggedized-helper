@@ -1,0 +1,58 @@
+{
+  "at": "2026-12-28T14:51:01.041555+00:00",
+  "identifier": "014-y",
+  "pr": 16,
+  "base": "0875ea4be5a3b9e7262f52704d0ceb14a83f1175",
+  "main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "implementation": "c9a645f43438ac812454db710e8b3a77cec5cf18",
+  "report_commit": "73dacb67a5f5e6ad5ab4d759b0afd7b97b59752c",
+  "decision": "CONTINUE_SAME_014_PR_WITH_UNRESOLVED_REQUIRED_PYTHON_312_CHECK",
+  "gate": "FULL_REQUIRED_HOSTED_VERIFICATION_ON_CURRENT_HEAD_BEFORE_DEVELOPMENT_ACCEPTANCE",
+  "exact_report_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-y-canonical-report-identity.json",
+    "bytes": 3538,
+    "sha256": "83f43f2fb4b72d16632b17b4e3426e4a02cd0dc363bee0c3f260e5327b78ab1a"
+  },
+  "independent_local_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-y-independent-exact-implementation-tests.json",
+    "bytes": 3962,
+    "sha256": "f3171614271e3507cb2bf68954ce9d5cfe24ca04cc221c0544a3e75bc276c534"
+  },
+  "hosted_python_312_attempt_1": {
+    "path": "audit/contextualization-order-preparation/Root-014-y-attempt-1-required-failure.json",
+    "bytes": 1765,
+    "sha256": "877840bd584d2dd714c1f7c0987af13af180ac6fffd4d12f9c07c784ffc98e26"
+  },
+  "hosted_python_312_attempt_2": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52307233947-attempt-2/exact-partial-required-proof.json",
+    "bytes": 6698,
+    "sha256": "7a84b377479057bf8761047d8aca043cef428dc75923d141386af55dc6974af0"
+  },
+  "hosted_python_314": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52307233947-attempt-2/exact-partial-required-proof.json",
+    "bytes": 6698,
+    "sha256": "7a84b377479057bf8761047d8aca043cef428dc75923d141386af55dc6974af0"
+  },
+  "local_diagnostic": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52307233947-attempt-2/exact-unchanged-next-node-312.log",
+    "bytes": 195,
+    "sha256": "c8da38f0ac60f886f0a8b5536c2f66a5b5994b83c5ab7f4633a2639705f155d6"
+  },
+  "replan": {
+    "path": "audit/contextualization-order-preparation/Root-014-y-same-objective-hosted-gate-replan.json",
+    "bytes": 2670,
+    "sha256": "5d9c6991735e09677164c2b3e23fb12a4ad8b71994c87d5dbff96497916a9d91"
+  },
+  "previous_resolution": {
+    "path": "workorders/014-x-receiving-resolution.json",
+    "bytes": 3325,
+    "sha256": "26932c8cf5cdbaa65feeddeecfc92cda4f55d636c54cba3ce020cb93927fae2d"
+  },
+  "workflow_blob": "505ed8f49d56d449fd17a0b591aad9d4147eebf8",
+  "rationale": "The exact 014-y report retains its required Python 3.12 nonpass and the four individually bound passing executions. The same-head retry exhausted its one recovery attempt. The next unproved test passes under the exact locked isolated fixture. The separate shorter-group comparison failed before a complete group execution. Continue the already independently reviewed operator and request-owner software slice on the same pull request with the exact existing workflow. Require all five hosted checks on its resulting head before development acceptance. Continue the bounded local signal diagnosis in parallel.",
+  "strongest_remaining_reason": "The same required process failure recurred across exact heads and retry attempts. A product continuation cannot establish the missing execution. The unresolved evidence stays attached to the predecessor. Required hosted proof and installed qualification remain open.",
+  "qualification": "SOFTWARE_FIXTURES_ONLY",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE",
+  "next_round": "014-z"
+}

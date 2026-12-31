@@ -52,10 +52,28 @@ envelope, the bound identities, the converted supplied form and
 the prospective result are cleared from this entry's own
 retained frame on success and on every failure, without
 changing the established results or the identity propagation of
-a non-Exception BaseException.  All
-synthetic and offline: the broader revision view, images,
-transport framing and response delivery have separate owners.
-Baseline NOT_RUN. DHA NONE.
+a non-Exception BaseException.
+
+The private owned-pair entry
+(``read_online_serving_source_span_owned_pair``) connects the
+same genuine body-free retained-span serving input to the
+private owned-pair composition of the existing historical
+source route
+(``private_online_source_route.
+read_historical_source_route_owned_pair``): the trusted caller
+supplies the exact empty single-use store pair owner it holds
+before setup, the approved original and derived roots
+separately from the retained publication root and the same
+original absolute end, and the shared input boundary admits the
+exact accepted handoff before the route performs the current
+source-read admission, acquires exactly one fresh pair under
+the same end and releases its scoped pair before releasing a
+usable result, keeping the established fixed results of the
+borrowed entry and preserving the existing borrowed entry and
+its published function signature unchanged.  All synthetic and
+offline: the broader revision view, images, transport framing
+and response delivery have separate owners.  Baseline NOT_RUN.
+DHA NONE.
 """
 
 from __future__ import annotations
@@ -270,6 +288,106 @@ def read_online_serving_source_span(
         result = psor.read_historical_source_route(
             address_owner, revision_id, span_id, originals, derived,
             store_root, reader, supplied,
+            request_id=request_id, byte_ceiling=byte_ceiling,
+            end=end, owners=owners, grants=grants,
+            restrictions=restrictions, template_id=template_id,
+            policy=policy, runtime=runtime,
+            policy_observation=policy_observation,
+        )
+        return result
+    finally:
+        # The accepted input handoff, the admitted envelope, the
+        # bound identities, the exact converted supplied form and
+        # the prospective result are cleared from this entry's
+        # own retained frame on success and on every failure,
+        # without changing the established results or the
+        # identity propagation of a non-Exception BaseException.
+        handoff = None
+        _envelope = None
+        revision_id = None
+        span_id = None
+        supplied = None
+        result = None
+
+
+def read_online_serving_source_span_owned_pair(
+    handoff, address_owner, store_pair, original_root, derived_root,
+    store_root, reader,
+    *, request_id, byte_ceiling, end, owners, grants, restrictions,
+    template_id, policy, runtime=None, policy_observation=None,
+):
+    """Connect one genuine body-free retained-span serving input
+    to the private owned-pair composition of the existing
+    historical source route under one exact absolute
+    caller-owned end.
+
+    ``handoff`` is the exact accepted serving input handoff of
+    the reviewed private serving input owner over the canonical
+    retained-span route kind, ``address_owner`` the explicitly
+    constructed runtime owner of the bounded server-owned address
+    registry, ``store_pair`` the exact empty caller-held
+    single-use ``ExistingStorePair`` owner held before setup,
+    ``original_root`` and ``derived_root`` the approved original
+    and derived store roots distinct from the retained
+    publication root, ``store_root`` the configured root,
+    ``reader`` the trusted operator-owned reader, ``request_id``
+    the trusted server request identity, ``byte_ceiling`` the
+    trusted positive transport byte ceiling, ``end`` the one
+    trusted-server established absolute ``time.monotonic()``
+    float established before any work, and ``owners``,
+    ``grants``, ``restrictions``, ``template_id``, ``policy``,
+    ``runtime`` and ``policy_observation`` the same approved
+    stores and profile of the fixed enriched route.
+
+    The input boundary precedes any source work: the shared
+    exact accepted input form, the canonical retained-span route
+    kind, the exact canonical revision and span IDs the admitted
+    envelope preserved, the exact body-free shape and the exact
+    converted supplied form (or its absence) are admitted before
+    the owned-pair route is called, one fixed safe refusal
+    keeping every foreign, incomplete, mismatched or
+    inconsistent input away from the source dispatch.  The
+    operation then passes the same revision, span, server
+    request identity and original end to the private owned-pair
+    route, which performs the current source-read admission over
+    the retained snapshot and the original-byte proof before any
+    store acquisition, acquires exactly one fresh pair under the
+    same end onto the caller's exact empty owner, keeps the one
+    actual source-only pin lifetime, its terminal check and its
+    bounded span wire as the output authority, and releases its
+    scoped pair before releasing a usable result, observing the
+    same original end after cleanup.  The input owner's
+    ownership of the following bytes is preserved: the operation
+    reads no stream, consumes no buffered byte and closes
+    nothing, and the remaining buffered bytes stay with the
+    handoff for the enclosing owner.  The accepted input
+    handoff, the admitted envelope, the bound identities, the
+    converted supplied form and the prospective result are
+    cleared from this entry's own retained frame on success and
+    on every failure, and a non-Exception interruption object
+    propagates by identity.
+    """
+    _envelope = None
+    revision_id = span_id = None
+    supplied = None
+    result = None
+    try:
+        (
+            _envelope, revision_id, span_id, supplied
+        ) = _bind_body_free_span_input(handoff, end)
+        # The private owned-pair composition of the existing
+        # historical source route over the exact registered span:
+        # the current source-read admission over the retained
+        # snapshot and the original-byte proof before any store
+        # acquisition, exactly one fresh pair under the same
+        # original end, the one actual source-only pin lifetime,
+        # the bounded span wire and the terminal observation all
+        # stay with its reviewed composition, and its
+        # established fixed results are preserved unchanged.
+        result = psor.read_historical_source_route_owned_pair(
+            address_owner, revision_id, span_id, store_pair,
+            original_root, derived_root, store_root, reader,
+            supplied,
             request_id=request_id, byte_ceiling=byte_ceiling,
             end=end, owners=owners, grants=grants,
             restrictions=restrictions, template_id=template_id,

@@ -89,6 +89,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from pathlib import Path
 
 from . import enriched_snapshot_partitions as esp
 from . import evidence_citation_pack as ecp
@@ -99,6 +100,7 @@ from . import provenance_records as p
 from . import raw_snapshot_catalog as catalog
 from . import raw_snapshot_pin as pin
 from . import raw_snapshot_query as q
+from . import raw_snapshot_selection as selection_owner
 from . import source_evidence as se
 from .citation_registry import MAX_REQUEST_ID
 
@@ -140,6 +142,16 @@ _BUDGET_REASONS = {
     "counter": REASON_COUNTER,
     "duplicate": REASON_DUPLICATE,
 }
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class RequestBoundSupport:
+    """Private nominations from one exact manually pinned enriched catalog."""
+
+    snapshot_id: str
+    generation: int
+    catalog_id: str
+    declarations: tuple[eos.PinnedSupportDeclaration, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -228,6 +240,66 @@ def _admit_request(request_id):
     return True
 
 
+def _digest_identity(value, prefix=""):
+    return type(value) is str and re.fullmatch(prefix + r"[0-9a-f]{64}", value) is not None
+
+
+def _admit_request_bound_support(support, end):
+    """Admit the finite pinned inventory before reading the selected row."""
+    try:
+        if (
+            not _digest_identity(support.snapshot_id, "sha256:")
+            or type(support.generation) is not int
+            or not 1 <= support.generation <= selection_owner._MAX_GENERATION
+            or not _digest_identity(support.catalog_id, "sha256:")
+            or type(support.declarations) is not tuple
+            or len(support.declarations) > 4096
+        ):
+            return None
+        by_ordinal = {}
+        for declaration in support.declarations:
+            if not projo._admit_end(end):
+                return None
+            if type(declaration) is not eos.PinnedSupportDeclaration:
+                return None
+            ordinal = declaration.ordinal
+            neighbors = declaration.contributor_ordinals
+            owner = declaration.annotation_owner
+            if (
+                type(ordinal) is not int or not 0 <= ordinal < 4096 or ordinal in by_ordinal
+                or not _digest_identity(declaration.revision_id, "sha256:")
+                or not _digest_identity(declaration.chunk_id, "sha256:")
+                or not _digest_identity(declaration.representation_id)
+                or not _digest_identity(declaration.scope_sha256)
+                or type(owner) is not esp.OwnerDeclaration
+                or type(owner.chunk_id) is not str or owner.chunk_id != declaration.chunk_id
+                or type(owner.journal_root) is not type(Path())
+                or type(owner.plan_bytes) is not bytes
+                or not 1 <= len(owner.plan_bytes) <= esp._PLAN_BYTES
+                or type(owner.builder) is not eos.ParentRequestBuilder
+                or type(neighbors) is not tuple or len(neighbors) > 128
+                or any(type(value) is not int or not 0 <= value < 4096 or value == ordinal
+                       for value in neighbors)
+                or len(set(neighbors)) != len(neighbors)
+                or (declaration.warning is not None
+                    and type(declaration.warning) is not eos.WarningUnit)
+            ):
+                return None
+            by_ordinal[ordinal] = declaration
+        return by_ordinal
+    except AttributeError:
+        return None
+
+
+def _admit_annotation_configuration(template_id, policy, policy_observation, runtime):
+    return (
+        type(template_id) is str and 1 <= len(template_id) <= 128
+        and _digest_identity(policy, "sha256:")
+        and callable(policy_observation)
+        and (runtime is None or _digest_identity(runtime, "sha256:"))
+    )
+
+
 def _admit_support(support_plan, annotation_owner, template_id, policy,
                    policy_observation, warning, runtime):
     """The bounded support configuration shape: either entirely absent
@@ -235,6 +307,12 @@ def _admit_support(support_plan, annotation_owner, template_id, policy,
     declaration and trusted annotation configuration, mirroring the
     support owner's own shape admission; verification against the
     retained contributors remains the support owner's."""
+    if type(support_plan) is RequestBoundSupport:
+        return (
+            annotation_owner is None
+            and warning is None
+            and _admit_annotation_configuration(template_id, policy, policy_observation, runtime)
+        )
     if support_plan is None:
         return (annotation_owner is None and template_id is None
                 and policy is None and policy_observation is None
@@ -257,16 +335,9 @@ def _admit_support(support_plan, annotation_owner, template_id, policy,
     ):
         return False
     return (
-        annotation_owner is not None
-        and type(annotation_owner) is esp.OwnerDeclaration
-        and type(template_id) is str and 1 <= len(template_id) <= 128
-        and type(policy) is str and len(policy) == 71
-        and re.fullmatch(r"sha256:[0-9a-f]{64}", policy) is not None
-        and callable(policy_observation)
+        type(annotation_owner) is esp.OwnerDeclaration
+        and _admit_annotation_configuration(template_id, policy, policy_observation, runtime)
         and (warning is None or type(warning) is eos.WarningUnit)
-        and (runtime is None
-             or (type(runtime) is str and len(runtime) == 71
-                and re.fullmatch(r"sha256:[0-9a-f]{64}", runtime) is not None))
     )
 
 
@@ -353,8 +424,9 @@ def project_normal_evidence_pack(
     ``budget`` and ``count_sequence`` are the trusted evidence count
     capacity and the trusted count operation over the complete exact
     ordered candidate evidence sequence.  When the original support for
-    the primary excerpt is required, ``support_plan`` carries the
-    accepted support reference, the explicit neighbor chunks and links
+    the primary excerpt is required, ``support_plan`` carries either an
+    exact private pinned inventory for the first bound selected hit or
+    the existing accepted support reference, explicit neighbor chunks and links
     and the bounded explicit expansion reason, and ``annotation_owner``
     with ``template_id``/``policy``/``policy_observation``/``runtime``
     the verified COMPLETE contextualization owner declaration and the
@@ -386,6 +458,12 @@ def project_normal_evidence_pack(
     if not projo._admit_end(end):
         return _refused(REASON_END)
 
+    request_bound = type(support_plan) is RequestBoundSupport
+    declared_rows = None
+    if request_bound:
+        declared_rows = _admit_request_bound_support(support_plan, end)
+        if declared_rows is None:
+            return _refused(REASON_SUPPORT)
     # The reviewed ranked-selection projection over the normal caller
     # surface: its fixed typed outcomes carry through losslessly, and
     # its ordered approved excerpt groups are the admitted original
@@ -430,6 +508,12 @@ def project_normal_evidence_pack(
             or source.snapshot_id != captured.pointer.snapshot_id
             or source.catalog_id != composition.query.hybrid.catalog_id):
         return _refused(REASON_BINDING)
+    if request_bound and (
+        support_plan.snapshot_id != captured.pointer.snapshot_id
+        or support_plan.generation != captured.pointer.generation
+        or support_plan.catalog_id != source.catalog_id
+    ):
+        return _refused(REASON_SUPPORT)
     blocks_by_id = {}
     try:
         for raw_block in source.blocks:
@@ -488,21 +572,27 @@ def project_normal_evidence_pack(
             # then verifies the accepted binding.  No eligible
             # fragment carries the typed source-support-unknown
             # outcome with no returned evidence.
-            plan_blocks = set(support_plan.support.support_blocks)
-            eligible = [
-                (block_id, start, stop) for block_id, start, stop in spans
-                if block_id in plan_blocks
-            ]
-            if not eligible:
-                return NormalEvidenceSupportUnknown(KIND_SUPPORT_UNKNOWN)
-            if warning is not None:
-                warning_eligible = [
-                    candidate for candidate in eligible
-                    if candidate[0] == warning.block_id
+            if request_bound:
+                declaration = declared_rows.get(hit.ordinal)
+                if declaration is None:
+                    return _refused(REASON_SUPPORT)
+                target_block, target_start, target_stop = spans[0]
+            else:
+                plan_blocks = set(support_plan.support.support_blocks)
+                eligible = [
+                    (block_id, start, stop) for block_id, start, stop in spans
+                    if block_id in plan_blocks
                 ]
-                if warning_eligible:
-                    eligible = warning_eligible
-            target_block, target_start, target_stop = eligible[0]
+                if not eligible:
+                    return NormalEvidenceSupportUnknown(KIND_SUPPORT_UNKNOWN)
+                if warning is not None:
+                    warning_eligible = [
+                        candidate for candidate in eligible
+                        if candidate[0] == warning.block_id
+                    ]
+                    if warning_eligible:
+                        eligible = warning_eligible
+                target_block, target_start, target_stop = eligible[0]
             primary_hit = se.OriginalHit(
                 hit.ordinal, hit.revision_id, scope_sha256, hit.chunk_id,
                 hit.representation_id,
@@ -510,13 +600,21 @@ def project_normal_evidence_pack(
             adapter = projo._SourceBoundAuthority(
                 authorization_provider, scope, scope_sha256)
             try:
-                unit = eos.expand_retained_original_support(
-                    originals, derived, store_root, owner, primary_hit,
-                    support_plan, adapter, end=end,
-                    annotation_owner=annotation_owner,
-                    template_id=template_id, policy=policy,
-                    policy_observation=policy_observation,
-                    warning=warning, runtime=runtime)
+                if request_bound:
+                    unit = eos._expand_request_bound_support(
+                        originals, derived, store_root, owner, primary_hit, declaration, adapter,
+                        end=end, template_id=template_id, policy=policy,
+                        policy_observation=policy_observation, runtime=runtime)
+                else:
+                    unit = eos.expand_retained_original_support(
+                        originals, derived, store_root, owner, primary_hit,
+                        support_plan, adapter, end=end,
+                        annotation_owner=annotation_owner,
+                        template_id=template_id, policy=policy,
+                        policy_observation=policy_observation,
+                        warning=warning, runtime=runtime)
+            except eos._RequiredSupportIncomplete:
+                return NormalEvidenceInsufficient(KIND_INSUFFICIENT, INSUFF_SPAN)
             except eos.EvidenceOriginalSupportError:
                 return NormalEvidenceSupportUnknown(KIND_SUPPORT_UNKNOWN)
             if not unit.excerpts:

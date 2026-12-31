@@ -94,11 +94,13 @@ import math
 import time
 from dataclasses import dataclass
 
+from . import private_online_revision_binding as bindings
 from . import private_online_serving_status as pss
 from . import private_policy_capture as ppc
 from . import raw_snapshot_selection as rss
 from . import supplied_policy_wire as wire
 from .private_policy_request import _MAX_DEADLINE_MS
+from .source_admission import AdmissionError
 
 __all__ = [
     "OBSERVATION_OUTCOME_KINDS",
@@ -306,31 +308,9 @@ def observe_startup_snapshot_policy(
     query dispatch, model work, publication mutation or encoder
     close occurs.
     """
-    refused = _admit_end(end)
-    if refused is not None:
-        return refused
-    if type(reader) is not ppc.PolicyCaptureReader:
-        return _refused()
-    budget = _budget(end)
-    if budget is None:
-        return _refused()
-    try:
-        captured = reader.capture(deadline_ms=budget)
-    except ppc.PolicyCaptureError:
-        return _refused()
-    refused = _still_within(end)
-    if refused is not None:
-        return refused
-    # The existing semantic policy admission over the captured
-    # wire bytes, between the capture and the selected snapshot
-    # check.
-    try:
-        wire.admit_policy_bytes(captured.wire_bytes)
-    except wire.PolicyWireError:
-        return _refused()
-    refused = _still_within(end)
-    if refused is not None:
-        return refused
+    initial = _capture_startup_policy_selection(reader, end)
+    if type(initial) is PrivatePolicyObservationRefusal:
+        return initial
     # The reviewed selected enriched observation under the same
     # original absolute end: the checked snapshot identity and
     # generation with the borrowed encoder left caller-owned.
@@ -356,29 +336,151 @@ def observe_startup_snapshot_policy(
     refused = _still_within(end)
     if refused is not None:
         return refused
-    budget = _budget(end)
-    if budget is None:
+    if not _startup_policy_selection_matches(reader, initial, end):
         return _refused()
-    try:
-        final = reader.read_selection(deadline_ms=budget)
-    except ppc.PolicyCaptureError:
-        return _refused()
-    refused = _still_within(end)
-    if refused is not None:
-        return refused
-    # The observed record must hold through the reread: the exact
-    # publication generation and the exact selection bytes.
-    if (
-        final.generation != captured.selection.generation
-        or final.selection_bytes != captured.selection.selection_bytes
-    ):
-        return _refused()
-    result = pss.SnapshotObservation(
-        confirmed.snapshot_id, captured.selection.generation, True
-    )
+    result = pss.SnapshotObservation(confirmed.snapshot_id, initial.generation, True)
     # The final clock observation runs immediately before the
     # outward release, after constructing the result: no
     # observation is released after the cutoff.
     if time.monotonic() >= end:
         return _refused()
     return result
+
+
+def _capture_startup_policy_selection(reader, end):
+    captured = None
+    try:
+        refused = _admit_end(end)
+        if refused is not None:
+            return refused
+        if type(reader) is not ppc.PolicyCaptureReader:
+            return _refused()
+        budget = _budget(end)
+        if budget is None:
+            return _refused()
+        try:
+            captured = reader.capture(deadline_ms=budget)
+        except ppc.PolicyCaptureError:
+            return _refused()
+        refused = _still_within(end)
+        if refused is not None:
+            return refused
+        try:
+            wire.admit_policy_bytes(captured.wire_bytes)
+        except wire.PolicyWireError:
+            return _refused()
+        refused = _still_within(end)
+        if refused is not None:
+            return refused
+        return captured.selection
+    finally:
+        captured = None
+        reader = None
+        end = None
+
+
+def _startup_policy_selection_matches(reader, initial, end):
+    final = None
+    try:
+        budget = _budget(end)
+        if budget is None:
+            return False
+        try:
+            final = reader.read_selection(deadline_ms=budget)
+        except ppc.PolicyCaptureError:
+            return False
+        return (
+            _still_within(end) is None
+            and final.generation == initial.generation
+            and final.selection_bytes == initial.selection_bytes
+        )
+    finally:
+        reader = None
+        initial = None
+        final = None
+        end = None
+
+
+@dataclass(frozen=True, repr=False, slots=True)
+class _StartupSourceBindingStage:
+    snapshot_id: str
+    generation: int
+    policy_selection: ppc.PolicySelection
+    revision_bindings: dict[str, bindings.RevisionBinding]
+
+
+@dataclass(frozen=True, repr=False, slots=True)
+class _StartupSourceBindingResult:
+    snapshot: pss.SnapshotObservation
+    revision_bindings: dict[str, bindings.RevisionBinding]
+
+
+def _stage_startup_source_bindings(
+    reader, expected_snapshot_id, expected_generation, originals, derived, store_root, encoder,
+    *, owners, grants, restrictions, template_id, policy, runtime, policy_observation,
+    aggregate_read_cap, end,
+):
+    """Capture current policy and prepare the verified roster using the held originals."""
+    initial = None
+    view = None
+    prepared = None
+    try:
+        initial = _capture_startup_policy_selection(reader, end)
+        if type(initial) is PrivatePolicyObservationRefusal:
+            return initial
+        try:
+            view = rss.observe_selected_enriched_startup_source_view(
+                end, expected_snapshot_id, expected_generation, originals, derived,
+                store_root, encoder, owners=owners, grants=grants, restrictions=restrictions,
+                template_id=template_id, policy=policy, runtime=runtime,
+                policy_observation=policy_observation,
+            )
+            prepared = bindings._prepare_held_revision_bindings(
+                originals, view, expected_snapshot_id, expected_generation,
+                aggregate_read_cap=aggregate_read_cap, end=end,
+            )
+        except (rss.SelectionError, AdmissionError):
+            return _refused()
+        return _StartupSourceBindingStage(view.snapshot_id, view.generation, initial, prepared)
+    finally:
+        reader = None
+        expected_snapshot_id = None
+        expected_generation = None
+        originals = None
+        derived = None
+        store_root = None
+        encoder = None
+        owners = None
+        grants = None
+        restrictions = None
+        template_id = None
+        policy = None
+        runtime = None
+        policy_observation = None
+        aggregate_read_cap = None
+        end = None
+        initial = None
+        view = None
+        prepared = None
+
+
+def _finish_startup_source_bindings(reader, store_root, stage, end):
+    """Confirm selection and current policy after the caller has released the pair."""
+    try:
+        try:
+            rss._confirm_selected_enriched_startup_pointer(
+                end, stage.snapshot_id, stage.generation, store_root,
+            )
+        except rss.SelectionError:
+            return _refused()
+        if not _startup_policy_selection_matches(reader, stage.policy_selection, end):
+            return _refused()
+        snapshot = pss.SnapshotObservation(
+            stage.snapshot_id, stage.policy_selection.generation, True,
+        )
+        return _StartupSourceBindingResult(snapshot, stage.revision_bindings)
+    finally:
+        reader = None
+        store_root = None
+        stage = None
+        end = None

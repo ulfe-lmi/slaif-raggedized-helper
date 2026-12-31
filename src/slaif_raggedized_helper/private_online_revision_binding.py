@@ -51,6 +51,8 @@ import re
 import time
 from dataclasses import dataclass
 
+from . import raw_snapshot_membership as membership
+from . import raw_snapshot_selection as selection
 from .provenance_records import Scope, catalog
 from .source_admission import MAX_ORIGINAL, AdmissionError, OriginalStore, Revision
 
@@ -92,6 +94,124 @@ def _assemble(revision, scope):
     object.__setattr__(binding, "revision", revision)
     object.__setattr__(binding, "scope", scope)
     return binding
+
+
+def _binding_from_verified_revision(revision, revision_id):
+    scopes = catalog((revision,))
+    if (
+        type(scopes) is not tuple
+        or len(scopes) != 1
+        or type(scopes[0]) is not Scope
+        or revision.revision_id != revision_id
+        or scopes[0].revision_id != revision_id
+    ):
+        raise ValueError
+    return _assemble(revision, scopes[0])
+
+
+def _valid_aggregate_read_cap(value):
+    return type(value) is int and 0 <= value <= 128 * MAX_ORIGINAL
+
+
+def _admit_startup_roster(view, snapshot_id, generation):
+    if (
+        type(view) is not selection.StartupSelectionSourceView
+        or type(view.snapshot_id) is not str
+        or _REVISION_ID_RE.fullmatch(view.snapshot_id) is None
+        or type(view.generation) is not int
+        or not 1 <= view.generation <= selection._MAX_GENERATION
+        or type(snapshot_id) is not str
+        or type(generation) is not int
+        or (view.snapshot_id, view.generation) != (snapshot_id, generation)
+        or type(view.revisions) is not tuple
+        or len(view.revisions) > 128
+    ):
+        raise ValueError
+    previous = ""
+    for row in view.revisions:
+        if type(row) is not tuple or len(row) != 2:
+            raise ValueError
+        revision_id, scope_sha256 = row
+        membership._hex(revision_id, "sha256:")
+        membership._hex(scope_sha256)
+        if revision_id <= previous:
+            raise ValueError
+        previous = revision_id
+
+
+def _read_held_binding(originals, revision_id, scope_sha256, read_cap):
+    verified = None
+    try:
+        verified = originals.read_verified(revision_id, max_bytes=read_cap)
+        revision, body_size = verified[0], len(verified[1])
+        if type(verified[1]) is not bytes or body_size > read_cap:
+            raise ValueError
+        verified = None
+        binding = _binding_from_verified_revision(revision, revision_id)
+        scope_digest, _ = membership._scope(binding.scope.model_dump(mode="json"), revision_id)
+        if scope_digest != scope_sha256:
+            raise ValueError
+        return binding, body_size
+    finally:
+        verified = None
+        originals = None
+        revision_id = None
+        scope_sha256 = None
+        read_cap = None
+        revision = None
+        binding = None
+
+
+def _prepare_held_revision_bindings(
+    originals, view, expected_snapshot_id, expected_generation, *, aggregate_read_cap, end,
+):
+    """Verify the complete selected roster over the caller's held existing originals.
+
+    This batch counts verified original body bytes. The descriptor reads and the
+    earlier selected snapshot load keep their own bounds. The caller retains the
+    held store and the only close responsibility.
+    """
+    bindings = None
+    binding = None
+    row = None
+    try:
+        if (
+            type(originals) is not OriginalStore
+            or originals._existing is not True
+            or originals._closed is not False
+            or originals._pending is not False
+            or type(end) is not float
+            or not math.isfinite(end)
+            or originals._end is not end
+            or time.monotonic() >= end
+            or not _valid_aggregate_read_cap(aggregate_read_cap)
+        ):
+            raise ValueError
+        _admit_startup_roster(view, expected_snapshot_id, expected_generation)
+        remaining = aggregate_read_cap
+        bindings = {}
+        for row in view.revisions:
+            if originals._end is not end or time.monotonic() >= end:
+                raise ValueError
+            binding, body_size = _read_held_binding(originals, *row, min(remaining, MAX_ORIGINAL))
+            remaining -= body_size
+            bindings[row[0]] = binding
+        if originals._end is not end or time.monotonic() >= end:
+            raise ValueError
+        return bindings
+    except Exception:
+        pass
+    finally:
+        originals = None
+        view = None
+        expected_snapshot_id = None
+        expected_generation = None
+        aggregate_read_cap = None
+        end = None
+        bindings = None
+        binding = None
+        row = None
+    raise AdmissionError(_REFUSED) from None
 
 
 def _prepare_revision_binding_fixed_end(store_root, revision_id, *, read_cap, end):
@@ -172,19 +292,7 @@ def _prepare_revision_binding_fixed_end(store_root, revision_id, *, read_cap, en
                     and not isinstance(close_error, Exception)
                 ):
                     raise close_error
-            revision = verified[0]
-            # The existing provenance catalog builder over the one
-            # verified descriptor: the exact original Scope.
-            scopes = catalog((revision,))
-            if (
-                type(scopes) is not tuple
-                or len(scopes) != 1
-                or type(scopes[0]) is not Scope
-                or revision.revision_id != revision_id
-                or scopes[0].revision_id != revision_id
-            ):
-                raise ValueError
-            result = _assemble(revision, scopes[0])
+            result = _binding_from_verified_revision(verified[0], revision_id)
         except Exception:
             # Every ordinary failure normalizes outside its handler so
             # the fixed refusal carries no path-bearing context; a

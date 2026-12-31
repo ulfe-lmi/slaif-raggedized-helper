@@ -19,6 +19,7 @@ from test_rerank_normal_composition import LIMIT, MODEL_FP, OWNER, UID, _profile
 from test_rerank_pair_request import expected_fingerprint, native_fixture
 
 from slaif_raggedized_helper import (
+    config,
     private_online_query_request as query_request,
     private_online_serving_policy_observation as startup_policy,
     private_online_serving_stores as stores,
@@ -41,14 +42,14 @@ def _approved_roots(fx):
 
 
 def _connected(fx, handoff, end, pool, *, composition=None, ready=True,
-               snapshot_observation=None, **resources):
+               snapshot_observation=None, request_id=REQUEST_ID, **resources):
     selected, snapshot, gateway, profile, fallback = serving._ready_connected_facts(
         fx["final1"], 1)
     if snapshot_observation is not None:
         snapshot = snapshot_observation
     data = fx["d"]
     return pss._execute_connected_serving_search_operation(
-        handoff, REQUEST_ID, end=end, slots=pool, store_root=str(fx["root"]),
+        handoff, request_id, end=end, slots=pool, store_root=str(fx["root"]),
         encoder=fx["encoder"], composition=composition,
         expected_snapshot_id=fx["final1"], expected_generation=1,
         owners=serving._owners(data), grants=serving.GRANTS_OK,
@@ -585,3 +586,763 @@ def test_owned_pair_failure_keeps_independent_cleanup(
     assert pair.original._closed and pair.original._owner.fds == set()
     if pair.derived is not None:
         assert pair.derived._closed and pair.derived._owner.fds == set()
+
+
+def _custody_world(tmp_path, monkeypatch, fx, name):
+    # The genuine synthetic retained-evidence world of the custody
+    # witnesses: the startup observation lease under its own earlier
+    # end, the exact native definition and the warmed synthetic
+    # reranker with its prepared retained runtime.
+    original_root, derived_root = _approved_roots(fx)
+    with monkeypatch.context() as startup_patch:
+        _, _, reader, startup_counts = serving._policy(
+            tmp_path, startup_patch, fx, name + "-startup")
+        startup_end = time.monotonic() + 25.0
+        startup = stores.ExistingStorePair(startup_end)
+        try:
+            assert startup.acquire(original_root, derived_root) is startup
+            observed = startup_policy.observe_startup_snapshot_policy(
+                reader, fx["final1"], 1, startup.original, startup.derived,
+                str(fx["root"]), fx["encoder"], owners=serving._owners(fx["d"]),
+                grants=serving.GRANTS_OK, restrictions=None,
+                template_id=serving.TEMPLATE_ID, policy=serving.POLICY,
+                policy_observation=lambda: serving.POLICY, end=startup_end)
+        finally:
+            startup.release()
+        assert startup_counts["capture"] == startup_counts["read_selection"] == 1
+    assert startup.original._closed and startup.derived._closed
+    assert type(observed) is serving.psst.SnapshotObservation
+    assert observed.snapshot_id == fx["final1"]
+    assert observed.policy_epoch == 1 and observed.ready is True
+
+    runtime, definition = native_fixture(tmp_path)
+    fingerprint = "sha256:" + expected_fingerprint(definition)
+    private = tmp_path / "private"
+    private.mkdir(mode=0o700)
+    holder = {}
+    collaborator = ControlledCollaborator(holder)
+    transport = rlt.RerankLocalTransport(
+        private, UID, collaborator, model_fingerprint=MODEL_FP,
+        tokenizer_fingerprint=fingerprint, clock=time.monotonic)
+    transport.open()
+    holder["transport"] = transport
+    client = rlt.RerankLocalClient(
+        private, expected_model_fingerprint=MODEL_FP,
+        expected_tokenizer_fingerprint=fingerprint, deadline_seconds=15.0)
+    assert transport.warm() is True
+    config_input, manifest, worker, scope, facts = _profile_inputs(fingerprint)
+    prepared = query._prepare_retained_rerank_runtime(
+        client, config_input, manifest, worker, end=time.monotonic() + 25.0,
+        expected_epoch=worker.epoch, gate_evidence=facts,
+        serving_scope=scope, definition=definition, runtime=runtime, limit=LIMIT)
+    return (original_root, derived_root, observed, runtime, definition,
+            collaborator, transport, client, prepared)
+
+
+def test_connected_custody_releases_real_search_and_detaches_a_clean_pair(
+        search_owner_world, tmp_path, monkeypatch):  # noqa: F811
+    fx = search_owner_world
+    (original_root, derived_root, observed, runtime, definition,
+     collaborator, transport, client, prepared) = _custody_world(
+        tmp_path, monkeypatch, fx, "custody-positive")
+    try:
+        pool = psl.ServingOperationSlots(total=1, per_principal=1)
+        trace, opens, binds, dispatch_ends, staged, rechecks, excerpts = (
+            [], [], [], [], [], [], [])
+        real_gate = serving.psst.project_readiness
+        real_bind = query._bind_retained_rerank_composition
+        real_pin = serving.pin.PinOwner._acquire_admitted_online_route
+        real_pin_close = serving.pin.PinOwner.close
+        real_query = query_request._execute_admitted_online_query_route
+        real_expose = evidence.expose_retained_original_excerpt
+        real_dispatch = client.rerank
+        real_stage = serving.psw.stage_search_response_wire
+        real_recheck = serving.ppr.PolicyRequestAdmission.recheck
+        real_original_close = OriginalStore.close
+        real_derived_close = DerivedStore.close
+        real_slot_release = psl.ServingOperationSlot.release
+
+        created_pairs = []
+        expected_admissions = []
+        real_acquire = stores.ExistingStorePair.acquire
+
+        def acquire_pair(self, original_root, derived_root):
+            created_pairs.append(self)
+            return real_acquire(self, original_root, derived_root)
+
+        def gate(*args, **kwargs):
+            assert kwargs["snapshot"] is observed
+            trace.append(("readiness", pool._active))
+            return real_gate(*args, **kwargs)
+
+        def bind(value, request_id, operation_end):
+            assert value is prepared
+            assert request_id in (REQUEST_ID, request_id2)
+            binds.append(operation_end)
+            trace.append(("bind", pool._active))
+            return real_bind(value, request_id, operation_end)
+
+        def check_handles(original, derived, root):
+            pair = created_pairs[-1]
+            assert original is pair.original and derived is pair.derived
+            assert original._end is derived._end is pair.end
+            assert not original._closed and not derived._closed
+            assert root == str(fx["root"])
+            assert pool._active == 1
+
+        def acquire_pin(owner, admission, original, derived, root, **kwargs):
+            assert admission in expected_admissions
+            assert kwargs["expected_snapshot_id"] == observed.snapshot_id
+            assert kwargs["expected_generation"] == 1
+            check_handles(original, derived, root)
+            trace.append(("pin", pool._active))
+            return real_pin(owner, admission, original, derived, root, **kwargs)
+
+        def run_query(admission, owner, original, derived, root, encoder, **kwargs):
+            assert admission in expected_admissions
+            assert kwargs["composition"].request_id in (REQUEST_ID, request_id2)
+            check_handles(original, derived, root)
+            trace.append(("query", pool._active))
+            return real_query(admission, owner, original, derived, root, encoder,
+                              **kwargs)
+
+        def expose(original, derived, root, *args, **kwargs):
+            check_handles(original, derived, root)
+            assert kwargs["end"] is created_pairs[-1].end
+            excerpts.append(1)
+            return real_expose(original, derived, root, *args, **kwargs)
+
+        def dispatch(request, operation_end):
+            assert request.request_id in (REQUEST_ID, request_id2)
+            dispatch_ends.append(operation_end)
+            trace.append(("worker", pool._active))
+            return real_dispatch(request, operation_end)
+
+        def close_pin(owner):
+            trace.append(("pin-close", pool._active))
+            return real_pin_close(owner)
+
+        def stage(response, byte_ceiling):
+            trace.append(("stage", pool._active))
+            out = real_stage(response, byte_ceiling)
+            staged.append(out)
+            return out
+
+        def recheck(record, *, deadline_ms):
+            rechecks.append((record, pool._active, bool(staged)))
+            return real_recheck(record, deadline_ms=deadline_ms)
+
+        def close_original(original):
+            pair = created_pairs[-1]
+            if original is pair.original:
+                trace.append(("original-close", pool._active))
+                assert pair.derived._closed
+            return real_original_close(original)
+
+        def close_derived(derived):
+            pair = created_pairs[-1]
+            if derived is pair.derived:
+                trace.append(("derived-close", pool._active))
+                assert not pair.original._closed
+            return real_derived_close(derived)
+
+        def release_slot(slot):
+            trace.append(("release", pool._active))
+            pair = created_pairs[-1]
+            assert pair.original._closed and pair.derived._closed
+            return real_slot_release(slot)
+
+        def monotonic():
+            if trace and trace[-1][0] == "release":
+                trace.append(("final-cutoff", pool._active))
+            return time.monotonic()
+
+        monkeypatch.setattr(serving.psst, "project_readiness", gate)
+        monkeypatch.setattr(query, "_bind_retained_rerank_composition", bind)
+        monkeypatch.setattr(serving.pin.PinOwner, "_acquire_admitted_online_route",
+                            acquire_pin)
+        monkeypatch.setattr(query_request, "_execute_admitted_online_query_route",
+                            run_query)
+        monkeypatch.setattr(evidence, "expose_retained_original_excerpt", expose)
+        monkeypatch.setattr(client, "rerank", dispatch)
+        monkeypatch.setattr(serving.pin.PinOwner, "close", close_pin)
+        monkeypatch.setattr(serving.psw, "stage_search_response_wire", stage)
+        monkeypatch.setattr(serving.ppr.PolicyRequestAdmission, "recheck", recheck)
+        monkeypatch.setattr(stores.ExistingStorePair, "acquire", acquire_pair)
+        monkeypatch.setattr(OriginalStore, "close", close_original)
+        monkeypatch.setattr(DerivedStore, "close", close_derived)
+        monkeypatch.setattr(psl.ServingOperationSlot, "release", release_slot)
+        monkeypatch.setattr(pss, "time", SimpleNamespace(monotonic=monotonic))
+        _observe_opens(monkeypatch, opens,
+                       observe=lambda phase: trace.append((phase, pool._active)))
+
+        end = time.monotonic() + 30.0
+        request_id2 = REQUEST_ID + "-custody-2"
+        custody = stores.SearchStoreCustody()
+        roots = config.ServingStoreRootsConfig(
+            originals=original_root, derived=derived_root,
+            snapshots=str(fx["root"]))
+        handoff, _, counts, owner, peer, _body, _trailing = serving._input_owner_search(
+            tmp_path, monkeypatch, fx, "custody-positive", end=end)
+        expected_admissions.append(handoff.route_admission)
+        record = handoff.route_admission.operation.admission
+        try:
+            assert type(handoff) is serving.sio.ServingInputHandoff
+            result = _connected(
+                fx, handoff, end, pool, composition=prepared,
+                store_custody=custody, store_roots=roots,
+                snapshot_observation=observed)
+        finally:
+            owner.close()
+            peer.close()
+
+        # One fresh pair under the exact captured operation end, built by
+        # the leaf and attached to the custodian before the typed opens.
+        assert len(created_pairs) == 1
+        attached = created_pairs[0]
+        assert attached.end is end
+        assert custody.pair is None
+        assert type(result) is psrt.OnlineSearchRouteResult
+        assert result.request_id == REQUEST_ID and result.status == psrt.STATUS_SUCCESS
+        assert len(staged) == 1 and result.payload is staged[0].payload
+        assert opens[:2] == [
+            ("open-original", original_root, end),
+            ("open-derived", derived_root, end)]
+        assert binds == [end] and dispatch_ends == [end]
+        full_trace = [
+            ("readiness", 0), ("bind", 1), ("open-original", 1),
+            ("open-derived", 1), ("pin", 1), ("query", 1), ("worker", 1),
+            ("pin-close", 1), ("stage", 1), ("derived-close", 1),
+            ("original-close", 1), ("release", 1), ("final-cutoff", 0)]
+        assert trace == full_trace
+        document = json.loads(result.payload)
+        assert document["snapshot_id"] == observed.snapshot_id
+        assert document["retrieval_mode"] == serving.sor.MODE_RERANKED
+        assert document["status"] == "success"
+        assert [(hit["document_id"], hit["rerank_score"])
+                for hit in document["hits"]] == [("a", 0.5), ("c", 0.25)]
+        for hit in document["hits"]:
+            _assert_public_oracle(
+                fx["d"], fx["source"], serving._hit_from_json(hit), hit["document_id"])
+        assert len(excerpts) == sum(len(hit["source_spans"])
+                                    for hit in document["hits"])
+        assert record._end is end
+        assert all(seen is record for seen, _, _ in rechecks)
+        assert len(rechecks) == serving.RECHECKS_OPERATION_FULL
+        assert rechecks[0][1:] == (0, False)
+        assert all(item[1:] == (1, False) for item in rechecks[1:-1])
+        assert rechecks[-1][1:] == (1, True)
+        assert counts["capture"] == counts["admit"] == counts["match"] == 1
+        assert len(collaborator.starts) == 1
+        assert collaborator.starts[0].wire.request_id == REQUEST_ID
+        assert set(transport.results(OWNER)) == {REQUEST_ID}
+        assert transport.live_operations() == ()
+        assert pool._active == 0 and pool._live == set() and pool._principals == {}
+        assert attached.original._owner.fds == attached.derived._owner.fds == set()
+
+        # A second accepted call on the same custodian witnesses a
+        # fresh pair under its own distinct operation end and
+        # request identity; the retained runtime is re-bound per
+        # request through the existing per-request binding.
+        end2 = time.monotonic() + 30.0
+        assert end2 > end
+        handoff2, _, counts2, owner2, peer2 = serving._handoff_search(
+            tmp_path, monkeypatch, fx, "custody-positive-second", end=end2,
+            request_id=request_id2)
+        expected_admissions.append(handoff2.route_admission)
+        record2 = handoff2.route_admission.operation.admission
+        try:
+            result2 = _connected(
+                fx, handoff2, end2, pool, composition=prepared,
+                store_custody=custody, store_roots=roots,
+                snapshot_observation=observed, request_id=request_id2)
+        finally:
+            owner2.close()
+            peer2.close()
+        assert len(created_pairs) == 2
+        attached2 = created_pairs[1]
+        assert attached2 is not attached
+        assert attached2.end is end2 and attached2.end is not end
+        assert custody.pair is None
+        assert type(result2) is psrt.OnlineSearchRouteResult
+        assert result2.request_id == request_id2
+        assert result2.status == psrt.STATUS_SUCCESS
+        assert len(staged) == 2 and result2.payload is staged[1].payload
+        assert opens[2:] == [
+            ("open-original", original_root, end2),
+            ("open-derived", derived_root, end2)]
+        assert binds == [end, end2] and dispatch_ends == [end, end2]
+        assert trace == full_trace * 2
+        document2 = json.loads(result2.payload)
+        assert document2["request_id"] == request_id2
+        assert document2["snapshot_id"] == observed.snapshot_id
+        assert document2["retrieval_mode"] == serving.sor.MODE_RERANKED
+        assert [(hit["document_id"], hit["rerank_score"])
+                for hit in document2["hits"]] == [("a", 0.5), ("c", 0.25)]
+        for hit in document2["hits"]:
+            _assert_public_oracle(
+                fx["d"], fx["source"], serving._hit_from_json(hit), hit["document_id"])
+        assert len(excerpts) == 2 * sum(len(hit["source_spans"])
+                                        for hit in document["hits"])
+        assert record2._end is end2
+        assert all(seen is record for seen, _, _
+                   in rechecks[:serving.RECHECKS_OPERATION_FULL])
+        assert all(seen is record2 for seen, _, _
+                   in rechecks[serving.RECHECKS_OPERATION_FULL:])
+        assert len(rechecks) == 2 * serving.RECHECKS_OPERATION_FULL
+        assert counts2["capture"] == counts2["admit"] == counts2["match"] == 1
+        assert len(collaborator.starts) == 2
+        assert collaborator.starts[1].wire.request_id == request_id2
+        assert set(transport.results(OWNER)) == {REQUEST_ID, request_id2}
+        assert transport.live_operations() == ()
+        assert pool._active == 0 and pool._live == set() and pool._principals == {}
+        assert attached2.original._owner.fds == attached2.derived._owner.fds == set()
+    finally:
+        client.close()
+        transport.close()
+
+
+def test_connected_custody_competing_call_refuses_before_slot_and_attach(
+        search_owner_world, tmp_path, monkeypatch):  # noqa: F811
+    fx = search_owner_world
+    (original_root, derived_root, observed, runtime, definition,
+     collaborator, transport, client, prepared) = _custody_world(
+        tmp_path, monkeypatch, fx, "custody-competing")
+    try:
+        pool = psl.ServingOperationSlots(total=1, per_principal=1)
+        trace, opens, binds = [], [], []
+        nested_outcome = []
+        real_gate = serving.psst.project_readiness
+        real_bind = query._bind_retained_rerank_composition
+        real_slot_release = psl.ServingOperationSlot.release
+
+        created_pairs = []
+        real_acquire = stores.ExistingStorePair.acquire
+
+        def acquire_pair(self, original_root, derived_root):
+            created_pairs.append(self)
+            return real_acquire(self, original_root, derived_root)
+
+        def gate(*args, **kwargs):
+            assert kwargs["snapshot"] is observed
+            trace.append(("readiness", pool._active))
+            return real_gate(*args, **kwargs)
+
+        def bind(value, request_id, operation_end):
+            # The controlled phase: a competing second call on the same
+            # custodian while the first request's reservation is held.
+            assert value is prepared and request_id == REQUEST_ID
+            nested = _connected(
+                fx, handoff, end, pool, composition=prepared,
+                store_custody=custody, store_roots=roots,
+                snapshot_observation=observed)
+            nested_outcome.append((nested, len(opens), pool._active, len(created_pairs)))
+            binds.append(operation_end)
+            trace.append(("bind", pool._active))
+            return real_bind(value, request_id, operation_end)
+
+        def release_slot(slot):
+            trace.append(("release", pool._active))
+            return real_slot_release(slot)
+
+        monkeypatch.setattr(serving.psst, "project_readiness", gate)
+        monkeypatch.setattr(query, "_bind_retained_rerank_composition", bind)
+        monkeypatch.setattr(stores.ExistingStorePair, "acquire", acquire_pair)
+        monkeypatch.setattr(psl.ServingOperationSlot, "release", release_slot)
+        _observe_opens(monkeypatch, opens,
+                       observe=lambda phase: trace.append((phase, pool._active)))
+
+        end = time.monotonic() + 30.0
+        custody = stores.SearchStoreCustody()
+        roots = config.ServingStoreRootsConfig(
+            originals=original_root, derived=derived_root,
+            snapshots=str(fx["root"]))
+        handoff, _, counts, owner, peer, _body, _trailing = serving._input_owner_search(
+            tmp_path, monkeypatch, fx, "custody-competing", end=end)
+        try:
+            assert type(handoff) is serving.sio.ServingInputHandoff
+            result = _connected(
+                fx, handoff, end, pool, composition=prepared,
+                store_custody=custody, store_roots=roots,
+                snapshot_observation=observed)
+        finally:
+            owner.close()
+            peer.close()
+
+        # The competing call ran its gate under the held first slot,
+        # kept the existing fixed generic route result, and reached no
+        # second reservation, slot, open or attachment.
+        nested_result, nested_opens, nested_pool, nested_pairs = nested_outcome[0]
+        assert nested_result == _fixed_refusal()
+        assert nested_opens == 0
+        assert nested_pool == 1
+        assert nested_pairs == 0
+        assert ("readiness", 1) in trace
+        assert trace.count(("readiness", 0)) == 1
+        assert len(created_pairs) == 1
+        attached = created_pairs[0]
+        assert attached.end is end
+        assert custody.pair is None
+        # The first operation is unchanged: the real search released.
+        assert type(result) is psrt.OnlineSearchRouteResult
+        assert result.request_id == REQUEST_ID and result.status == psrt.STATUS_SUCCESS
+        assert opens == [
+            ("open-original", original_root, end),
+            ("open-derived", derived_root, end)]
+        assert binds == [end]
+        assert pool._active == 0 and pool._live == set() and pool._principals == {}
+        assert attached.original._owner.fds == attached.derived._owner.fds == set()
+    finally:
+        client.close()
+        transport.close()
+
+
+def test_connected_custody_pending_cleanup_latches_and_retry_resumes(
+        search_owner_world, tmp_path, monkeypatch):  # noqa: F811
+    fx = search_owner_world
+    (original_root, derived_root, observed, runtime, definition,
+     collaborator, transport, client, prepared) = _custody_world(
+        tmp_path, monkeypatch, fx, "custody-pending")
+    try:
+        pool = psl.ServingOperationSlots(total=1, per_principal=1)
+        trace, opens, staged, dispatch_ends = [], [], [], []
+        real_gate = serving.psst.project_readiness
+        real_bind = query._bind_retained_rerank_composition
+        real_pin = serving.pin.PinOwner._acquire_admitted_online_route
+        real_pin_close = serving.pin.PinOwner.close
+        real_query = query_request._execute_admitted_online_query_route
+        real_dispatch = client.rerank
+        real_stage = serving.psw.stage_search_response_wire
+        real_original_close = OriginalStore.close
+        real_derived_close = DerivedStore.close
+        real_slot_release = psl.ServingOperationSlot.release
+
+        created_pairs = []
+        expected_admissions = []
+        busy = {}
+        real_acquire = stores.ExistingStorePair.acquire
+
+        def acquire_pair(self, original_root, derived_root):
+            created_pairs.append(self)
+            return real_acquire(self, original_root, derived_root)
+
+        def gate(*args, **kwargs):
+            assert kwargs["snapshot"] is observed
+            trace.append(("readiness", pool._active))
+            return real_gate(*args, **kwargs)
+
+        def bind(value, request_id, operation_end):
+            assert value is prepared
+            assert request_id in (REQUEST_ID, request_id2)
+            trace.append(("bind", pool._active))
+            return real_bind(value, request_id, operation_end)
+
+        def acquire_pin(owner, admission, original, derived, root, **kwargs):
+            assert admission in expected_admissions
+            assert kwargs["expected_snapshot_id"] == observed.snapshot_id
+            assert kwargs["expected_generation"] == 1
+            trace.append(("pin", pool._active))
+            return real_pin(owner, admission, original, derived, root, **kwargs)
+
+        def run_query(admission, owner, original, derived, root, encoder, **kwargs):
+            assert admission in expected_admissions
+            assert kwargs["composition"].request_id in (REQUEST_ID, request_id2)
+            trace.append(("query", pool._active))
+            return real_query(admission, owner, original, derived, root, encoder,
+                              **kwargs)
+
+        def close_pin(owner):
+            trace.append(("pin-close", pool._active))
+            return real_pin_close(owner)
+
+        def dispatch(request, operation_end):
+            assert request.request_id in (REQUEST_ID, request_id2)
+            dispatch_ends.append(operation_end)
+            trace.append(("worker", pool._active))
+            return real_dispatch(request, operation_end)
+
+        def stage(response, byte_ceiling):
+            trace.append(("stage", pool._active))
+            out = real_stage(response, byte_ceiling)
+            staged.append(out)
+            return out
+
+        def close_original(original):
+            pair = created_pairs[-1]
+            if original is pair.original:
+                trace.append(("original-close", pool._active))
+                if len(created_pairs) == 1:
+                    if pair.original._closed:
+                        # The quiescent retry's clean repeat close:
+                        # the derived closed first.
+                        assert pair.derived._closed is True
+                    else:
+                        assert pair.derived._closed is False
+                else:
+                    assert pair.derived._closed is True
+            return real_original_close(original)
+
+        def close_derived(derived):
+            pair = created_pairs[-1]
+            if derived is pair.derived:
+                trace.append(("derived-close", pool._active))
+                if len(created_pairs) == 1:
+                    if pair.original._closed:
+                        # The quiescent retry re-closes the known-open
+                        # derived after the original already closed.
+                        assert pair.derived._closed is False
+                    else:
+                        # The real busy-read guard holds during the
+                        # first operation's cleanup: the derived close
+                        # reports store busy and the handle stays
+                        # known-open.
+                        assert pair not in busy
+                        busy[pair] = derived._read_guard
+                        assert busy[pair].acquire(blocking=False)
+                else:
+                    assert pair.original._closed is False
+            return real_derived_close(derived)
+
+        def release_slot(slot):
+            pair = created_pairs[-1]
+            trace.append(("release", pool._active))
+            if len(created_pairs) == 1:
+                assert pair.original._closed is True
+                assert pair.derived._closed is False
+            else:
+                assert pair.original._closed and pair.derived._closed
+            return real_slot_release(slot)
+
+        def monotonic():
+            if trace and trace[-1][0] == "release":
+                trace.append(("final-cutoff", pool._active))
+            return time.monotonic()
+
+        monkeypatch.setattr(serving.psst, "project_readiness", gate)
+        monkeypatch.setattr(query, "_bind_retained_rerank_composition", bind)
+        monkeypatch.setattr(serving.pin.PinOwner, "_acquire_admitted_online_route",
+                            acquire_pin)
+        monkeypatch.setattr(query_request, "_execute_admitted_online_query_route",
+                            run_query)
+        monkeypatch.setattr(serving.pin.PinOwner, "close", close_pin)
+        monkeypatch.setattr(client, "rerank", dispatch)
+        monkeypatch.setattr(serving.psw, "stage_search_response_wire", stage)
+        monkeypatch.setattr(stores.ExistingStorePair, "acquire", acquire_pair)
+        monkeypatch.setattr(OriginalStore, "close", close_original)
+        monkeypatch.setattr(DerivedStore, "close", close_derived)
+        monkeypatch.setattr(psl.ServingOperationSlot, "release", release_slot)
+        monkeypatch.setattr(pss, "time", SimpleNamespace(monotonic=monotonic))
+        _observe_opens(monkeypatch, opens,
+                       observe=lambda phase: trace.append((phase, pool._active)))
+
+        end = time.monotonic() + 30.0
+        request_id2 = REQUEST_ID + "-custody-2"
+        custody = stores.SearchStoreCustody()
+        roots = config.ServingStoreRootsConfig(
+            originals=original_root, derived=derived_root,
+            snapshots=str(fx["root"]))
+        handoff, _, counts, owner, peer, _body, _trailing = serving._input_owner_search(
+            tmp_path, monkeypatch, fx, "custody-pending", end=end)
+        expected_admissions.append(handoff.route_admission)
+        try:
+            result = _connected(
+                fx, handoff, end, pool, composition=prepared,
+                store_custody=custody, store_roots=roots,
+                snapshot_observation=observed)
+        finally:
+            owner.close()
+            peer.close()
+
+        # The real search ran to completion, but the ordinary release
+        # failure withholds the successful bytes and the pending pair
+        # stays latched on the caller-held custodian.
+        assert len(created_pairs) == 1
+        attached = created_pairs[0]
+        assert attached.end is end
+        assert result == _fixed_refusal()
+        assert len(staged) == 1
+        assert len(collaborator.starts) == 1
+        assert custody.pair is attached
+        assert attached.original._closed is True
+        assert attached.original._owner.fds == set()
+        assert attached.derived._closed is False
+        assert len(attached.derived._owner.fds) == 5
+        assert pool._active == 0 and pool._live == set() and pool._principals == {}
+        assert opens == [
+            ("open-original", original_root, end),
+            ("open-derived", derived_root, end)]
+        assert dispatch_ends == [end]
+        full_trace = [
+            ("readiness", 0), ("bind", 1), ("open-original", 1),
+            ("open-derived", 1), ("pin", 1), ("query", 1), ("worker", 1),
+            ("pin-close", 1), ("stage", 1), ("derived-close", 1),
+            ("original-close", 1), ("release", 1), ("final-cutoff", 0)]
+        assert trace == full_trace
+        # The quiescent caller retry closes the known-open handle and
+        # frees only the same held pair.
+        busy[attached].release()
+        custody.retry_release()
+        assert custody.pair is None
+        assert attached.derived._closed is True
+        assert attached.derived._owner.fds == set()
+        assert attached.derived._owner.unknown == set()
+
+        # The eventual real resumed search after the confirmed cleanup:
+        # a fresh pair under its own distinct end, detached again.
+        end2 = time.monotonic() + 30.0
+        assert end2 > end
+        handoff2, _, counts2, owner2, peer2 = serving._handoff_search(
+            tmp_path, monkeypatch, fx, "custody-resume", end=end2,
+            request_id=request_id2)
+        expected_admissions.append(handoff2.route_admission)
+        try:
+            result2 = _connected(
+                fx, handoff2, end2, pool, composition=prepared,
+                store_custody=custody, store_roots=roots,
+                snapshot_observation=observed, request_id=request_id2)
+        finally:
+            owner2.close()
+            peer2.close()
+        assert len(created_pairs) == 2
+        attached2 = created_pairs[1]
+        assert attached2 is not attached
+        assert attached2.end is end2 and attached2.end is not end
+        assert custody.pair is None
+        assert type(result2) is psrt.OnlineSearchRouteResult
+        assert result2.request_id == request_id2
+        assert result2.status == psrt.STATUS_SUCCESS
+        assert len(staged) == 2 and result2.payload is staged[1].payload
+        assert opens[2:] == [
+            ("open-original", original_root, end2),
+            ("open-derived", derived_root, end2)]
+        assert dispatch_ends == [end, end2]
+        document2 = json.loads(result2.payload)
+        assert document2["request_id"] == request_id2
+        assert document2["snapshot_id"] == observed.snapshot_id
+        assert document2["retrieval_mode"] == serving.sor.MODE_RERANKED
+        assert [(hit["document_id"], hit["rerank_score"])
+                for hit in document2["hits"]] == [("a", 0.5), ("c", 0.25)]
+        assert counts2["capture"] == counts2["admit"] == counts2["match"] == 1
+        assert transport.live_operations() == ()
+        assert pool._active == 0 and pool._live == set() and pool._principals == {}
+        assert attached2.original._owner.fds == attached2.derived._owner.fds == set()
+    finally:
+        client.close()
+        transport.close()
+
+
+@pytest.mark.parametrize("control", [
+    "mixed-pair", "mixed-roots", "mixed-borrowed", "missing-custody",
+    "missing-roots", "foreign-custody", "foreign-roots",
+    "mismatched-snapshot", "pending-custody", "unready",
+    "unready-missing-roots", "slot-full",
+])
+def test_connected_custody_input_controls_reach_zero_typed_opens(
+        search_owner_world, tmp_path, monkeypatch, control):  # noqa: F811
+    fx = search_owner_world
+    original_root, derived_root = _approved_roots(fx)
+    end = time.monotonic() + 30.0
+    handoff, _, _, owner, peer = serving._handoff_search(
+        tmp_path, monkeypatch, fx, "custody-input", end=end)
+    pool = psl.ServingOperationSlots(total=1, per_principal=1)
+    custody = stores.SearchStoreCustody()
+    roots = config.ServingStoreRootsConfig(
+        originals=original_root, derived=derived_root,
+        snapshots=str(fx["root"]))
+    if control == "mismatched-snapshot":
+        roots = config.ServingStoreRootsConfig(
+            originals=original_root, derived=derived_root,
+            snapshots=str(fx["root"]) + "/nested")
+    kwargs = dict(store_custody=custody, store_roots=roots)
+    if control == "unready-missing-roots":
+        # The incomplete custody form paired with the unavailable
+        # readiness: the fixed unavailable response must retain
+        # precedence over the generic form refusal.
+        kwargs["store_roots"] = None
+    pair = None
+    pending_pair = None
+    pending_held = False
+    occupied = None
+    if control == "mixed-pair":
+        pair = stores.ExistingStorePair(end)
+        kwargs["store_pair"] = pair
+    elif control == "mixed-roots":
+        kwargs["original_root"] = original_root
+        kwargs["derived_root"] = derived_root
+    elif control == "mixed-borrowed":
+        kwargs["originals"] = fx["d"]["store"]
+        kwargs["derived"] = fx["d"]["derived"]
+    elif control == "missing-custody":
+        kwargs["store_custody"] = None
+    elif control == "missing-roots":
+        kwargs["store_roots"] = None
+    elif control == "foreign-custody":
+        kwargs["store_custody"] = object()
+    elif control == "foreign-roots":
+        kwargs["store_roots"] = object()
+    elif control == "pending-custody":
+        # A retained attached pair whose known-open handle came from a
+        # failed cleanup: the pending custody refuses before the slot.
+        pending_pair = stores.ExistingStorePair(end)
+        pending_pair.acquire(original_root, derived_root)
+        pending_held = pending_pair.derived._read_guard.acquire(blocking=False)
+        assert pending_held
+        with pytest.raises(stores.StorePairError):
+            pending_pair.release()
+        custody.attach(pending_pair)
+        assert pending_pair.original._closed is True
+        assert pending_pair.derived._closed is False
+    elif control == "slot-full":
+        occupied = psl.admit_serving_operation(handoff.route_admission, pool)
+        assert type(occupied) is psl.ServingOperationSlot
+    try:
+        def unexpected(*args, **kwargs):
+            pytest.fail("the bounded custody control reached later work")
+
+        opens = []
+        _observe_opens(monkeypatch, opens)
+        monkeypatch.setattr(query, "_bind_retained_rerank_composition", unexpected)
+        monkeypatch.setattr(
+            psrt, "_execute_admitted_online_search_route_admitted", unexpected)
+        outcome = _connected(
+            fx, handoff, end, pool,
+            ready=control not in ("unready", "unready-missing-roots"),
+            **kwargs)
+        if control in ("unready", "unready-missing-roots"):
+            assert outcome == prw.make_profile_unavailable_refusal(REQUEST_ID)
+        elif control == "slot-full":
+            assert outcome == prw.RouteRefusalWire(
+                429, "capacity-exhausted", "capacity unavailable", REQUEST_ID, None)
+        else:
+            assert outcome == _fixed_refusal()
+        assert opens == []
+        assert pool._active == int(occupied is not None)
+        assert pool._live == ({occupied} if occupied is not None else set())
+        if control == "pending-custody":
+            # The pending custody is untouched: the latched pair stays
+            # reachable and no slot or open work occurred.
+            assert custody.pair is pending_pair
+            assert pending_pair.derived._closed is False
+            pending_pair.derived._read_guard.release()
+            pending_held = False
+            custody.retry_release()
+            assert custody.pair is None
+            assert pending_pair.derived._closed is True
+            assert pending_pair.derived._owner.fds == set()
+        elif control in ("unready", "unready-missing-roots", "slot-full"):
+            # No custody work occurred: no pair was attached, and the
+            # reservation is free (never taken, or released without a
+            # pair).
+            assert custody.pair is None
+            custody.reserve()
+            custody.settle()
+            assert custody.pair is None
+        else:
+            assert custody.pair is None
+    finally:
+        owner.close()
+        peer.close()
+        if occupied is not None:
+            occupied.release()
+        if pending_held:
+            pending_pair.derived._read_guard.release()

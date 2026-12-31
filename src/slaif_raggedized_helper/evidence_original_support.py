@@ -114,6 +114,7 @@ from . import raw_snapshot_membership as membership
 from . import raw_snapshot_pin as pin
 from . import raw_snapshot_publication as publication
 from . import raw_snapshot_selection as selection
+from .context_generation import ParentRequestBuilder
 from .source_admission import OriginalStore, Revision
 from .source_evidence import (
     ExcerptAdmission,
@@ -132,6 +133,10 @@ from .source_evidence import (
 
 class EvidenceOriginalSupportError(ValueError):
     """Content-free refusal of original support expansion."""
+
+
+class _RequiredSupportIncomplete(ValueError):
+    """A verified native support block lacks complete retained coverage."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,6 +184,20 @@ class WarningUnit:
     end: int
     qualifier_start: int
     qualifier_end: int
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class PinnedSupportDeclaration:
+    """Trusted nominations for one manually pinned enriched representation."""
+
+    ordinal: int
+    revision_id: str
+    chunk_id: str
+    representation_id: str
+    scope_sha256: str
+    annotation_owner: esp.OwnerDeclaration
+    contributor_ordinals: tuple[int, ...] = ()
+    warning: WarningUnit | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -416,6 +435,59 @@ def expand_retained_original_support(
         raise EvidenceOriginalSupportError("original support refused") from None
 
 
+def _expand_request_bound_support(
+    originals, derived, root, owner, hit, declaration, provider, *,
+    end, template_id, policy, policy_observation, runtime,
+):
+    """Resolve the nominated contributor rows inside the existing support owner."""
+    try:
+        return _expand(
+            originals, derived, root, owner, hit, None, provider, end,
+            declaration.annotation_owner, template_id, policy, policy_observation,
+            declaration.warning, runtime, request_declaration=declaration,
+        )
+    except _RequiredSupportIncomplete:
+        raise
+    except Exception:
+        raise EvidenceOriginalSupportError("original support refused") from None
+
+
+def _request_owned_builder(prototype, grants, restrictions):
+    _check(type(prototype) is ParentRequestBuilder)
+    return ParentRequestBuilder(
+        prototype._registry,
+        grants=grants,
+        restrictions=restrictions,
+        model=prototype._model,
+        template_id=prototype._template_id,
+        instruction=prototype._instruction,
+        sampling=prototype._sampling,
+        deadline_seconds=prototype._deadline_seconds,
+        max_parent_bytes=prototype._max_parent_bytes,
+        max_section_bytes=prototype._max_section_bytes,
+    )
+
+
+def _nominated_neighbors(source, declaration, target_row, bundle_chunks, check):
+    neighbors = []
+    for ordinal in declaration.contributor_ordinals:
+        check()
+        _check(0 <= ordinal < len(source.rows) and ordinal != declaration.ordinal)
+        row = source.rows[ordinal]
+        wire = json.loads(row.declaration_bytes)
+        _check(
+            wire["ordinal"] == ordinal
+            and wire["revision_id"] == declaration.revision_id
+            and wire["extraction_id"] == target_row["extraction_id"]
+            and wire["bundle_container_id"] == target_row["bundle_container_id"]
+        )
+        chunk = bundle_chunks[wire["chunk_id"]]
+        _check(chunk.chunk_id != declaration.chunk_id)
+        _check(records.admit_record("Chunk", row.chunk_bytes) == chunk)
+        neighbors.append(chunk)
+    return tuple(neighbors)
+
+
 def _expand(
     originals,
     derived,
@@ -431,6 +503,8 @@ def _expand(
     policy_observation,
     warning,
     runtime,
+    *,
+    request_declaration=None,
 ):
     # The one caller-established fixed monotonic end, carried with no
     # relative reset; the nested bounded entries clip to it.
@@ -476,25 +550,35 @@ def _expand(
            and re.fullmatch(r"[0-9a-f]{64}", hit.representation_id) is not None)
     _check(type(hit.block_id) is str and 1 <= len(hit.block_id) <= 256)
     _check(type(hit.start) is int and type(hit.end) is int and 0 <= hit.start < hit.end)
-    _check(type(plan) is SupportPlan)
-    _check(type(plan.support) is records.Derived)
-    _check(type(plan.support.origin) is str and plan.support.origin == "context")
-    _check(type(plan.support.target_revision) is str
-           and re.fullmatch(r"sha256:[0-9a-f]{64}", plan.support.target_revision)
-           is not None)
-    _check(1 <= len(plan.support.support_blocks) <= 4096)
-    _check(
-        type(plan.neighbors) is tuple
-        and len(plan.neighbors) <= 128
-        and all(type(c) is records.Chunk for c in plan.neighbors)
-    )
-    _check(
-        type(plan.links) is tuple
-        and len(plan.links) <= 128
-        and all(type(n) is records.Neighbors for n in plan.links)
-    )
-    _check(type(plan.expansion_reason) is str
-           and 1 <= len(plan.expansion_reason) <= 256)
+    if request_declaration is None:
+        _check(type(plan) is SupportPlan)
+        _check(type(plan.support) is records.Derived)
+        _check(type(plan.support.origin) is str and plan.support.origin == "context")
+        _check(type(plan.support.target_revision) is str
+               and re.fullmatch(r"sha256:[0-9a-f]{64}", plan.support.target_revision)
+               is not None)
+        _check(1 <= len(plan.support.support_blocks) <= 4096)
+        _check(
+            type(plan.neighbors) is tuple
+            and len(plan.neighbors) <= 128
+            and all(type(c) is records.Chunk for c in plan.neighbors)
+        )
+        _check(
+            type(plan.links) is tuple
+            and len(plan.links) <= 128
+            and all(type(n) is records.Neighbors for n in plan.links)
+        )
+        _check(type(plan.expansion_reason) is str
+               and 1 <= len(plan.expansion_reason) <= 256)
+    else:
+        _check(type(request_declaration) is PinnedSupportDeclaration)
+        _check(
+            request_declaration.ordinal == hit.ordinal
+            and request_declaration.revision_id == hit.revision_id
+            and request_declaration.chunk_id == hit.chunk_id
+            and request_declaration.representation_id == hit.representation_id
+            and request_declaration.scope_sha256 == hit.scope_sha256
+        )
     _check(
         type(annotation_owner) is esp.OwnerDeclaration
         and type(annotation_owner.chunk_id) is str
@@ -683,12 +767,16 @@ def _expand(
         and bundle.dependency.extraction_id == declaration["extraction_id"]
     )
     check()
+    builder = annotation_owner.builder
+    if request_declaration is not None:
+        builder = _request_owned_builder(builder, first[6], first[7])
+        check()
     handoff = cw._owned_source_handoff_complete(
         annotation_owner.journal_root,
         annotation_owner.plan_bytes,
-        annotation_owner.builder,
+        builder,
         original=bundle.revision,
-        registry=annotation_owner.builder._registry,
+        registry=builder._registry,
         approved_blocks=bundle.blocks,
         target=chunk,
         grants=first[6],
@@ -700,8 +788,8 @@ def _expand(
         store=derived,
     )
     _check(
-        type(annotation_owner.builder._registry) is records.Registry
-        and annotation_owner.builder._registry.bind_chunk(chunk) == bundle.scope
+        type(builder._registry) is records.Registry
+        and builder._registry.bind_chunk(chunk) == bundle.scope
     )
     with handoff as owned:
         _check(type(owned.accepted) is cv.AcceptedContext)
@@ -722,13 +810,26 @@ def _expand(
     # of that verified owner for that retained row; a caller-supplied
     # derived record or an arbitrary verified original alone provides
     # no accepted retained artifact binding.
-    _check(plan.support.target_revision == hit.revision_id)
     _check(accepted.target_chunk_id == chunk.chunk_id)
-    _check(tuple(accepted.support_block_ids) == tuple(plan.support.support_blocks))
-    _check(plan.support.text == accepted.context)
-    support_scope = registry.bind_derived(plan.support)
     support_blocks = set(accepted.support_block_ids)
-    _check(hit.block_id in support_blocks)
+    bundle_chunks = {candidate.chunk_id: candidate for candidate in bundle.chunks}
+    bundle_links = {link.chunk_id: link for link in bundle.neighbors}
+    if request_declaration is None:
+        _check(plan.support.target_revision == hit.revision_id)
+        _check(tuple(accepted.support_block_ids) == tuple(plan.support.support_blocks))
+        _check(plan.support.text == accepted.context)
+        support_scope = registry.bind_derived(plan.support)
+        _check(hit.block_id in support_blocks)
+        neighbors = plan.neighbors
+        links = plan.links
+        expansion_reason = plan.expansion_reason
+    else:
+        support_scope = accepted.enriched_scope
+        _check(support_scope.revision_id == hit.revision_id)
+        neighbors = _nominated_neighbors(source, request_declaration, declaration, bundle_chunks,
+                                         check)
+        links = (bundle_links[chunk.chunk_id],)
+        expansion_reason = "verified required original support"
     check()
     # The exact neighbor binding: every neighbor chunk is the exact
     # verified chunk of the selected target's retained original
@@ -741,8 +842,7 @@ def _expand(
     retained_rows = {
         json.loads(r.declaration_bytes)["chunk_id"] for r in source.rows
     }
-    bundle_chunks = {c.chunk_id: c for c in bundle.chunks}
-    for neighbor in plan.neighbors:
+    for neighbor in neighbors:
         _check(
             neighbor.chunk_id in bundle_chunks
             and neighbor.chunk_id in retained_rows
@@ -755,9 +855,8 @@ def _expand(
             )
         )
     check()
-    _check(len(plan.links) >= 1)
-    bundle_links = {link.chunk_id: link for link in bundle.neighbors}
-    for link in plan.links:
+    _check(len(links) >= 1)
+    for link in links:
         _check(
             link.chunk_id in bundle_links
             and records.admit_record(
@@ -767,10 +866,8 @@ def _expand(
                 "Neighbors", bundle_links[link.chunk_id].model_dump_json().encode()
             )
         )
-    _check(any(link.chunk_id == chunk.chunk_id for link in plan.links))
-    neighbor_scopes = tuple(
-        registry.bind_chunk(neighbor) for neighbor in plan.neighbors
-    )
+    _check(any(link.chunk_id == chunk.chunk_id for link in links))
+    neighbor_scopes = tuple(registry.bind_chunk(neighbor) for neighbor in neighbors)
     contributor_scopes = (scope, *neighbor_scopes, support_scope)
     check()
 
@@ -800,7 +897,8 @@ def _expand(
     # provenance against the held catalog blocks; a substring search
     # over the reopened original is not the proof.
     ranges = {target_block.block_id: [(hit.start, hit.end)]}
-    for bound_chunk in plan.neighbors:
+    supporting_chunks = neighbors if request_declaration is None else (chunk, *neighbors)
+    for bound_chunk in supporting_chunks:
         for fragment in bound_chunk.fragments:
             if type(fragment) is not records.SourceFragment:
                 continue
@@ -854,7 +952,7 @@ def _expand(
             and warning.end <= fragment.end
             and warning_block.text[fragment.start : fragment.end]
             == fragment.copied_text
-            for bound_chunk in (chunk, *plan.neighbors)
+            for bound_chunk in (chunk, *neighbors)
             for fragment in bound_chunk.fragments
         )
         _check(covered)
@@ -884,6 +982,16 @@ def _expand(
                 merged_ranges.append((range_start, range_end))
         merged[block_id] = merged_ranges
     block_by_id = {block.block_id: block for block in blocks}
+    if request_declaration is not None:
+        check()
+        for block_id in accepted.support_block_ids:
+            check()
+            block = block_by_id[block_id]
+            _check(block.revision_id == chunk.revision_id
+                   and block.extraction_id == chunk.extraction_id)
+            if (block.kind == "visual" or block.origin != "native"
+                    or merged.get(block_id) != [(0, len(block.text))]):
+                raise _RequiredSupportIncomplete()
     spans = []
     original_bytes = bytearray()
     for block_id in sorted(
@@ -930,9 +1038,9 @@ def _expand(
     for retained_row in source.rows:
         retained_declaration = json.loads(retained_row.declaration_bytes)
         row_by_chunk[retained_declaration["chunk_id"]] = retained_row
-    bound_chunks = (chunk, *plan.neighbors)
+    bound_chunks = (chunk, *neighbors)
     scope_by_chunk = {chunk.chunk_id: scope}
-    for bound, bound_scope in zip(plan.neighbors, neighbor_scopes):
+    for bound, bound_scope in zip(neighbors, neighbor_scopes):
         scope_by_chunk[bound.chunk_id] = bound_scope
     excerpts = _partition_citation_pieces(
         merged,
@@ -974,8 +1082,8 @@ def _expand(
         chunk.extraction_id,
         scope,
         tuple(spans),
-        plan.expansion_reason,
-        tuple(neighbor.chunk_id for neighbor in plan.neighbors),
+        expansion_reason,
+        tuple(neighbor.chunk_id for neighbor in neighbors),
         warning_bytes,
         qualifier_bytes,
         warning_status,
