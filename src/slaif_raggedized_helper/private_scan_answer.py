@@ -29,7 +29,13 @@ from .private_online_page_image import OriginalPageImageBinding, _matches_page_p
 from .private_online_page_inventory import PageInventory
 from .private_online_page_read import OriginalPageReadRecord
 from .private_page_visual_blocks import _check_revision
-from .private_visual_lookup import ReviewedPage, VisualHit, _page_identity, search_reviewed_pages
+from .private_visual_lookup import (
+    ReviewedPage,
+    VisualHit,
+    _page_identity,
+    _pin_reviewed_pages,
+    search_reviewed_pages,
+)
 from .provenance_records import Block, Grants, Restrictions, reader_allows
 from .raw_lexical_search import _authority
 from .schema import ModelIdentity, UsageMetrics
@@ -158,18 +164,20 @@ def observe_scan_line(
             index for index, (scope, _, _) in enumerate(identities)
             if reader_allows(scope, *authority)
         )
+        original_current = _pin_reviewed_pages(pages)
         eligible = deepcopy(tuple(pages[index] for index in eligible_indices))
         callback_pages = deepcopy(eligible)
         eligible_identities = tuple(identities[index] for index in eligible_indices)
+        if tuple(_page_identity(page) for page in callback_pages) != eligible_identities:
+            raise ValueError
+        callback_current = _pin_reviewed_pages(callback_pages) if callback_pages else None
 
         def stable_pages() -> bool:
             return (
                 monotonic() < end and _authority(grants, restrictions) == authority
-                and all(_page_identity(page) == identity
-                        for page, identity in zip(pages, identities, strict=True))
+                and original_current()
                 and callback_pages == eligible
-                and all(_page_identity(page) == identity
-                        for page, identity in zip(callback_pages, eligible_identities, strict=True))
+                and (callback_current is None or callback_current())
                 and monotonic() < end
             )
 

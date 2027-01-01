@@ -5,7 +5,7 @@ from math import isfinite
 from time import monotonic
 
 from .private_scan_profile import ScanProfile
-from .private_scan_selection import ScanSelection, scan_selection_current
+from .private_scan_selection import ScanSelection, _hold_scan_selection
 
 _FAILURE = "private selected scan profile refused"
 
@@ -35,11 +35,15 @@ def guard_selected_profile(
         ))):
             raise ValueError
 
+        if not _live(end):
+            raise ValueError
+        held_current = _hold_scan_selection(pinned, pages, end=end)
+
         def current(cutoff: float) -> bool:
             return (
                 _live(cutoff)
                 and guarded.pages is pages
-                and scan_selection_current(pinned, pages, end=cutoff) is True
+                and held_current(cutoff) is True
                 and guarded.pages is pages
                 and _live(cutoff)
             )
