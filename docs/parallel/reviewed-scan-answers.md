@@ -193,3 +193,118 @@ def inspect_current_scan_answer(
   source admission for each read. A later HTTP delivery or image request
   requires its own current access, provenance and release checks. Native
   ingestion and serving retain separate evidence contracts.
+
+## Listen for supervised scan answers on loopback
+
+Use a build that joins the private scan profile, connected-stream dispatch,
+response staging, and listener forwarding. The supervisor opts in by passing
+a prepared `ScanProfile` to the [private serving process](../../src/slaif_raggedized_helper/private_online_serving_process.py).
+This selects the reviewed-scan path for `POST /v1/answer` on that listener.
+Omitting the profile keeps native serving behavior. Clients cannot select the
+profile, and a scan refusal or miss cannot fall back to a native answer.
+Other routes keep their existing behavior. This function starts a temporary
+listener on `127.0.0.1` for the duration of the call. It does not activate a
+configured plan or start a public listener. Supply a known private port for
+a client to connect to. Port zero requests an OS-selected port, which the
+process outcome does not publish.
+
+The supervisor prepares the [profile](../../src/slaif_raggedized_helper/private_scan_profile.py)
+with the existing original and scan work store root, reviewed page roster,
+inventory, and qualified Gateway objects described above. Keep that root
+distinct from the serving snapshot root. Supply the exact borrowed
+`OriginalStore` for the profile root and a dictionary of prepared
+`RevisionBinding` records keyed by original revision ID. The inventory and
+both dictionaries must agree on each page's revision, canonical scope and
+image binding. The function derives the borrowed image records from the
+profile inventory. Use borrowed mode, with no search, answer or span store
+custody supplied for this path.
+
+Pass the existing private serving keywords through `serving_kwargs`,
+including the operation slot pool, readiness inputs, and request and response
+limits. The scan route must match the current ready selection's Gateway route
+identity. A missing readiness observation or a route mismatch leaves the
+profile unavailable. Use bounded positive accept and operation durations.
+The scan operation is limited to 30 seconds from accept under one absolute
+monotonic end. The accept wait consumes a separate budget. Keep the profile,
+bindings and borrowed store valid until the process returns. Have the
+trusted stop check leave enough time for an entire accept wait and operation
+before the borrowed store expires or closes.
+
+```python
+from slaif_raggedized_helper.private_online_serving_process import (
+    serve_private_serving_process,
+)
+from slaif_raggedized_helper.private_scan_profile import ScanProfile
+
+
+def serve_reviewed_scans(
+    scan_profile: ScanProfile,
+    *,
+    originals,
+    revision_bindings,
+    reader,
+    port,
+    backlog,
+    accept_wait_seconds,
+    operation_duration_seconds,
+    stop_requested,
+    **serving_kwargs,
+):
+    """Serve the prepared profile until the supervisor's bounded stop."""
+    page_records = {}
+    for page in scan_profile.pages:
+        image_id = page.work.binding.image_ref.image_id
+        record = scan_profile.inventory.lookup(image_id)
+        if record is None or image_id in page_records:
+            raise ValueError("reviewed scan inventory mismatch")
+        page_records[image_id] = record
+
+    return serve_private_serving_process(
+        "127.0.0.1", port, backlog,
+        accept_wait_seconds=accept_wait_seconds,
+        operation_duration_seconds=operation_duration_seconds,
+        stop_requested=stop_requested,
+        scan_profile=scan_profile,
+        originals=originals,
+        reader=reader,
+        revision_bindings=revision_bindings,
+        page_records=page_records,
+        **serving_kwargs,
+    )
+```
+
+The profile's `authorize`, `allow_image` and `approve_citation` callbacks
+receive `(value, question, cutoff)`. The first receives the eligible tuple
+and the other two receive the selected page. Use the exact admitted question
+and cooperate with each supplied cutoff, which can be earlier than the
+operation end. Return exact `True` only after the independent rights and
+review checks above. Use the approved route, model, projector, transport and
+rendered budget observer. Keep the retained transcription local. The usage
+callback `record_usage(request_id, status, usage, end)` records each completed
+private outcome locally and returns exact `True` while current, including
+when usage is `None`. Unknown usage stays unknown.
+
+Send a UTF-8 JSON object to `POST /v1/answer` with the reader's Bearer
+authorization. The only body fields are the required nonblank `question`
+and optional `corpus_ids` and `product_version` narrowing filters. Apply the
+existing request body ceiling and the question limits above. Both `answer`
+and `sources:read` are required, with current document and scope admission.
+
+The HTTP 200 JSON object has exactly `request_id`, `evidence_kind`, `status`,
+`answer` and `citations`. The evidence kind is `reviewed_scan`. An
+`answered` result has the exact excerpt and one citation with `request_id`,
+`document_id`, `document_revision`, `product_version`, `page_number`,
+`image_path`, `excerpt`, `origin`, `uncertainty` and `source_span`.
+The span carries `block_id`, `start`, `end` and `anchor`. The offsets are
+code points in the literal line. Citation staging has an 8,192-byte UTF-8
+limit, and the complete response body uses the lower of `byte_ceiling`
+and `body_cap_bytes`. Misses, ties and unusable quotes all produce
+`insufficient_evidence` with a null answer and an empty citation list. Usage
+and detailed dispositions stay private. Capacity keeps the existing 429
+response.
+
+Follow `image_path` through the existing `GET /v1/images/<id>` route using
+fresh Bearer authorization. The borrowed record and current source-read
+admission govern that request under its own deadline. The prior answer or
+image path confers no authority. The [connected-stream test](../../tests/integration/test_private_scan_connection.py)
+covers the answer and image follow with synthetic inputs on the joined build.

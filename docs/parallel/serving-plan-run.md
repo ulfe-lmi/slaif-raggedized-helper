@@ -422,7 +422,7 @@ private Python interface and the tests use synthetic inputs.
    for another explicit reconciliation. After confirmed supply release,
    have the dedicated child exit and record exit by joining or waiting on
    its original process handle. The
-   [listener close-fault fixture](../../tests/integration/test_private_online_serving_process.py#L1068)
+   [listener close-fault fixture](../../tests/integration/test_private_online_serving_process.py#L1072)
    observes a stopped outcome with the descriptor open. Keep retirement
    unconfirmed until the exact process exit is observed, even after
    `CLEAN_STOP` or successful reconciliation.
