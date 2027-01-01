@@ -178,8 +178,7 @@ def validate_record(execution_record, native_runtime_record):
         raise SessionRefused("embedding session refused") from None
 
 
-def _prepared_token(prepared):
-    prepared.revalidate()
+def _read_prepared_token(prepared):
     start = wire.parse(prepared.startup)
     definition = EmbeddingDefinition.model_validate(start["definition"], strict=True)
     token = start["tokenizer"]
@@ -201,8 +200,28 @@ def _prepared_token(prepared):
         != token["sha256"]
     ):
         raise ValueError
-    prepared.revalidate()
     return definition, native_tokenizers.Definition(path, **token)
+
+
+def _prepared_token(prepared):
+    prepared.revalidate()
+    result = _read_prepared_token(prepared)
+    prepared.revalidate()
+    return result
+
+
+def _prediction_records(prepared):
+    from . import gpu_worker_launch
+
+    if type(prepared) is not gpu_worker_launch.PreparedLaunch or prepared._pid != os.getpid():
+        raise ValueError
+    # Each observation brackets both record reads with full validation.
+    # The second observation starts afresh after native prediction.
+    prepared.revalidate()
+    worker = gpu_worker_identity._compose_record(prepared)
+    definition, token = _read_prepared_token(prepared)
+    prepared.revalidate()
+    return worker, definition, token
 
 
 def _compose_plan(worker, definition, token, native, bridge):
@@ -243,14 +262,13 @@ def _compose_plan(worker, definition, token, native, bridge):
 def predict(prepared, tokenizer_runtime):
     """Revalidate prepared inputs without launching a worker."""
     try:
-        worker = gpu_worker_identity.predict(prepared)
-        definition, token = _prepared_token(prepared)
+        records = _prediction_records(prepared)
+        worker, definition, token = records
         native = native_identity.predict(tokenizer_runtime)
         bridge = _bridge()
         result = _compose_plan(worker, definition, token, native, bridge)
-        if gpu_worker_identity.predict(prepared) != worker or _bridge() != bridge:
+        if _prediction_records(prepared) != records or _bridge() != bridge:
             raise ValueError
-        _prepared_token(prepared)
         return result
     except Exception:
         raise SessionRefused("embedding session refused") from None
@@ -433,6 +451,7 @@ class GPUTextEmbeddingSession:
             predict,
             validate_record,
             _prepared_token,
+            _read_prepared_token,
             _compose_plan,
             native_tokenizers._read_artifact,
             cls._check_pinned_token,
