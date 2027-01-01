@@ -219,10 +219,11 @@ def test_approved_current_files_launch_ready_scoped_search(
 
         def observe_launch(prepared, **arguments):
             assert prepared is result.prepared
-            page_fields = {"page_inventory", "page_store_custody"}
+            omitted_fields = {"page_inventory", "page_store_custody", "scan_input"}
             assert result.page_inventory is result.page_store_custody is None
-            assert page_fields.isdisjoint(arguments)
-            expected = {field.name for field in fields(result)} - {"prepared"} - page_fields
+            assert result.scan_input is None
+            assert omitted_fields.isdisjoint(arguments)
+            expected = {field.name for field in fields(result)} - {"prepared"} - omitted_fields
             assert set(arguments) == expected
             for name in expected:
                 assert arguments[name] is getattr(result, name)
