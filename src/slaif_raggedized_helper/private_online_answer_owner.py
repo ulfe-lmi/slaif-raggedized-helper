@@ -63,14 +63,17 @@ checked before the recheck and again at the final decision, with one
 genuine terminal current-policy recheck under the remaining original
 end sampled once before the observation.  A withheld result is
 covered if either binding changes or the original end is crossed at
-the final cut.  Every
-ordinary failure at any phase - a refused envelope, a refused guarded pin
-start, the retained entry's refusal or scope-unavailable outcome, a
-refused answer-support scope, a refused answer composition, a failed
-owned closure, a changed or unavailable terminal policy or a crossed
-original deadline - is one fixed content-free
-:class:`OnlineAnswerOwnerError` carrying no caught cause or context and
-no released partial public value; a non-Exception BaseException
+the final cut. The exact required-worker absence from the admitted query
+leaves the pin normally and returns a private field-free outcome after
+clean pin closure and binding validation. The owner rechecks current
+policy when the original end is live. A definite expiry can proceed to
+route disposition after cleanup. Other ordinary failures use one fixed
+content-free :class:`OnlineAnswerOwnerError` without a caught cause or
+context or a released partial public value. These include a refused
+envelope or guarded pin start, another query refusal or scope-unavailable
+outcome, a refused answer-support scope or composition, a failed closure,
+a changed or unavailable terminal policy, and a crossed deadline during
+ordinary answer work. A non-Exception BaseException
 propagates by identity, preserving interruption and cleanup semantics.
 This lane stops at the private bounded answer result candidate: address
 publication, representative qualification and operations are later
@@ -86,7 +89,7 @@ from __future__ import annotations
 import math
 import os
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from . import derived_store, evidence_citation_pack, query_embedding
 from . import private_evidence_answer as normal_answer
@@ -114,9 +117,24 @@ class OnlineAnswerOwnerError(ValueError):
         super().__init__(_ERROR_MESSAGE)
 
 
+class _AnswerRerankWorkerUnavailable:
+    """Private required-worker absence after the pin and policy checks."""
+
+    __slots__ = ()
+
+
 def _check(value):
     if not value:
         raise ValueError
+
+
+def _check_worker_refusal_binding_shape(route_admission, record):
+    _check(
+        route_admission.route is request_body.OnlineRoute.ANSWER
+        and type(route_admission.request_id) is str
+        and type(route_admission.end) is float
+        and type(record._end) is float
+    )
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -128,7 +146,9 @@ class AnswerOwnerHandoff:
     operation and the exact legacy record verified through the
     terminal re-check, kept for the later bounded server-owned
     address transaction with the original citation association
-    private.  The representation stays redacted: no request, policy
+    private. The original query timing stays with the handoff so the
+    guard can check its identity independently of the projection.
+    The representation stays redacted: no request, policy
     or identity material is ever rendered."""
 
     candidate: answer_result.AnswerResultCandidate
@@ -137,6 +157,8 @@ class AnswerOwnerHandoff:
     route_admission: route_admission_module.OnlineRouteAdmission
     operation: operation_admission.OnlineOperationAdmission
     record: policy_request.PolicyRequestAdmission
+    query_timing: query.RetainedQueryTiming | None = field(
+        default=None, repr=False, compare=False)
 
 
 def _execute_admitted_online_answer_owner(
@@ -209,7 +231,10 @@ def _execute_admitted_online_answer_owner(
     immediately before the successful return with the complete value
     already staged.  A withheld result is covered if either binding
     changes or the original end is crossed at the final cut.
-    Every ordinary failure is the fixed content-free refusal carrying no
+    The exact required-worker absence returns a private field-free outcome
+    after clean pin closure and binding validation, with the current-policy
+    recheck required while the original end is live.
+    Other ordinary failures use the fixed content-free refusal carrying no
     caught cause or context and no released partial public value; a
     non-Exception BaseException propagates by identity.  The answered
     result is the private bounded answer handoff - the candidate held
@@ -433,81 +458,90 @@ def _execute(
         # The reviewed admitted retained query over the owned pin:
         # the existing normal hybrid path and the actual eligible
         # configured RRF-only fallback under the same original end.
-        result = query_request._execute_admitted_online_query_route(
-            route_admission,
-            owner,
-            originals,
-            derived,
-            store_root,
-            encoder,
-            composition=composition,
-        )
-        # The reviewed answer-support preparation for the same
-        # provider scope, binding the existing verified contextual
-        # builder to its exact checked references under the same
-        # original end and the retained query's admitted authority.
-        scope = evidence_authority._prepare_answer_support_scope(
-            operation,
-            owner,
-            restrictions=evidence_restrictions,
-        )
-        # The genuine normal pack and release guard own the source
-        # evidence from the held snapshot: only an admitted,
-        # nonempty, coherent pack reaches the trusted configured
-        # gateway, and a successful empty or insufficient case
-        # remains distinct and starts no generation when no admitted
-        # pack reaches the guard.
-        answer = normal_answer.compose_normal_evidence_answer(
-            result,
-            originals,
-            derived,
-            store_root,
-            owner,
-            scope.provider,
-            count=count,
-            end=end,
-            request_id=request_id,
-            budget=budget,
-            count_sequence=count_sequence,
-            question=request.question,
-            history=request.history,
-            generator=generator,
-            output_reserve=output_reserve,
-            deadline_seconds=deadline_seconds,
-            response_language=request.response_language,
-            support_plan=support_plan,
-            annotation_owner=annotation_owner,
-            template_id=template_id,
-            policy=policy,
-            policy_observation=policy_observation,
-        )
-        # The complete private candidate is staged and validated
-        # before the terminal observation, under the original end:
-        # the original end holds across the staging, the existing
-        # answer result projector over the trusted original request
-        # ID and the held snapshot stages the released candidate, and
-        # the answered candidate is completed into the private answer
-        # handoff holding the approved exact pack and the validated
-        # normal answer together, keeping the original citation
-        # association private.
-        _check(time.monotonic() < end)
-        snapshot_id = result.query.snapshot_id
-        staged = answer_result.project_answer_result(
-            answer, request_id, snapshot_id
-        )
-        if type(staged) is answer_result.AnswerResultCandidate:
-            _check(type(answer) is normal_answer.NormalEvidenceAnswer)
-            _check(answer.request_id == request_id)
-            _check(answer.snapshot_id == staged.snapshot_id)
-            _check(answer.pack.snapshot_id == staged.snapshot_id)
-            staged = AnswerOwnerHandoff(
-                candidate=staged,
-                answer=answer,
-                pack=answer.pack,
-                route_admission=route_admission,
-                operation=operation,
-                record=record,
+        try:
+            result = query_request._execute_admitted_online_query_route(
+                route_admission,
+                owner,
+                originals,
+                derived,
+                store_root,
+                encoder,
+                composition=composition,
             )
+        except query._RetainedRerankWorkerUnavailable as exc:
+            if type(exc) is not query._RetainedRerankWorkerUnavailable:
+                raise
+            # A normal pin exit gives any close failure its ordinary precedence.
+            staged = _AnswerRerankWorkerUnavailable()
+        else:
+            # The reviewed answer-support preparation for the same
+            # provider scope, binding the existing verified contextual
+            # builder to its exact checked references under the same
+            # original end and the retained query's admitted authority.
+            scope = evidence_authority._prepare_answer_support_scope(
+                operation,
+                owner,
+                restrictions=evidence_restrictions,
+            )
+            # The genuine normal pack and release guard own the source
+            # evidence from the held snapshot: only an admitted,
+            # nonempty, coherent pack reaches the trusted configured
+            # gateway, and a successful empty or insufficient case
+            # remains distinct and starts no generation when no admitted
+            # pack reaches the guard.
+            answer = normal_answer.compose_normal_evidence_answer(
+                result,
+                originals,
+                derived,
+                store_root,
+                owner,
+                scope.provider,
+                count=count,
+                end=end,
+                request_id=request_id,
+                budget=budget,
+                count_sequence=count_sequence,
+                question=request.question,
+                history=request.history,
+                generator=generator,
+                output_reserve=output_reserve,
+                deadline_seconds=deadline_seconds,
+                response_language=request.response_language,
+                support_plan=support_plan,
+                annotation_owner=annotation_owner,
+                template_id=template_id,
+                policy=policy,
+                policy_observation=policy_observation,
+            )
+            # The complete private candidate is staged and validated
+            # before the terminal observation, under the original end:
+            # the original end holds across the staging, the existing
+            # answer result projector over the trusted original request
+            # ID and the held snapshot stages the released candidate, and
+            # the answered candidate is completed into the private answer
+            # handoff holding the approved exact pack and the validated
+            # normal answer together, keeping the original citation
+            # association private.
+            _check(time.monotonic() < end)
+            snapshot_id = result.query.snapshot_id
+            query_timing = result.query_timing
+            staged = answer_result.project_answer_result(
+                answer, request_id, snapshot_id, query_timing=query_timing,
+            )
+            if type(staged) is answer_result.AnswerResultCandidate:
+                _check(type(answer) is normal_answer.NormalEvidenceAnswer)
+                _check(answer.request_id == request_id)
+                _check(answer.snapshot_id == staged.snapshot_id)
+                _check(answer.pack.snapshot_id == staged.snapshot_id)
+                staged = AnswerOwnerHandoff(
+                    candidate=staged,
+                    answer=answer,
+                    pack=answer.pack,
+                    route_admission=route_admission,
+                    operation=operation,
+                    record=record,
+                    query_timing=query_timing,
+                )
     # Release only after the owned closure: the live envelope is
     # verified against the originals captured on entry - the exact
     # bound request object and request ID, the operation, the record
@@ -522,6 +556,9 @@ def _execute(
     # the complete value already staged.  A withheld result is
     # covered if either binding changes or the original end is
     # crossed at the final cut.
+    worker_unavailable = type(staged) is _AnswerRerankWorkerUnavailable
+    if worker_unavailable:
+        _check_worker_refusal_binding_shape(route_admission, record)
     _check(route_admission.request is request)
     _check(route_admission.request_id == request_id)
     _check(route_admission.operation is operation)
@@ -530,11 +567,19 @@ def _execute(
     _check(record._invalid is False)
     _check(record._end == end)
     _check(type(end) is float and math.isfinite(end))
-    _check(time.monotonic() < end)
-    remaining_ms = int((end - time.monotonic()) * 1000)
+    live = time.monotonic() < end
+    if worker_unavailable and not live:
+        return staged
+    _check(live)
+    remaining = end - time.monotonic()
+    if worker_unavailable and remaining <= 0:
+        return staged
+    remaining_ms = int(remaining * 1000)
     _check(1 <= remaining_ms <= 120000)
     terminal = record.recheck(deadline_ms=remaining_ms)
     _check(terminal is True)
+    if worker_unavailable:
+        _check_worker_refusal_binding_shape(route_admission, record)
     _check(route_admission.request is request)
     _check(route_admission.request_id == request_id)
     _check(route_admission.operation is operation)
@@ -542,6 +587,9 @@ def _execute(
     _check(route_admission.end == end)
     _check(record._invalid is False)
     _check(record._end == end)
+    if worker_unavailable:
+        # The route observes the final cutoff after any owned store release.
+        return staged
     # The staged value is the complete private candidate itself: a
     # projector refusal carries no released public value.
     _check(

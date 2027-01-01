@@ -62,6 +62,7 @@ import sys
 import time
 from dataclasses import fields, replace
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "unit"))
 
@@ -117,8 +118,25 @@ def _rows_by_identity(result, attr):
             for row in getattr(result.query.hybrid, attr).hits}
 
 
+def _stage_clock(monkeypatch, samples):
+    """Supply only the retained query's stage samples and record each read."""
+    remaining = iter(samples)
+    observed = []
+
+    def monotonic_ns():
+        sample = next(remaining)
+        observed.append(sample)
+        return sample
+
+    monkeypatch.setattr(q, "time", SimpleNamespace(
+        monotonic=time.monotonic, monotonic_ns=monotonic_ns))
+    return observed
+
+
 def test_executed_stage_projects_the_16_2_public_response(
-        short_retained, tmp_path):  # noqa: B950, F811
+        short_retained, tmp_path, monkeypatch):  # noqa: B950, F811
+    samples = (1_000_000, 1_999_999, 4_999_998)
+    observed = _stage_clock(monkeypatch, samples)
     with _transport(short_retained, tmp_path) as (
             d, root, encoder, identity, final1, first, owner, held,
             reached, collaborator, transport, client, composition):
@@ -127,7 +145,8 @@ def test_executed_stage_projects_the_16_2_public_response(
         result = q.search_retained_rerank_data(
             d["store"], d["derived"], str(root), owner, encoder, DOC,
             provider, dense_k=1, lexical_k=1, deadline_ms=DEADLINE_MS,
-            pair_cap=2, composition=composition)
+            pair_cap=2,
+            composition=replace(composition, request_id="req-1"))
         stage = result.stage
         assert type(stage) is ordering.OrderedRerankResult
         assert stage.kind == ordering.KIND_RERANKED
@@ -167,18 +186,53 @@ def test_executed_stage_projects_the_16_2_public_response(
         assert {f.name for f in fields(sor.SearchResponse)} == {
             "kind", "request_id", "snapshot_id", "status",
             "retrieval_mode", "degraded", "degradation_reason",
-            "rerank_queue_seconds", "rerank_compute_seconds", "hits"}
+            "rerank_queue_seconds", "rerank_compute_seconds", "hits",
+            "retrieval_ms", "reranking_ms"}
         assert {f.name for f in fields(sor.SearchHit)} == {
             "chunk_id", "document_id", "document_revision", "title",
             "excerpt", "source_spans", "dense_score", "lexical_score",
             "fused_score", "rerank_score"}
-        # Bounded stage timings: the observed worker values, and no
-        # other stage timing is emitted.
+        # Worker observations keep their original values.
         assert (response.rerank_queue_seconds,
                 response.rerank_compute_seconds) == (
             stage.queue_seconds, stage.compute_seconds)
         assert response.rerank_queue_seconds >= 0.0
         assert response.rerank_compute_seconds >= 0.0
+        timing = result.query_timing
+        assert type(timing) is q.RetainedQueryTiming
+        assert (timing.request_id, timing.snapshot_id) == ("req-1", final1)
+        assert (timing.retrieval_ns, timing.reranking_ns) == (999_999, 2_999_999)
+        assert observed == list(samples)
+        assert (response.retrieval_ms, response.reranking_ms) == (0, 2)
+        assert type(response.retrieval_ms) is type(response.reranking_ms) is int
+
+        # Each foreign or malformed observation leaves the valid result
+        # and both worker observations intact.
+        invalid = (
+            None,
+            SimpleNamespace(request_id="req-1", snapshot_id=final1,
+                            retrieval_ns=999_999, reranking_ns=2_999_999),
+            replace(timing, request_id="other-request"),
+            replace(timing, snapshot_id="sha256:" + "0" * 64),
+            replace(timing, retrieval_ns=1.5),
+            replace(timing, retrieval_ns=True),
+            replace(timing, retrieval_ns=-1),
+            replace(timing, retrieval_ns=None),
+            replace(timing, reranking_ns=1.5),
+            replace(timing, reranking_ns=False),
+            replace(timing, reranking_ns=-1),
+            replace(timing, reranking_ns=None),
+            replace(timing, retrieval_ns=119_999_999_999, reranking_ns=2),
+        )
+        without_timings = replace(response, retrieval_ms=None, reranking_ms=None)
+        for observation in invalid:
+            changed = replace(result, query_timing=observation)
+            assert sor.project_search_response("req-1", changed, projected) == without_timings
+
+        exact = replace(timing, retrieval_ns=119_999_000_000, reranking_ns=1_000_000)
+        changed = replace(result, query_timing=exact)
+        assert sor.project_search_response("req-1", changed, projected) == replace(
+            response, retrieval_ms=119_999, reranking_ms=1)
         # Stage order is preserved: the reversed top hit first.
         assert len(response.hits) == 2
         dense_rows = _rows_by_identity(result, "dense")
@@ -611,7 +665,8 @@ def _wire_hit(excerpt=None, dense=0.25, lexical=None,
 
 
 def test_executed_stage_wire_stages_the_16_2_public_json(
-        short_retained, tmp_path):  # noqa: B950, F811
+        short_retained, tmp_path, monkeypatch):  # noqa: B950, F811
+    _stage_clock(monkeypatch, (1_000_000, 1_999_999, 4_999_998))
     with _transport(short_retained, tmp_path) as (
             d, root, encoder, identity, final1, first, owner, held,
             reached, collaborator, transport, client, composition):
@@ -620,7 +675,8 @@ def test_executed_stage_wire_stages_the_16_2_public_json(
         result = q.search_retained_rerank_data(
             d["store"], d["derived"], str(root), owner, encoder, DOC,
             provider, dense_k=1, lexical_k=1, deadline_ms=DEADLINE_MS,
-            pair_cap=2, composition=composition)
+            pair_cap=2,
+            composition=replace(composition, request_id="req-1"))
         stage = result.stage
         assert type(stage) is ordering.OrderedRerankResult
         held_rows = projection_test._held_by_ordinal(held)
@@ -647,7 +703,7 @@ def test_executed_stage_wire_stages_the_16_2_public_json(
             "request_id", "snapshot_id", "status", "retrieval_mode",
             "degraded", "degradation_reason", "timings_ms", "hits"]
         assert list(document["timings_ms"]) == [
-            "rerank_queue_ms", "rerank_compute_ms"]
+            "rerank_queue_ms", "rerank_compute_ms", "retrieval_ms", "reranking_ms"]
         for wire_hit in document["hits"]:
             assert set(wire_hit) == {
                 "chunk_id", "document_id", "document_revision", "title",
@@ -669,6 +725,10 @@ def test_executed_stage_wire_stages_the_16_2_public_json(
             stage.queue_seconds * 1000.0)
         assert document["timings_ms"]["rerank_compute_ms"] == (
             stage.compute_seconds * 1000.0)
+        assert document["timings_ms"]["retrieval_ms"] == 0
+        assert document["timings_ms"]["reranking_ms"] == 2
+        assert type(document["timings_ms"]["retrieval_ms"]) is int
+        assert type(document["timings_ms"]["reranking_ms"]) is int
         # The ordered hits with the strict UTF-8 excerpt text, the
         # ordered anchored spans and the exact measured scores.
         assert len(document["hits"]) == 2
@@ -740,7 +800,8 @@ def test_wire_stages_strict_utf8_codepoints_spans_and_scores():
             document["timings_ms"]["rerank_compute_ms"]) == (500.0, 125.0)
 
 
-def test_wire_authorized_rrf_only_json(retained, tmp_path):  # noqa: B950, F811
+def test_wire_authorized_rrf_only_json(retained, tmp_path, monkeypatch):  # noqa: B950, F811
+    _stage_clock(monkeypatch, (3_000_000, 8_999_999))
     policy = config.DegradationPolicy(
         enabled=True, allow=[config.DegradationStep(name="rrf-only")])
     with _transport(retained, tmp_path, policy=policy,
@@ -752,7 +813,8 @@ def test_wire_authorized_rrf_only_json(retained, tmp_path):  # noqa: B950, F811
         result = q.search_retained_rerank_data(
             d["store"], d["derived"], str(root), owner, encoder, DOC,
             provider, dense_k=1, lexical_k=1, deadline_ms=DEADLINE_MS,
-            pair_cap=2, composition=composition)
+            pair_cap=2,
+            composition=replace(composition, request_id="req-1"))
         stage = result.stage
         assert (stage.kind, stage.reason) == (
             ordering.KIND_RRF_ONLY, "reranker unavailable")
@@ -779,6 +841,13 @@ def test_wire_authorized_rrf_only_json(retained, tmp_path):  # noqa: B950, F811
             sor.MODE_RRF_ONLY, True, "reranker unavailable")
         assert document["timings_ms"]["rerank_queue_ms"] is None
         assert document["timings_ms"]["rerank_compute_ms"] is None
+        timing = result.query_timing
+        assert timing == q.RetainedQueryTiming("req-1", final1, 5_999_999, None)
+        assert document["timings_ms"]["retrieval_ms"] == 5
+        assert document["timings_ms"]["reranking_ms"] is None
+        wrong_stage = replace(result, query_timing=replace(timing, reranking_ns=0))
+        assert sor.project_search_response("req-1", wrong_stage, projected) == replace(
+            response, retrieval_ms=None)
         assert (document["request_id"], document["snapshot_id"],
                 document["status"]) == ("req-1", final1,
                                         sor.STATUS_SUCCESS)
@@ -805,7 +874,8 @@ def test_wire_authorized_rrf_only_json(retained, tmp_path):  # noqa: B950, F811
         assert not reached
 
 
-def test_wire_empty_response_json(retained, tmp_path):  # noqa: B950, F811
+def test_wire_empty_response_json(retained, tmp_path, monkeypatch):  # noqa: B950, F811
+    _stage_clock(monkeypatch, (4_000_000, 4_999_999))
     with _transport(retained, tmp_path) as (
             d, root, encoder, identity, final1, first, owner, held,
             reached, collaborator, transport, client, composition):
@@ -818,7 +888,8 @@ def test_wire_empty_response_json(retained, tmp_path):  # noqa: B950, F811
         empty_result = q.search_retained_rerank_data(
             d["store"], d["derived"], str(root), owner, encoder, DOC,
             empty_provider, dense_k=1, lexical_k=1,
-            deadline_ms=DEADLINE_MS, pair_cap=2, composition=composition)
+            deadline_ms=DEADLINE_MS, pair_cap=2,
+            composition=replace(composition, request_id="req-1"))
         assert empty_result.stage is None
         eep = _excerpt_provider({})
         eprojected = projo.project_ranked_originals(
@@ -842,13 +913,21 @@ def test_wire_empty_response_json(retained, tmp_path):  # noqa: B950, F811
             sor.MODE_EMPTY, False, None)
         assert document["timings_ms"]["rerank_queue_ms"] is None
         assert document["timings_ms"]["rerank_compute_ms"] is None
+        timing = empty_result.query_timing
+        assert timing == q.RetainedQueryTiming("req-1", final1, 999_999, None)
+        assert document["timings_ms"]["retrieval_ms"] == 0
+        assert document["timings_ms"]["reranking_ms"] is None
+        wrong_stage = replace(empty_result, query_timing=replace(timing, reranking_ns=0))
+        assert sor.project_search_response("req-1", wrong_stage, eprojected) == replace(
+            empty_response, retrieval_ms=None)
         assert eep.calls == []
         assert owner.check() == held
         assert not reached
 
 
 def test_wire_byte_ceiling_is_exact_and_precise(
-        short_retained, tmp_path):  # noqa: B950, F811
+        short_retained, tmp_path, monkeypatch):  # noqa: B950, F811
+    _stage_clock(monkeypatch, (0, 119_999_000_000, 120_000_000_000))
     with _transport(short_retained, tmp_path) as (
             d, root, encoder, identity, final1, first, owner, held,
             reached, collaborator, transport, client, composition):
@@ -857,7 +936,8 @@ def test_wire_byte_ceiling_is_exact_and_precise(
         result = q.search_retained_rerank_data(
             d["store"], d["derived"], str(root), owner, encoder, DOC,
             provider, dense_k=1, lexical_k=1, deadline_ms=DEADLINE_MS,
-            pair_cap=2, composition=composition)
+            pair_cap=2,
+            composition=replace(composition, request_id="req-1"))
         held_rows = projection_test._held_by_ordinal(held)
         auth_c = _excerpt_authority(held_rows[1])
         auth_a = _excerpt_authority(held_rows[0])
@@ -873,6 +953,7 @@ def test_wire_byte_ceiling_is_exact_and_precise(
         assert type(response) is sor.SearchResponse
         staged = swire.stage_search_response_wire(response, 1048576)
         assert type(staged) is swire.SearchWireStaged
+        assert (response.retrieval_ms, response.reranking_ms) == (119_999, 1)
         ceiling = len(staged.payload)
         # The precise byte-ceiling behavior: the ceiling-sized
         # document stages and one less byte refuses.
@@ -892,6 +973,50 @@ def test_wire_byte_ceiling_is_exact_and_precise(
             assert out.reason == swire.REASON_CEILING
         assert owner.check() == held
         assert not reached
+
+
+def test_wire_query_stage_timing_bounds_and_shape():
+    base = _wire_response(hits=(_wire_hit(),))
+    rrf_only = _wire_response(
+        mode=sor.MODE_RRF_ONLY, degraded=True, reason="reranker unavailable",
+        queue=None, compute=None, hits=(_wire_hit(rerank=None),))
+    empty = _wire_response(mode=sor.MODE_EMPTY, queue=None, compute=None)
+    for response, durations in (
+        (base, (None, None)),
+        (base, (0, 0)),
+        (base, (119_999, 1)),
+        (rrf_only, (None, None)),
+        (rrf_only, (120_000, None)),
+        (empty, (None, None)),
+        (empty, (0, None)),
+    ):
+        retrieval, reranking = durations
+        staged = swire.stage_search_response_wire(
+            replace(response, retrieval_ms=retrieval, reranking_ms=reranking), 65_536)
+        assert type(staged) is swire.SearchWireStaged
+        timings = json.loads(staged.payload)["timings_ms"]
+        assert (timings["retrieval_ms"], timings["reranking_ms"]) == durations
+
+    for response, retrieval, reranking in (
+        (base, None, 0),
+        (base, 0, None),
+        (base, False, 0),
+        (base, 0, True),
+        (base, 0.0, 0),
+        (base, 0, 1.5),
+        (base, -1, 0),
+        (base, 0, -1),
+        (base, 120_001, 0),
+        (base, 0, 120_001),
+        (base, 119_999, 2),
+        (base, 10**5000, 0),
+        (rrf_only, 0, 0),
+        (empty, 0, 0),
+    ):
+        staged = swire.stage_search_response_wire(
+            replace(response, retrieval_ms=retrieval, reranking_ms=reranking), 65_536)
+        assert type(staged) is swire.SearchWireRefused
+        assert staged.reason == swire.REASON_STAGE
 
 
 def test_wire_malformed_dto_refusals_are_fixed_and_safe(monkeypatch):

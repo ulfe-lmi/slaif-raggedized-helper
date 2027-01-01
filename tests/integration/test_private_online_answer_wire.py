@@ -78,6 +78,7 @@ from slaif_raggedized_helper import (
     private_online_search_result as sres,
 )
 from slaif_raggedized_helper import (
+    raw_snapshot_query as query,
     rerank_result_ordering as ordering,
 )
 from slaif_raggedized_helper.schema import (
@@ -170,7 +171,7 @@ def test_module_origin_and_public_surface():
 
 
 def test_genuine_answered_candidate_stages_the_16_3_document(
-        retained_proof_world, server):  # noqa: F811
+        retained_proof_world, server, monkeypatch):  # noqa: F811
     fixture = retained_proof_world
     world = fixture["world"]
     key = _key_x(fixture)
@@ -217,6 +218,7 @@ def test_genuine_answered_candidate_stages_the_16_3_document(
         return provider(boundary, admission, identity)
 
     source_budget = sum(len(part) for part in expected_parts)
+    monkeypatch.setattr(generation, "monotonic_ns", iter((50, 20_999_999)).__next__)
     result = normal.compose_normal_evidence_answer(
         fixture["result"], world["store"], world["derived"],
         str(fixture["root"]), fixture["owner"], authorize,
@@ -286,18 +288,19 @@ def test_genuine_answered_candidate_stages_the_16_3_document(
     assert citation.title == world["rev_b"].source.title
     assert citation.document_id == row["document_id"]
     assert citation.revision_id == row["revision_id"]
-    # Null/zero fidelity where the trusted stage supplies values:
-    # the measured native offsets stage as exact numbers (a zero
-    # offset stays 0, never null) and the unavailable usage and
-    # observations are explicit absence, never estimates.
+    # Native offsets and the loopback provider's independent 5/1
+    # observations retain their exact values. The guarded call has a
+    # generation measurement and the projection has no query observation.
     assert citations[0]["source_spans"][0]["start"] == citation.start
     assert citations[0]["source_spans"][0]["end"] == citation.end
     if citation.start == 0:
         assert b'"start":0' in staged.payload
-    assert document["usage"] == USAGE_ABSENT
-    assert document["timings_ms"] == TIMINGS_ABSENT
-    assert b'"input_tokens":null' in staged.payload
-    assert b'"output_tokens":null' in staged.payload
+    assert document["usage"] == {
+        "source": "gateway", "input_tokens": 5, "output_tokens": 1,
+    }
+    assert document["timings_ms"] == {"retrieval": None, "reranking": None, "generation": 20}
+    assert b'"input_tokens":5' in staged.payload
+    assert b'"output_tokens":1' in staged.payload
     assert b'"retrieval":null' in staged.payload
     # The exact ceiling: the document at its exact encoded length
     # stages and one less byte refuses.
@@ -308,6 +311,121 @@ def test_genuine_answered_candidate_stages_the_16_3_document(
     _refused(
         awire.stage_answer_response_wire(candidate, ceiling - 1),
         awire.REASON_CEILING)
+
+
+@pytest.mark.parametrize(
+    ("input_tokens", "output_tokens"),
+    [(0, 1), (10, None), (None, 2**63 - 1)],
+)
+def test_observed_usage_fits_its_exact_encoded_ceiling(
+        input_tokens, output_tokens, monkeypatch):
+    legacy = _candidate(citations=(_citation(end=9),))
+    absent = awire.stage_answer_response_wire(legacy, 4096)
+    expected = json.loads(absent.payload)
+    assert expected["usage"] == USAGE_ABSENT
+    expected["usage"] = {
+        "source": "gateway",
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+    }
+    encoded = json.dumps(expected, ensure_ascii=False, separators=(",", ":")).encode()
+    candidate = dataclasses.replace(
+        legacy, usage=generation.EvidenceUsageObservation(
+            legacy.request_id, input_tokens, output_tokens),
+    )
+    assert awire.stage_answer_response_wire(candidate, len(encoded)).payload == encoded
+
+    def unexpected_payload(_candidate):
+        pytest.fail("the structural preflight admitted a one-byte-short ceiling")
+
+    monkeypatch.setattr(awire, "_payload", unexpected_payload)
+    _refused(
+        awire.stage_answer_response_wire(candidate, len(encoded) - 1),
+        awire.REASON_CEILING,
+    )
+
+
+@pytest.mark.parametrize("usage", [
+    {"input_tokens": 1},
+    generation.EvidenceUsageObservation("other-request", 1, None),
+    generation.EvidenceUsageObservation("request-1", None, None),
+    generation.EvidenceUsageObservation("request-1", True, 1),
+    generation.EvidenceUsageObservation("request-1", 1, 0.0),
+    generation.EvidenceUsageObservation("request-1", -1, 1),
+    generation.EvidenceUsageObservation("request-1", 1, 2**63),
+])
+def test_invalid_observed_usage_refuses_before_serialization(usage, monkeypatch):
+    def unexpected_payload(_candidate):
+        pytest.fail("invalid usage reached document materialization")
+
+    monkeypatch.setattr(awire, "_payload", unexpected_payload)
+    _refused(
+        awire.stage_answer_response_wire(_candidate(usage=usage), 4096),
+        awire.REASON_CANDIDATE,
+    )
+
+
+@pytest.mark.parametrize(("query_ns", "generation_ns", "degraded", "expected"), [
+    pytest.param((0, 10_999_999), 2**63 - 1, False, (0, 10, 9_223_372_036_854),
+                 id="measured-widths"),
+    pytest.param((120_000_000_000, None), None, True, (120_000, None, None),
+                 id="rrf-only"),
+    pytest.param(None, 0, False, (None, None, 0), id="generation-only"),
+    pytest.param(None, None, False, (None, None, None), id="all-absent"),
+])
+def test_observed_timings_fit_the_exact_encoded_ceiling(
+        query_ns, generation_ns, degraded, expected, monkeypatch):
+    legacy = _candidate(citations=(_citation(end=9),))
+    if degraded:
+        legacy = dataclasses.replace(
+            legacy, stage_kind=ordering.KIND_RRF_ONLY,
+            degradation_reason="reranker unavailable")
+    absent = awire.stage_answer_response_wire(legacy, 4096)
+    document = json.loads(absent.payload)
+    assert document["timings_ms"] == TIMINGS_ABSENT
+    document["timings_ms"] = dict(zip(("retrieval", "reranking", "generation"), expected))
+    encoded = json.dumps(document, ensure_ascii=False, separators=(",", ":")).encode()
+    candidate = dataclasses.replace(
+        legacy,
+        query_timing=None if query_ns is None else query.RetainedQueryTiming(
+            legacy.request_id, legacy.snapshot_id, *query_ns),
+        generation_timing=None if generation_ns is None else generation.EvidenceGenerationTiming(
+            legacy.request_id, generation_ns),
+    )
+    assert awire.stage_answer_response_wire(candidate, len(encoded)).payload == encoded
+
+    def unexpected_payload(_candidate):
+        pytest.fail("the timing preflight admitted a one-byte-short ceiling")
+
+    monkeypatch.setattr(awire, "_payload", unexpected_payload)
+    _refused(
+        awire.stage_answer_response_wire(candidate, len(encoded) - 1),
+        awire.REASON_CEILING,
+    )
+
+
+@pytest.mark.parametrize(("field", "timing"), [
+    pytest.param("query_timing", {"retrieval_ns": 10}, id="query-shape"),
+    pytest.param("query_timing", query.RetainedQueryTiming("other", SNAPSHOT_ID, 0, 1),
+                 id="query-request"),
+    pytest.param("query_timing", query.RetainedQueryTiming("request-1", REVISION_ID, 0, 1),
+                 id="query-snapshot"),
+    pytest.param("query_timing", query.RetainedQueryTiming("request-1", SNAPSHOT_ID, 0, True),
+                 id="query-bool"),
+    pytest.param("query_timing", query.RetainedQueryTiming("request-1", SNAPSHOT_ID, 0, None),
+                 id="query-stage"),
+    pytest.param("generation_timing", generation.EvidenceGenerationTiming("other", 0),
+                 id="generation-request"),
+    pytest.param("generation_timing", generation.EvidenceGenerationTiming("request-1", -1),
+                 id="generation-negative"),
+])
+def test_invalid_observed_timing_refuses_before_serialization(field, timing, monkeypatch):
+    def unexpected_payload(_candidate):
+        pytest.fail("invalid timing reached document materialization")
+
+    monkeypatch.setattr(awire, "_payload", unexpected_payload)
+    _refused(awire.stage_answer_response_wire(_candidate(**{field: timing}), 4096),
+             awire.REASON_CANDIDATE)
 
 
 def test_insufficient_keeps_the_distinct_no_answer_shape():

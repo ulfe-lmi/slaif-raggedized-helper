@@ -1,6 +1,6 @@
 """Private, borrowed pinned query composition; not an authentication boundary."""
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 import hashlib
 import json
 import math
@@ -27,12 +27,22 @@ from .source_admission import OriginalStore
 from .private_online_request import MAX_PRODUCT_CHARS
 
 
+_MAX_QUERY_DURATION_NS = 120_000_000_000
+
+
 class PinnedQueryError(ValueError):
     """Content-free refusal of the entire query."""
 
 
 class ScopeUnavailableError(PinnedQueryError):
     """An affected readable scope cannot be queried."""
+
+
+class _RetainedRerankWorkerUnavailable(PinnedQueryError):
+    """The bound fixed-end rerank dispatch observed local connect unavailability."""
+
+    def __init__(self):
+        super().__init__("pinned query refused")
 
 
 class _Unavailable(Exception):
@@ -93,6 +103,44 @@ class RetainedRerankControls:
 
 
 @dataclass(frozen=True, slots=True)
+class RetainedQueryTiming:
+    """Same-process durations for one retained request and snapshot.
+
+    Retrieval covers the retained kernel through candidate projection.
+    Reranking starts at that boundary, covering native pair preparation
+    and the nonempty worker exchange through the validated result join.
+    An empty or RRF-only stage has no reranking duration. Worker-reported
+    metrics stay on the stage result; final release checks follow both
+    timed periods.
+    """
+
+    request_id: str
+    snapshot_id: str
+    retrieval_ns: int
+    reranking_ns: int | None
+
+    def is_valid_for(self, request_id: str, snapshot_id: str) -> bool:
+        """Check exact identity and the shared whole-query duration bound."""
+        return (
+            type(self.request_id) is type(request_id) is str
+            and 1 <= len(self.request_id) <= 128
+            and self.request_id == request_id
+            and type(snapshot_id) is str
+            and _hex(self.snapshot_id, "sha256:")
+            and self.snapshot_id == snapshot_id
+            and type(self.retrieval_ns) is int
+            and 0 <= self.retrieval_ns <= _MAX_QUERY_DURATION_NS
+            and (
+                self.reranking_ns is None
+                or (
+                    type(self.reranking_ns) is int
+                    and 0 <= self.reranking_ns <= _MAX_QUERY_DURATION_NS - self.retrieval_ns
+                )
+            )
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class RetainedRerankResult:
     """The preserved ordinary result, the private projection, the
     strict pair request or the distinct empty interaction, the typed
@@ -104,6 +152,9 @@ class RetainedRerankResult:
     pair_request: rpr.SourceOwnedPairRequest | rpr.EmptySourceOwnedPairRequest
     response: rw.RerankWireExecuted | rw.RerankWireRefusal | None
     ordered: ordering.OrderedRerankResult | ordering.RrfOnlyResult | None
+    query_timing: RetainedQueryTiming | None = field(
+        default=None, repr=False, compare=False, hash=False,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,6 +223,15 @@ class RetainedRerankCompositionResult:
 
     query: PinnedQueryResult
     stage: ordering.OrderedRerankResult | ordering.RrfOnlyResult | None
+    query_timing: RetainedQueryTiming | None = field(
+        default=None, repr=False, compare=False, hash=False,
+    )
+
+
+def _monotonic_elapsed_ns(start: int, end: int) -> int | None:
+    if type(start) is int and type(end) is int and 0 <= start <= end:
+        return end - start
+    return None
 
 
 def _check(value):
@@ -568,6 +628,8 @@ def _search_retained_rerank_data(
             end=end,
             product=product,
         )
+    except _RetainedRerankWorkerUnavailable:
+        raise
     except _Unavailable:
         raise ScopeUnavailableError("query scope unavailable") from None
     except Exception:
@@ -618,8 +680,8 @@ def _search_retained_rerank_data_fixed_end(
     current relative entry keeps its supported bounds and behavior.
     The fixed-end, product and bound-state input admission completes
     before the delegation; the shared entry's existing typed result
-    or refusal - the typed scope-unavailable outcome or the
-    content-free refusal - is preserved unchanged.  The caller
+    or refusal is preserved, including the typed local worker connect
+    outcome from the bound dispatch.  The caller
     retains exclusive lifetime ownership; this grants no
     query authority."""
     try:
@@ -628,7 +690,7 @@ def _search_retained_rerank_data_fixed_end(
         if not 0.0 < end - time.monotonic() <= 120000 / 1000.0:
             raise ValueError
         _check_product(product)
-        controls = _normal_rerank_controls(composition)
+        controls = _normal_rerank_controls(composition, observe_worker_unavailable=True)
     except Exception:
         raise PinnedQueryError("pinned query refused") from None
     result = _search_retained_rerank_data(
@@ -648,7 +710,7 @@ def _search_retained_rerank_data_fixed_end(
         end=end,
         product=product,
     )
-    return RetainedRerankCompositionResult(result.query, result.ordered)
+    return RetainedRerankCompositionResult(result.query, result.ordered, result.query_timing)
 
 
 def prepare_retained_rerank_composition(
@@ -969,10 +1031,11 @@ def search_retained_rerank_data(
     actual bounded client exchange with the supplied absolute query
     end.  The empty result preserves the established empty outcome
     without any per-query private socket activity.  The caller surface
-    carries only the ordered retrieval evidence and the bounded stage
-    result; the private projection, the wire request and the rendered
-    pair material stay internal.  The caller retains exclusive lifetime
-    ownership; this grants no query authority."""
+    carries the ordered retrieval evidence, the bounded stage result
+    and the private timing observation. The private projection, the
+    wire request and the rendered pair material stay in the kernel.
+    The caller retains exclusive lifetime ownership; this grants no
+    query authority."""
     try:
         controls = _normal_rerank_controls(composition)
     except Exception:
@@ -993,10 +1056,10 @@ def search_retained_rerank_data(
         pair_cap=pair_cap,
         controls=controls,
     )
-    return RetainedRerankCompositionResult(result.query, result.ordered)
+    return RetainedRerankCompositionResult(result.query, result.ordered, result.query_timing)
 
 
-def _normal_rerank_controls(composition):
+def _normal_rerank_controls(composition, *, observe_worker_unavailable=False):
     """Validate the prepared bound state before any kernel
     observation over the shared prepared-runtime field validation:
     the selected rerank profile over a qualified warmed worker, the
@@ -1017,7 +1080,12 @@ def _normal_rerank_controls(composition):
     def dispatch(request, operation_end):
         # The actual bounded client exchange under the one absolute
         # query end supplied by the guarded kernel.
-        return composition.client.rerank(request, operation_end)
+        try:
+            return composition.client.rerank(request, operation_end)
+        except rlt._RerankWorkerConnectUnavailable:
+            if not observe_worker_unavailable:
+                raise
+        raise _RetainedRerankWorkerUnavailable()
 
     return RetainedRerankControls(
         composition.definition,
@@ -1042,6 +1110,8 @@ def _search_retained_enriched(
         # the bounded fixed-end entry before any pin/read/model work:
         # used unchanged from here on, with no relative reset.
         _check(type(end) is float and math.isfinite(end))
+
+    retrieval_started_ns = time.monotonic_ns() if rerank is not None else None
 
     def remaining():
         ms = math.floor((end - time.monotonic()) * 1000)
@@ -1254,6 +1324,8 @@ def _search_retained_enriched(
             text, question_sha, pointer, data, source, result, first, pair_cap
         )
     if rerank is not None:
+        projected_ns = time.monotonic_ns()
+        reranking_ns = None
         # The full held pin revalidates and the same current policy
         # revalidates before the native pair exposure; the one
         # absolute query end is carried through the native admission
@@ -1293,11 +1365,23 @@ def _search_retained_enriched(
                 prefix, association, request_value.request, response,
                 rerank.policy,
             )
+            if type(ordered) is ordering.OrderedRerankResult:
+                reranking_ns = _monotonic_elapsed_ns(projected_ns, time.monotonic_ns())
         else:
             # The distinct empty interaction: no dispatch effect and
             # no ordered result.
             response = None
             ordered = None
+        query_timing = None
+        retrieval_ns = _monotonic_elapsed_ns(retrieval_started_ns, projected_ns)
+        if retrieval_ns is not None and (
+            type(ordered) is not ordering.OrderedRerankResult or reranking_ns is not None
+        ):
+            timing = RetainedQueryTiming(
+                rerank.request_id, pointer.snapshot_id, retrieval_ns, reranking_ns
+            )
+            if timing.is_valid_for(rerank.request_id, pointer.snapshot_id):
+                query_timing = timing
         # The exact held data revalidates before the detached result
         # is released; the fresh release policy is observed after the
         # last full pin revalidation and after the synthetic ordered
@@ -1317,7 +1401,7 @@ def _search_retained_enriched(
         )
         remaining()
         return RetainedRerankResult(
-            output, projection_value, request_value, response, ordered
+            output, projection_value, request_value, response, ordered, query_timing
         )
     # The exact held data revalidates before the detached result is
     # released; with the projection, before the detached result and the

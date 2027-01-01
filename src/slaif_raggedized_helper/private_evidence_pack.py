@@ -146,6 +146,7 @@ _BUDGET_REASONS = {
     "groups": REASON_GROUPS,
     "counter": REASON_COUNTER,
     "duplicate": REASON_DUPLICATE,
+    "end": REASON_END,
 }
 
 
@@ -500,8 +501,10 @@ def project_normal_evidence_pack(
     identity preserved from allocation through the downstream guard;
     ``budget`` and ``count_sequence`` are the trusted evidence count
     capacity and the trusted count operation over the complete exact
-    ordered candidate evidence sequence.  When the original support for
-    the primary excerpt is required, ``support_plan`` carries either an
+    ordered candidate evidence sequence. The same ``end`` guards
+    measurement and citation allocation. The trusted count observer
+    remains responsible for bounding work once called. When the original
+    support for the primary excerpt is required, ``support_plan`` carries either an
     exact private pinned inventory, the approved serving owner inventory for
     the first bound selected hit, or the existing accepted support reference,
     explicit neighbor chunks and links
@@ -777,7 +780,7 @@ def project_normal_evidence_pack(
     # complete ordered candidate sequence.
     try:
         selection = ebp.select_evidence_pack_budget(
-            groups, budget, count_sequence)
+            groups, budget, count_sequence, end=end)
     except ebp.PackBudgetRefused as exc:
         # The entry builds only exact group shapes, so the budget's
         # group-shape refusal here can only be an otherwise valid
@@ -796,6 +799,8 @@ def project_normal_evidence_pack(
     # custody on every record, the same trusted request identity.
     snapshot_id = composition.query.snapshot_id
     catalog_id = composition.query.hybrid.catalog_id
+    if not projo._admit_end(end):
+        return _refused(REASON_END)
     try:
         pack = ecp.build_evidence_citation_pack(
             selection.excerpts, snapshot_id, catalog_id, request_id)

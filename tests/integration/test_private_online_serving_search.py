@@ -142,6 +142,7 @@ from test_private_online_search_owner import (  # noqa: E402
     search_owner_world,  # noqa: F401
     short_titled_product,  # noqa: F401
 )
+from test_private_online_search_result import _stage_clock  # noqa: E402
 from test_rerank_normal_composition import (  # noqa: E402
     LIMIT,
     MODEL_FP,
@@ -175,6 +176,9 @@ from slaif_raggedized_helper import (  # noqa: E402
     private_online_http_envelope as hpe,
 )
 from slaif_raggedized_helper import (  # noqa: E402
+    private_online_http_response as phr,
+)
+from slaif_raggedized_helper import (  # noqa: E402
     private_online_refusal_wire as prw,
 )
 from slaif_raggedized_helper import (  # noqa: E402
@@ -200,6 +204,9 @@ from slaif_raggedized_helper import (  # noqa: E402
 )
 from slaif_raggedized_helper import (  # noqa: E402
     private_online_serving_request_handoff as hsrf,
+)
+from slaif_raggedized_helper import (  # noqa: E402
+    private_online_serving_response as srr,
 )
 from slaif_raggedized_helper import (  # noqa: E402
     private_online_serving_search as pss,
@@ -700,6 +707,8 @@ def test_serving_search_operation_consumes_the_input_owner_handoff(
     state and the following bytes remain with the enclosing
     owner."""
     fx = search_owner_world
+    samples = (12_000_000, 12_999_999, 19_999_998) * 2
+    stage_samples = _stage_clock(monkeypatch, samples)
     source = fx["source"]
     ordinal_a = _product_ordinal(source, "alpha")
     ordinal_c = _product_ordinal(source, "beta")
@@ -804,7 +813,11 @@ def test_serving_search_operation_consumes_the_input_owner_handoff(
         assert document["timings_ms"] == {
             "rerank_queue_ms": 1.0,
             "rerank_compute_ms": 2.0,
+            "retrieval_ms": 0,
+            "reranking_ms": 6,
         }
+        assert tuple(document["timings_ms"]) == (
+            "rerank_queue_ms", "rerank_compute_ms", "retrieval_ms", "reranking_ms")
         # The exact staged output: the full reader allowance forms
         # the scorer inputs unfiltered, and the typed limit above
         # the two-row stage releases both truthful hits in the
@@ -966,6 +979,7 @@ def test_serving_search_operation_consumes_the_input_owner_handoff(
                 response, BYTE_CEILING)
             assert type(rerun_staged) is psw.SearchWireStaged
             assert rerun_staged.payload == result.payload
+            assert stage_samples == list(samples)
         finally:
             client2.close()
             transport2.close()
@@ -996,6 +1010,8 @@ def test_serving_search_operation_releases_the_exact_staged_output(
     search bytes carry the matching ID, and the raw application
     admission occurs once in the preceding handoff only."""
     fx = search_owner_world
+    samples = (12_000_000, 12_999_999, 19_999_998) * 2
+    stage_samples = _stage_clock(monkeypatch, samples)
     source = fx["source"]
     ordinal_a = _product_ordinal(source, "alpha")
     ordinal_c = _product_ordinal(source, "beta")
@@ -1105,7 +1121,19 @@ def test_serving_search_operation_releases_the_exact_staged_output(
         assert document["timings_ms"] == {
             "rerank_queue_ms": 1.0,
             "rerank_compute_ms": 2.0,
+            "retrieval_ms": 0,
+            "reranking_ms": 6,
         }
+        assert tuple(document["timings_ms"]) == (
+            "rerank_queue_ms", "rerank_compute_ms", "retrieval_ms", "reranking_ms")
+        exact = srr.stage_serving_route_response(
+            REQUEST_ID, result, end=end, body_ceiling_bytes=len(result.payload))
+        assert type(exact) is phr.HTTPResponseStaged
+        assert exact.status == 200 and exact.body is result.payload
+        assert f"Content-Length: {len(result.payload)}\r\n".encode() in exact.head
+        short = srr.stage_serving_route_response(
+            REQUEST_ID, result, end=end, body_ceiling_bytes=len(result.payload) - 1)
+        assert short == phr.HTTPResponseStagingRefused(phr.KIND_REFUSED, phr.REASON_CAP)
         # The exact staged output: the full reader allowance forms
         # the scorer inputs unfiltered, and the typed limit above
         # the two-row stage releases both truthful hits in the
@@ -1260,6 +1288,7 @@ def test_serving_search_operation_releases_the_exact_staged_output(
                 response, BYTE_CEILING)
             assert type(rerun_staged) is psw.SearchWireStaged
             assert rerun_staged.payload == result.payload
+            assert stage_samples == list(samples)
         finally:
             client2.close()
             transport2.close()
@@ -2110,6 +2139,7 @@ def test_serving_search_operation_expiry_during_cleanup_withholds_the_bytes(
 def test_connected_serving_search_binds_runtime_for_each_real_worker_request(
         search_owner_world, tmp_path, monkeypatch):  # noqa: F811
     fx = search_owner_world
+    _stage_clock(monkeypatch, (1_000_000, 4_999_999, 9_999_998, 20_000_000, 26_999_999, 26_999_999))
     runtime, definition = native_fixture(tmp_path)
     tokenizer_fp = "sha256:" + expected_fingerprint(definition)
     private = tmp_path / "private"
@@ -2241,7 +2271,11 @@ def test_connected_serving_search_binds_runtime_for_each_real_worker_request(
             assert document["degraded"] is False
             assert document["degradation_reason"] is None
             assert document["timings_ms"] == {
-                "rerank_queue_ms": 1.0, "rerank_compute_ms": 2.0}
+                "rerank_queue_ms": 1.0, "rerank_compute_ms": 2.0,
+                "retrieval_ms": (3, 6)[index], "reranking_ms": (4, 0)[index],
+            }
+            assert tuple(document["timings_ms"]) == (
+                "rerank_queue_ms", "rerank_compute_ms", "retrieval_ms", "reranking_ms")
             assert [(hit["document_id"], hit["rerank_score"])
                     for hit in document["hits"]] == [("a", 0.5), ("c", 0.25)]
             assert len(collaborator.starts) == index + 1

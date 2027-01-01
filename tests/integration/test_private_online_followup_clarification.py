@@ -55,6 +55,10 @@ import pytest  # noqa: F401
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "unit"))
 
 import test_contextualization_owned_reuse as v2  # noqa: E402
+from test_private_online_answer_route import (  # noqa: E402
+    _controlled_answer_timing,
+    _expected_timing_document,
+)
 from test_parent_request_seam_composition import (  # noqa: E402
     GRANTS_OK,  # noqa: F401
     TEMPLATE_ID,
@@ -557,10 +561,9 @@ def _expected_answered_bytes(candidate):
             [candidate.degradation_reason]
             if candidate.degradation_reason is not None else []
         ),
-        "usage": {"source": None, "input_tokens": None,
-                  "output_tokens": None},
-        "timings_ms": {"retrieval": None, "reranking": None,
-                       "generation": None},
+        "usage": {"source": "gateway", "input_tokens": 5,
+                  "output_tokens": 1},
+        "timings_ms": _expected_timing_document(candidate),
     }
     return json.dumps(document, ensure_ascii=False,
                       separators=(",", ":")).encode("utf-8")
@@ -1442,6 +1445,7 @@ def test_followup_answered_companion_releases_complete_batch(
     (fx, d, reader, plan, annotation_owner, definition, runtime,
      root, payload, counts, entries) = _witness_world(
         retained_proof_world, tmp_path, monkeypatch)
+    _controlled_answer_timing(monkeypatch)
     t0 = time.monotonic()
     end = t0 + 30.0
     admission = _route_admission(_answer_doc(), reader, end)

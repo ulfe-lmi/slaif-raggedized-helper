@@ -25,13 +25,11 @@ limitation.  The typed upstream provider failure is not staged here:
 it remains eligible for the already reviewed fixed refusal
 projection.
 
-The candidate does not own gateway token counts or stage timings:
-the document carries explicit absence (null) for the unavailable
-usage and observations, including the provider absence on the
-genuinely empty path, and never an estimate from character counts or
-a timing from another operation; a measured zero from an established
-trusted observation keeps its exact zero (the zero native offset
-stages as 0, not null).
+The answered candidate carries the checked same-request Gateway
+token observations when available. Each count retains its exact
+value, including zero, or explicit absence (null). No-answer
+outcomes carry explicit absence for usage, and all outcomes carry
+checked stage timings with explicit absence for unavailable intervals.
 
 Safety structure:
 
@@ -144,10 +142,9 @@ _CITATION_FLOOR = _object_floor(_CITATION_KEYS)
 _SPAN_FLOOR = _object_floor(_SPAN_KEYS)
 _USAGE_FLOOR = _object_floor(_USAGE_KEYS)
 _TIMING_FLOOR = _object_floor(_TIMING_KEYS)
-# The explicit-absence usage and timings objects: the fixed keys
-# with one null value each.
-_USAGE_SIZE = _USAGE_FLOOR + 3 * 4
-_TIMING_SIZE = _TIMING_FLOOR + 3 * 4
+# The fixed objects with one null value per key.
+_ABSENT_USAGE_SIZE = _USAGE_FLOOR + 3 * 4
+_ABSENT_TIMING_SIZE = _TIMING_FLOOR + 3 * 4
 
 
 @dataclass(frozen=True, slots=True)
@@ -275,6 +272,12 @@ def _admit(candidate):
         reason = _admit_binding(candidate, REASON_CANDIDATE)
         if reason is not None:
             return reason
+        usage = candidate.usage
+        if usage is not None and (
+            type(usage) is not pegen.EvidenceUsageObservation
+            or not usage.is_valid_for(candidate.request_id)
+        ):
+            return REASON_CANDIDATE
         if type(candidate.answer) is not str \
                 or not 1 <= len(candidate.answer) \
                 <= pegen.MAX_ANSWER_CHARS:
@@ -298,6 +301,10 @@ def _admit(candidate):
         elif type(reason) is not str \
                 or reason not in _STAGE_REASONS[stage_kind]:
             return REASON_STAGE
+        if not ar._admit_timings(
+                candidate.query_timing, candidate.generation_timing,
+                candidate.request_id, candidate.snapshot_id, stage_kind):
+            return REASON_CANDIDATE
         return None
     if type(candidate) is ar.InsufficientResultCandidate:
         if type(candidate.kind) is not str \
@@ -344,7 +351,7 @@ def _preflight(candidate, byte_ceiling):
     # The finite structural lower bound, proven before any source
     # text or citation list is materialized: the fixed object and
     # array floors plus the nominal admitted field sizes, with the
-    # explicit-absence usage and timings objects and the fixed
+    # exact usage and timings sizes and the fixed
     # status and stage sizes.
     if type(candidate) is ar.AnswerResultCandidate:
         citations = candidate.citations
@@ -366,8 +373,11 @@ def _preflight(candidate, byte_ceiling):
                     (candidate.degradation_reason,)
                     if candidate.degradation_reason is not None else ())
             )
-            + _USAGE_SIZE
-            + _TIMING_SIZE
+            + _usage_size(candidate.usage)
+            + _TIMING_FLOOR + sum(
+                4 if elapsed is None else len(str(elapsed))
+                for elapsed in _elapsed_milliseconds(candidate)
+            )
         )
     else:
         reason = candidate.reason
@@ -388,24 +398,43 @@ def _preflight(candidate, byte_ceiling):
                 2 + len(limitation)
                 for limitation in ((reason,) if reason is not None else ())
             )
-            + _USAGE_SIZE
-            + _TIMING_SIZE
+            + _ABSENT_USAGE_SIZE
+            + _ABSENT_TIMING_SIZE
         )
     return size <= byte_ceiling
 
 
 def _usage_absent():
-    # The explicit absence of the unavailable usage: the candidate
-    # does not own gateway token counts, and the provider absence
-    # is explicit.
     return {"source": None, "input_tokens": None,
             "output_tokens": None}
+
+
+def _usage_size(usage):
+    if usage is None:
+        return _ABSENT_USAGE_SIZE
+    # Admission bounds each decimal conversion to at most 19 digits.
+    return _USAGE_FLOOR + len('"gateway"') + sum(
+        4 if count is None else len(str(count))
+        for count in (usage.input_tokens, usage.output_tokens)
+    )
 
 
 def _timings_absent():
     # The explicit absence of the unavailable stage observations:
     # no estimate and no timing from another operation.
     return {"retrieval": None, "reranking": None, "generation": None}
+
+
+def _elapsed_milliseconds(candidate):
+    """Truncate the admitted nanosecond observations to whole milliseconds."""
+    query_timing = candidate.query_timing
+    generation_timing = candidate.generation_timing
+    return (
+        None if query_timing is None else query_timing.retrieval_ns // 1_000_000,
+        None if query_timing is None or query_timing.reranking_ns is None
+        else query_timing.reranking_ns // 1_000_000,
+        None if generation_timing is None else generation_timing.generation_ns // 1_000_000,
+    )
 
 
 def _retrieval_mode(stage_kind):
@@ -435,6 +464,7 @@ def _payload(candidate):
             for citation in candidate.citations
         ]
         reason = candidate.degradation_reason
+        usage = candidate.usage
         return {
             "request_id": candidate.request_id,
             "snapshot_id": candidate.snapshot_id,
@@ -444,8 +474,12 @@ def _payload(candidate):
             "retrieval_mode": _retrieval_mode(candidate.stage_kind),
             "degraded": candidate.stage_kind == ordering.KIND_RRF_ONLY,
             "limitations": [reason] if reason is not None else [],
-            "usage": _usage_absent(),
-            "timings_ms": _timings_absent(),
+            "usage": _usage_absent() if usage is None else {
+                "source": "gateway",
+                "input_tokens": usage.input_tokens,
+                "output_tokens": usage.output_tokens,
+            },
+            "timings_ms": dict(zip(_TIMING_KEYS, _elapsed_milliseconds(candidate), strict=True)),
         }
     reason = candidate.reason
     status = (STATUS_CLARIFICATION

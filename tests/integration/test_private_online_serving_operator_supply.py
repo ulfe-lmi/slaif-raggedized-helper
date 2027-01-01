@@ -18,6 +18,7 @@ from slaif_raggedized_helper import private_online_serving_gateway_current_file 
 from slaif_raggedized_helper import private_online_serving_launch as launch
 from slaif_raggedized_helper import private_online_serving_operator_supply as supply
 from slaif_raggedized_helper import private_online_serving_rerank_attachment as attachment
+from slaif_raggedized_helper import private_online_serving_rerank_current_file as rerank_current
 from slaif_raggedized_helper import private_online_serving_status as status
 from slaif_raggedized_helper import private_online_serving_stores as stores
 from slaif_raggedized_helper import rerank_local_transport as transport
@@ -31,6 +32,7 @@ import test_private_online_serving_gateway_current_file as current_fixture
 import test_private_online_serving_job_batch_file as batch_fixture
 from test_private_online_serving_operator_input import app_data, declaration  # noqa: F401
 import test_private_online_serving_operator_resources as operator_fixture
+import test_private_online_serving_rerank_current_file as rerank_current_fixture
 from test_private_online_serving_startup_store_lease import dual, lease_world  # noqa: F401
 import test_private_online_startup_snapshot_policy as policy_fixture
 from test_rerank_normal_composition import _profile_inputs
@@ -773,4 +775,264 @@ def test_unusable_current_file_keeps_later_preparation_dormant(
         "late-before": ["prepared", "expired"],
         "late-after": ["prepared", "current read", "expired"],
         "checked-preparation-refused": ["checked preparation refused"],
+    }[case]
+
+
+@pytest.mark.parametrize("case", ("rerank-file", "null-worker", "both-files"))
+def test_approved_rerank_file_feeds_the_exact_attachment(
+    checked_supply, monkeypatch, tmp_path, case,
+):
+    fixture = checked_supply
+    direct = fixture.inputs["rerank"]
+    worker = None if case == "null-worker" else direct.worker
+    raw = rerank_current_fixture._bytes(
+        rerank_current_fixture._wire(worker, direct.gate_evidence),
+    )
+    leaf = tmp_path / "synthetic-rerank-current.json"
+    path = str(leaf)
+    digest = rerank_current_fixture._write(leaf, raw)
+    selected_file = tmp_path / "synthetic-input"
+    selected_file.write_text("synthetic-configured-input\n", encoding="utf-8")
+    selected_file.chmod(0o600)
+    _configured_reference(fixture, selected_file)
+    inputs = fixture.inputs | {
+        "rerank": replace(direct, worker=None, gate_evidence={}),
+        "rerank_current_path": path,
+        "expected_rerank_current_sha256": digest,
+        "use_configured_gateway_input": True,
+    }
+    if case == "both-files":
+        gateway_leaf = tmp_path / "synthetic-gateway-current.json"
+        gateway_path = str(gateway_leaf)
+        gateway_row = current_fixture._row(fixture.inputs["gateway_current"])
+        gateway_digest = current_fixture._write(gateway_leaf, current_fixture._wire(gateway_row))
+        inputs.update(gateway_current=None, gateway_current_path=gateway_path,
+                      expected_gateway_current_sha256=gateway_digest)
+
+    end = time.monotonic() + 28.0
+    phases = []
+    seen = {}
+    prepare = launch.prepare_private_serving_launch
+    read_rerank = rerank_current.read_approved_serving_rerank_current
+    read_gateway = current_file.read_approved_serving_gateway_current
+    resolve = supply.resolve_secret_reference
+    attach = attachment.prepare_serving_rerank_attachment
+
+    def prepare_launch(*args, startup_end, **kwargs):
+        assert startup_end is end
+        prepared = prepare(*args, startup_end=startup_end, **kwargs)
+        assert type(prepared) is launch.PreparedPrivateServingLaunch
+        assert prepared.inventory.end is end
+        phases.append("prepared")
+        return prepared
+
+    def read_approved_gateway(observation_path, expected_sha256, cutoff):
+        assert case == "both-files"
+        assert observation_path is gateway_path and expected_sha256 is gateway_digest
+        assert cutoff is end
+        seen["gateway"] = read_gateway(observation_path, expected_sha256, cutoff)
+        assert current_fixture._row(seen["gateway"]) == gateway_row
+        phases.append("Gateway read")
+        return seen["gateway"]
+
+    def read_approved_rerank(observation_path, expected_sha256, cutoff):
+        assert observation_path is path and expected_sha256 is digest and cutoff is end
+        with monkeypatch.context() as track:
+            observed = _observe_serving_read(track)
+            current = read_rerank(observation_path, expected_sha256, cutoff)
+        _assert_serving_release(observed, end, leaf_opens=1)
+        assert observed.reads == [(len(raw), len(raw)), (1, 0)]
+        assert type(current) is rerank_current.ServingRerankCurrentEvidence
+        assert current.worker == worker and current.gate_evidence == direct.gate_evidence
+        seen["rerank"] = current
+        phases.append("reranker read")
+        return current
+
+    def resolve_selected(reference):
+        assert reference.name == str(selected_file)
+        seen["resolved"] = resolve(reference)
+        phases.append("resolved")
+        return seen["resolved"]
+
+    def attach_rerank(root, **kwargs):
+        assert root is direct.private_root and kwargs["end"] is end
+        for name in ("client_exchange_cap", "manifest", "serving_scope",
+                     "definition", "runtime", "limit"):
+            assert kwargs[name] is getattr(direct, name)
+        assert kwargs["worker"] is seen["rerank"].worker
+        assert kwargs["gate_evidence"] is seen["rerank"].gate_evidence
+        seen["attachment"] = attach(root, **kwargs)
+        phases.append("attached")
+        return seen["attachment"]
+
+    monkeypatch.setattr(launch, "prepare_private_serving_launch", prepare_launch)
+    monkeypatch.setattr(
+        current_file, "read_approved_serving_gateway_current", read_approved_gateway,
+    )
+    monkeypatch.setattr(
+        rerank_current, "read_approved_serving_rerank_current", read_approved_rerank,
+    )
+    monkeypatch.setattr(supply, "resolve_secret_reference", resolve_selected)
+    monkeypatch.setattr(attachment, "prepare_serving_rerank_attachment", attach_rerank)
+    result = supply.prepare_serving_operator_supply(
+        *fixture.paths, fixture.digest, startup_end=end, **inputs,
+    )
+
+    gateway_phase = ["Gateway read"] if case == "both-files" else []
+    assert phases == ["prepared", *gateway_phase, "reranker read", "resolved", "attached"]
+    assert type(result) is supply.PreparedServingOperatorSupply
+    assert result.startup_gateway.current is seen.get("gateway", inputs["gateway_current"])
+    assert result.startup_gateway.api_key is seen["resolved"].value
+    assert result.count_sequence is inputs["count_sequence"]
+    rerank = result.startup_rerank
+    assert rerank is seen["attachment"]
+    assert rerank.worker is seen["rerank"].worker
+    assert rerank.gate_evidence is seen["rerank"].gate_evidence
+    selection = result.prepared.resources.startup_selection
+    assessed = readiness.assess_readiness(
+        rerank.manifest, rerank.worker, selection.rerank_profile, fixture.selected.policy_epoch,
+        rerank.gate_evidence, rerank.serving_scope,
+    )
+    if case == "null-worker":
+        assert assessed.status == readiness.READINESS_UNREADY
+        assert assessed.reasons == ("worker not observed",)
+    else:
+        assert assessed.status == readiness.READINESS_READY and assessed.reasons == ()
+
+
+@pytest.mark.parametrize("case", (
+    "path-only", "digest-only", "worker-only", "gates-only", "worker-and-gates",
+    "empty-dict-subclass", "empty-list", "null-gates", "false-worker",
+))
+def test_partial_or_ambiguous_rerank_file_refuses_before_launch(checked_supply, monkeypatch, case):
+    class EmptyGateDict(dict):
+        pass
+
+    direct = checked_supply.inputs["rerank"]
+    workers = {"worker-only": direct.worker, "worker-and-gates": direct.worker,
+               "false-worker": False}
+    gates = {"gates-only": direct.gate_evidence, "worker-and-gates": direct.gate_evidence,
+             "empty-dict-subclass": EmptyGateDict(), "empty-list": [], "null-gates": None}
+    inputs = checked_supply.inputs | {
+        "rerank": replace(direct, worker=workers.get(case), gate_evidence=gates.get(case, {})),
+        "rerank_current_path": None if case == "digest-only" else "/example/approved-current",
+        "expected_rerank_current_sha256": None if case == "path-only" else "0" * 64,
+    }
+    monkeypatch.setattr(launch, "prepare_private_serving_launch", _unexpected)
+    monkeypatch.setattr(rerank_current, "read_approved_serving_rerank_current", _unexpected)
+    monkeypatch.setattr(supply, "resolve_secret_reference", _unexpected)
+    monkeypatch.setattr(attachment, "prepare_serving_rerank_attachment", _unexpected)
+    result = supply.prepare_serving_operator_supply(
+        *checked_supply.paths, checked_supply.digest, startup_end=time.monotonic() + 28.0,
+        **inputs,
+    )
+    assert result == entry.PrivateServingEntryOutcome(entry.KIND_REFUSED, entry.REASON_CONFIG)
+
+
+@pytest.mark.parametrize("case", (
+    "missing", "malformed", "digest-mismatch", "late-before", "late-after",
+    "checked-preparation-refused", "interrupted",
+))
+def test_unusable_rerank_file_keeps_later_preparation_dormant(
+    checked_supply, monkeypatch, tmp_path, caplog, capsys, case,
+):
+    fixture = checked_supply
+    direct = fixture.inputs["rerank"]
+    _configured_reference(fixture, tmp_path / "synthetic-input")
+    marker = "synthetic-rerank-file-value"
+    leaf = tmp_path / "synthetic-rerank-current.json"
+    path = str(leaf)
+    raw = rerank_current_fixture._bytes(
+        rerank_current_fixture._wire(direct.worker, direct.gate_evidence),
+    )
+    if case == "malformed":
+        raw += b"\n" + marker.encode()
+    digest = rerank_current_fixture._write(leaf, raw) if case != "missing" else "0" * 64
+    if case == "digest-mismatch":
+        digest = "0" * 64
+
+    end = time.monotonic() + 28.0
+    phases = []
+    interrupted = KeyboardInterrupt(marker)
+    prepare = launch.prepare_private_serving_launch
+    read_rerank = rerank_current.read_approved_serving_rerank_current
+    check_end = supply._check_end
+
+    def prepare_launch(*args, startup_end, **kwargs):
+        assert startup_end is end
+        prepared = prepare(*args, startup_end=startup_end, **kwargs)
+        if case == "checked-preparation-refused":
+            assert type(prepared) is entry.PrivateServingEntryOutcome
+            phases.append("launch refused")
+        else:
+            assert type(prepared) is launch.PreparedPrivateServingLaunch
+            assert prepared.inventory.end is end
+            phases.append("prepared")
+        return prepared
+
+    def interrupt_decode(raw_bytes):
+        assert raw_bytes == raw
+        raise interrupted
+
+    def read_approved(observation_path, expected_sha256, cutoff):
+        assert phases == ["prepared"]
+        assert observation_path is path and expected_sha256 is digest and cutoff is end
+        phases.append("reranker read")
+        result = read_rerank(observation_path, expected_sha256, cutoff)
+        if case == "late-after":
+            assert type(result) is rerank_current.ServingRerankCurrentEvidence
+        else:
+            assert result is None
+        return result
+
+    def check(cutoff):
+        assert cutoff is end
+        if (case == "late-before" and phases == ["prepared"]) or (
+            case == "late-after" and phases == ["prepared", "reranker read"]
+        ):
+            phases.append("expired")
+            with monkeypatch.context() as clock:
+                clock.setattr(context_command_input, "time", SimpleNamespace(monotonic=lambda: end))
+                return check_end(cutoff)
+        return check_end(cutoff)
+
+    monkeypatch.setattr(launch, "prepare_private_serving_launch", prepare_launch)
+    monkeypatch.setattr(rerank_current, "read_approved_serving_rerank_current", read_approved)
+    monkeypatch.setattr(supply, "_check_end", check)
+    monkeypatch.setattr(supply, "resolve_secret_reference", _unexpected)
+    monkeypatch.setattr(budget_builder, "prepare_serving_gateway_budget", _unexpected)
+    monkeypatch.setattr(attachment, "prepare_serving_rerank_attachment", _unexpected)
+    inputs = fixture.inputs | {
+        "rerank": replace(direct, worker=None, gate_evidence={}),
+        "rerank_current_path": path,
+        "expected_rerank_current_sha256": digest,
+        "use_configured_gateway_input": True,
+    }
+    batch_digest = "0" * 64 if case == "checked-preparation-refused" else fixture.digest
+    if case == "interrupted":
+        monkeypatch.setattr(rerank_current, "_decode", interrupt_decode)
+        with pytest.raises(KeyboardInterrupt) as raised:
+            supply.prepare_serving_operator_supply(
+                *fixture.paths, batch_digest, startup_end=end, **inputs,
+            )
+        assert raised.value is interrupted
+    else:
+        result = supply.prepare_serving_operator_supply(
+            *fixture.paths, batch_digest, startup_end=end, **inputs,
+        )
+        assert result == entry.PrivateServingEntryOutcome(entry.KIND_REFUSED, entry.REASON_CONFIG)
+        assert repr(result) == "PrivateServingEntryOutcome(<redacted>)"
+
+    captured = capsys.readouterr()
+    diagnostics = captured.out + captured.err + caplog.text
+    for private in (path, digest, marker):
+        assert private not in diagnostics
+    assert phases == {
+        "missing": ["prepared", "reranker read"],
+        "malformed": ["prepared", "reranker read"],
+        "digest-mismatch": ["prepared", "reranker read"],
+        "late-before": ["prepared", "expired"],
+        "late-after": ["prepared", "reranker read", "expired"],
+        "checked-preparation-refused": ["launch refused"],
+        "interrupted": ["prepared", "reranker read"],
     }[case]

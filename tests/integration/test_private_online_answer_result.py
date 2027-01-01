@@ -71,6 +71,7 @@ from slaif_raggedized_helper import (
     private_online_answer_result as projo,
 )
 from slaif_raggedized_helper import (
+    raw_snapshot_query as query,
     rerank_result_ordering as ordering,
 )
 from slaif_raggedized_helper.schema import (
@@ -149,8 +150,9 @@ def test_answered_projection(retained_proof_world, server):  # noqa: F811
     assert len(attempts) == 1 and counts == [
         (count_units(exact_payload), 0)]
 
+    timing = query.RetainedQueryTiming(request_id, fixture["final"], 999_999, 13_999_999)
     candidate = projo.project_answer_result(
-        result, request_id, fixture["final"])
+        result, request_id, fixture["final"], query_timing=timing)
     assert type(candidate) is projo.AnswerResultCandidate
     assert candidate.kind == projo.KIND_ANSWERED
     assert candidate.request_id == request_id
@@ -160,7 +162,54 @@ def test_answered_projection(retained_proof_world, server):  # noqa: F811
     assert candidate.degradation_reason is None
     assert tuple(f.name for f in fields(candidate)) == (
         "kind", "request_id", "snapshot_id", "answer", "citations",
-        "stage_kind", "degradation_reason")
+        "stage_kind", "degradation_reason", "usage", "query_timing", "generation_timing")
+    assert candidate.query_timing is timing
+    assert type(candidate.generation_timing) is generation.EvidenceGenerationTiming
+    assert candidate.generation_timing is result.answer.generation_timing
+    without_timings = replace(candidate, query_timing=None, generation_timing=None)
+    assert without_timings == candidate and hash(without_timings) == hash(candidate)
+    assert repr(without_timings) == repr(candidate)
+    for bad_query, bad_generation in (
+        (replace(timing, request_id="other"), result.answer.generation_timing),
+        (replace(timing, snapshot_id=OTHER_SNAPSHOT), result.answer.generation_timing),
+        (replace(timing, reranking_ns=None), result.answer.generation_timing),
+        (replace(timing, retrieval_ns=True), result.answer.generation_timing),
+        (timing, generation.EvidenceGenerationTiming("other", 0)),
+        (timing, generation.EvidenceGenerationTiming(request_id, False)),
+    ):
+        invalid = replace(result.answer, generation_timing=bad_generation)
+        refused = projo.project_answer_result(
+            _wrapper(result, answer=invalid), request_id, fixture["final"], query_timing=bad_query)
+        assert refused == projo.AnswerResultRefused(projo.KIND_REFUSED, projo.REASON_TIMING)
+    usage = candidate.usage
+    assert type(usage) is generation.EvidenceUsageObservation
+    assert usage is result.answer.usage
+    assert tuple(f.name for f in fields(usage)) == (
+        "request_id", "input_tokens", "output_tokens")
+    assert (usage.request_id, usage.input_tokens, usage.output_tokens) == (
+        request_id, 5, 1)
+    assert usage.input_tokens != counts[0][0]
+    assert usage.output_tokens != RESERVE
+
+    # The legacy constructor and invalid observation fixtures preserve
+    # the complete checked answer with absent usage.
+    absent = replace(candidate, usage=None)
+    legacy = generation.EvidenceAnswer(result.answer.answer, result.answer.citations)
+    assert projo.project_answer_result(
+        _wrapper(result, answer=legacy), request_id, fixture["final"]) == absent
+    for invalid in (
+        replace(usage, request_id="request-014-other-observation"),
+        replace(usage, input_tokens=True),
+        replace(usage, output_tokens=1.0),
+        replace(usage, input_tokens=-1),
+        replace(usage, output_tokens=2**63),
+        replace(usage, input_tokens=None, output_tokens=None),
+        {"request_id": request_id, "input_tokens": 5, "output_tokens": 1},
+    ):
+        synthetic = _wrapper(result, answer=replace(result.answer, usage=invalid))
+        assert projo.project_answer_result(
+            synthetic, request_id, fixture["final"]) == absent
+
     assert len(candidate.citations) == 1
     citation = candidate.citations[0]
     assert tuple(f.name for f in fields(citation)) == (
@@ -199,6 +248,7 @@ def test_answered_projection(retained_proof_world, server):  # noqa: F811
     assert type(candidate) is projo.AnswerResultCandidate
     assert candidate.stage_kind == ordering.KIND_RRF_ONLY
     assert candidate.degradation_reason == "deadline exceeded"
+    assert candidate.usage is usage
 
     # The unowned stage and degradation combinations refuse without
     # payload.
@@ -228,6 +278,7 @@ def test_answered_projection(retained_proof_world, server):  # noqa: F811
             result, bad_request, bad_snapshot)
         assert type(refused) is projo.AnswerResultRefused
         assert refused.reason == projo.REASON_BOUND
+        assert tuple(f.name for f in fields(refused)) == ("kind", "reason")
 
     # The approved pack and every selector must belong to the same
     # trusted held snapshot and catalog carried by the normal answer:
@@ -310,6 +361,8 @@ def test_insufficient_and_provider_controls():
     assert candidate.snapshot_id == LIGHT_SNAPSHOT
     assert candidate.reason is None
     assert candidate.citations == ()
+    assert tuple(f.name for f in fields(candidate)) == (
+        "kind", "request_id", "snapshot_id", "reason", "citations")
     candidate = projo.project_answer_result(
         packs.NormalEvidenceInsufficient(
             packs.KIND_INSUFFICIENT, packs.INSUFF_SPAN),
@@ -323,6 +376,11 @@ def test_insufficient_and_provider_controls():
     assert candidate.reason == packs.INSUFF_EVIDENCE
     assert candidate.citations == ()
     candidate = projo.project_answer_result(
+        generation.EvidenceClarification(), request_id, LIGHT_SNAPSHOT)
+    assert type(candidate) is projo.InsufficientResultCandidate
+    assert candidate.reason == projo.CLARIFICATION_LIMITATION
+    assert candidate.citations == ()
+    candidate = projo.project_answer_result(
         generation.EvidenceProviderFailure(generation.PROVIDER_REASONS[2]),
         request_id, LIGHT_SNAPSHOT)
     assert type(candidate) is projo.ProviderFailureCandidate
@@ -330,6 +388,8 @@ def test_insufficient_and_provider_controls():
     assert candidate.request_id == request_id
     assert candidate.snapshot_id == LIGHT_SNAPSHOT
     assert candidate.reason == "provider-failed"
+    assert tuple(f.name for f in fields(candidate)) == (
+        "kind", "request_id", "snapshot_id", "reason")
     # The synthetic arbitrary-reason results refuse without
     # returning the text.
     for arbitrary in (

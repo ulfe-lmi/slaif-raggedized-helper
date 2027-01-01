@@ -248,10 +248,15 @@ def policy_id(definition: str) -> str:
     return fingerprint({"version": 1, "kind": "chunk-policy", "definition": definition})
 
 
+def _checked_chunk_id(chunk: Chunk) -> str:
+    """Project the fingerprint of a freshly validated, local Chunk snapshot."""
+    data = chunk.model_dump(exclude={"chunk_id"})
+    return fingerprint({"version": 1, "kind": "chunk", "record": data})
+
+
 def chunk_id(chunk: Chunk) -> str:
     try:
-        data = _snapshot(chunk, Chunk).model_dump(exclude={"chunk_id"})
-        return fingerprint({"version": 1, "kind": "chunk", "record": data})
+        return _checked_chunk_id(_snapshot(chunk, Chunk))
     except (ValueError, TypeError, AttributeError, ValidationError, UnicodeError):
         raise ProvenanceError("invalid chunk") from None
 
@@ -400,7 +405,7 @@ class Registry:
                 not source_count
                 or "".join(parts) != chunk.text
                 or _hash(chunk.text) != chunk.text_sha256
-                or chunk.chunk_id != chunk_id(chunk)
+                or chunk.chunk_id != _checked_chunk_id(chunk)
             ):
                 raise ValueError
             return self._scopes[chunk.revision_id]

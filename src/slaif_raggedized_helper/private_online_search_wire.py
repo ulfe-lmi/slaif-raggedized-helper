@@ -7,8 +7,8 @@ owner: it consumes the already validated outward
 ``SearchResponse`` - the trusted server request identity, the retained
 snapshot identity, the successful status, the fixed retrieval-mode
 label, the authorized fixed degradation reason and the bounded
-observed rerank worker timings over the ordered public hits - and
-stages one finite outward JSON document of the explicit 16.2 field
+observed worker timings and retained query durations over ordered
+public hits - and stages one finite outward JSON document of the explicit 16.2 field
 set, or one fixed content-free refusal.  The retrieval mode, the
 degraded flag and the authorized degradation reason keep their exact
 stage contract at the top level of the response, and the two actual
@@ -16,8 +16,9 @@ observed rerank queue and compute values are grouped in the bounded
 ``timings_ms`` object under the separate names ``rerank_queue_ms``
 and ``rerank_compute_ms``, each the exact millisecond product of the
 reported seconds observation; an unavailable observation carries no
-measured value (null).  The staged bytes are the strict UTF-8
-encoding of the compact JSON text: original excerpts serialize as
+measured value (null). The object then carries ``retrieval_ms`` and
+``reranking_ms`` as bounded whole milliseconds or null. The staged
+bytes are the strict UTF-8 encoding of the compact JSON text: original excerpts serialize as
 strict UTF-8 text with the exact code points, the hits and their
 source anchors stay ordered, every present score keeps its exact
 measured value including a genuine zero, and an absent score is
@@ -106,7 +107,7 @@ _AUTHORIZED_RRF_REASONS = frozenset(
 # structural floor constants below derive from these exact key names.
 _TOP_KEYS = ("request_id", "snapshot_id", "status", "retrieval_mode",
              "degraded", "degradation_reason", "timings_ms", "hits")
-_TIMING_KEYS = ("rerank_queue_ms", "rerank_compute_ms")
+_TIMING_KEYS = ("rerank_queue_ms", "rerank_compute_ms", "retrieval_ms", "reranking_ms")
 _HIT_KEYS = ("chunk_id", "document_id", "document_revision", "title",
              "excerpt", "source_spans", "dense_score", "lexical_score",
              "fused_score", "rerank_score")
@@ -217,14 +218,32 @@ def _text_field(value):
 def _stage_refusal(response, hit_count):
     """The fixed stage contract over the three fixed labels: the
     exact degraded flag, the authorized fixed reason, the observed or
-    absent worker timings with finite millisecond products and the
-    hit-list meaning."""
+    absent worker timings with finite millisecond products, the
+    bounded retained query durations, and the hit-list meaning."""
     mode = response.retrieval_mode
     if type(mode) is not str or mode not in (
             sor.MODE_RERANKED, sor.MODE_RRF_ONLY, sor.MODE_EMPTY
     ):
         return REASON_STAGE
     if type(response.degraded) is not bool:
+        return REASON_STAGE
+    retrieval = response.retrieval_ms
+    reranking = response.reranking_ms
+    if retrieval is None:
+        if reranking is not None:
+            return REASON_STAGE
+    elif (
+        type(retrieval) is not int
+        or not 0 <= retrieval <= sor._MAX_QUERY_DURATION_MS
+        or (reranking is not None) != (mode == sor.MODE_RERANKED)
+        or (
+            reranking is not None
+            and (
+                type(reranking) is not int
+                or not 0 <= reranking <= sor._MAX_QUERY_DURATION_MS - retrieval
+            )
+        )
+    ):
         return REASON_STAGE
     queue = response.rerank_queue_seconds
     compute = response.rerank_compute_seconds
@@ -355,6 +374,8 @@ def _preflight(response, byte_ceiling):
         queue * 1000.0 if queue is not None else None)
     size += _nominal_size(
         compute * 1000.0 if compute is not None else None)
+    size += _nominal_size(response.retrieval_ms)
+    size += _nominal_size(response.reranking_ms)
     size += 2
     if size + len(response.hits) * _HIT_FLOOR > byte_ceiling:
         return REASON_CEILING
@@ -432,6 +453,8 @@ def _payload(response):
                 queue * 1000.0 if queue is not None else None),
             "rerank_compute_ms": (
                 compute * 1000.0 if compute is not None else None),
+            "retrieval_ms": response.retrieval_ms,
+            "reranking_ms": response.reranking_ms,
         },
         "hits": hits,
     }

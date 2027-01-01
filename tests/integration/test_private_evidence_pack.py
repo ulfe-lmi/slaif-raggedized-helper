@@ -82,6 +82,9 @@ import sys
 import time
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "unit"))
 
@@ -364,6 +367,106 @@ def test_required_group_keeps_identity_under_competing_optional_group(short_reta
             + [entry for _ in range(n) for entry in _tri(key_a)]
             + [("before_return", key_c), ("before_return", key_a)]
             + [("before_return", key_c), ("before_return", key_a)])
+        assert owner.check() == held
+        assert not reached
+
+
+@pytest.mark.parametrize(
+    ("phase", "call_sizes"),
+    (
+        ("spent", ()),
+        ("required-fit", (1,)),
+        ("required-over", (1,)),
+        ("complete", (1, 2)),
+        ("allocation", (1, 2)),
+        ("ordinary-error", (1,)),
+        ("interruption", (1,)),
+    ),
+)
+def test_held_end_at_count_and_allocation_boundaries(
+    short_retained, tmp_path, monkeypatch, phase, call_sizes  # noqa: F811
+):
+    with _transport(short_retained, tmp_path) as (
+            d, root, encoder, identity, final1, first, owner, held,
+            reached, collaborator, transport, client, composition):
+        result = _search(d, root, owner, encoder, composition)
+        held_rows = rank_test.projection_test._held_by_ordinal(held)
+        auth_a = _excerpt_authority(held_rows[0])
+        auth_c = _excerpt_authority(held_rows[1])
+        key_a, key_c = (
+            (auth.document_id, auth.revision_id, auth.scope_sha256)
+            for auth in (auth_a, auth_c)
+        )
+        provider = _excerpt_provider({key_a: auth_a, key_c: auth_c})
+        held_end = time.monotonic() + END_LEASE
+        expired = False
+        clock = SimpleNamespace(monotonic=lambda: held_end if expired else time.monotonic())
+        monkeypatch.setattr(nep.projo, "time", clock)
+        monkeypatch.setattr(ebp, "time", clock)
+        select_budget = ebp.select_evidence_pack_budget
+        group_sizes = []
+        calls = []
+        allocations = []
+        interruption = KeyboardInterrupt("synthetic count interruption")
+
+        def select(groups, budget, counter, *, end):
+            nonlocal expired
+            assert [group.required for group in groups] == [True, False]
+            assert end is held_end
+            group_sizes.extend(len(group.excerpts()) for group in groups)
+            if phase == "spent":
+                expired = True
+            selection = select_budget(groups, budget, counter, end=end)
+            if phase == "allocation":
+                assert type(selection) is ebp.EvidenceBudgetSelection
+                assert selection.admitted_total == 2
+                expired = True
+            return selection
+
+        def measure(sequence):
+            nonlocal expired
+            calls.append(sequence)
+            assert not expired
+            if phase == "ordinary-error":
+                raise OSError("synthetic count failure")
+            if phase == "interruption":
+                raise interruption
+            if phase in ("required-fit", "required-over"):
+                expired = True
+                return 3 if phase == "required-over" else 2
+            if phase == "complete" and len(sequence) == 2:
+                expired = True
+            return len(sequence)
+
+        def project():
+            return nep.project_normal_evidence_pack(
+                result, d["store"], d["derived"], str(root), owner, provider,
+                count=2, end=held_end, request_id=REQUEST_ID, budget=2,
+                count_sequence=measure,
+            )
+
+        monkeypatch.setattr(ebp, "select_evidence_pack_budget", select)
+        monkeypatch.setattr(
+            nep.ecp, "build_evidence_citation_pack", lambda *args: allocations.append(args)
+        )
+        if phase == "interruption":
+            with pytest.raises(KeyboardInterrupt) as caught:
+                project()
+            assert caught.value is interruption
+        else:
+            expected_reason = "counter refused" if phase == "ordinary-error" else "end refused"
+            assert project() == nep.NormalEvidenceRefused("REFUSED", expected_reason)
+
+        assert tuple(map(len, calls)) == call_sizes
+        if len(calls) == 2:
+            assert calls[1][:1] == calls[0]
+        assert allocations == []
+        n_c, n_a = group_sizes
+        assert provider.calls == (
+            [("before_read", key_c)] + n_c * _tri(key_c)
+            + [("before_read", key_a)] + n_a * _tri(key_a)
+            + [("before_return", key_c), ("before_return", key_a)]
+        )
         assert owner.check() == held
         assert not reached
 

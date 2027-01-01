@@ -1,0 +1,249 @@
+# Private text API
+
+This contract describes the checked private serving launcher. It uses a loopback
+HTTP/1.1 listener for text search, answers, and retained source views.
+
+## Routes
+
+| Method and path | Request and authority | Response after admission |
+| --- | --- | --- |
+| `GET /healthz` | Body-free. Omit authorization for status probes. | `200` with `alive` as `text/plain`. Indicates process liveness only. |
+| `GET /readyz` | Body-free. Uses the current trusted policy observation and the server's selected snapshot, Gateway, and profile observations. | `200` with `ready`, or `503` with `unavailable`, both `text/plain`. Detailed reasons stay private. Polls do no inference. |
+| `POST /v1/search` | Fixed-length JSON with a bearer for `search` and `sources:read`. The current principal and held snapshot bound the scope. Body filters only narrow it. | `200` with bounded search hits, including an empty success. `503 profile-unavailable` when the selected serving profile is unavailable. Shared query refusals below also apply. |
+| `POST /v1/answer` | Fixed-length JSON with a bearer for `answer` and `sources:read`. Uses the same server-owned scope and narrowing, with optional history and response language. | `200` with one terminal answer outcome. `503 profile-unavailable` for unavailable readiness, or `502 provider-failure` for an attributable downstream failure. Shared query refusals also apply. |
+| `GET /v1/sources/{revision}` | Body-free, with a bearer for current `sources:read` on a server-known immutable revision. | `200` JSON with `request_id`, `document_id`, `revision_id`, and `media_type`. The body contains metadata only. An unavailable or unauthorized revision gives the same `404 source-unavailable`. |
+| `GET /v1/sources/{revision}/spans/{span_id}` | Body-free, with a bearer for current `sources:read` on the exact retained source. Use the server-issued citation path. | `200` JSON with `request_id`, `snapshot_id`, `document_id`, `revision_id`, `excerpt`, and `source_span` (`block_id`, `start`, `end`, `anchor`). An unavailable or unauthorized span gives the same `404 source-unavailable`. |
+| `GET /v1/images/{image_id}` | Body-free. The envelope recognizes this path shape. | Every admitted image request takes the same `404 source-unavailable` branch, with zero image lookup or byte delivery. |
+
+Use the literal origin-form path with a maximum of 256 ASCII characters.
+Query strings, fragments, escapes, and trailing slashes are outside the path
+grammar. A revision is `sha256:` followed by 64 lowercase hex characters.
+A span ID is 64 lowercase hex characters. The image segment allows 1–128
+ASCII letters, digits, or characters from `._~-`, subject to the same path grammar.
+Span offsets are start-inclusive and end-exclusive Unicode code-point offsets
+in the original extracted block. The span view returns the exact retained
+excerpt. The text interface provides these two source views only.
+[Envelope](../src/slaif_raggedized_helper/private_online_http_envelope.py) ·
+[Dispatcher](../src/slaif_raggedized_helper/private_online_serving_connection.py) ·
+[Evidence contract](evidence-contract.md)
+
+## Framing and refusals
+
+Send one request per connection. The ASCII request line is
+`METHOD SP TARGET SP HTTP/1.1`, with exactly one space at each `SP`.
+End every line with CRLF and end the head with an empty CRLF line. Every
+header, even one the server otherwise ignores, must have a nonempty HTTP
+field-name token immediately followed by a colon, exactly one ASCII space,
+and a nonempty value. Values allow visible ASCII (0x21–0x7E) and internal
+ASCII spaces only. Tabs, leading or trailing value whitespace, and folded
+lines are refused. Omit `Transfer-Encoding`, `Expect`, and `Connection`
+request headers. Send one `Authorization: Bearer <application bearer>`
+header on protected routes.
+
+For each POST, send one `Content-Length` in bytes as ASCII decimal digits
+and one strict UTF-8 JSON object. The declaration may have at most
+`len(str(sys.maxsize))` digits (19 on 64-bit Python). A wider declaration
+maps to `400 body-framing-ambiguous` before numeric conversion. A valid
+declaration within that width whose numeric value exceeds the configured
+body ceiling maps to `413 body-too-large`. GET uses no body and accepts
+an absent length or the literal `Content-Length: 0`. Responses use an
+exact byte `Content-Length` and `Connection: close`. Application results
+and refusals use `application/json`.
+[Request head](../src/slaif_raggedized_helper/private_online_http_request_head.py) ·
+[Response framing](../src/slaif_raggedized_helper/private_online_http_response.py)
+
+The shared refusal document has `code`, `message`, and server-assigned
+`request_id`, plus `field` when a typed field refusal identifies an allowlisted
+field. Messages and codes use fixed safe values.
+
+| HTTP status | Condition |
+| --- | --- |
+| `400` | Invalid head, method, path syntax or body framing, incomplete fixed body, or invalid JSON object. Duplicate JSON keys and unknown or authority-bearing body fields produce a body refusal. A known method on the wrong route also maps to `400`. |
+| `401 unauthenticated` | Invalid bearer form, or missing or unverified application bearer on a query route. |
+| `403 operation-denied` | The authenticated principal lacks a required query operation. |
+| `404 source-unavailable` | Unknown path or unavailable resource, including access denied by a source owner. |
+| `413 body-too-large` | Fixed request body exceeds the configured request byte ceiling. |
+| `422` | Invalid typed query field, such as a disallowed `retrieval_mode`. |
+| `429 capacity-exhausted` | Query slot limit reached. |
+| `500` | Fixed internal or configuration refusal. |
+| `502 provider-failure` | Attributable answer Gateway failure. |
+| `503 profile-unavailable` | Query readiness gate refused the selected serving profile. Readiness probes use the plain `unavailable` body described above. |
+| `504 deadline-exceeded` | A projected deadline outcome. The same cutoff governs delivery, so an expired or interrupted transfer can end with an incomplete response or no usable bytes. |
+
+[Refusal wire](../src/slaif_raggedized_helper/private_online_refusal_wire.py) ·
+[Response stage](../src/slaif_raggedized_helper/private_online_serving_response.py)
+
+## Search and answer requests
+
+Both POSTs require a nonblank `question` of at most 8,192 Unicode code points
+and 32,768 UTF-8 bytes. Optional `corpus_ids`, `product`, and
+`product_version` narrow the authorized scope. The corpus list allows 1–64
+nonempty strings totaling at most 65,536 code points. `product` allows 1–256
+code points and `product_version` allows 1–65,536. Omit a filter to keep the
+server's scope for that field. The policy owns access labels and checks
+authority before scoring. The server owns the snapshot, ranking, model
+destination, instructions and source paths.
+
+Search uses an integer `limit` from 1 through configured `max_result_count`,
+or `default_result_count` when omitted. Both configured counts are within
+1–60. Answer accepts the same field shape and uses its operator-supplied
+evidence hit count. For either POST, omit `retrieval_mode` or send
+`contextual_hybrid_reranked`, the sole explicit mode admitted by the checked
+launcher. Other names receive `422 request-retrieval-mode`.
+
+Answer also accepts `history`, an ordered array of up to 32 two-element
+arrays of the form `["user", "…"]` or `["assistant", "…"]`. Each text is
+nonempty and each server-labeled entry is at most 200,000 code points,
+including its role label. History is conversational input for that request.
+`response_language` must be in the operator's allowlist, whose names are
+bounded to 128 code points. On omission, the server instructs the model to
+answer in the question language. All fields share the configured request
+body byte ceiling, and the rendered model input has separate token budgets.
+[Request fields](../src/slaif_raggedized_helper/private_online_request.py) ·
+[Query scope](../src/slaif_raggedized_helper/private_online_query_request.py)
+
+## Search results and terminal answers
+
+Search returns `request_id`, `snapshot_id`, `status: "success"`,
+`retrieval_mode`, `degraded`, `degradation_reason`, `timings_ms`, and
+`hits`. Hits contain `chunk_id`, `document_id`, `document_revision`, `title`,
+`excerpt`, `source_spans`, and the four score fields `dense_score`,
+`lexical_score`, `fused_score`, and `rerank_score`. Each span has `block_id`,
+`start`, `end`, and `anchor`. Use the reported mode and degradation fields
+to interpret the result. A normal reranked success reports
+`contextual_hybrid_reranked`. An empty success reports `contextual_hybrid`
+and `hits: []`. The timing object lists `rerank_queue_ms` and
+`rerank_compute_ms` first, preserving the worker-reported values in
+milliseconds or `null` when unavailable. The next fields, `retrieval_ms`
+and `reranking_ms`, are same-request elapsed durations for the retained
+snapshot. Retrieval covers the retained query through candidate projection.
+Reranking covers pair preparation through the worker exchange and validated
+ranking. Final release checks, original excerpt projection, and response
+delivery occur outside both measurements. The two durations are truncated
+individually to whole milliseconds after validation under a combined
+120,000 ms bound. A measured duration below one millisecond is `0`.
+Reranked success with a valid observation carries both durations. Empty
+success and authorized RRF-only degradation carry retrieval with
+`reranking_ms: null`. A missing or invalid observation leaves both stage
+durations `null`. The timing object counts toward the response byte ceilings.
+The checked launcher has no configured alternate mode.
+[Search wire](../src/slaif_raggedized_helper/private_online_search_wire.py)
+
+Answers return `request_id`, `snapshot_id`, `status`, `answer`, `citations`,
+`retrieval_mode`, `degraded`, `limitations`, `usage`, and `timings_ms`.
+
+- `answered` carries validated nonempty text and server-owned citations.
+  Each citation includes `id`, `document_id`, `document_revision`, `title`,
+  `product_version`, `source_spans` (`block_id`, `start`, `end`), and
+  `source_path`. The server validates links to evidence from the held
+  snapshot. Factual support still requires separate evaluation.
+- `clarification_required` is available only with nonempty admitted
+  history and carries `limitations: ["unresolved_referent"]`.
+- `insufficient_evidence` carries an empty `limitations` array or one fixed
+  reason. Insufficiency can arise before generation, for example when a
+  coherent evidence pack cannot be formed.
+
+Both no-answer outcomes have `answer: null`, `citations: []`,
+`retrieval_mode: null`, and `degraded: null`. Only `answered` can report token
+usage. When the Gateway's terminal response that produced the answer for the
+same request supplies at least one valid count, `usage.source` is `"gateway"`.
+`usage.input_tokens` and `usage.output_tokens` carry the reported counts. An
+unavailable count is `null`, and a reported zero stays `0`. Counts are never
+estimated. All three `usage` fields are `null` for `answered` without valid
+usage and for `clarification_required` and `insufficient_evidence`, even when
+the Gateway reports counts for a no-answer outcome. Provider failures use the
+refusal document described above.
+
+For `answered`, the three `timings_ms` entries are same-request elapsed
+durations from the process monotonic clock. The server truncates measured
+nanoseconds to whole, nonnegative milliseconds. A measured zero stays
+`0`; an unavailable interval is `null`.
+
+- `retrieval` covers the retained query kernel through candidate projection.
+- `reranking` runs from candidate projection through native pair preparation,
+  queueing and the worker exchange to the validated result join. It is
+  `null` for RRF-only answers.
+- `generation` covers the logical guarded generation call, including admitted
+  retries. Caller-side rendering, release guards and result interpretation
+  fall outside the interval.
+
+Both no-answer outcomes have three `null` timing entries. The measurements
+exclude the final HTTP release and delivery.
+
+An answer does one retrieval with the original question and, when evidence
+permits, one logical guarded text generation call. The adapter can retry a
+definite pre-dispatch failure within the same budget. An ambiguous dispatch
+ends without replay. History reaches the final call as data. This path has no
+query rewrite or extra retrieval round. Before
+an answered result is released to the connection, the server stages the
+complete answer under the smaller of `byte_ceiling` and `body_cap_bytes`,
+checks the staged timings against the original observations, and publishes
+its citation paths in the bounded process-local registry under the
+same policy and deadline. The two no-answer outcomes publish no paths.
+Publication precedes network delivery, so a failed transfer can leave
+published paths. Each later GET checks current access to the exact retained
+revision. A path alone grants no access.
+[Answer wire](../src/slaif_raggedized_helper/private_online_answer_wire.py) ·
+[Publication](../src/slaif_raggedized_helper/private_online_answer_route.py) ·
+[Clarification](parallel/online-followup-clarification-api.md)
+
+## Operator prerequisites and runtime limits
+
+The private Python entry pair is `prepare_private_serving_launch` and
+`run_private_serving_launch`. Supply approved application configuration
+with explicit `serving_listener`, `serving_process`, and
+`serving_store_roots`, a checked operator declaration, and an approved job
+batch bound to its expected SHA-256. The listener binds IPv4 loopback only.
+Provide the expected snapshot ID and generation, selected CPU query encoder
+and reranker profiles, the approved policy root with its
+`current-policy.json` selection, and the caller-owned Gateway, reranker,
+store holders and evidence budgets. Readiness requires matching trusted
+observations and applicable qualification evidence for the configured
+Gateway Responses route and warm reranker. The checked online selection
+requires Gateway generation and excludes a configured fallback. The
+installed `raggedized doctor --config` checks configuration offline. Serving
+uses the private Python entry and has no installed `serve` command.
+[Launcher](../src/slaif_raggedized_helper/private_online_serving_launch.py) ·
+[Listener configuration](parallel/private-serving-listener-api.md) ·
+[Policy selection](../src/slaif_raggedized_helper/private_policy_capture.py)
+
+Keep the policy and application bearers private and use separate Gateway
+authentication. Provision high-entropy application bearers and keep their
+SHA-256 verifiers in protected operator policy. Routine full query, prompt,
+and answer logging is off by policy. Any explicit full-text diagnostics
+require restricted access and short retention. Status and refusal bodies
+omit request text, supplied values, private paths, and provider error bodies.
+[Security invariants](../SECURITY.md) ·
+[Operator policy](../ARCHITECTURE-for-agents.md)
+
+The declaration sets `head_bound_bytes`, `read_bound_bytes`,
+`body_ceiling_bytes` for requests, `byte_ceiling` for application output,
+`body_cap_bytes` for HTTP response bodies, and `send_chunk_bytes` for
+delivery writes. It also sets `total_slots`, `per_principal_slots`, and
+`address_capacity` as counts. These settings are separate from the fixed
+request and history maxima and from token budgets. The configured
+`accept_wait_seconds` is separate from `operation_duration_seconds`. Each
+accepted operation uses one original monotonic end for input, work, release,
+and delivery. Query admission requires no more than 30 seconds remaining at
+its check. The Gateway uses the shortest of the trusted request
+`deadline_seconds`, its configured duration, and the remaining operation
+time. Clients have no deadline or budget field.
+[Declaration](../src/slaif_raggedized_helper/private_online_serving_operator_input.py) ·
+[Process](../src/slaif_raggedized_helper/private_online_serving_process.py)
+
+The client receives one final body. The checked answer path uses a
+nonstreaming Gateway request and exposes no SSE or token relay. The
+Gateway adapter's separate qualified streaming support has its own terminal
+checks. A short HTTP response is a delivery failure. The partial-write tests
+observe close without replay, and the process checks cooperative stop between
+listener turns. Active cancellation of in-flight upstream work on client
+disconnect is unverified. A listener processes one accepted connection at a
+time. Slot bounds and the listener backlog confer no parallel service or
+concurrent logging and cache isolation guarantees.
+[Gateway adapter](../src/slaif_raggedized_helper/model_clients/gateway.py) ·
+[Delivery tests](../tests/integration/test_private_online_http_response_delivery.py)
+
+The text contract is supported by source and synthetic software evidence.
+Live Gateway, worker and model qualification, hardware capacity, visual
+delivery, installed serving integration, and deployed operational and privacy
+controls remain separate gates.

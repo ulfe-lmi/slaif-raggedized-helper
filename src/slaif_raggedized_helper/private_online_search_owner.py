@@ -69,7 +69,8 @@ closure, a genuine terminal current policy - the admission record's
 one genuine recheck under the remaining original end - and the
 original deadline, with the exact bound admission still carrying the
 original end captured before the acquisition, checked before that
-recheck and again at the final decision.  Every ordinary failure at
+recheck and again at the final decision.  An attributable local worker
+connect refusal survives successful owned closure.  Other failures at
 any phase - a refused envelope, a refused guarded pin start, the
 retained entry's
 refusal or scope-unavailable outcome, a refused evidence provider or
@@ -117,6 +118,10 @@ class OnlineSearchOwnerError(ValueError):
 
     def __init__(self):
         super().__init__(_ERROR_MESSAGE)
+
+
+class _OnlineSearchWorkerUnavailable(OnlineSearchOwnerError):
+    """The admitted query observed local worker loss and released its pin."""
 
 
 def _check(value):
@@ -183,11 +188,12 @@ def _execute_admitted_online_search_owner(
     captured before the acquisition (checked before the recheck and
     again at the final decision), the admission record's one genuine
     terminal current-policy recheck under the remaining original end
-    and the original deadline.  Every ordinary failure is the fixed
+    and the original deadline.  Other ordinary failures use the fixed
     content-free refusal carrying no caught cause or context and no
     released partial public value; a non-Exception BaseException
     propagates by identity.  The result is the private search result
-    DTO and nothing beyond it.
+    DTO. An attributable local worker connect refusal can leave this
+    owner only after its pin closes successfully.
     """
     result = None
     refusal = None
@@ -210,8 +216,10 @@ def _execute_admitted_online_search_owner(
             default_result_count,
             max_result_count,
         )
+    except _OnlineSearchWorkerUnavailable:
+        refusal = _OnlineSearchWorkerUnavailable()
     except Exception:
-        # Every ordinary failure is the fixed content-free refusal,
+        # Other ordinary failures is the fixed content-free refusal,
         # carrying no caught cause or context and no released partial
         # public value; a non-Exception BaseException has already
         # propagated by identity.
@@ -367,6 +375,7 @@ def _execute(
     # response is released only after the owned closure.
     owner = pin.PinOwner()
     staged = None
+    worker_unavailable = False
     with owner:
         owner._acquire_admitted_online_route(
             route_admission,
@@ -385,48 +394,55 @@ def _execute(
         # The reviewed admitted retained query over the owned pin:
         # the existing normal hybrid path and the actual eligible
         # configured RRF-only fallback under the same original end.
-        result = query_request._execute_admitted_online_query_route(
-            route_admission,
-            owner,
-            originals,
-            derived,
-            store_root,
-            encoder,
-            composition=composition,
-        )
-        # The search-only current evidence provider and the actual
-        # ranked original groups under the exact held snapshot and
-        # the same original end; the genuine successful empty query
-        # releases the distinct empty result without an original
-        # read, no provider preparation and no ranked-original
-        # projection.
-        if result.stage is None:
-            released = ranked_originals.RankedOriginalEmpty(
-                ranked_originals.KIND_EMPTY
-            )
-        else:
-            provider = (
-                evidence_authority.prepare_online_evidence_authority(
-                    operation,
-                    owner,
-                    restrictions=evidence_restrictions,
-                )
-            )
-            released = ranked_originals.project_ranked_originals(
-                result,
+        try:
+            result = query_request._execute_admitted_online_query_route(
+                route_admission,
+                owner,
                 originals,
                 derived,
                 store_root,
-                owner,
-                provider,
-                count=count,
-                end=end,
+                encoder,
+                composition=composition,
             )
-        # The existing search response projector over the trusted
-        # request ID stages the complete projected response.
-        staged = search_result.project_search_response(
-            route_admission.request_id, result, released
-        )
+        except query._RetainedRerankWorkerUnavailable:
+            # Normal context exit lets a close failure keep the generic outcome.
+            worker_unavailable = True
+        else:
+            # The search-only current evidence provider and the actual
+            # ranked original groups under the exact held snapshot and
+            # the same original end; the genuine successful empty query
+            # releases the distinct empty result without an original
+            # read, no provider preparation and no ranked-original
+            # projection.
+            if result.stage is None:
+                released = ranked_originals.RankedOriginalEmpty(
+                    ranked_originals.KIND_EMPTY
+                )
+            else:
+                provider = (
+                    evidence_authority.prepare_online_evidence_authority(
+                        operation,
+                        owner,
+                        restrictions=evidence_restrictions,
+                    )
+                )
+                released = ranked_originals.project_ranked_originals(
+                    result,
+                    originals,
+                    derived,
+                    store_root,
+                    owner,
+                    provider,
+                    count=count,
+                    end=end,
+                )
+            # The existing search response projector over the trusted
+            # request ID stages the complete projected response.
+            staged = search_result.project_search_response(
+                route_admission.request_id, result, released
+            )
+    if worker_unavailable:
+        raise _OnlineSearchWorkerUnavailable()
     # Release only after the owned closure: the exact bound admission
     # still carries the original end captured before the acquisition
     # - checked before the real terminal recheck and again at the

@@ -220,13 +220,22 @@ def test_composed_normal_path_over_the_real_private_socket(dual, tmp_path, monke
                 d["store"], d["derived"], str(root), owner, encoder, DOC,
                 provider, dense_k=1, lexical_k=1, deadline_ms=DEADLINE_MS,
                 pair_cap=2, composition=composition)
-            # The normal caller surface: the ordered retrieval
-            # evidence and the bounded stage result only; the private
-            # projection, the wire request and the rendered pair
-            # material stay internal.
+            # The normal caller surface carries ordered retrieval
+            # evidence, the bounded stage result and the private timing
+            # observation. The projection, the wire request and the
+            # rendered pair material stay in the kernel.
             assert type(result) is q.RetainedRerankCompositionResult
             assert [f.name for f in dataclasses.fields(result)] == [
-                "query", "stage"]
+                "query", "stage", "query_timing"]
+            timing = result.query_timing
+            assert type(timing) is q.RetainedQueryTiming
+            assert [f.name for f in dataclasses.fields(timing)] == [
+                "request_id", "snapshot_id", "retrieval_ns", "reranking_ns"]
+            assert timing.request_id == REQUEST_ID
+            assert timing.snapshot_id == held.pointer.snapshot_id == result.query.snapshot_id
+            assert timing.is_valid_for(REQUEST_ID, held.pointer.snapshot_id)
+            assert type(timing.retrieval_ns) is int and timing.retrieval_ns > 0
+            assert type(timing.reranking_ns) is int and timing.reranking_ns > 0
             # The fixed kernel boundary sequence is preserved through
             # the normal composition.
             assert provider.boundaries == [

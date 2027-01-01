@@ -129,9 +129,10 @@ def _execute_admitted_online_query_route(
     the one retained query runs under the existing conservative
     affected-partition check with the same original end across the
     existing fixed-end retained query and its bound rerank result.
-    The retained entry's typed scope-unavailable outcome is preserved
-    unchanged; every other ordinary failure is the retained entry's
-    fixed content-free refusal, carrying no caught cause or context.
+    The retained entry's typed scope-unavailable and local rerank
+    connect outcomes survive this admission boundary. Other ordinary
+    failures use the fixed content-free refusal. The local connect
+    outcome carries no caught cause or context.
     The caller retains exclusive pin ownership; this grants no query
     authority beyond the admission's own.
     """
@@ -147,6 +148,8 @@ def _execute_admitted_online_query_route(
             encoder,
             composition,
         )
+    except query._RetainedRerankWorkerUnavailable:
+        refusal = query._RetainedRerankWorkerUnavailable()
     except query.ScopeUnavailableError as exc:
         # The retained entry's typed scope-unavailable outcome,
         # preserved unchanged, carried across this composition with

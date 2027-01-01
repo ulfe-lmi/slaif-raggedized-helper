@@ -74,15 +74,20 @@ synthetic worker and the cached synthetic fixtures are the only
 execution.  Bounded pytest in owned scratch: wall 120 s, CPU 60 s,
 address space 1 GiB, one thread.  Baseline NOT_RUN.  DHA NONE.
 """
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import replace
+import errno
 import hashlib
 import json
+import os
+import socket
 import threading
 import time
+from itertools import cycle
 from pathlib import Path
 import sys
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest  # noqa: F401
 
@@ -135,6 +140,10 @@ from slaif_raggedized_helper import (  # noqa: E402
 )
 from slaif_raggedized_helper import (  # noqa: E402
     evidence_original_support as eos,
+)
+from slaif_raggedized_helper import (  # noqa: E402
+    private_evidence_generation as generation,
+    raw_snapshot_query as query,
 )
 from slaif_raggedized_helper import (  # noqa: E402
     private_evidence_pack as packs,
@@ -323,6 +332,17 @@ def _route_admission(doc, reader, end):
     )
 
 
+def _controlled_answer_timing(monkeypatch, *,
+                              query_samples=(100, 100, 12_999_999),
+                              generation_samples=(100, 124_000_099)):
+    # The producers sample their normal boundaries. The test clock
+    # leaves the original deadline clock in use.
+    monkeypatch.setattr(query, "time", SimpleNamespace(
+        monotonic=time.monotonic, monotonic_ns=cycle(query_samples).__next__,
+    ))
+    monkeypatch.setattr(generation, "monotonic_ns", cycle(generation_samples).__next__)
+
+
 def _witness_world(retained_proof_world, tmp_path, monkeypatch,  # noqa: F811
                    *, read_hook=None):
     # The held publication's exact admitted membership, captured
@@ -349,6 +369,7 @@ def _witness_world(retained_proof_world, tmp_path, monkeypatch,  # noqa: F811
     annotation_owner = d["owners_by_name"]["b3"]
     definition = fx["composition"].definition
     runtime = fx["composition"].runtime
+    _controlled_answer_timing(monkeypatch)
     return (fx, d, reader, plan, annotation_owner, definition,
             runtime, root, payload, counts, entries)
 
@@ -519,17 +540,19 @@ def _run_route(fx, d, reader, *, end, generator, grants, composition,
 
 def _run_route_admitted(fx, d, *, envelope, end, generator, grants,
                         composition, plan, annotation_owner,
-                        address_owner, count=1, budget=10000):
+                        address_owner, count=1, budget=10000,
+                        store_pair=None, store_custody=None):
     # One trusted answer request route over the fixture serving
     # world, already admitted at the factory: the fixture values
     # supply the stores, root and encoder, and the trusted server
     # request identity and the exact original end are the admitted
     # envelope pair.
+    owned = store_pair is not None or store_custody is not None
     return par._execute_admitted_online_answer_route_admitted(
         envelope, REQUEST_ID,
         end=end,
-        originals=d["store"],
-        derived=d["derived"],
+        originals=None if owned else d["store"],
+        derived=None if owned else d["derived"],
         store_root=str(fx["root"]),
         encoder=fx["encoder"],
         composition=composition,
@@ -551,6 +574,10 @@ def _run_route_admitted(fx, d, *, envelope, end, generator, grants,
         annotation_owner=annotation_owner,
         address_owner=address_owner,
         byte_ceiling=BYTE_CEILING,
+        store_pair=store_pair,
+        store_custody=store_custody,
+        original_root=str(d["store_root"]) if owned else None,
+        derived_root=str(d["derived_root"]) if owned else None,
     )
 
 
@@ -568,7 +595,21 @@ def _arm_staging(monkeypatch, stage_state):
     monkeypatch.setattr(paw, "stage_answer_response_wire", staged)
 
 
-def _expected_answered_bytes(candidate):
+def _expected_timing_document(candidate):
+    query_timing = candidate.query_timing
+    generation_timing = candidate.generation_timing
+    intervals = {
+        "retrieval": None if query_timing is None else query_timing.retrieval_ns,
+        "reranking": None if query_timing is None else query_timing.reranking_ns,
+        "generation": None if generation_timing is None else generation_timing.generation_ns,
+    }
+    return {
+        name: None if elapsed is None else divmod(elapsed, 1_000_000)[0]
+        for name, elapsed in intervals.items()
+    }
+
+
+def _expected_answered_bytes(candidate, input_tokens=5, output_tokens=1):
     # The independent re-derivation of the complete strict UTF-8 JSON
     # document of the explicit 16.3 field set over the reviewed
     # owner's projected candidate.
@@ -602,10 +643,11 @@ def _expected_answered_bytes(candidate):
             [candidate.degradation_reason]
             if candidate.degradation_reason is not None else []
         ),
-        "usage": {"source": None, "input_tokens": None,
-                  "output_tokens": None},
-        "timings_ms": {"retrieval": None, "reranking": None,
-                       "generation": None},
+        "usage": {
+            "source": "gateway" if (input_tokens, output_tokens) != (None, None) else None,
+            "input_tokens": input_tokens, "output_tokens": output_tokens,
+        },
+        "timings_ms": _expected_timing_document(candidate),
     }
     return json.dumps(document, ensure_ascii=False,
                       separators=(",", ":")).encode("utf-8")
@@ -1169,6 +1211,171 @@ def test_route_staged_association_mismatch_refuses_before_publication(
         transport_b.close()
         client.close()
         transport.close()
+
+
+@pytest.mark.parametrize(("provider_usage", "substitutions"), [
+    pytest.param(
+        {"input_tokens": 5, "output_tokens": 1},
+        (
+            ("candidate", b'"input_tokens":5', b'"input_tokens":6'),
+            ("changed-input", b'"input_tokens":5', b'"input_tokens":6'),
+            ("changed-output", b'"output_tokens":1', b'"output_tokens":2'),
+            ("boolean-count", b'"output_tokens":1', b'"output_tokens":true'),
+            ("float-count", b'"output_tokens":1', b'"output_tokens":1.0'),
+            ("string-count", b'"output_tokens":1', b'"output_tokens":"1"'),
+            ("source", b'"source":"gateway"', b'"source":"synthetic"'),
+            ("missing-usage-field", b',"output_tokens":1', b''),
+            ("extra-usage-field", b'"input_tokens":5', b'"input_tokens":5,"extra":null'),
+            ("duplicate-usage-field", b'"output_tokens":1', b'"output_tokens":2,"output_tokens":1'),
+            ("changed-snapshot", b'"snapshot_id":"', b'"snapshot_id":"other-'),
+            ("changed-request", b'"request_id":"', b'"request_id":"other-'),
+            ("timings", b'"generation":123', b'"generation":0'),
+            ("timing-bool", b'"retrieval":0', b'"retrieval":false'),
+            ("timing-float", b'"reranking":12', b'"reranking":12.0'),
+            ("timing-string", b'"generation":123', b'"generation":"123"'),
+            ("timing-null", b'"generation":123', b'"generation":null'),
+            ("timing-key", b'"generation":123', b'"other":123'),
+            ("timing-duplicate", b'"generation":123', b'"generation":1,"generation":123'),
+            ("detached-query-timing", b'', b''),
+            ("detached-generation-timing", b'', b''),
+            ("invalid-original-query", b'', b''),
+            ("misbound-original-generation", b'', b''),
+            ("extra-document-field", b'"degraded":false', b'"degraded":false,"extra":null'),
+            ("duplicate-document-field", b'"status":"answered"',
+             b'"status":"insufficient_evidence","status":"answered"'),
+            ("duplicate-span-field", b'"block_id":"', b'"block_id":"other","block_id":"'),
+        ),
+        id="pair",
+    ),
+    pytest.param({"input_tokens": 0}, (), id="input-zero"),
+    pytest.param({"output_tokens": 31}, (), id="output-only"),
+    pytest.param(None, (("absent-source", b'"source":null', b'"source":"gateway"'),),
+                 id="missing"),
+])
+def test_route_binds_staged_usage_to_the_released_answer(
+        retained_proof_world, tmp_path, monkeypatch, server,  # noqa: F811
+        provider_usage, substitutions):
+    (fx, d, reader, plan, annotation_owner, definition, runtime,
+     _, _, _, _) = _witness_world(retained_proof_world, tmp_path, monkeypatch)
+    end = time.monotonic() + 30.0
+    admission = _route_admission(_answer_doc(), reader, end)
+    _bind_support_authority(monkeypatch, d["owners"], admission)
+    address_owner = osa.SourceAddressOwner(4)
+
+    def scenario(handler, request):
+        assert request.path == RESPONSES_PATH
+        handler._send_json(200, completed_json(
+            [message_item("m0", ANSWERED_JSON)], usage=provider_usage,
+        ))
+
+    srv = server(scenario)
+    config = make_config(srv.url)
+    observe, _, _ = make_observe(RENDER_CAPACITY, gateway_backend_fingerprint(config.route))
+    generator = _guarded_generator(config, observe=observe, capacity=RENDER_CAPACITY)
+    transport, client, composition = _fresh_rerank(tmp_path, "usage", definition, runtime)
+    real_stage = paw.stage_answer_response_wire
+    real_register = osa.register_answer_citations_guarded_at_end
+    staged_values, registration_ends = [], []
+    supplied = provider_usage or {}
+    grants = admission.operation.admission.grants
+
+    def owner(_admission, *args, **kwargs):
+        assert _admission is admission
+        if case == "candidate":
+            # The stager sees a valid count detached from the genuine
+            # provider observation still held by the released answer.
+            usage = replace(handoff.candidate.usage, input_tokens=6)
+            return replace(handoff, candidate=replace(handoff.candidate, usage=usage))
+        if case == "detached-query-timing":
+            timing = replace(handoff.query_timing)
+            return replace(handoff, candidate=replace(handoff.candidate, query_timing=timing))
+        if case == "detached-generation-timing":
+            timing = replace(handoff.answer.answer.generation_timing)
+            return replace(handoff, candidate=replace(handoff.candidate, generation_timing=timing))
+        if case == "invalid-original-query":
+            timing = replace(handoff.query_timing, retrieval_ns=False)
+            return replace(handoff, query_timing=timing,
+                           candidate=replace(handoff.candidate, query_timing=timing))
+        if case == "misbound-original-generation":
+            timing = replace(handoff.answer.answer.generation_timing, request_id="other")
+            answer = replace(handoff.answer, answer=replace(handoff.answer.answer,
+                                                           generation_timing=timing))
+            return replace(handoff, answer=answer,
+                           candidate=replace(handoff.candidate, generation_timing=timing))
+        return handoff
+
+    def stage(candidate, ceiling):
+        if case in ("invalid-original-query", "misbound-original-generation"):
+            # The fault-injection test returns the genuine wire so the
+            # guard itself must check the supplied original observation.
+            candidate = handoff.candidate
+        staged = real_stage(candidate, ceiling)
+        assert type(staged) is paw.AnswerWireStaged
+        expected = _expected_answered_bytes(
+            candidate, supplied.get("input_tokens"), supplied.get("output_tokens"),
+        )
+        if case == "candidate":
+            expected = expected.replace(before, after)
+        assert staged.payload == expected
+        if before and case != "candidate":
+            assert staged.payload.count(before) == 1
+            staged = replace(staged, payload=staged.payload.replace(before, after, 1))
+        staged_values.append(staged.payload)
+        return staged
+
+    def register(*args):
+        registration_ends.append(args[-1])
+        return real_register(*args)
+
+    def release():
+        return _run_route_admitted(
+            fx, d, envelope=admission, end=end, generator=generator,
+            grants=grants, composition=composition,
+            plan=plan, annotation_owner=annotation_owner, address_owner=address_owner,
+        )
+
+    try:
+        handoff = _run_owner(
+            fx, d, admission, generator=generator, grants=grants, composition=composition,
+            plan=plan, annotation_owner=annotation_owner,
+        )
+        assert handoff.query_timing is handoff.candidate.query_timing
+        assert handoff.answer.answer.generation_timing is handoff.candidate.generation_timing
+        assert handoff.query_timing.retrieval_ns == 0
+        assert handoff.query_timing.reranking_ns == 12_999_899
+        assert handoff.answer.answer.generation_timing.generation_ns == 123_999_999
+        assert _expected_timing_document(handoff.candidate) == {
+            "retrieval": 0, "reranking": 12, "generation": 123,
+        }
+        selector = _released_selector(handoff)
+        prior_span, binding = _unrelated_binding(handoff, d, fx)
+        prior = {(selector.revision_id, prior_span): binding}
+        address_owner._entries.update(prior)
+        # The release tests share the same genuine handoff and original end.
+        monkeypatch.setattr(pao, "_execute_admitted_online_answer_owner", owner)
+        monkeypatch.setattr(paw, "stage_answer_response_wire", stage)
+        monkeypatch.setattr(osa, "register_answer_citations_guarded_at_end", register)
+        for i, (case, before, after) in enumerate(substitutions, 1):
+            refused = release()
+            assert len(staged_values) == i, case
+            assert type(refused) is prw.RouteRefusalWire, case
+            assert (refused.status, refused.code, refused.request_id) == (
+                500, "route-internal", REQUEST_ID,
+            ), case
+            assert registration_ends == [], case
+            assert address_owner._entries == prior and address_owner.remaining == 3, case
+        case, before, after = "genuine", b'', b''
+        result = release()
+    finally:
+        client.close()
+        transport.close()
+    assert srv.count(RESPONSES_PATH) == 1
+    assert len(staged_values) == len(substitutions) + 1
+    assert type(result) is par.OnlineAnswerRouteResult
+    assert result.payload is staged_values[-1] and result.request_id == REQUEST_ID
+    assert len(registration_ends) == 1 and registration_ends[0] is end
+    assert address_owner.remaining == 2
+    assert osa.read_source_address(address_owner, selector.revision_id, prior_span) is binding
 
 
 def test_route_withdrawn_policy_after_staging_refuses_generically(
@@ -2770,3 +2977,270 @@ def test_admitted_route_terminal_record_change_after_observation_refuses(
         transport_b.close()
         client.close()
         transport.close()
+
+
+@pytest.mark.parametrize(("route", "case", "status"), [
+    ("raw", "absent", 503),
+    ("raw", "refused", 503),
+    ("admitted", "absent", 503),
+    ("admitted", "refused", 503),
+    ("raw", "expired-connect", 504),
+    ("admitted", "expired-after-pin", 504),
+    ("admitted", "same-word", 500),
+    ("admitted", "short-timeout", 500),
+    ("admitted", "send-fault", 500),
+    ("raw", "unrelated", 500),
+    ("admitted", "pin-close", 500),
+    ("admitted", "policy-changed", 500),
+    ("admitted", "binding-changed", 500),
+    ("pair", "pair-release", 500),
+    ("custody", "settled", 503),
+    ("custody", "expired-after-settle", 504),
+    ("custody", "binding-after-settle", 500),
+    ("custody", "pending-pair", 500),
+    ("custody", "uncertain-settlement", 500),
+    ("custody", "interrupted-close", None),
+    ("custody", "primary-interruption", None),
+])
+def test_answer_route_required_worker_refusal(
+        retained_proof_world, tmp_path, monkeypatch, route, case, status):  # noqa: F811
+    (fx, d, reader, plan, annotation_owner, definition, runtime,
+     policy_root, payload, counts, _entries) = _witness_world(
+        retained_proof_world, tmp_path, monkeypatch)
+    transport, client, composition = _fresh_rerank(tmp_path, "worker", definition, runtime)
+    pin_type = pao.pin.PinOwner
+    stores = par.ess
+    pins, connects, connect_errors, phases, terminal_reads = [], [], [], [], []
+    pending = []
+    end = time.monotonic() + 25.0
+    envelope = _route_admission(_answer_doc(), reader, end)
+    _bind_support_authority(monkeypatch, d["owners"], envelope)
+    pair = stores.ExistingStorePair(end) if route == "pair" else None
+    custody = stores.AnswerStoreCustody() if route == "custody" else None
+    address_owner = osa.SourceAddressOwner(2)
+    prior = {("prior-revision", "prior-span"): object()}  # Synthetic non-authoritative marker.
+    address_owner._entries.update(prior)
+    borrowed_original = os.fstat(d["store"]._fd)
+    interruption = KeyboardInterrupt("bounded answer query interruption")
+    close_interruption = SystemExit("bounded answer pair close interruption")
+    real_acquire = pin_type._acquire_admitted_online_route
+    real_close_pin = pin_type.close
+    real_connect = socket.socket.connect
+    real_send = socket.socket.sendall
+    real_recheck = ppr.PolicyRequestAdmission.recheck
+    real_settle = stores.AnswerStoreCustody.settle
+    real_confirm = stores.AnswerStoreCustody._confirmed_clean
+
+    def acquire_pin(owner, admission, originals, derived, *args, **kwargs):
+        opened = real_acquire(owner, admission, originals, derived, *args, **kwargs)
+        assert owner.state == "ACTIVE" and owner.op.end is end is admission.end
+        assert admission.request_id == REQUEST_ID
+        assert owner.originals is originals and owner.derived is derived
+        if route != "raw":
+            assert admission is envelope
+        assert owner.op.owner.fds
+        pins.append((owner, admission))
+        return opened
+
+    def connect(stream, path):
+        if stream.family != socket.AF_UNIX or path != str(client._socket_path):
+            return real_connect(stream, path)
+        assert pins[0][0].state == "ACTIVE"
+        connects.append(stream)
+        if case == "same-word":
+            raise PermissionError(errno.EACCES, "bounded connect fault")
+        if case == "short-timeout":
+            assert stream.gettimeout() < end - time.monotonic()
+            raise TimeoutError("bounded connect timeout")
+        if case == "unrelated":
+            raise ValueError("bounded unrelated connect fault")
+        try:
+            return real_connect(stream, path)
+        except OSError as exc:
+            connect_errors.append(exc.errno)
+            phases.append("connect-refused")
+            if case == "primary-interruption":
+                raise interruption
+            raise
+
+    def send(stream, data):
+        if case == "send-fault" and stream in connects:
+            raise OSError(errno.ENOENT, "bounded request write fault")
+        return real_send(stream, data)
+
+    def close_pin(owner):
+        real_close_pin(owner)
+        if pins and owner is pins[0][0]:
+            assert owner.state == "CLOSED" and not owner.op.owner.fds
+            phases.append("pin-closed")
+            if case == "pin-close":
+                raise OSError("bounded pin closure fault")
+            if case == "policy-changed":
+                _publish_selection(policy_root, 2, payload)
+            if case == "binding-changed":
+                object.__setattr__(pins[0][1], "request_id", "changed-id")
+
+    def clock():
+        if ((case == "expired-connect" and "connect-refused" in phases)
+                or (case == "expired-after-pin" and "pin-closed" in phases)):
+            return end
+        if case == "expired-after-settle" and "settled" in phases:
+            return end + 0.001
+        return time.monotonic()
+
+    def recheck(record, *, deadline_ms):
+        if "pin-closed" not in phases:
+            return real_recheck(record, deadline_ms=deadline_ms)
+        assert record is pins[0][1].operation.admission and record._end is end
+        assert 1 <= deadline_ms <= 25_000
+        terminal_reads.append(counts["read_selection"])
+        return real_recheck(record, deadline_ms=deadline_ms)
+
+    def close_store(real_close, name):
+        def close(store):
+            held = pair if custody is None else custody.pair
+            if held is None or store is not getattr(held, name):
+                return real_close(store)
+            phases.append(name)
+            if name == "derived":
+                if case in ("pair-release", "pending-pair") and not pending:
+                    pending.append(held)
+                    with store._read_guard:
+                        return real_close(store)
+                if case in ("interrupted-close", "primary-interruption"):
+                    real_close(store)
+                    raise close_interruption
+            return real_close(store)
+
+        return close
+
+    def settle(held):
+        assert held is custody and phases[-2:] == ["derived", "original"]
+        if case == "uncertain-settlement":
+            # The reserved observation remains false even when a later retry clears it.
+            with monkeypatch.context() as fault:
+                fault.setattr(held, "_confirmed_clean", lambda pair: False)
+                confirmed = real_settle(held)
+            assert confirmed is False and real_confirm(held.pair)
+            held.retry_release()
+            assert held.pair is None
+            return confirmed
+        confirmed = real_settle(held)
+        phases.append("settled")
+        if case == "binding-after-settle":
+            object.__setattr__(envelope, "request_id", "changed-id")
+        return confirmed
+
+    dispatch = Mock(wraps=client.rerank)
+    writes = Mock(wraps=client._send_all)
+    downstream = (
+        (pao.evidence_authority, "_prepare_answer_support_scope"),
+        (pao.normal_answer, "compose_normal_evidence_answer"),
+        (ar, "project_answer_result"),
+        (paw, "stage_answer_response_wire"),
+        (osa, "register_answer_citations_guarded_at_end"),
+    )
+    with ExitStack() as cleanup:
+        cleanup.callback(transport.close)
+        cleanup.callback(client.close)
+        if case != "send-fault":
+            assert transport.close()
+        if case == "refused":
+            # A bound non-listening Unix socket yields a real refused connect.
+            stale = cleanup.enter_context(socket.socket(socket.AF_UNIX, socket.SOCK_STREAM))
+            stale.bind(str(client._socket_path))
+            cleanup.callback(client._socket_path.unlink)
+        monkeypatch.setattr(socket.socket, "connect", connect)
+        monkeypatch.setattr(socket.socket, "sendall", send)
+        monkeypatch.setattr(pin_type, "_acquire_admitted_online_route", acquire_pin)
+        monkeypatch.setattr(pin_type, "close", close_pin)
+        monkeypatch.setattr(pao, "time", SimpleNamespace(monotonic=clock))
+        monkeypatch.setattr(par, "time", SimpleNamespace(monotonic=clock))
+        monkeypatch.setattr(ppr.PolicyRequestAdmission, "recheck", recheck)
+        monkeypatch.setattr(stores._OriginalStore, "close",
+                            close_store(stores._OriginalStore.close, "original"))
+        monkeypatch.setattr(stores._DerivedStore, "close",
+                            close_store(stores._DerivedStore.close, "derived"))
+        monkeypatch.setattr(stores.AnswerStoreCustody, "settle", settle)
+        monkeypatch.setattr(client, "rerank", dispatch)
+        monkeypatch.setattr(client, "_send_all", writes)
+        forbidden = [Mock(side_effect=AssertionError(name)) for _, name in downstream]
+        for (module, name), witness in zip(downstream, forbidden, strict=True):
+            monkeypatch.setattr(module, name, witness)
+        generator = Mock(side_effect=AssertionError("synthetic generator was reached"))
+        args = dict(end=end, generator=generator, grants=envelope.operation.admission.grants,
+                    composition=composition, plan=plan, annotation_owner=annotation_owner,
+                    address_owner=address_owner)
+
+        def run():
+            if route == "raw":
+                return _run_route(fx, d, reader, **args)
+            return _run_route_admitted(fx, d, envelope=envelope, store_pair=pair,
+                                       store_custody=custody, **args)
+
+        if status is None:
+            expected = interruption if case == "primary-interruption" else close_interruption
+            with pytest.raises(type(expected)) as caught:
+                run()
+            assert caught.value is expected
+        else:
+            wire = run()
+            code, message = {
+                503: ("profile-unavailable", "serving profile unavailable"),
+                504: ("deadline-exceeded", "deadline exceeded"),
+                500: ("route-internal", "internal route failure"),
+            }[status]
+            assert wire == prw.RouteRefusalWire(status, code, message, REQUEST_ID, None)
+            document = prw.render_refusal_document(wire, REQUEST_ID, BYTE_CEILING)
+            assert document.status == status
+            assert document.body == json.dumps(
+                dict(code=code, message=message, request_id=REQUEST_ID),
+                ensure_ascii=False, separators=(",", ":"),
+            ).encode("utf-8")
+
+        (pin, admission), = pins
+        assert pin.state == "CLOSED" and phases.count("pin-closed") == 1
+        call, = dispatch.call_args_list
+        request, dispatch_end = call.args
+        assert not call.kwargs and dispatch_end is end and request.request_id == REQUEST_ID
+        assert request.pairs and all(item.query == DOC for item in request.pairs)
+        stream, = connects
+        assert stream.fileno() == -1
+        if case == "send-fault":
+            assert writes.call_count == 1 and not connect_errors
+        else:
+            writes.assert_not_called()
+        if case == "refused":
+            assert connect_errors == [errno.ECONNREFUSED]
+        if "connect-refused" in phases and case != "refused":
+            assert connect_errors == [errno.ENOENT]
+        expect_terminal_read = case in (
+            "absent", "refused", "policy-changed", "pair-release", "settled",
+            "expired-after-settle", "binding-after-settle", "pending-pair",
+            "uncertain-settlement", "interrupted-close",
+        )
+        assert len(terminal_reads) == expect_terminal_read
+        if expect_terminal_read:
+            assert counts["read_selection"] == terminal_reads[0] + 1
+        assert admission.operation.admission._invalid is (case == "policy-changed")
+        generator.assert_not_called()
+        for witness in forbidden:
+            witness.assert_not_called()
+        assert address_owner.remaining == 1 and address_owner._entries == prior
+        assert os.path.samestat(os.fstat(d["store"]._fd), borrowed_original)
+        assert not d["derived"]._closed
+
+        if route in ("pair", "custody"):
+            assert phases[:4] == ["connect-refused", "pin-closed", "derived", "original"]
+        if custody is not None:
+            assert not custody._reservation.locked()
+            assert custody.pair is (pending[0] if case == "pending-pair" else None)
+        if pending:
+            held, = pending
+            assert held.original._closed and not held.derived._closed and held.derived._owner.fds
+            if custody is not None:
+                custody.retry_release()
+                assert custody.pair is None
+            else:
+                held.release()
+            assert held.derived._closed and not held.derived._owner.fds

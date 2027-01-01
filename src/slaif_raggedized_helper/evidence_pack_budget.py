@@ -21,6 +21,11 @@ composed caller supplies its configured generator tokenizer.  The
 count is never estimated from characters, never summed from
 individually measured groups and never read from retrieval annotation.
 
+The held pack path supplies its original absolute monotonic end.
+Selection checks the end before materializing a measurement, before
+calling the observer and after it returns. The trusted observer
+remains responsible for bounding its own active work.
+
 The admitted candidate shape is bounded by the existing citation
 registry selector limit, applied from tuple lengths and the remaining
 allowance before any traversal beyond the ceiling.  An invalid
@@ -49,6 +54,8 @@ rendered request, overhead and output reserve at the gateway.
 """
 from __future__ import annotations
 
+import math
+import time
 from dataclasses import dataclass
 
 from . import citation_registry as cr
@@ -57,7 +64,8 @@ from . import source_evidence as se
 # Fixed composition refusal reasons: a fixed content-safe vocabulary,
 # so excerpt, counter or caller bytes cannot supply a query or
 # passage as a diagnostic.
-PACK_BUDGET_REASONS = ("budget", "groups", "counter", "duplicate")
+PACK_BUDGET_REASONS = ("budget", "groups", "counter", "duplicate", "end")
+_NO_END = object()
 
 
 class EvidencePackBudgetError(ValueError):
@@ -161,21 +169,36 @@ def _measurement_input(selected):
     )
 
 
-def _measure(count_sequence, selected):
+def _require_live_end(end):
+    if end is not _NO_END and (
+        type(end) is not float or not math.isfinite(end)
+        or not time.monotonic() < end
+    ):
+        raise PackBudgetRefused("end")
+
+
+def _measure(count_sequence, selected, end):
     """One complete proposed sequence measured once by the supplied
     trusted count operation over the complete exact ordered input; the
     observation must be an exact non-negative int, and a trusted
     counter that itself fails refuses with the fixed counter reason."""
+    _require_live_end(end)
     try:
-        count = count_sequence(_measurement_input(selected))
+        sequence = _measurement_input(selected)
     except Exception:
         raise PackBudgetRefused("counter")
+    _require_live_end(end)
+    try:
+        count = count_sequence(sequence)
+    except Exception:
+        raise PackBudgetRefused("counter")
+    _require_live_end(end)
     if type(count) is not int or count < 0:
         raise PackBudgetRefused("counter")
     return count
 
 
-def select_evidence_pack_budget(groups, budget, count_sequence):
+def select_evidence_pack_budget(groups, budget, count_sequence, *, end=_NO_END):
     """The bounded coherent evidence-budget selection step.
 
     ``groups`` is the ordered tuple of ``EvidenceGroup`` records of
@@ -187,8 +210,11 @@ def select_evidence_pack_budget(groups, budget, count_sequence):
     the ``EvidenceBudgetSelection`` (exact admitted total, the
     selected complete groups and the original records for citation
     allocation) or the fixed ``EvidenceBudgetInsufficient`` outcome;
-    invalid inputs refuse with ``PackBudgetRefused``.
+    invalid inputs refuse with ``PackBudgetRefused``. Omit ``end`` for
+    standalone accounting. The held path passes its live finite absolute
+    monotonic end as an exact float.
     """
+    _require_live_end(end)
     if type(budget) is not int or budget <= 0:
         raise PackBudgetRefused("budget")
     if not callable(count_sequence):
@@ -215,7 +241,7 @@ def select_evidence_pack_budget(groups, budget, count_sequence):
     # The complete required set, measured once as its complete ordered
     # sequence, is indivisible: wholly unaffordable means the fixed
     # insufficient outcome, never a partial required group.
-    required_total = _measure(count_sequence, required)
+    required_total = _measure(count_sequence, required, end)
     if required_total > budget:
         return EvidenceBudgetInsufficient()
 
@@ -227,7 +253,7 @@ def select_evidence_pack_budget(groups, budget, count_sequence):
     if len(required) == len(groups):
         selected, admitted_total = groups, required_total
     else:
-        complete_total = _measure(count_sequence, groups)
+        complete_total = _measure(count_sequence, groups, end)
         if complete_total <= budget:
             selected, admitted_total = groups, complete_total
         else:
