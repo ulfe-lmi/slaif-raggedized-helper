@@ -28,8 +28,16 @@ class _Borrowed:
 ])
 def test_scan_profile_is_final_optional_keyword(entry, count):
     parameters = inspect.signature(entry).parameters
-    assert len(parameters) == count
-    assert list(parameters)[-4:] == [
+    names = list(parameters)
+    if entry is turn.serve_private_serving_turn:
+        # The turn appends one keyword after the original 51 parameters.
+        assert len(parameters) == 52
+        assert names[-1] == "stop_at_handoff"
+        assert parameters["stop_at_handoff"].kind is inspect.Parameter.KEYWORD_ONLY
+        assert parameters["stop_at_handoff"].default is None
+        names = names[:-1]
+    assert len(names) == count
+    assert names[-4:] == [
         "answer_store_custody", "span_store_custody", "page_records", "scan_profile",
     ]
     assert parameters["scan_profile"].kind is inspect.Parameter.KEYWORD_ONLY
