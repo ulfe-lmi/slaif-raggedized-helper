@@ -3,7 +3,7 @@
 This workflow starts with approved originals and ends with a selected enriched
 snapshot and independently approved serving inputs. It uses private Python
 interfaces. The existing [ingestion operator](../ingestion-operator.md) covers
-`raggedized chunk` and `raggedized chunk inspect`. Use the
+`raggedized chunk`, `raggedized chunk inspect` and `raggedized chunk targets`. Use the
 [checked serving plan guide](serving-plan-run.md) for runtime inputs and startup.
 
 ## 1. Verify the original and approve one target
@@ -12,7 +12,7 @@ Keep the original revision, its original bytes and scope, and the derived
 bundle in protected stores. `OriginalStore.read_original` returns the exact
 stored source bytes for a revision. Bundle verification checks the retained
 original and derived records. Choose the exact bundle and chunk under current
-grants and restrictions. For structured plain text, the bundle must have
+grants and restrictions. For structured plain text or Markdown, the bundle must have
 the `structured_text` adapter and `complete_text` status. [Original store](../../src/slaif_raggedized_helper/source_admission.py) ·
 [Bundle input checks](../../src/slaif_raggedized_helper/context_bundle_inputs.py)
 
@@ -27,6 +27,45 @@ re-extracting. It requires a title, version, nonempty blocks and pages, and
 coverage is unavailable to this workflow. The comparison preserves
 reading-order uncertainty and covers native extraction only.
 [PDF comparison](../../tests/integration/test_private_native_page_comparison.py)
+
+### Select a chunk for a private job
+
+Start with the exact `bundle_id` from your verified preparation or inspect
+result. Run [chunk targets](../ingestion-operator.md#list-chunk-targets-in-a-verified-bundle)
+for that bundle and follow each non-null `next_offset` until you find the
+target you intend to review. Check the returned revision and bundle status
+against the approved original and inspect the intended chunk in your
+protected records. Approve the exact bundle and chunk pair under current
+grants and restrictions before preparing the job. A listed ID is private
+metadata and does not by itself establish approval.
+
+For a reviewed `structured_text` bundle with `complete_text` status, use
+the returned bare bundle ID as `approved_bundle_id` and the selected entry
+from `chunk_ids`, including its prefix, as `approved_target_chunk_id` in
+your operator program. Supply the actual approved job options, including the
+current grants and restrictions and a fresh monotonic end.
+
+```python
+from slaif_raggedized_helper.private_online_serving_document_job import (
+    prepare_serving_document_job,
+)
+
+job = prepare_serving_document_job(
+    original_root=original_root,
+    derived_root=derived_root,
+    bundle_id=approved_bundle_id,
+    target_chunk_id=approved_target_chunk_id,
+    **approved_job_options,
+)
+```
+
+For a native PDF, use [chunk verify-pdf](../ingestion-operator.md#verify-a-native-pdf-bundle)
+to obtain the comparison digest for that same bundle. Record the returned
+`native_page_sha256` with the independently approved target and pass it
+in `approved_job_options`. The source still needs a nonblank title and
+version. The job still requires current grants, any narrower restrictions,
+and complete native coverage. An ID from a partial PDF cannot make the
+bundle eligible.
 
 Call `prepare_serving_document_job` with the two roots, bundle and target IDs,
 current grants and restrictions, approved model and sampling, output reserve,

@@ -37,8 +37,8 @@ Python in `.python-version`, installs `uv==0.12.5` and runs
 `uv sync --locked --no-progress`. Keep the committed development default
 when running [local checks](README.md#development-checks).
 
-Both jobs also provision a standalone Linux x86-64 CPython 3.12 worker
-runtime. They install Bubblewrap, verify `/usr/bin/prlimit`, exercise user,
+Both product matrix legs also provision a standalone Linux x86-64 CPython
+3.12 worker runtime. They install Bubblewrap, verify `/usr/bin/prlimit`, exercise user,
 PID, network, IPC and UTS namespaces, and ensure the `/usr/lib64` bind
 target exists. The native worker also uses `/usr/bin/timeout`.
 
@@ -70,7 +70,7 @@ attempting the [serving demos](parallel/text-demo.md).
    at `test_owned_gpu_worker.py`. The groups share a **180-second** dispatch
    and observation budget. An unsuccessful or unverified group A stops
    group B. Empty pytest collection exits 5.
-3. Run `uv run pytest tests/integration -q`. Owned loopback tests exercise
+3. Run [supervised integration](#supervised-integration). Owned loopback tests exercise
    [Gateway and native HTTP/SSE adapters](generator-contract.md), repeated
    probes and [finite qualification trials](benchmarks/qualification-protocol.md)
    with strict specs, shared transport budgets and deterministic mock data.
@@ -81,9 +81,65 @@ attempting the [serving demos](parallel/text-demo.md).
    CI requires **exit 1** from doctor and checks JSON for `status: issues`,
    `config: valid`, `readiness: not_ready` and `MODEL_UNQUALIFIED`.
 
-The [local suite commands](README.md#development-checks) run pytest directly.
-A single local unit invocation omits CI grouping, resource observation and
-cleanup verification.
+### Supervised integration
+
+The hosted step uses the [integration supervisor](../tests/support/ci_integration.py)
+and its [pytest worker](../tests/support/ci_integration_worker.py). It runs
+the same cache-bound invocation shown under [Local parity](#local-parity).
+
+The supervisor collects the full suite first. Two concurrent workers then
+independently collect that suite and each runs one whole-file group.
+Distinct file paths are sorted lexicographically. Files at even zero-based
+indices go to group `0` and files at odd indices go to group `1`. Both
+groups preserve the original collection order. A selected item must pass
+setup, call and teardown exactly once in order. Collection errors, skips,
+expected failures and unexpected passes fail the check. The supervisor
+matches both full ordered inventories to the collector and both ordered,
+nonempty passed lists to their assigned groups. Together the groups must
+cover the canonical collection exactly once.
+
+The product job's **180-minute** hosted allowance includes setup and all
+checks. Successful integration requires collection, execution, verification
+and scratch cleanup within the supervisor's **5,400-second** monotonic
+limit. Failure handling can continue past that deadline. It allows a
+one-second group stop window followed by up to two seconds for final
+settlement, with a diagnostic if settlement fails. Workers inherit the
+installed environment and prepared fixture bindings. Each worker has a
+private `HOME`, `XDG_CACHE_HOME`, temporary directory, pytest base and
+receipt path. For this invocation, inherited `UV_CACHE_DIR` points to the
+prepared uv artifact cache used by the offline wheel cases. The worker
+disables pytest's cache provider and the supervisor disables bytecode
+writes. Unset `PYTEST_ADDOPTS`, `PYTEST_PLUGINS` and
+`PYTEST_DISABLE_PLUGIN_AUTOLOAD`. Nonempty values fail before launch.
+
+Receipts are private regular UTF-8 JSON files, limited to **128 MiB each**.
+The parent validates unique keys, role and both ID lists. It retains
+original node IDs in full and settles its owned worker groups on failure.
+Diagnostics display at most **4 KiB of log input per role** as escaped
+tails. After verification and cleanup, stdout gives three lines of the
+form `ci-integration-v1 role=ROLE count=N sha256=HEX` in order
+`collect`, `0`, `1`. The collector reports the full inventory. Each group
+reports its verified passed list. Each digest hashes the ordered UTF-8
+IDs with an LF after each ID. The final line is
+`ci-integration-v1 status=OK`.
+
+#### Local parity
+
+Use a checkout with both scripts and the matching workflow. From the
+repository root, use the locked environment and the isolated fixture setup
+above. Run the integration step in a shell that stops on errors.
+
+```sh
+set -e
+uv_cache_dir=$(uv cache dir)
+test -d "$uv_cache_dir"
+UV_CACHE_DIR="$uv_cache_dir" uv run python -B tests/support/ci_integration.py
+```
+
+The [local suite commands](README.md#development-checks) run pytest directly
+for focused checks. A direct invocation omits CI grouping, resource
+observation and cleanup verification. Use hosted results for the exact
+composed revision to assess the hosted job.
 
 ## Results and gates
 

@@ -56,3 +56,5 @@ with the two-page PDF example in the same guide.
 
 Next, explore the [API requests and outcomes](docs/api.md) or
 [prepare your own approved sources](docs/ingestion-operator.md).
+For a local synthetic example that measures files before import, see
+[Prepare an approved source manifest](docs/parallel/source-cli-api.md#prepare-an-approved-source-manifest).
