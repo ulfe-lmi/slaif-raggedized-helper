@@ -55,15 +55,15 @@ from test_private_online_serving_document_job import prepare
 from test_raw_snapshot_directory_composition import restore_owned_directories  # noqa: F401
 
 
-def _structured_revision(stores, raw):
+def _structured_revision(stores, raw, *, logical_id="valve", version="v1"):
     source, original, derived, profile = stores
-    relative = "valve.txt"
+    relative = f"{logical_id}.txt"
     (source / relative).write_bytes(raw)
     entry = dict(
-        logical_id="valve", relative_path=relative, display_uri="urn:owned-valve",
+        logical_id=logical_id, relative_path=relative, display_uri=f"urn:owned-{logical_id}",
         corpus="text", access_labels=["text-label"], processing_approved=True,
         redistribution_rights="prohibited", media_type="text/plain", size=len(raw),
-        sha256=sha256(raw).hexdigest(), title="Valve", version="v1",
+        sha256=sha256(raw).hexdigest(), title=logical_id.capitalize(), version=version,
     )
     manifest = parse_manifest(json.dumps(dict(schema_version=1, sources=[entry])).encode())
     with closing(OriginalStore(original)) as originals:
@@ -102,16 +102,30 @@ def _annotate(args, bundle, pin, case, server, scope, authority_path, digest):
 
 @pytest.fixture
 def mixed_corpus(pdf_stores, tmp_path, server, monkeypatch):  # noqa: F811
+    yield from _mixed_corpus(pdf_stores, tmp_path, server, monkeypatch)
+
+
+def _mixed_corpus(pdf_setup, tmp_path, server, monkeypatch, *, replacement=False):
     pdf_bytes = native_pdf()
     text_bytes = "Valve\n\nhello valve.\n".encode()
-    pdf_args, pdf = publish_pdf(pdf_stores, pdf_bytes)
-    pin = compare_offline(pdf_args, pdf_stores[3])
-    text_id = _structured_revision(pdf_stores, text_bytes)
-    _, original_root, derived_root, profile = pdf_stores
+    pdf_args, pdf = publish_pdf(pdf_setup, pdf_bytes)
+    pin = compare_offline(pdf_args, pdf_setup[3])
+    text_id = _structured_revision(pdf_setup, text_bytes)
+    text_inputs = [(text_id, text_bytes)]
+    if replacement:
+        updated = b"Valve\n\nhello revised valve.\n"
+        other = b"Pump\n\nhello pump.\n"
+        text_inputs.extend((
+            (_structured_revision(pdf_setup, updated, version="v2"), updated),
+            (_structured_revision(pdf_setup, other, logical_id="pump"), other),
+        ))
+    _, original_root, derived_root, profile = pdf_setup
     grants = GRANTS.model_copy(update=dict(
         corpora=("private", "text"), labels=("label", "text-label"),
     ))
-    restrictions = Restrictions(schema_version=1, versions=("v1",))
+    versions = ("v1", "v2") if replacement else ("v1",)
+    grants = grants.model_copy(update=dict(versions=versions))
+    restrictions = Restrictions(schema_version=1, versions=versions)
     authority_bytes = json.dumps(dict(
         schema=1, grants=grants.model_dump(mode="json"),
         restrictions=restrictions.model_dump(mode="json"),
@@ -150,20 +164,25 @@ def mixed_corpus(pdf_stores, tmp_path, server, monkeypatch):  # noqa: F811
     root = tmp_path / "publication"
     root.mkdir(mode=0o700)
     with closing(OriginalStore(original_root)) as originals, Store(derived_root) as derived:
-        text = ingestion_store.load(originals, derived, text_id)
+        inputs = [(pdf_args[2], pdf, pdf_bytes, pin)]
+        inputs.extend(
+            (bundle_id, ingestion_store.load(originals, derived, bundle_id), raw, None)
+            for bundle_id, raw in text_inputs
+        )
         assert pdf.pages == ((1, "native_text"), (2, "native_text"))
-        assert {(item.scope.corpus, item.scope.labels) for item in (pdf, text)} == {
+        assert {(item.scope.corpus, item.scope.labels) for _, item, _, _ in inputs} == {
             ("private", ("label",)), ("text", ("text-label",)),
         }
         groups = []
         documents = {}
         with closing(reservation):
-            for bundle_id, bundle, raw, native_pin in (
-                (pdf_args[2], pdf, pdf_bytes, pin), (text_id, text, text_bytes, None),
-            ):
+            for bundle_id, bundle, raw, native_pin in inputs:
                 target = bundle.chunks[0]
                 args = (str(original_root), str(derived_root), bundle_id, target.chunk_id)
-                case = tmp_path / bundle.revision.source.logical_id
+                source = bundle.revision.source
+                case = tmp_path / source.logical_id
+                if source.version == "v2":
+                    case = case.with_name(f"{case.name}-v2")
                 prepared, approval, receipt = _annotate(
                     args, bundle, native_pin, case, server, scope, authority_path, digest,
                 )
