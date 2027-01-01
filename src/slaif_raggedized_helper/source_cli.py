@@ -1,4 +1,8 @@
-"""Private operator-local original import and inspection; no source serving."""
+"""Private operator-local manifest preparation, original import and inspection.
+
+Preparation measures explicitly approved originals and emits private manifest
+metadata. It creates no store and performs no extraction or source serving.
+"""
 
 from __future__ import annotations
 
@@ -90,6 +94,9 @@ def _parser() -> Parser:
     rule = commands.add_parser("rule", help="Read a document rule from an existing private store")
     rule.add_argument("--store", required=True, help="Absolute existing private store directory")
     rule.add_argument("--revision", required=True, help="Revision fingerprint")
+    prepare = commands.add_parser("prepare", help="Measure the originals in an approved manifest")
+    prepare.add_argument("--root", required=True, help="Operator-approved source directory")
+    prepare.add_argument("--input", required=True, help="Manifest JSON without size or SHA-256")
     return parser
 
 
@@ -113,6 +120,12 @@ def main(argv: list[str] | None = None) -> int:
             for source in manifest.sources:
                 completed.append(store.admit(Path(args.root), source).revision_id)
             print(json.dumps({"status": "complete", "revisions": completed}))
+        elif args.command == "prepare":
+            stage = "prepare"
+            data = _manifest_bytes(args.input)
+            from .private_source_measurement import prepare_manifest
+
+            sys.stdout.buffer.write(prepare_manifest(args.root, data) + b"\n")
         elif args.command == "rule":
             stage = "rule"
             try:

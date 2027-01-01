@@ -88,6 +88,7 @@ from . import context_generation
 from . import derived_store
 from . import enriched_retrieval
 from . import enriched_snapshot_source_rows
+from . import ingestion_store
 from . import provenance_records as p
 from . import raw_snapshot_dense
 from . import raw_snapshot_lexical
@@ -247,8 +248,10 @@ def load_verified_enriched_partition(
     and scope verification, stored positional vectors, count-free
     verified render and both projections as the ordinary offline
     entry, with every selected row bound through the fixed verified
-    stored-row route (``enriched_snapshot_source_rows.
-    load_verified_enriched_row``): the journal's fixed
+    stored-row route. A private slot scoped to this verified call can
+    reuse parsing for adjacent rows of the same small structured bundle
+    after a fresh container load, exact manifest and member byte checks,
+    and fresh original revision, byte and scope checks. The journal's fixed
     existing-COMPLETE verification route is the only owner path, the
     journal directory and job record are never initialized or
     modified, and every state other than a verified COMPLETE refuses
@@ -343,73 +346,80 @@ def _load_enriched_partition(
     #    verified entry through the journal's fixed
     #    existing-COMPLETE route; no mode, detached accepted value or
     #    wire value chooses it.
+    scratch = ingestion_store._AdjacentBundleParse() if complete_only else None
     if complete_only:
-        loader = enriched_snapshot_source_rows.load_verified_enriched_row
+        loader = enriched_snapshot_source_rows._load_verified_partition_row
+        options = {"scratch": scratch}
     else:
         loader = enriched_snapshot_source_rows.load_owned_enriched_row
+        options = {}
     bound_rows = []
     pairs = []
     observations = []
     total_chars = total_bytes = 0
-    for row in subset.rows:
-        check_time()
-        declaration = declarations[row.chunk_id]
-        value = loader(
-            originals, derived, row,
-            journal_root=declaration.journal_root,
-            plan_bytes=declaration.plan_bytes,
-            builder=declaration.builder,
-            grants=grants, restrictions=restrictions,
-            template_id=template_id, policy=policy,
-            space_id=space_id, definition_fingerprint=definition_fingerprint,
-            runtime=runtime, policy_observation=policy_observation,
-        )
-        check_time()
-        # The verified entry carries exactly one bounded owner
-        # observation per row (the verified job ID in the journal's
-        # declared sha256-prefixed form and the bare SHA-256 of the
-        # exact admitted plan bytes and of the verified accepted
-        # member), matched to the wire row order; the ordinary
-        # offline entry carries none.  The observation holds no
-        # path, builder or accepted object.
-        if complete_only:
-            _check(type(value.owner_evidence) is
-                   enriched_retrieval.VerifiedOwnerEvidence
-                   and _declared_digest(value.owner_evidence.job_id)
-                   and _unprefixed_hex(value.owner_evidence.plan_sha256)
-                   and _unprefixed_hex(
-                       value.owner_evidence.accepted_member_sha256))
-            observations.append(value.owner_evidence)
-        else:
-            _check(value.owner_evidence is None)
-        rendered = value.bound_row.rendered_text
-        total_chars += len(rendered)
-        total_bytes += len(rendered.encode('utf-8', 'strict'))
-        _check(total_chars <= _MAX_CHARS and total_bytes <= _MAX_RENDERED_BYTES)
-        _check(len(value.vector_bytes) == 1024 * 4)
-        # Common partition identity from the actual evidence: the
-        # bound row's exact authorized scope (which carries the
-        # document, revision and rights and may differ within one
-        # partition) rechecks the corpus/version/labels partition key
-        # against the wire partition, while each row keeps its exact
-        # scope and citation bytes.
-        scope = json.loads(value.bound_row.scope_bytes)
-        _check(schema.fingerprint(dict(
-            schema=1, corpus=scope['corpus'], version=scope['version'],
-            labels=scope['labels'])) == subset.partition_id)
-        # Common normalization policy from the stored batch evidence.
-        _check(value.normalization_policy_id == subset.normalization_policy_id)
-        # Common chunk policy from the actual stored chunk evidence.
-        chunk = json.loads(value.bound_row.chunk_bytes)
-        _check(chunk['policy_id'] == 'sha256:' + subset.chunk_policy_fingerprint)
-        # After validating each return, keep just the bound row view
-        # and its positional BoundVectorRow (from the actual returned
-        # bound declaration and its vector bytes); the stored batch
-        # metadata stays transient and is not re-returned per row.
-        bound_rows.append(value.bound_row)
-        pairs.append(raw_snapshot_dense.BoundVectorRow(
-            declaration=value.bound_row.declaration,
-            vector_bytes=value.vector_bytes))
+    try:
+        for row in subset.rows:
+            check_time()
+            declaration = declarations[row.chunk_id]
+            value = loader(
+                originals, derived, row,
+                journal_root=declaration.journal_root,
+                plan_bytes=declaration.plan_bytes,
+                builder=declaration.builder,
+                grants=grants, restrictions=restrictions,
+                template_id=template_id, policy=policy,
+                space_id=space_id, definition_fingerprint=definition_fingerprint,
+                runtime=runtime, policy_observation=policy_observation, **options,
+            )
+            check_time()
+            # The verified entry carries exactly one bounded owner
+            # observation per row (the verified job ID in the journal's
+            # declared sha256-prefixed form and the bare SHA-256 of the
+            # exact admitted plan bytes and of the verified accepted
+            # member), matched to the wire row order; the ordinary
+            # offline entry carries none.  The observation holds no
+            # path, builder or accepted object.
+            if complete_only:
+                _check(type(value.owner_evidence) is
+                       enriched_retrieval.VerifiedOwnerEvidence
+                       and _declared_digest(value.owner_evidence.job_id)
+                       and _unprefixed_hex(value.owner_evidence.plan_sha256)
+                       and _unprefixed_hex(
+                           value.owner_evidence.accepted_member_sha256))
+                observations.append(value.owner_evidence)
+            else:
+                _check(value.owner_evidence is None)
+            rendered = value.bound_row.rendered_text
+            total_chars += len(rendered)
+            total_bytes += len(rendered.encode('utf-8', 'strict'))
+            _check(total_chars <= _MAX_CHARS and total_bytes <= _MAX_RENDERED_BYTES)
+            _check(len(value.vector_bytes) == 1024 * 4)
+            # Common partition identity from the actual evidence: the
+            # bound row's exact authorized scope (which carries the
+            # document, revision and rights and may differ within one
+            # partition) rechecks the corpus/version/labels partition key
+            # against the wire partition, while each row keeps its exact
+            # scope and citation bytes.
+            scope = json.loads(value.bound_row.scope_bytes)
+            _check(schema.fingerprint(dict(
+                schema=1, corpus=scope['corpus'], version=scope['version'],
+                labels=scope['labels'])) == subset.partition_id)
+            # Common normalization policy from the stored batch evidence.
+            _check(value.normalization_policy_id == subset.normalization_policy_id)
+            # Common chunk policy from the actual stored chunk evidence.
+            chunk = json.loads(value.bound_row.chunk_bytes)
+            _check(chunk['policy_id'] == 'sha256:' + subset.chunk_policy_fingerprint)
+            # After validating each return, keep just the bound row view
+            # and its positional BoundVectorRow (from the actual returned
+            # bound declaration and its vector bytes); the stored batch
+            # metadata stays transient and is not re-returned per row.
+            bound_rows.append(value.bound_row)
+            pairs.append(raw_snapshot_dense.BoundVectorRow(
+                declaration=value.bound_row.declaration,
+                vector_bytes=value.vector_bytes))
+    finally:
+        if scratch is not None:
+            scratch.clear()
     check_time()
 
     # 4. The same verified rows and exact wire identity feed both
