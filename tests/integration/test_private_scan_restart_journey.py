@@ -1,6 +1,7 @@
 """Restart from independently approved synthetic scan inputs and retained stores."""
 
 from contextlib import closing
+from dataclasses import asdict, replace
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -15,8 +16,12 @@ from slaif_raggedized_helper.config import ServingStoreRootsConfig
 from slaif_raggedized_helper.derived_store import Store
 from slaif_raggedized_helper.model_clients.gateway import GatewayGenerator
 from slaif_raggedized_helper.model_clients.transport import GatewayTransport
+from slaif_raggedized_helper.private_page_layout import PageLayout, PageTable, encode_page_layout
 from slaif_raggedized_helper.private_page_observation_record import PageWork, page_work_key
-from slaif_raggedized_helper.private_page_observation_store import publish_observation
+from slaif_raggedized_helper.private_page_observation_store import (
+    publish_observation,
+    read_observation,
+)
 from slaif_raggedized_helper.private_page_transcription import PageObservation
 from slaif_raggedized_helper.private_page_transcription_output import PageTranscription
 from slaif_raggedized_helper.private_page_transcription_request import (
@@ -35,6 +40,10 @@ from test_private_stored_citation_render import _PNG, _RUNTIME, _TOOL
 
 _ORDER = (2, 1)
 _LINES = {1: ("Pretok črpalke 37 L/min",), 2: ("Pressure [unreadable]", "Common plate")}
+_LAYOUT = PageLayout(
+    ("Pretok / Flow (L/min)", "Station", "Rate", "North", "37", "PUMP", "A", "[unreadable]"),
+    True, (PageTable(1, (2, 3), ((4, 5),)),), ((6, 7),),
+)
 _MODEL = ModelIdentity(
     name="synthetic", adapter="gateway-responses",
     declared_capabilities=frozenset({Capability.TEXT, Capability.VISION, Capability.JSON_MODE}),
@@ -75,6 +84,15 @@ def _limits():
 
 @pytest.fixture
 def restart_inputs(tmp_path, monkeypatch):
+    return _prepare_restart_inputs(tmp_path, monkeypatch, mixed=False)
+
+
+@pytest.fixture
+def mixed_restart_inputs(tmp_path, monkeypatch):
+    return _prepare_restart_inputs(tmp_path, monkeypatch, mixed=True)
+
+
+def _prepare_restart_inputs(tmp_path, monkeypatch, *, mixed):
     approved, originals, derived, snapshots = (
         tmp_path / name for name in ("approved", "originals", "derived", "snapshots")
     )
@@ -109,18 +127,21 @@ def restart_inputs(tmp_path, monkeypatch):
     with closing(Store(derived)) as store:
         for record in inventory._pages.values():
             number = record.binding.page_number
+            layout = mixed and number == 2
             work = PageWork(
                 binding=record.binding, model=_MODEL, scope_fingerprint=_scope_fingerprint(scope),
-                **_PINS,
+                observation_format="layout-v1" if layout else "literal-v1", **_PINS,
             )
-            request = build_page_transcription_request(
+            transcription_request = build_page_transcription_request(
                 work.binding, model=_MODEL, request_id=f"scan-{number}",
                 max_output_tokens=32, deadline_seconds=1.0,
+                observation_format=work.observation_format,
             )
+            transcription = _LAYOUT if layout else PageTranscription(_LINES[number], number == 2)
             observation = PageObservation(
-                work.binding, request.request_id, PageTranscription(_LINES[number], number == 2),
+                work.binding, transcription_request.request_id, transcription,
                 work.backend_fingerprint, _MODEL, work.projector_fingerprint,
-                fingerprint(request.items[0].text), None,
+                fingerprint(transcription_request.items[0].text), None,
             )
             manifest = publish_observation(store, work, observation)
             pages.append(ReviewedPage(manifest, work, revision))
@@ -139,6 +160,7 @@ def restart_inputs(tmp_path, monkeypatch):
     return dict(
         roots=roots.model_dump(), roster=str(roster), pin=digest,
         approvals=[_identity(page) for page in pages],
+        formats={page_work_key(page.work): page.work.observation_format for page in pages},
     )
 
 
@@ -148,6 +170,17 @@ def _retained_bytes(inputs):
 
 
 def test_restarts_reviewed_scan_from_stores(restart_inputs):
+    _assert_restart_from_stores(restart_inputs)
+
+
+def test_restarts_mixed_reviewed_scan_from_stores(mixed_restart_inputs):
+    _assert_restart_from_stores(mixed_restart_inputs)
+
+
+def _assert_restart_from_stores(restart_inputs):
+    formats = restart_inputs["formats"]
+    ordered_formats = [formats[row["work_key"]] for row in restart_inputs["approvals"]]
+    mixed = "layout-v1" in ordered_formats
     before = _retained_bytes(restart_inputs)
     roster = Path(restart_inputs["roster"]).read_bytes()
     result = subprocess.run(
@@ -157,7 +190,10 @@ def test_restarts_reviewed_scan_from_stores(restart_inputs):
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == {
         "pages": restart_inputs["approvals"],
-        "lines": [list(_LINES[number]) for number in _ORDER],
+        "lines": [list(_LAYOUT.lines if mixed and number == 2 else _LINES[number])
+                  for number in _ORDER],
+        "formats": ordered_formats,
+        "layouts": [json.loads(encode_page_layout(_LAYOUT)) if mixed else None, None],
         "png_sha256": [sha256(_PNG).hexdigest()] * 2,
         "review_withdrawn": True,
     }
@@ -166,8 +202,6 @@ def test_restarts_reviewed_scan_from_stores(restart_inputs):
 
 
 def _restart_child(inputs):
-    from dataclasses import asdict
-
     from slaif_raggedized_helper.private_scan_restart import (
         ApprovedScanProducer,
         prepare_restarted_scan_selection,
@@ -179,6 +213,7 @@ def _restart_child(inputs):
     denied = []
     recovered_rows = []
     withdrawn = False
+    wrong_format = False
     end = monotonic() + 15.0
 
     def resolve(row, cutoff):
@@ -187,7 +222,10 @@ def _restart_child(inputs):
         if identity not in approved:
             raise ValueError("synthetic producer approval refused")
         recovered_rows.append(identity)
-        return ApprovedScanProducer(model=_MODEL, **_PINS)
+        producer = ApprovedScanProducer(model=_MODEL, **_PINS)
+        if not wrong_format and inputs["formats"][row.work_key] == "layout-v1":
+            producer = replace(producer, observation_format="layout-v1")
+        return producer
 
     def review(page, cutoff):
         assert cutoff is end
@@ -217,7 +255,7 @@ def _restart_child(inputs):
         assert tuple(_identity(page) for page in pages) == tuple(approved)
         assert all(identity in recovered_rows for identity in approved)
         assert calls == [(number, end) for number in _ORDER]
-        lines, image_digests = [], []
+        lines, image_digests, layouts = [], [], []
         for page in pages:
             record = inventory.lookup(page.work.binding.image_ref.image_id)
             assert record.binding == page.work.binding and record.revision == page.revision
@@ -228,6 +266,16 @@ def _restart_child(inputs):
                 authorize=lambda work, cutoff: work == page.work and review(page, cutoff), end=end,
             )
             lines.append([block.text for block in blocks])
+            if page.work.observation_format == "layout-v1":
+                observation = read_observation(
+                    roots.derived, page.manifest_id, page.work,
+                    authorize=lambda work, cutoff: work == page.work and review(page, cutoff),
+                    end=end,
+                )
+                assert observation.transcription == _LAYOUT
+                layouts.append(json.loads(encode_page_layout(observation.transcription)))
+            else:
+                layouts.append(None)
 
         withdrawn = True
         with pytest.raises(ValueError) as caught:
@@ -235,8 +283,14 @@ def _restart_child(inputs):
         assert type(caught.value) is ValueError
         assert caught.value.__cause__ is caught.value.__context__ is None
         assert denied and all(identity == approved[0] for identity in denied)
+        if "layout-v1" in inputs["formats"].values():
+            withdrawn = False
+            wrong_format = True
+            with pytest.raises(ValueError, match="^private scan restart refused$"):
+                prepare_restarted_scan_selection(selection, **options)
     return dict(
-        pages=[_identity(page) for page in pages], lines=lines,
+        pages=[_identity(page) for page in pages], lines=lines, layouts=layouts,
+        formats=[page.work.observation_format for page in pages],
         png_sha256=image_digests, review_withdrawn=bool(denied),
     )
 

@@ -106,6 +106,7 @@ def prepare_page(
     try:
         _check_end(end)
         key = page_work_key(work)
+        observation_format = work.observation_format
         if (
             type(request_id) is not str or not _REQUEST_ID.fullmatch(request_id)
             or not callable(authorize)
@@ -187,7 +188,7 @@ def prepare_page(
                 work.binding, png, request_id=original_id, model=work.model,
                 projector_fingerprint=work.projector_fingerprint, config=checked_config,
                 transport=transport, budget=budget, authorize=infer,
-                record_result=record, end=end,
+                record_result=record, end=end, observation_format=observation_format,
             )
             if recorded is None:
                 raise ValueError

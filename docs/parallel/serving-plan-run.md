@@ -91,6 +91,14 @@ accounting stay with the external Gateway.
   separately.
   [Serving plan inspection](serve-plan-inspection.md) ·
   [Reranker input inspection](rerank-plan.md#offline-input-inspection)
+- **Policy epoch preflight.** Where epoch inspection is available, use the
+  [offline epoch check](serve-plan-inspection.md#compare-the-selected-policy-epoch)
+  on the approved plan before launch. The fixed refusal does not distinguish
+  file access, pin or deadline failures from stale epochs. Diagnose the
+  approved inputs and selected policy before changing evidence. A confirmed
+  policy change calls for fresh, independently approved Gateway and worker
+  observations. Agreement covers their epochs only. Continue with the runtime
+  readiness checks below.
 - **Serving CPU encoder.** Supply the approved encoder declaration, model
   files, and locked CPU and native tokenizer package roots. Confirm an
   observed encode in the resident CPU runtime and match its embedding space,
@@ -264,11 +272,76 @@ release and `warmup.close()` has no encoder left to close.
 [Warmup owner](../../src/slaif_raggedized_helper/private_online_serving_encoder_warmup.py) ·
 [Checked warm answer tests](../../tests/integration/test_private_online_serving_plan_warm_answer.py)
 
+## Run through the supervised CLI entry
+
+Use [offline inspection](serve-plan-inspection.md) to check the plan file
+before any launch. For a supervised run, a trusted local Python caller passes
+a `ServingLaunchContext` explicitly to `cli.main`. The installed shell command
+on its own lacks this context and refuses a run. There is no ambient
+discovery or global registration.
+
+Build the context with the exact `ServingPlanRunOwner`, the independently
+approved absolute plan path and SHA-256 pin, the original `startup_end`, and
+the typed `ServingPlanCountApproval`, `EvidenceCountRole` and
+`GatewayCountRole` described above. Keep one owner for the attempt and call
+on the main thread with positive time remaining and at most 30 seconds left
+on that original end. After a warmup, bind the owner as shown above and set
+the startup end once just before entry. The context can also carry an
+already approved `PageInventory`. Each page read still requires its own
+authorization and original revision check. See
+[approved citation pages](../api.md#provision-approved-citation-pages).
+
+The caller builds the context from its own approvals before using this
+function. The argument list uses those approved values.
+
+```python
+from slaif_raggedized_helper import cli
+from slaif_raggedized_helper.private_online_serve_cli import ServingLaunchContext
+
+
+def run_approved_plan(context: ServingLaunchContext) -> int:
+    return cli.main(
+        ["serve", "--run-plan", "--plan", context.path,
+         "--plan-sha256", context.expected_sha256],
+        serve_context=context,
+    )
+```
+
+The parser requires the full options once each, with separate values. The
+path and pin in the arguments must exactly match the independent context.
+The context neither grants document access nor changes the configured
+Gateway's generation, routing, quota, or usage accounting. The direct
+`run_serving_plan_with_approved_counts` call remains available.
+
+The supervised entry writes one compact JSON line with `schema` equal to 1,
+`scope` equal to `plan_run`, and one of these statuses.
+
+| Exit | Status | What the caller observes |
+| --- | --- | --- |
+| 0 | `clean_stop` | The run returned the clean-stop outcome. Confirm listener retirement separately. |
+| 2 | `refused` | The invocation or run was refused. This gives no confirmation about earlier cleanup. |
+| 3 | `cleanup_unconfirmed` | The supervising caller must retain the owner for settlement. |
+
+Interruptions propagate to the caller. Keep the owner and any warmup through
+return or interruption, and follow the cleanup procedure below after unwind.
+The entry neither retries nor reconciles. An ambiguous outcome calls for
+explicit settlement with the same owner after quiescence. Keep main-thread
+signal dispositions under the launch's control during its stop scope.
+
+The [supervised CLI tests](../../tests/integration/test_private_online_serve_run_cli.py)
+exercise the explicit binding, fixed outcomes, and interruption with
+synthetic inputs.
+
 ## Keep the run owner through cleanup
 
 The launch temporarily owns `SIGINT` and `SIGTERM` in its stop scope. The
 handlers latch a cooperative stop for the process to observe at its next stop
-check. Scope exit restores the prior handlers. Keep the main-thread signal
+check. The checked process observes the latch again after accept and before
+assigning a request ID or starting connected handling. A latched stop at that
+boundary retires the provisional peer. Work already admitted drains within its
+original operation deadline. Stop is cooperative, so a signal after the final
+check does not preempt that work. Verify listener retirement separately from
+the stopped outcome. Scope exit restores the prior handlers. Keep the main-thread signal
 dispositions under the launch's control during that scope. Each owner permits
 one startup attempt after preflight delegates to it or the caller invokes
 `owner.run` directly. A startup refusal within that attempt spends it. Busy
@@ -354,7 +427,7 @@ private Python interface and the tests use synthetic inputs.
    for another explicit reconciliation. After confirmed supply release,
    have the dedicated child exit and record exit by joining or waiting on
    its original process handle. The
-   [listener close-fault fixture](../../tests/integration/test_private_online_serving_process.py#L1068)
+   [listener close-fault fixture](../../tests/integration/test_private_online_serving_process.py#L1072)
    observes a stopped outcome with the descriptor open. Keep retirement
    unconfirmed until the exact process exit is observed, even after
    `CLEAN_STOP` or successful reconciliation.

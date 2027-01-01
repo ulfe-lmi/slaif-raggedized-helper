@@ -58,7 +58,7 @@ def _approved_tool(tool_sha256: str, end: float) -> bytes:
 def _argv(tool: Path, source: Path, page: int) -> list[str]:
     argv = [
         "/usr/bin/prlimit", "--as=268435456", "--cpu=5", "--nofile=32",
-        "--nproc=1024", f"--fsize={_MAX_PNG_BYTES}", "--core=0", "--",
+        f"--fsize={_MAX_PNG_BYTES}", "--core=0", "--",
         "/usr/bin/bwrap", "--unshare-user", "--unshare-pid", "--unshare-net",
         "--unshare-ipc", "--unshare-uts", "--disable-userns", "--cap-drop", "ALL",
         "--die-with-parent", "--new-session", "--clearenv", "--setenv", "LANG", "C",
@@ -67,10 +67,13 @@ def _argv(tool: Path, source: Path, page: int) -> list[str]:
     ]
     for path in _RUNTIME_MOUNTS:
         argv.extend(("--ro-bind", path, path))
+    # Apply the process limit at the parser boundary, after bwrap sets up isolation.
     argv.extend((
+        "--ro-bind", "/usr/bin/prlimit", "/prlimit",
         "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
         "--proc", "/proc", "--dev", "/dev", "--size", "16777216", "--tmpfs", "/tmp",
-        "--chdir", "/tmp", "--", "/pdftoppm", "-png", "-r", "72", "-f", str(page),
+        "--chdir", "/tmp", "--", "/prlimit", "--nproc=1", "--",
+        "/pdftoppm", "-png", "-r", "72", "-f", str(page),
         "-l", str(page), "-singlefile", "/input.pdf",
     ))
     return argv

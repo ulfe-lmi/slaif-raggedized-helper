@@ -8,7 +8,8 @@ from time import monotonic
 import pytest
 
 from slaif_raggedized_helper import private_page_visual_blocks as visual
-from slaif_raggedized_helper.derived_store import Store
+from slaif_raggedized_helper.derived_store import Member, Store
+from slaif_raggedized_helper.private_page_layout import PageLayout, PageTable
 from slaif_raggedized_helper.private_page_observation_record import PageWork, page_work_key
 from slaif_raggedized_helper.private_page_observation_store import publish_observation
 from slaif_raggedized_helper.private_page_transcription import PageObservation
@@ -19,6 +20,7 @@ from slaif_raggedized_helper.private_page_transcription_request import (
 from slaif_raggedized_helper.provenance_records import Block, Dependency, catalog, extraction_id
 from slaif_raggedized_helper.schema import Capability, ModelIdentity, fingerprint
 from slaif_raggedized_helper.source_admission import OriginalStore
+from slaif_raggedized_helper.source_evidence import _json
 import test_private_page_observation_journey as journey
 
 page = journey.page
@@ -257,3 +259,92 @@ def test_changed_producer_pin_changes_projection_identity(page, retained):
     assert {block.block_id for block in blocks}.isdisjoint(
         block.block_id for block in changed_blocks
     )
+
+
+def _publish_layout(root, work, layout):
+    work = replace(work, observation_format="layout-v1")
+    request = build_page_transcription_request(
+        work.binding, model=work.model, request_id="synthetic-layout",
+        max_output_tokens=16, deadline_seconds=1.0, observation_format=work.observation_format,
+    )
+    observation = PageObservation(
+        work.binding, request.request_id, layout, work.backend_fingerprint, work.model,
+        work.projector_fingerprint, fingerprint(request.items[0].text), None,
+    )
+    with closing(Store(root)) as store:
+        manifest = publish_observation(store, work, observation)
+    return manifest, work
+
+
+def test_reviewed_projection_reopens_layout_and_literals_once(page, retained, monkeypatch):
+    _, literal_work, revision = retained
+    layout = PageLayout(
+        ("  Café  ", "label", "value", "alpha", "7", "inlet", "outlet"),
+        True, (PageTable(1, (2, 3), ((4, 5),)),), ((6, 7),),
+    )
+    manifest, work = _publish_layout(page.root, literal_work, layout)
+    loads, approvals = [], []
+    load = Store.load
+    end = monotonic() + 10.0
+
+    def track_load(store, locator):
+        loads.append(locator)
+        return load(store, locator)
+
+    def approved(candidate, cutoff):
+        assert candidate is work and cutoff == end
+        approvals.append(cutoff)
+        return True
+
+    monkeypatch.setattr(Store, "load", track_load)
+    dependency, blocks, reopened = visual.read_reviewed_page_projection(
+        page.root, manifest, work, revision=revision, authorize=approved, end=end,
+    )
+    assert loads == [manifest] and approvals == [end, end, end]
+    assert type(reopened) is PageLayout and reopened == layout
+    assert tuple(block.text for block in blocks) == layout.lines
+    assert tuple(block.anchor for block in blocks) == tuple(
+        f"page:1:line:{index}" for index in range(1, len(layout.lines) + 1)
+    )
+    assert all(
+        block.extraction_id == dependency.extraction_id
+        and block.origin == "visual_transcription"
+        and block.uncertainty == "reviewed visual transcription with unreadable material"
+        for block in blocks
+    )
+    assert _read(page, manifest, work, revision, approved, end=end) == (dependency, blocks)
+
+
+def test_projection_refuses_bad_layout_format_and_withdrawn_review(page, retained):
+    publish, literal_work, revision = retained
+    manifest, work = _publish_layout(
+        page.root, literal_work, PageLayout(("inlet", "outlet"), False, (), ((1, 2),)),
+    )
+    with Store(page.root) as store:
+        saved = store.load(manifest)
+        metadata = _json(json.loads(saved.manifest)["metadata"])
+        member, = saved.members
+        malformed = json.loads(member.data) | {"arrows": [[1, 3]]}
+        bad_manifest = store.publish(metadata, (Member(member.name, _json(malformed)),))
+
+    def reopen(locator, candidate, authorize):
+        return visual.read_reviewed_page_projection(
+            page.root, locator, candidate, revision=revision, authorize=authorize,
+            end=monotonic() + 10.0,
+        )
+
+    literal_manifest = publish()
+    dependency, blocks, layout = reopen(literal_manifest, literal_work, lambda *_: True)
+    assert layout is None
+    assert (dependency, blocks) == _read(page, literal_manifest, literal_work, revision,
+                                         lambda *_: True)
+    for locator, candidate in (
+        (manifest, literal_work), (literal_manifest, work), (bad_manifest, work),
+    ):
+        with pytest.raises(ValueError, match=REFUSED):
+            reopen(locator, candidate, lambda *_: True)
+
+    reviews = iter((True, True, False))
+    with pytest.raises(ValueError, match=REFUSED):
+        reopen(manifest, work, lambda *_: next(reviews))
+    assert next(reviews, None) is None

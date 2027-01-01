@@ -222,3 +222,35 @@ def test_restart_preserves_process_interruption(recovery, monkeypatch, phase):
     with pytest.raises(KeyboardInterrupt) as caught:
         restart.prepare_restarted_scan_selection(selection, **options)
     assert caught.value is signal
+
+
+class _StringSubclass(str):
+    pass
+
+
+@pytest.mark.parametrize("observation_format", [
+    None, True, b"layout-v1", "layout-v2", _StringSubclass("layout-v1"),
+])
+def test_bad_producer_format_refuses_before_render(recovery, observation_format):
+    _, selection, options, calls, reviews = recovery
+    resolve = options["resolve_approved_work"]
+
+    def malformed(row, end):
+        producer = resolve(row, end)
+        return replace(producer, observation_format=observation_format)
+
+    _refused(selection, options | {"resolve_approved_work": malformed})
+    assert [phase for phase, _ in calls] == ["resolve"]
+    assert not reviews
+
+
+def test_layout_producer_does_not_recover_a_literal_work_key(recovery):
+    _, selection, options, calls, reviews = recovery
+    resolve = options["resolve_approved_work"]
+
+    def mismatched(row, end):
+        return replace(resolve(row, end), observation_format="layout-v1")
+
+    _refused(selection, options | {"resolve_approved_work": mismatched})
+    assert [phase for phase, _ in calls] == ["resolve", "resolve", "render", "render"]
+    assert not reviews
