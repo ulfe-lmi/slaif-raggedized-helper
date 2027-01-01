@@ -1862,6 +1862,7 @@ def test_document_public_api_surface():
                    "downstream service unavailable")] = None
     expected_rows[(503, "profile-unavailable",
                    "serving profile unavailable")] = None
+    expected_rows[(503, "scope-unavailable", "query scope unavailable")] = None
     assert wire._DOCUMENT_ROWS == expected_rows
     for (status, code, message), field in wire._DOCUMENT_ROWS.items():
         assert status in wire.WIRE_STATUSES
