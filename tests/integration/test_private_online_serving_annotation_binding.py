@@ -260,14 +260,38 @@ def test_checked_launch_observes_startup_and_two_later_search_ends(
     queue = [*launcher._status_requests(), search, search]
     state = launcher._observe_launch(fx, monkeypatch, queue)
     turn = launcher.entry_fixture.turn.serve_private_serving_turn
+    read_authority = authority.read_approved_serving_annotation_authority
+    timed_reads = []
+
+    def observe_expired_startup(candidate, expected_sha256, end):
+        if candidate != path:
+            return read_authority(candidate, expected_sha256, end)
+        assert expected_sha256 == pin
+        times = []
+
+        def observation_time():
+            now = max(startup_end, time.monotonic())
+            times.append(now)
+            return now
+
+        # Scope the clock to this approved file's checked read and final
+        # end validation. The shared policy-selection walker keeps its
+        # real clock for the rest of the serving turn.
+        with monkeypatch.context() as observation:
+            _annotation_clock(observation, observation_time)
+            result = read_authority(candidate, expected_sha256, end)
+        assert times and all(now >= startup_end for now in times)
+        timed_reads.append((end, result is not None))
+        return result
 
     def after_startup(listener, **kwargs):
         if not state.accepted:
             assert seen[0] is startup_end and len(seen) >= 2
             assert all(end is startup_end for end in seen)
-        # The annotation clock reaches the startup end after the real startup observations.
         with monkeypatch.context() as operation:
-            _annotation_clock(operation, lambda: max(startup_end, time.monotonic()))
+            operation.setattr(
+                authority, "read_approved_serving_annotation_authority", observe_expired_startup,
+            )
             return turn(listener, **kwargs)
 
     monkeypatch.setattr(launcher.entry_fixture.turn, "serve_private_serving_turn", after_startup)
@@ -298,3 +322,13 @@ def test_checked_launch_observes_startup_and_two_later_search_ends(
         later_reads, *([first_end] * first_count),
         *([second_end] * (len(later_reads) - first_count)),
     )
+    _assert_ends([end for end, _ in timed_reads], *later_reads)
+    assert all(accepted for _, accepted in timed_reads)
+
+    # The original startup observer refuses at the same simulated cutoff.
+    with monkeypatch.context() as fault:
+        fault.setattr(
+            authority, "read_approved_serving_annotation_authority", observe_expired_startup,
+        )
+        approval._refused(fx.prepared.policy_observation)
+    assert timed_reads[-1][0] is startup_end and timed_reads[-1][1] is False
