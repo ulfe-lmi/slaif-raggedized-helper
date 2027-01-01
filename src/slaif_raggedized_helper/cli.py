@@ -136,10 +136,14 @@ import re
 import sys
 import tempfile
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from . import __version__
 from .config import ConfigLoadError, SecretRef, load_config, safe_validation_errors
 from .schema import ModelManifest
+
+if TYPE_CHECKING:
+    from .private_online_serve_cli import ServingLaunchContext
 
 _SHA256_DIGEST_RE = re.compile(r"sha256:[0-9a-f]{64}\Z")
 
@@ -946,8 +950,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "source",
         help="import approved local originals into the private operator store "
              "or inspect a stored revision (local operator tool)")
+    subparsers.add_parser("office", help="convert an approved Office original to a provisional PDF")
     subparsers.add_parser("chunk", help="prepare or inspect a private native ingestion bundle")
     subparsers.add_parser("serve", help="inspect a pinned serving plan offline (plan only)")
+    subparsers.add_parser("document", help="review or run approved private document jobs")
     doctor = subparsers.add_parser(
         "doctor",
         help="validate configuration and inspect model manifests offline "
@@ -1114,13 +1120,32 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(
+    argv: list[str] | None = None, *, serve_context: ServingLaunchContext | None = None,
+) -> int:
+    """Dispatch CLI arguments with an optional trusted, serve-only context."""
     arguments = sys.argv[1:] if argv is None else argv
+    if arguments and arguments[0] == "serve":
+        from .private_online_serve_cli import main as serve_main
+
+        return serve_main(arguments[1:], serve_context=serve_context)
+    if serve_context is not None:
+        from .private_online_serve_cli import _run_refused
+
+        return _run_refused()
     if arguments and arguments[0] == "parity":
         # Delegate parsing and all work to the existing parity entrypoint.
         from .qualification.parity_cli import main as parity_main
 
         return parity_main(arguments[1:])
+    if arguments and arguments[0] == "document":
+        if arguments[1:2] == ["run"]:
+            from .private_document_run_cli import main as document_run
+
+            return document_run(arguments[2:])
+        from .private_document_review_cli import main as document_main
+
+        return document_main(arguments[1:])
     if arguments and arguments[0] == "chunk":
         from .chunk_cli import main as chunk_main
 
@@ -1130,10 +1155,10 @@ def main(argv: list[str] | None = None) -> int:
         from .source_cli import main as source_main
 
         return source_main(arguments[1:])
-    if arguments and arguments[0] == "serve":
-        from .private_online_serve_cli import main as serve_main
+    if arguments and arguments[0] == "office":
+        from .private_office_cli import main as office_main
 
-        return serve_main(arguments[1:])
+        return office_main(arguments[1:])
     parser = _build_parser()
     args = parser.parse_args(arguments)
     if args.command == "doctor":

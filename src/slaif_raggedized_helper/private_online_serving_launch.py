@@ -149,6 +149,7 @@ def run_private_serving_launch(
     count, budget, count_sequence, output_reserve, deadline_seconds,
     page_inventory: PageInventory | None = None,
     page_store_custody: stores.PageStoreCustody | None = None,
+    scan_input: tuple[str, object] | None = None,
 ) -> process.PrivateServingProcessOutcome | entry.PrivateServingEntryOutcome:
     """Run the prepared entry with caller-held runtime inputs and cooperative stop.
 
@@ -176,13 +177,19 @@ def run_private_serving_launch(
             return _configuration_refused()
         # The checked launcher serves the configured reranked mode.
         arguments["supported_retrieval_modes"] = frozenset({MODE_RERANKED})
-        if page_inventory is not None or page_store_custody is not None:
+        if page_inventory is not None or page_store_custody is not None or scan_input is not None:
             if (
                 type(page_inventory) is not PageInventory
                 or type(page_store_custody) is not stores.PageStoreCustody
             ):
                 return _configuration_refused()
-            arguments["page_records"] = ServingPages(page_inventory, page_store_custody)
+            try:
+                arguments["page_records"] = ServingPages(
+                    page_inventory, page_store_custody,
+                    **({} if scan_input is None else {"scan_input": scan_input}),
+                )
+            except ValueError:
+                return _configuration_refused()
         with stop.serving_stop_scope() as stop_requested:
             entered = True
             outcome = entry.serve_private_serving_entry(
@@ -209,5 +216,5 @@ def run_private_serving_launch(
     finally:
         prepared = arguments = declared_modes = outcome = stop_requested = None
         startup_gateway = startup_rerank = count_sequence = None
-        page_inventory = page_store_custody = None
+        page_inventory = page_store_custody = scan_input = None
         search_store_custody = answer_store_custody = span_store_custody = None
