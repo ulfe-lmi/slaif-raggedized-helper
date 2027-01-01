@@ -91,6 +91,14 @@ accounting stay with the external Gateway.
   separately.
   [Serving plan inspection](serve-plan-inspection.md) ·
   [Reranker input inspection](rerank-plan.md#offline-input-inspection)
+- **Policy epoch preflight.** Where epoch inspection is available, use the
+  [offline epoch check](serve-plan-inspection.md#compare-the-selected-policy-epoch)
+  on the approved plan before launch. The fixed refusal does not distinguish
+  file access, pin or deadline failures from stale epochs. Diagnose the
+  approved inputs and selected policy before changing evidence. A confirmed
+  policy change calls for fresh, independently approved Gateway and worker
+  observations. Agreement covers their epochs only. Continue with the runtime
+  readiness checks below.
 - **Serving CPU encoder.** Supply the approved encoder declaration, model
   files, and locked CPU and native tokenizer package roots. Confirm an
   observed encode in the resident CPU runtime and match its embedding space,
