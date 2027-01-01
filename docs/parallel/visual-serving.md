@@ -142,7 +142,7 @@ reconciliation.
   checks the exact original revision and page independently and returns
   `200 image/png` for the admitted PNG. A missing, stale or denied page
   yields `404 source-unavailable`. The citation itself grants no access.
-- `POST /v1/search` is unavailable with `503 profile-unavailable`
+- By default, `POST /v1/search` is unavailable with `503 profile-unavailable`
   after admission. The native revision and retained-span routes return
   `404 source-unavailable` after admission. Visual answers have no
   native fallback.
@@ -154,3 +154,104 @@ use synthetic current evidence and make no POST or count calls.
 These checks cover the tested routing, evidence and ownership boundaries.
 Deployed renderer counts, Gateway qualification, real document quality
 and service readiness require their own evidence.
+
+## Reviewed visual search contract
+
+This optional private visual-only profile is pending wiring. A supervisor
+would opt in through the in-process launch keyword `authorize_search`.
+Without it, admitted `POST /v1/search` requests on the visual listener
+continue to receive `503 profile-unavailable`. Native search and the
+reviewed visual answer route keep their existing contracts. The selected
+visual roster contains 1–32 reviewed pages and has its own generation
+and independent file pin.
+
+Use the existing fixed-length JSON request and a current bearer with
+both `search` and `sources:read`. The nonblank `question` allows up to
+8,192 Unicode code points and 32,768 UTF-8 bytes within the configured
+request body limit. Optional `corpus_ids` and `product_version` narrow the
+current policy scope within the [shared request bounds](../api.md#search-and-answer-requests).
+The first slice refuses a supplied `product`.
+Omit `retrieval_mode` or send `reviewed_scan_lexical`. Other modes are
+refused. The integer `limit` defaults to 5 and accepts values from 1
+through 32.
+
+```json
+{
+  "question": "pressure valve",
+  "corpus_ids": ["reviewed-manuals"],
+  "product_version": "1",
+  "retrieval_mode": "reviewed_scan_lexical",
+  "limit": 5
+}
+```
+
+The current reader grants, trusted restrictions, and body filters must
+admit each page. The current policy must also allow the exact document
+rule for the page's revision and source-scope fingerprint. The service
+checks the bound original and retained reviewed page under current
+authority. The independently pinned roster, retained review, reader
+epoch, and current Gateway association must still agree. Search runs
+local BM25 over eligible reviewed page text only and makes no model call
+or usage charge. Results sort by descending lexical score, then by
+ascending revision and page number for ties.
+
+The trusted `authorize_search(pages, question, phase, end)` callback must
+return exact `True` for each called phase. At `lookup`, it receives the
+tuple of eligible `ReviewedPage` values in roster order before ranking. At
+`release`, it
+receives the tuple of pages for the exact ordered hits and approves
+release of their reviewed lines and image locators. Each call receives
+the same question and original absolute monotonic end, a finite float
+with up to 30 seconds remaining. The caller must bound callback work
+by that end. Lookup approval supplies no release or reader authority.
+
+A successful `200` returns the following shape. An authorized lookup
+with no eligible matches returns the same fields with an empty `hits`
+list. A refused operation withholds the hits and uses the existing
+bounded refusal response. Stale or unavailable profile evidence yields
+`503 profile-unavailable`. Final staging rechecks release under the
+original end. The delivery owner independently checks that same cutoff
+while writing the response.
+
+```json
+{
+  "request_id": "0123456789abcdef0123456789abcdef",
+  "status": "success",
+  "evidence_kind": "reviewed_scan",
+  "retrieval_mode": "reviewed_scan_lexical",
+  "hits": [
+    {
+      "document_id": "reviewed-manual",
+      "document_revision": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "product_version": "1",
+      "page_number": 2,
+      "image_path": "/v1/images/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "lexical_score": 1.25,
+      "origin": "visual_transcription",
+      "uncertainty": "reviewed visual transcription",
+      "lines": [
+        {
+          "excerpt": "Pressure valve",
+          "source_span": {
+            "block_id": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "start": 0,
+            "end": 14,
+            "anchor": "page:2:line:1"
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+Each `lexical_score` is a positive finite number. Each `excerpt` is one
+retained reviewed line. Its span covers that line
+from zero through the exclusive Unicode code-point length of the
+excerpt. The page number and anchor locate the line in the reviewed
+transcription. The `uncertainty` field carries the review label, which
+can indicate unreadable material. Inspect the original page through a
+separate current `sources:read` request to `image_path`. The image
+response is the approved PNG of that original page. A hit grants no
+image access, and its span has no native retained-span API. The
+visual profile uses no native snapshot or worker.

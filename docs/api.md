@@ -115,6 +115,11 @@ unavailable. The scope refusal leaves the affected partition private.
 
 ## Search and answer requests
 
+The request and result fields below describe native search and answer. See
+the [reviewed visual search contract](parallel/visual-serving.md#reviewed-visual-search-contract)
+for the proposed opt-in supervised visual-only profile. The default visual
+listener continues to return `503 profile-unavailable` for admitted search.
+
 Both POSTs require a nonblank `question` of at most 8,192 Unicode code points
 and 32,768 UTF-8 bytes. Optional `corpus_ids`, `product`, and
 `product_version` narrow the authorized scope. The corpus list allows 1–64
