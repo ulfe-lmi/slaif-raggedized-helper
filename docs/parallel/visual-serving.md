@@ -114,8 +114,8 @@ literal values and units, the table headings and row association, or the
 complete directed connections against that page. Recheck current review
 and source rights before any separately authorized interpretation citation.
 A selection is provisional and establishes neither relevance nor a
-quotation. This private helper leaves the served answer and search routes
-unchanged.
+quotation. Calling `choose_page` alone leaves the served answer and search
+routes unchanged.
 
 ### Recover mixed reviewed pages
 
@@ -387,4 +387,28 @@ The layout field adds no copies of literal text. It uses the same
 layout limits above, the existing cap of 32 hits and the response byte
 ceiling. Inspect the original through the existing independently
 authorized image path. Layout interpretations carry no quotation
-authority. The one-line answer contract stays in force.
+authority. The one-line answer contract applies to ordinary `literal-v1`
+answers. Search approval alone never enables answers, including for
+`layout-v1` pages.
+
+### Opt-in layout in supervised answers
+
+Supply an in-memory `LayoutReview` on the approved `ScanPlanApproval` to
+enable bounded answers over reviewed layout pages. The callback
+`approve_choices(page, question, choices, cutoff)` approves the exact page,
+question and complete positional choices for one inference. The callback
+`approve_answer(page, question, choice, cutoff)` independently checks the
+selected choice for relevance and verifies its roles, values, units and
+supporting positions against the original. Each callback must return exact
+`True` under the supplied cutoff. The selection alone carries no approval.
+
+Cell and outgoing answers group ordered literal citations from the same
+readable page and identify the interpretation separately. Following an image
+requires current image access. The supervisor retains private result usage
+and the answer disposition. Release requires current rights and independent
+relevance approval after usage accounting and store settlement. If authority
+is withdrawn or the final review declines, the response withholds evidence.
+The recorded usage disposition still accounts for work already performed.
+Missing initial answer approval or a valid insufficient selection yields
+insufficient evidence. The existing deadline, byte ceilings and access restrictions
+continue to apply.
