@@ -20,8 +20,8 @@ provider fallback, mirrored billing, or additional services.
 | --- | --- | --- |
 | `GET /healthz` | Body-free. Omit authorization for status probes. | `200` with `alive` as `text/plain`. Indicates process liveness only. |
 | `GET /readyz` | Body-free. Uses the current trusted policy observation and the server's selected snapshot, Gateway, and profile observations. | `200` with `ready`, or `503` with `unavailable`, both `text/plain`. Detailed reasons stay private. Polls do no inference. |
-| `POST /v1/search` | Fixed-length JSON with a bearer for `search` and `sources:read`. The current principal and held snapshot bound the scope. Body filters only narrow it. | `200` with bounded search hits, including an empty success. `503 profile-unavailable` when the selected serving profile is unavailable. Shared query refusals below also apply. |
-| `POST /v1/answer` | Fixed-length JSON with a bearer for `answer` and `sources:read`. Uses the same server-owned scope and narrowing, with optional history and response language. | `200` with one terminal answer outcome. `503 profile-unavailable` for unavailable readiness, or `502 provider-failure` for an attributable downstream failure. Shared query refusals also apply. |
+| `POST /v1/search` | Fixed-length JSON with a bearer for `search` and `sources:read`. The current principal and held snapshot bound the scope. Body filters only narrow it. | `200` with bounded search hits, including an empty success. `503 profile-unavailable` when the selected serving profile is unavailable. The shared `503 scope-unavailable` response is described below. Other shared query refusals below also apply. |
+| `POST /v1/answer` | Fixed-length JSON with a bearer for `answer` and `sources:read`. Uses the same server-owned scope and narrowing, with optional history and response language. | `200` with one terminal answer outcome. `503 profile-unavailable` for unavailable readiness, or `502 provider-failure` for an attributable downstream failure. The shared `503 scope-unavailable` response is described below. Other shared query refusals also apply. |
 | `GET /v1/sources/{revision}` | Body-free, with a bearer for current `sources:read` on a server-known immutable revision. | `200` JSON with `request_id`, `document_id`, `revision_id`, and `media_type`. The body contains metadata only. An unavailable or unauthorized revision gives the same `404 source-unavailable`. |
 | `GET /v1/sources/{revision}/spans/{span_id}` | Body-free, with a bearer for current `sources:read` on the exact retained source. Use the server-issued citation path. | `200` JSON with `request_id`, `snapshot_id`, `document_id`, `revision_id`, `excerpt`, and `source_span` (`block_id`, `start`, `end`, `anchor`). An owned excerpt can include an optional top-level `image_path` string. An unavailable or unauthorized span gives the same `404 source-unavailable`. |
 | `GET /v1/images/{image_id}` | Body-free, with a bearer for current `sources:read` on the exact citation revision. | Explicit private page provisioning can return `200 image/png` with `Cache-Control: private, no-store` and `X-Content-Type-Options: nosniff`. Unavailable pages and denied reads share `404 source-unavailable`. |
@@ -101,7 +101,14 @@ field. Messages and codes use fixed safe values.
 | `500` | Fixed internal or configuration refusal. |
 | `502 provider-failure` | Attributable answer Gateway failure. |
 | `503 profile-unavailable` | Query readiness gate refused the selected serving profile. Readiness probes use the plain `unavailable` body described above. |
+| `503 scope-unavailable` | Fixed JSON refusal for an unavailable scope from an admitted search or answer query. It gives the request ID and the message `query scope unavailable`. Operators can use the request ID to correlate the refusal with authorized diagnostics. The body omits scope identifiers. |
 | `504 deadline-exceeded` | A projected deadline outcome. The same cutoff governs delivery, so an expired or interrupted transfer can end with an incomplete response or no usable bytes. |
+
+For search and answer, the authorized scope and the requested corpus and
+version filters determine the effective query scope. These filters can
+only narrow it. If the effective scope needs a blocked partition, an
+otherwise eligible neighboring document in that partition also remains
+unavailable. The scope refusal leaves the affected partition private.
 
 [Refusal wire](../src/slaif_raggedized_helper/private_online_refusal_wire.py) ·
 [Response stage](../src/slaif_raggedized_helper/private_online_serving_response.py)
