@@ -1,116 +1,155 @@
-# CI — OAP scaffold plus product foundation job
+# Continuous integration
 
-Objective 000-a established the OAP scaffold coverage; objective 002-a adds a minimal
-separate product job. The product job is not hardware or model verification: it runs the
-locked lightweight environment, the real product tests (synthetic fixtures only) and the
-OAP scaffold checks from a clean checkout. Hardware/model evidence gates remain absent
-until their ordered implementation (see TESTING.md T03/T04).
+The [CI workflow](../.github/workflows/oap.yml) runs on pull requests
+targeting `main`, pushes to `main` and manual dispatch, without path filters.
+For a quick local check, start with [Contributing](../CONTRIBUTING.md#focused-checks).
 
-## Definition
+| Job | Python | Timeout per job | Coverage |
+| --- | --- | --- | --- |
+| OAP tests | 3.12, 3.13, 3.14 | 10 minutes | Scaffold tests and repository governance |
+| Product tests | 3.12, 3.14 | 180 minutes | Worker fixtures, lint, unit and integration suites, OAP checks and CLI |
 
-- File: `.github/workflows/oap.yml`; workflow name: `CI`.
-- Runner: `ubuntu-latest` (GitHub-hosted only; no self-hosted runners, no secrets).
-- Permissions: `contents: read` only; checkout runs with `persist-credentials: false`.
-- Actions pinned by immutable commit SHA (tags verified by strategy with gh):
-  - actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 (v7.0.1)
-  - actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 (v7.1.0)
-- Triggers: pull_request targeting main, push to main, workflow_dispatch. No path filters.
-- Concurrency group `ci-<workflow>-<ref>` with cancel-in-progress for obsolete runs.
-- Job `OAP tests (Python <version>)` per Python 3.12, 3.13, 3.14 (fail-fast false),
-  10-minute per-job timeout.
-- Job `Product tests (Python <version>)` per Python 3.12, 3.14 (fail-fast false),
-  90-minute per-job timeout, including setup and all test steps.
+Both matrices disable fail-fast. The concurrency group
+`ci-<workflow>-<ref>` cancels superseded runs. Each job uses GitHub-hosted
+`ubuntu-latest`, read-only `contents` permission and checkout with
+`persist-credentials: false`. No project secrets are required. The workflow
+pins [actions/checkout v7.0.1](https://github.com/actions/checkout/tree/3d3c42e5aac5ba805825da76410c181273ba90b1)
+and [actions/setup-python v7.1.0](https://github.com/actions/setup-python/tree/6d4fd22b20465ccc0f7354476588e8df7c9ca0e0)
+by full commit SHA.
 
-## Steps per job
+## OAP checks
 
-1. Check required local tools with `command -v` (git, ssh-keygen) so the DHA signature
-   tests cannot silently skip; ssh-keygen behavior itself is exercised by the suite.
-2. Python syntax check: `python -m compileall -q oap tests`.
-3. OAP test suite: `python -m unittest discover -s tests/oap -v`.
-4. Governance check: `python oap/bin/check_state.py --repo-root "$GITHUB_WORKSPACE"`.
-
-No product requirements are installed; tests use synthetic fixtures only (no keys, network
-services, GPU, tmux or model downloads). The fixture transcript is seeded deterministically,
-so the suite passes from an active checkout as well as a clean clone.
-
-## Product job steps
-
-1. Check out with `persist-credentials: false`, select the matrix Python, install
-   `uv==0.12.5` and create the lightweight environment with `uv sync --locked --no-progress`.
-2. Provision the required isolated PDF and native tokenizer backends and synthetic
-   CPU, CPU-v2 and GPU worker fixtures. The [workflow](../.github/workflows/oap.yml)
-   specifies the isolation smoke, standalone CPython 3.12 worker, hash-verified
-   assets and environment bindings. The locked lightweight environment requires
-   these fixtures for the product tests. See [TESTING.md](../TESTING.md) for the fixture
-   contracts. Missing or incompatible fixture setup fails the job.
-3. Run product Ruff and the Python syntax check.
-4. Run unit diagnostics with `OPENBLAS_NUM_THREADS=1` and
-   `PYTHONUNBUFFERED=1 /usr/bin/time -v python3 oap/bin/ci_unit_diagnostics.py`.
-   The [diagnostics supervisor](../oap/bin/ci_unit_diagnostics.py) preserves the
-   installed pytest command's status, including exit 5 for empty discovery, and
-   runs both unit partition groups.
-5. Resolve and verify the prepared uv artifact cache, then run the integration
-   supervisor with `UV_CACHE_DIR` set for that invocation as shown under Local parity.
-6. Run the OAP test suite and governance check, then offline console help and the
-   doctor example. The doctor step checks exit 1, `config: valid`,
-   `readiness: not_ready` and the `MODEL_UNQUALIFIED` issue.
-
-### Supervised integration trial
-
-A collector subprocess runs first. Both execution subprocesses then perform full
-pytest discovery and select disjoint files by parity of the zero-based index in the
-sorted file paths. Each group preserves the original item order. The worker checks
-that each selected case completes its setup, call and teardown in order, and refuses
-skips, expected failures and unexpected passes. The supervisor compares both full
-ordered inventories with the collector's and each passed list with its assigned
-group. These comparisons require an exact disjoint union of the original collection.
-
-One 5,400-second monotonic limit covers collection and execution within the
-90-minute product job. Each subprocess receives a fresh private `HOME`,
-`XDG_CACHE_HOME` and temporary space and inherits the prepared fixture bindings.
-The invocation-specific `UV_CACHE_DIR` keeps the prepared uv artifact cache
-visible to the offline wheel builds within that isolation. The supervisor refuses nonempty
-`PYTEST_ADDOPTS`, `PYTEST_PLUGINS` and `PYTEST_DISABLE_PLUGIN_AUTOLOAD`. Receipts
-are limited to 128 MiB apiece and failure diagnostics include up to 4 KiB of log
-tail per role. Only after verification does stdout contain three
-`ci-integration-v1` frames in role order `collect`, `0`, `1`. Each gives a
-count and SHA-256 of the UTF-8 node IDs with an LF after each ID. The final line
-is `ci-integration-v1 status=OK`.
-
-A full hosted rehearsal of the combined trial remains required.
-
-## Local parity
-
-Use a checkout containing both reviewed integration scripts, with the locked
-environment and required isolated fixtures provisioned as in the
-[workflow](../.github/workflows/oap.yml). From the repository root, with the
-pytest overrides above unset, run the following in a shell that stops on errors
-(CI uses Bash with `-e`):
+Each scaffold job checks for Git and `ssh-keygen` before the signature
+tests. The suite uses deterministic synthetic fixtures, including simulated
+remote and terminal interactions. It works in clean and active checkouts
+without product dependencies or running services.
 
 ```sh
+python3 -m compileall -q oap tests
 python3 -m unittest discover -s tests/oap -v
 python3 oap/bin/check_state.py --repo-root .
-uv sync --locked --no-progress
-uv run ruff check src tests/unit tests/integration
-OPENBLAS_NUM_THREADS=1 PYTHONUNBUFFERED=1 /usr/bin/time -v python3 oap/bin/ci_unit_diagnostics.py
+```
+
+## Product setup
+
+Provisioning uses network access. Each disposable runner selects its matrix
+Python in `.python-version`, installs `uv==0.12.5` and runs
+`uv sync --locked --no-progress`. Keep the committed development default
+when running [local checks](README.md#development-checks).
+
+Both product matrix legs also provision a standalone Linux x86-64 CPython
+3.12 worker runtime. They install Bubblewrap, verify `/usr/bin/prlimit`, exercise user,
+PID, network, IPC and UTS namespaces, and ensure the `/usr/lib64` bind
+target exists. The native worker also uses `/usr/bin/timeout`.
+
+The [setup helpers](../tests/support/) build fresh private fixtures from
+hash-pinned packages. The workflow records literal paths in `GITHUB_ENV`.
+
+| Fixture | Bindings | Purpose |
+| --- | --- | --- |
+| PDF | `PDF_TEST_RUNTIME`, `PDF_TEST_PACKAGES` | Isolated native PDF extraction |
+| Tokenizer | `SLAIF_NATIVE_TEST_ROOT`, `SLAIF_NATIVE_TEST_PYTHON`, `SLAIF_NATIVE_TEST_PACKAGES` | Tokenizers 0.21.4 engine |
+| Legacy CPU | `SLAIF_CPU_WORKER_TEST_ROOT`, `SLAIF_CPU_WORKER_TEST_PACKAGES` | Six wheels and 22 metadata-only distributions |
+| CPU-v2 | `SLAIF_CPU_V2_TEST_ROOT`, `SLAIF_CPU_V2_TEST_PACKAGES` | Six wheels and 32 metadata-only distributions |
+| GPU | `SLAIF_GPU_TEST_ROOT`, `SLAIF_GPU_TEST_PACKAGES` | Six wheels and 51 metadata-only distributions |
+
+Missing required prerequisites fail setup. The synthetic worker fixtures
+exercise package and process contracts without model weights, CUDA or
+neural inference. Follow the workflow for exact paths and ordering before
+attempting the [serving demos](parallel/text-demo.md).
+
+## Product checks
+
+1. Run `uv run ruff check src tests/unit tests/integration` and
+   `python -m compileall -q oap tests`. Product lint excludes the OAP scaffold.
+2. Run the [unit supervisor](../oap/bin/ci_unit_diagnostics.py) with
+   `OPENBLAS_NUM_THREADS=1` and
+   `PYTHONUNBUFFERED=1 /usr/bin/time -v python3 oap/bin/ci_unit_diagnostics.py`.
+   It invokes `.venv/bin/pytest` directly for two sequential groups of
+   [ordered unit files](../oap/bin/ci_unit_partition.py). Group B starts
+   at `test_owned_gpu_worker.py`. The groups share a **180-second** dispatch
+   and observation budget. An unsuccessful or unverified group A stops
+   group B. Empty pytest collection exits 5.
+3. Run [supervised integration](#supervised-integration). Owned loopback tests exercise
+   [Gateway and native HTTP/SSE adapters](generator-contract.md), repeated
+   probes and [finite qualification trials](benchmarks/qualification-protocol.md)
+   with strict specs, shared transport budgets and deterministic mock data.
+   See [TESTING.md](../TESTING.md) T06–T08 for the original coverage.
+4. Repeat the OAP suite and governance check, then run
+   `uv run raggedized --help` and
+   `uv run raggedized doctor --config config/examples/example-config.json`.
+   CI requires **exit 1** from doctor and checks JSON for `status: issues`,
+   `config: valid`, `readiness: not_ready` and `MODEL_UNQUALIFIED`.
+
+### Supervised integration
+
+The hosted step uses the [integration supervisor](../tests/support/ci_integration.py)
+and its [pytest worker](../tests/support/ci_integration_worker.py). It runs
+the same cache-bound invocation shown under [Local parity](#local-parity).
+
+The supervisor collects the full suite first. Two concurrent workers then
+independently collect that suite and each runs one whole-file group.
+Distinct file paths are sorted lexicographically. Files at even zero-based
+indices go to group `0` and files at odd indices go to group `1`. Both
+groups preserve the original collection order. A selected item must pass
+setup, call and teardown exactly once in order. Collection errors, skips,
+expected failures and unexpected passes fail the check. The supervisor
+matches both full ordered inventories to the collector and both ordered,
+nonempty passed lists to their assigned groups. Together the groups must
+cover the canonical collection exactly once.
+
+The product job's **180-minute** hosted allowance includes setup and all
+checks. Successful integration requires collection, execution, verification
+and scratch cleanup within the supervisor's **5,400-second** monotonic
+limit. Failure handling can continue past that deadline. It allows a
+one-second group stop window followed by up to two seconds for final
+settlement, with a diagnostic if settlement fails. Workers inherit the
+installed environment and prepared fixture bindings. Each worker has a
+private `HOME`, `XDG_CACHE_HOME`, temporary directory, pytest base and
+receipt path. For this invocation, inherited `UV_CACHE_DIR` points to the
+prepared uv artifact cache used by the offline wheel cases. The worker
+disables pytest's cache provider and the supervisor disables bytecode
+writes. Unset `PYTEST_ADDOPTS`, `PYTEST_PLUGINS` and
+`PYTEST_DISABLE_PLUGIN_AUTOLOAD`. Nonempty values fail before launch.
+
+Receipts are private regular UTF-8 JSON files, limited to **128 MiB each**.
+The parent validates unique keys, role and both ID lists. It retains
+original node IDs in full and settles its owned worker groups on failure.
+Diagnostics display at most **4 KiB of log input per role** as escaped
+tails. After verification and cleanup, stdout gives three lines of the
+form `ci-integration-v1 role=ROLE count=N sha256=HEX` in order
+`collect`, `0`, `1`. The collector reports the full inventory. Each group
+reports its verified passed list. Each digest hashes the ordered UTF-8
+IDs with an LF after each ID. The final line is
+`ci-integration-v1 status=OK`.
+
+#### Local parity
+
+Use a checkout with both scripts and the matching workflow. From the
+repository root, use the locked environment and the isolated fixture setup
+above. Run the integration step in a shell that stops on errors.
+
+```sh
+set -e
 uv_cache_dir=$(uv cache dir)
 test -d "$uv_cache_dir"
 UV_CACHE_DIR="$uv_cache_dir" uv run python -B tests/support/ci_integration.py
-uv run raggedized doctor --config config/examples/example-config.json
 ```
+
+The [local suite commands](README.md#development-checks) run pytest directly
+for focused checks. A direct invocation omits CI grouping, resource
+observation and cleanup verification. Use hosted results for the exact
+composed revision to assess the hosted job.
 
 ## Results and gates
 
-Runs appear in the repository Actions tab (`gh run list`, `gh pr checks`). A green
-implementation-head run is recorded in the round report; strategy separately observes the
-final report-head run, so the report never certifies its own future checks. Zero passing
-checks never means product verification has passed. The product job proves the foundation
-package, its tests and the OAP checks install and run from a locked clean checkout; it does
-not prove live model, hardware or gateway readiness. The integration suite includes
-the objective 003-b transport and Gateway cases, 003-c/d protocol validation,
-003-e native direct adapter, 003-h/i/j bounded probe composition and 004-a finite
-qualification trial composition. These use owned loopback fixtures and synthetic
-inputs. See T06–T08 in [TESTING.md](../TESTING.md), the
-[generator contract](generator-contract.md) and the
-[qualification protocol](benchmarks/qualification-protocol.md). Real target,
-hardware and model qualification remains NOT RUN or pending.
+Use the repository Actions tab, `gh run list` or `gh pr checks`. Check the
+exact revision. An implementation report records observed results, and
+strategy separately checks the final report commit. Missing, skipped,
+pending or cancelled checks do not establish success. CI leaves live
+Gateway, model and hardware qualification **NOT RUN**. See the
+[verification contract](../TESTING.md) T03–T04 and [readiness gates](READINESS.md).
+
+Historically, objective 000-a introduced scaffold CI. Objective 002-a
+added a 30-minute foundation job with a single `uv run pytest tests/unit -q`
+invocation. Objectives 003 and 004 added transport, probe and trial coverage.
