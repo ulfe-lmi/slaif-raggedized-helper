@@ -54,6 +54,7 @@ wall 120 s, CPU 60 s, address space 1 GiB, one thread.
 Baseline NOT_RUN.  DHA NONE.
 """
 
+import errno
 import json
 import os
 import sys
@@ -118,27 +119,74 @@ from slaif_raggedized_helper.source_admission import (  # noqa: E402
     OriginalStore,
 )
 
-def _fd_count():
-    # The enumeration's own directory fd targets /proc/self/fd and
-    # is not custody work of the pair.
-    count = 0
+def _fd_identity(fd):
+    entry = os.fstat(fd)
+    return fd, entry.st_dev, entry.st_ino
+
+
+def _fd_snapshot():
+    # listdir closes its enumeration handle before returning. Other
+    # fixture handles can also settle between enumeration and fstat.
+    identities = set()
     for name in os.listdir("/proc/self/fd"):
         try:
-            if os.readlink(f"/proc/self/fd/{name}") != "/proc/self/fd":
-                count += 1
-        except OSError:
-            continue
-    return count
+            identities.add(_fd_identity(int(name)))
+        except OSError as exc:
+            if exc.errno != errno.EBADF:
+                raise
+    return identities
 
 
-def _fd_live(fd):
-    # The exact custody witness: the stored handle number still
-    # resolves to an open file description in this process.
-    try:
-        os.readlink(f"/proc/self/fd/{fd}")
-    except OSError:
-        return False
-    return True
+def _assert_fds(baseline, observed, expected, closed=frozenset()):
+    assert not (expected - observed), "missing expected descriptor identities"
+    assert not (closed & observed), "closed store descriptor identities remain open"
+    assert not (observed - baseline - expected), "unexpected new descriptor identities"
+
+
+def _assert_store_fds(state, baseline, observed, *live_roles):
+    opened = state["opened_fds"]
+    for role, count in (("original", 3), ("derived", 5)):
+        if role in opened:
+            assert len(opened[role]) == count
+    expected = set().union(*(opened[role] for role in live_roles))
+    closed = set().union(*(fds for role, fds in opened.items() if role not in live_roles))
+    _assert_fds(baseline, observed, expected, closed)
+
+
+def test_descriptor_observation_allows_unrelated_closure(tmp_path):
+    with (tmp_path / "unrelated").open("wb") as unrelated:
+        baseline = _fd_snapshot()
+        with (tmp_path / "expected").open("wb") as expected:
+            identity = _fd_identity(expected.fileno())
+            unrelated.close()
+            _assert_fds(baseline, _fd_snapshot(), {identity})
+
+
+@pytest.mark.parametrize("reuse", [False, True], ids=["closed", "reused"])
+def test_descriptor_observation_detects_missing_expected_handle(tmp_path, reuse):
+    with (tmp_path / "other").open("wb") as other:
+        baseline = _fd_snapshot()
+        with (tmp_path / "expected").open("wb") as expected:
+            identity = _fd_identity(expected.fileno())
+            if reuse:
+                # The replacement offsets the missing handle in a count.
+                os.dup2(other.fileno(), expected.fileno())
+                assert len(_fd_snapshot() - baseline) == 1
+            else:
+                expected.close()
+            with pytest.raises(AssertionError, match="missing expected"):
+                _assert_fds(baseline, _fd_snapshot(), {identity})
+
+
+def test_descriptor_observation_detects_unexpected_retained_handle(tmp_path):
+    with (tmp_path / "unrelated").open("wb") as unrelated:
+        baseline = _fd_snapshot()
+        with (tmp_path / "expected").open("wb") as expected:
+            with (tmp_path / "retained").open("wb") as retained:
+                # The retained file reuses a baseline number with a new identity.
+                os.dup2(retained.fileno(), unrelated.fileno())
+            with pytest.raises(AssertionError, match="unexpected new"):
+                _assert_fds(baseline, _fd_snapshot(), {_fd_identity(expected.fileno())})
 
 
 _REAL_EXISTING_OPENS = {}
@@ -186,7 +234,7 @@ def _arm_pair_spies(monkeypatch, state):
         def traced():
             owner = state["address_owner"]
             state["close_events"].append(
-                (name, state["pool"]._active, _fd_count(),
+                (name, state["pool"]._active, _fd_snapshot(),
                  owner.remaining if owner is not None else None,
                  state["counts"]["read_selection"]))
             behavior = state["faults"].get(name)
@@ -213,7 +261,7 @@ def _arm_pair_spies(monkeypatch, state):
         original_calls.append((root, end))
         store = real_original_open(root, end=end)
         state["captures"]["original"] = store
-        state["opened_fds"]["original"] = set(store._owner.fds)
+        state["opened_fds"]["original"] = {_fd_identity(fd) for fd in store._owner.fds}
         real_read = store.read_verified
         real_close = store.close
         state["real_closes"]["original"] = real_close
@@ -230,7 +278,7 @@ def _arm_pair_spies(monkeypatch, state):
         derived_calls.append((root, end))
         store = real_derived_open(root, end=end)
         state["captures"]["derived"] = store
-        state["opened_fds"]["derived"] = set(store._owner.fds)
+        state["opened_fds"]["derived"] = {_fd_identity(fd) for fd in store._owner.fds}
         real_load = store.load
         real_close = store.close
         state["real_closes"]["derived"] = real_close
@@ -451,7 +499,7 @@ def test_owned_answered_releases_the_batch_after_the_pair_closes(
         pair = ess.ExistingStorePair(end)
         _arm_staging(monkeypatch, stage_state, pair)
         _observe_owner(monkeypatch, owner_calls)
-        baseline = _fd_count()
+        baseline = _fd_snapshot()
         c_hold = len(holds)
         c_srv = srv.count(tar.RESPONSES_PATH)
         # The bounded owned serving answer operation over the exact
@@ -495,8 +543,10 @@ def test_owned_answered_releases_the_batch_after_the_pair_closes(
         assert [e[0] for e in state["close_events"]] == [
             "derived", "original"]
         assert all(e[1] == 1 for e in state["close_events"])
-        assert state["close_events"][0][2] == baseline + 8
-        assert state["close_events"][1][2] == baseline + 3
+        _assert_store_fds(
+            state, baseline, state["close_events"][0][2], "original", "derived")
+        _assert_store_fds(
+            state, baseline, state["close_events"][1][2], "original")
         # Both close observations see the original end and the
         # address entries and capacity unchanged.
         assert all(e[3] == 2 for e in state["close_events"])
@@ -540,7 +590,7 @@ def test_owned_answered_releases_the_batch_after_the_pair_closes(
         assert pair.original._closed is True
         assert pair.derived._owner.fds == set()
         assert pair.original._owner.fds == set()
-        assert _fd_count() == baseline
+        _assert_store_fds(state, baseline, _fd_snapshot())
     finally:
         client_b.close()
         transport_b.close()
@@ -627,7 +677,7 @@ def test_owned_withdrawn_policy_after_staging_refuses_generically(
         original_calls, derived_calls = _arm_pair_spies(monkeypatch,
                                                         spy_state)
         pair = ess.ExistingStorePair(end)
-        baseline = _fd_count()
+        baseline = _fd_snapshot()
         with monkeypatch.context() as cm:
             _arm_staging(cm, stage_state, pair)
             wire = _run_owned(
@@ -648,10 +698,11 @@ def test_owned_withdrawn_policy_after_staging_refuses_generically(
         assert [e[0] for e in spy_state["close_events"]] == [
             "derived", "original"]
         assert all(e[1] == 1 for e in spy_state["close_events"])
-        assert spy_state["close_events"][0][2] == baseline + 8
+        _assert_store_fds(
+            spy_state, baseline, spy_state["close_events"][0][2], "original", "derived")
         assert pair.derived._closed is True
         assert pair.original._closed is True
-        assert _fd_count() == baseline
+        _assert_store_fds(spy_state, baseline, _fd_snapshot())
         # The same policy work as the direct owner run, plus the
         # input owner's one raw application admission and the slot
         # cut's one recheck and the one genuine terminal recheck.
@@ -736,7 +787,7 @@ def test_owned_insufficient_releases_the_pair_before_terminal_policy(
         original_calls, derived_calls = _arm_pair_spies(monkeypatch, state)
         pair = ess.ExistingStorePair(end)
         _arm_staging(monkeypatch, stage_state, pair)
-        baseline = _fd_count()
+        baseline = _fd_snapshot()
         # The bounded owned serving answer operation over the
         # exact accepted handoff and the same original end.
         result = _run_owned(
@@ -761,12 +812,13 @@ def test_owned_insufficient_releases_the_pair_before_terminal_policy(
         assert [e[0] for e in state["close_events"]] == [
             "derived", "original"]
         assert all(e[1] == 1 for e in state["close_events"])
-        assert state["close_events"][0][2] == baseline + 8
+        _assert_store_fds(
+            state, baseline, state["close_events"][0][2], "original", "derived")
         assert (state["close_events"][0][4]
                 == counts["read_selection"] - 1)
         assert pair.derived._closed is True
         assert pair.original._closed is True
-        assert _fd_count() == baseline
+        _assert_store_fds(state, baseline, _fd_snapshot())
         # The strict stage saw both stores closed.
         assert type(stage_state["staged"]) is paw.AnswerWireStaged
         assert stage_state["derived_closed"] is True
@@ -1102,7 +1154,7 @@ def test_owned_second_open_fault_keeps_rollback_before_answer_work(
         original_calls, derived_calls = _arm_pair_spies(monkeypatch, state)
         pair = ess.ExistingStorePair(end)
         _arm_staging(monkeypatch, stage_state, pair)
-        baseline = _fd_count()
+        baseline = _fd_snapshot()
         wire = _run_owned(
             handoff, fx, d, pool, pair, composition=composition_b,
             generator=generator, plan=plan,
@@ -1119,7 +1171,8 @@ def test_owned_second_open_fault_keeps_rollback_before_answer_work(
         # consumer-level attempt after the failed acquisition.
         assert [e[0] for e in state["close_events"]] == ["original"]
         assert all(e[1] == 1 for e in state["close_events"])
-        assert state["close_events"][0][2] == baseline + 3
+        _assert_store_fds(
+            state, baseline, state["close_events"][0][2], "original")
         assert pair.derived is None
         assert type(pair.original) is OriginalStore
         # The same pending original handle attached at open stays
@@ -1128,7 +1181,7 @@ def test_owned_second_open_fault_keeps_rollback_before_answer_work(
         assert pair.original._closed is False
         assert len(pair.original._owner.fds) == 3
         assert pair.original._owner.unknown == set()
-        assert _fd_count() == baseline + 3
+        _assert_store_fds(state, baseline, _fd_snapshot(), "original")
         # No answer, staging or address work: zero model work,
         # zero raw admission, no staging or guard work and the
         # registry untouched.
@@ -1147,7 +1200,7 @@ def test_owned_second_open_fault_keeps_rollback_before_answer_work(
         assert pair.original._closed is True
         assert pair.original._owner.fds == set()
         assert pair.original._owner.unknown == set()
-        assert _fd_count() == baseline
+        _assert_store_fds(state, baseline, _fd_snapshot())
     finally:
         client_b.close()
         transport_b.close()
@@ -1201,7 +1254,7 @@ def test_owned_pending_derived_close_keeps_the_caller_retry_state(
         original_calls, derived_calls = _arm_pair_spies(monkeypatch, state)
         pair = ess.ExistingStorePair(end)
         _arm_staging(monkeypatch, stage_state, pair)
-        baseline = _fd_count()
+        baseline = _fd_snapshot()
         wire = _run_owned(
             handoff, fx, d, pool, pair, composition=composition_b,
             generator=generator, plan=plan,
@@ -1224,7 +1277,7 @@ def test_owned_pending_derived_close_keeps_the_caller_retry_state(
         assert pair.original._owner.fds == set()
         held_fds = set(pair.derived._owner.fds)
         assert len(held_fds) == 5
-        assert _fd_count() == baseline + 5
+        _assert_store_fds(state, baseline, _fd_snapshot(), "derived")
         # Zero stage and guard calls, the registry and capacity
         # unchanged.
         assert stage_state["staged"] is None
@@ -1241,7 +1294,7 @@ def test_owned_pending_derived_close_keeps_the_caller_retry_state(
         assert pair.derived._closed is True
         assert pair.derived._owner.fds == set()
         assert pair.derived._owner.unknown == set()
-        assert _fd_count() == baseline
+        _assert_store_fds(state, baseline, _fd_snapshot())
     finally:
         client_b.close()
         transport_b.close()
@@ -1295,7 +1348,7 @@ def test_owned_interruption_preserves_identity_and_completes_the_closes(
         original_calls, derived_calls = _arm_pair_spies(monkeypatch, state)
         pair = ess.ExistingStorePair(end)
         _arm_staging(monkeypatch, stage_state, pair)
-        baseline = _fd_count()
+        baseline = _fd_snapshot()
         with pytest.raises(KeyboardInterrupt) as caught:
             _run_owned(
                 handoff, fx, d, pool, pair, composition=composition_b,
@@ -1314,10 +1367,11 @@ def test_owned_interruption_preserves_identity_and_completes_the_closes(
         assert [e[0] for e in state["close_events"]] == [
             "derived", "original"]
         assert all(e[1] == 1 for e in state["close_events"])
-        assert state["close_events"][0][2] == baseline + 8
+        _assert_store_fds(
+            state, baseline, state["close_events"][0][2], "original", "derived")
         assert pair.derived._closed is True
         assert pair.original._closed is True
-        assert _fd_count() == baseline
+        _assert_store_fds(state, baseline, _fd_snapshot())
         # No model work completed, zero raw admission, no staging,
         # no prospective addresses.
         assert counts["read_selection"] == c_input["read_selection"] + 2
@@ -1376,7 +1430,7 @@ def test_owned_interruption_preserves_identity_and_completes_the_closes(
         original_calls, derived_calls = _arm_pair_spies(monkeypatch, state)
         pair = ess.ExistingStorePair(end2)
         _arm_staging(monkeypatch, stage_state, pair)
-        baseline = _fd_count()
+        baseline = _fd_snapshot()
         with pytest.raises(KeyboardInterrupt) as caught:
             _run_owned(
                 handoff, fx, d, pool, pair, composition=composition_b,
@@ -1391,7 +1445,7 @@ def test_owned_interruption_preserves_identity_and_completes_the_closes(
         assert derived_calls == [(str(d["derived_root"]), end2)]
         assert pair.derived._closed is True
         assert pair.original._closed is True
-        assert _fd_count() == baseline
+        _assert_store_fds(state, baseline, _fd_snapshot())
         assert srv.count(tar.RESPONSES_PATH) == 2
         assert stage_state["staged"] is None
         assert admission_calls == []
@@ -1466,6 +1520,7 @@ def test_owned_crossed_clock_keeps_the_cleanup_fault_and_deadline_contracts(
         original_calls, derived_calls = _arm_pair_spies(monkeypatch, state)
         pair = ess.ExistingStorePair(end)
         _arm_staging(monkeypatch, stage_state, pair)
+        baseline = _fd_snapshot()
         wire = _run_owned(
             handoff, fx, d, pool, pair, composition=composition_b,
             generator=generator, plan=plan,
@@ -1480,16 +1535,7 @@ def test_owned_crossed_clock_keeps_the_cleanup_fault_and_deadline_contracts(
         assert pair.derived._closed is False
         assert pair.original._closed is True
         assert len(pair.derived._owner.fds) == 5
-        # The pending custody is witnessed on the exact stored
-        # handle numbers: the five derived handles are each still
-        # open in this process, and the original close released
-        # its exact three handles.  The process-wide enumeration is
-        # left out of the assertion because the fixture's own
-        # bounded readiness exchange can straddle this window under
-        # parallel load, and that close is not pair custody work.
-        assert all(_fd_live(fd) for fd in pair.derived._owner.fds)
-        assert not any(_fd_live(fd)
-                       for fd in state["opened_fds"]["original"])
+        _assert_store_fds(state, baseline, _fd_snapshot(), "derived")
         assert stage_state["staged"] is None
         assert address_owner.remaining == 2
         assert pool._active == 0
@@ -1501,8 +1547,7 @@ def test_owned_crossed_clock_keeps_the_cleanup_fault_and_deadline_contracts(
         pair.release()
         assert pair.derived._closed is True
         assert pair.derived._owner.fds == set()
-        assert not any(_fd_live(fd)
-                       for fd in state["opened_fds"]["derived"])
+        _assert_store_fds(state, baseline, _fd_snapshot())
         owner.close()
         peer.close()
         owner = peer = None
@@ -1527,6 +1572,7 @@ def test_owned_crossed_clock_keeps_the_cleanup_fault_and_deadline_contracts(
         pair = ess.ExistingStorePair(end2)
         stage_state = {"staged": None}
         _arm_staging(monkeypatch, stage_state, pair)
+        baseline = _fd_snapshot()
         wire = _run_owned(
             handoff, fx, d, pool, pair, composition=composition_c,
             generator=generator, plan=plan,
@@ -1544,9 +1590,7 @@ def test_owned_crossed_clock_keeps_the_cleanup_fault_and_deadline_contracts(
         assert pair.original._closed is True
         assert pair.derived._owner.fds == set()
         assert pair.original._owner.fds == set()
-        assert not any(_fd_live(fd) for fd in (
-            state["opened_fds"]["original"]
-            | state["opened_fds"]["derived"]))
+        _assert_store_fds(state, baseline, _fd_snapshot())
         assert stage_state["staged"] is None
         assert address_owner.remaining == 2
         assert pool._active == 0
