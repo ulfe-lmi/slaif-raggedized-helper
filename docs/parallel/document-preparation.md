@@ -3,7 +3,7 @@
 This workflow starts with approved originals and ends with a selected enriched
 snapshot and independently approved serving inputs. It uses private Python
 interfaces. The existing [ingestion operator](../ingestion-operator.md) covers
-`raggedized chunk` and `raggedized chunk inspect`. Use the
+`raggedized chunk`, `raggedized chunk inspect` and `raggedized chunk targets`. Use the
 [checked serving plan guide](serving-plan-run.md) for runtime inputs and startup.
 
 ## 1. Verify the original and approve one target
@@ -12,7 +12,7 @@ Keep the original revision, its original bytes and scope, and the derived
 bundle in protected stores. `OriginalStore.read_original` returns the exact
 stored source bytes for a revision. Bundle verification checks the retained
 original and derived records. Choose the exact bundle and chunk under current
-grants and restrictions. For structured plain text, the bundle must have
+grants and restrictions. For structured plain text or Markdown, the bundle must have
 the `structured_text` adapter and `complete_text` status. [Original store](../../src/slaif_raggedized_helper/source_admission.py) ·
 [Bundle input checks](../../src/slaif_raggedized_helper/context_bundle_inputs.py)
 
@@ -27,6 +27,45 @@ re-extracting. It requires a title, version, nonempty blocks and pages, and
 coverage is unavailable to this workflow. The comparison preserves
 reading-order uncertainty and covers native extraction only.
 [PDF comparison](../../tests/integration/test_private_native_page_comparison.py)
+
+### Select a chunk for a private job
+
+Start with the exact `bundle_id` from your verified preparation or inspect
+result. Run [chunk targets](../ingestion-operator.md#list-chunk-targets-in-a-verified-bundle)
+for that bundle and follow each non-null `next_offset` until you find the
+target you intend to review. Check the returned revision and bundle status
+against the approved original and inspect the intended chunk in your
+protected records. Approve the exact bundle and chunk pair under current
+grants and restrictions before preparing the job. A listed ID is private
+metadata and does not by itself establish approval.
+
+For a reviewed `structured_text` bundle with `complete_text` status, use
+the returned bare bundle ID as `approved_bundle_id` and the selected entry
+from `chunk_ids`, including its prefix, as `approved_target_chunk_id` in
+your operator program. Supply the actual approved job options, including the
+current grants and restrictions and a fresh monotonic end.
+
+```python
+from slaif_raggedized_helper.private_online_serving_document_job import (
+    prepare_serving_document_job,
+)
+
+job = prepare_serving_document_job(
+    original_root=original_root,
+    derived_root=derived_root,
+    bundle_id=approved_bundle_id,
+    target_chunk_id=approved_target_chunk_id,
+    **approved_job_options,
+)
+```
+
+For a native PDF, use [chunk verify-pdf](../ingestion-operator.md#verify-a-native-pdf-bundle)
+to obtain the comparison digest for that same bundle. Record the returned
+`native_page_sha256` with the independently approved target and pass it
+in `approved_job_options`. The source still needs a nonblank title and
+version. The job still requires current grants, any narrower restrictions,
+and complete native coverage. An ID from a partial PDF cannot make the
+bundle eligible.
 
 Call `prepare_serving_document_job` with the two roots, bundle and target IDs,
 current grants and restrictions, approved model and sampling, output reserve,
@@ -137,6 +176,36 @@ spans or approved native page evidence.
    grants no launch authority. [Group ownership tests](../../tests/integration/test_private_document_batch_group.py) ·
    [Operation observation tests](../../tests/integration/test_private_document_operation_observation.py)
 
+   When preparing several bundles for one publication, retain the
+   `authority` returned by the first prepared owner or group. Pass that
+   exact object as `shared_authority` to later
+   `prepare_document_batch_owner` or `prepare_document_batch_group` calls
+   with the same authority approval.
+
+   ```python
+   from slaif_raggedized_helper.private_document_batch_owner import prepare_document_batch_group
+
+   authority = first_prepared.authority
+   next_prepared = prepare_document_batch_group(
+       original_root,
+       derived_root,
+       next_bundle_id,
+       next_target_chunk_ids,
+       approvals=next_approvals,
+       borrow_store=borrow_store,
+       end=next_preparation_end,
+       native_page_sha256=next_native_page_sha256,
+       shared_authority=authority,
+   )
+   ```
+
+   The owner checks compare grants and restrictions by object identity.
+   Reading the same approved bytes independently can produce equal values
+   in different objects, which fail that check. Shared preparation still
+   rereads the pinned authority. A different authority path, pin or
+   policy requires separate compatible preparation. Use fresh observers
+   bound to the appropriate preparation, production or publication end.
+
    For an independently approved private offline worker launch, supply
    `wire.Policy(batch_first_idle_seconds_v1=N)` explicitly as `wire_policy`
    at launch preparation. The opt-in is an exact integer from `io_seconds`
@@ -156,10 +225,13 @@ spans or approved native page evidence.
    wire policy bounds the worker's initial wait after READY. Each requires
    explicit configuration. Neither activates the other or serving, and
    serving readiness follows its existing checks independently.
-2. Pass the ordered requests, same store and scope, and current observer to
-   `produce_enriched_batch`. Supply the separately approved offline GPU
-   reservation, authorization provider, pinned artifacts and runtime inputs,
-   and embedding journal. Production verifies each target's existing
+2. Pass the ordered requests, same store and current observer to
+   `produce_enriched_batch`. Use the exact shared authority's `grants` and
+   `restrictions`, its template, policy and runtime, and the observer bound
+   to those requests for the approved operation. Supply the separately
+   approved offline GPU reservation, authorization provider, pinned
+   artifacts and runtime inputs, and embedding journal. Production verifies
+   each target's existing
    `COMPLETE` journal and accepted member before GPU batch work. It returns
    the producer result and matching owner declarations in row order.
    Separately obtain an observed query result from the intended resident CPU
@@ -171,8 +243,9 @@ spans or approved native page evidence.
 3. Call `publish_enriched_corpus` with the existing stores, approved snapshot
    root, and one `(bundle_id, producer_result, owners)` tuple per active
    bundle. Supply the exact sorted active bundle roster, sorted withdrawn revision
-   IDs, current grants and restrictions, template, policy, runtime and
-   observer, and the observed CPU query result. The roster allows 1–128
+   IDs, the same authority's exact `grants` and `restrictions`, template,
+   policy and runtime, a fresh observer for the publication end, and the
+   observed CPU query result. The roster allows 1–128
    distinct bundles, at most 4,096 rows total and at most 1,024 withdrawn
    revisions. Preparation and checked construction share a cooperative
    `deadline_ms` of 1–120,000. The constructor rereads the stored batches,
@@ -263,6 +336,41 @@ Withdrawn revisions and current rights still apply to a retained prior
 snapshot. Runtime readiness is checked separately at startup.
 [Selection and reopen test](../../tests/integration/test_private_enriched_selection_journey.py)
 
+### Replace one revision and withdraw another
+
+1. Install and [select the current reader policy](../../src/slaif_raggedized_helper/private_policy_selection.py)
+   before rebuilding. Remove the withdrawn revision's exact revision ID and
+   source-scope digest pair. Decide separately whether the superseded revision
+   retains approved historical access. Any grant for the replacement uses its
+   own exact pair. Reader policy governs access. Current annotation authority
+   governs which journal evidence the serving inventory can accept.
+2. Verify the replacement against its original source. Remove the superseded
+   and withdrawn bundles from the active roster and add the replacement.
+   [Publish a candidate](../../src/slaif_raggedized_helper/private_enriched_batch_publication.py)
+   with the exact active bundle IDs, the explicit `withdrawn_revisions` and
+   verified original records, owners and batches. Check current annotation authority
+   and accepted `COMPLETE` evidence for the candidate rows. Keep the prior
+   verified snapshot available and approve the candidate's exact ordered
+   serving inventory with one approved job per row.
+3. Call `compare_and_select_enriched_data` with the exact previously read
+   pointer bytes. If the compare fails or the result is uncertain, call
+   `read_selected_enriched_data` with the owners for the actual selection.
+   Review the selected snapshot and
+   generation before deciding whether to retry with newly verified expected
+   bytes. To recover using a retained snapshot, validate and select it through
+   the same compare to get a new generation. Keep the current reader policy
+   in force. Run fresh checked startup with the selected snapshot and
+   generation, current annotation authority and exact approved owner batch.
+
+A withdrawal can block a [whole retained partition](../../src/slaif_raggedized_helper/private_online_query_authority.py).
+A scope that still reaches an authorized neighbor in that partition can stay
+unavailable. An authorized scope disjoint from the blocked partition can
+proceed when its own checks pass.
+[Withdrawal test](../../tests/integration/test_private_online_retained_request_query.py#L949)
+For exact original evidence, [source reads](../../src/slaif_raggedized_helper/private_source_read.py)
+independently check current access to the stored revision and source scope,
+including on historical reads.
+
 ### Verify a cold restore at new roots
 
 1. Restore into isolated, operator-owned private roots. Compare the exact
@@ -313,6 +421,25 @@ stable through these checks. Follow the [checked serving plan](serving-plan-run.
 for independent answer counters, current Gateway and reranker evidence, and
 ongoing readiness. [Inventory tests](../../tests/integration/test_private_online_serving_owner_inventory.py) ·
 [Checked native PDF serving tests](../../tests/integration/test_private_online_serving_native_page.py)
+
+### Recover from a changed CPU execution identity
+
+The [CPU worker](../../src/slaif_raggedized_helper/cpu_embedding_worker.py)
+includes `native_tokenizers.py` in its code identity. A change to that file
+can make checked startup refuse a previously selected snapshot even when
+an example vector matches.
+[Startup identity tests](../../tests/integration/test_private_online_startup_query_identity.py#L364)
+
+Use the approved compatible worker with a verified selected snapshot, or
+qualify the intended worker and obtain genuine observed query embedding
+evidence from it. Use that evidence to publish and select a compatible
+candidate, then run fresh checked startup with the approved plan. Reuse
+stored batches where current owner and annotation checks and recorded
+embedding space, encoder and tokenizer checks still pass. Regenerate
+batches whose checks require it. Keep the last verified snapshot and
+compatible worker artifacts available for reselection under the current
+reader policy and annotation authority. Keep recorded pins and readiness
+evidence intact.
 
 The linked tests cover bounded synthetic paths. The loopback peer and
 fixture counts show request-byte parity and zero-call reuse, and the
