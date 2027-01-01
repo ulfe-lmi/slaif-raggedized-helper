@@ -30,6 +30,7 @@ from . import (
     enriched_embedding_batch_plan as enriched_plan,
     enriched_snapshot_partitions,
     gpu_embedding_producer,
+    gpu_worker_protocol,
     ingestion_store,
     provenance_records as provenance,
 )
@@ -109,6 +110,15 @@ def produce_enriched_batch(
             or not callable(authorization_provider)
         ):
             raise ValueError
+        if (
+            type(launch_inputs) is not gpu_embedding_producer.LaunchInputs
+            or type(launch_inputs.wire_policy) is not gpu_worker_protocol.Policy
+        ):
+            raise ValueError
+        max_rows = launch_inputs.wire_policy.max_rows
+        if type(max_rows) is not int or not len(chunk_ids) <= max_rows <= 128:
+            raise ValueError
+
         embedding_batch_plan._unprefix(policy)
         if runtime is not None:
             embedding_batch_plan._unprefix(runtime)

@@ -194,6 +194,62 @@ def inspect_current_scan_answer(
   requires its own current access, provenance and release checks. Native
   ingestion and serving retain separate evidence contracts.
 
+### Require independent relevance review for literal answers
+
+In a build that supports the optional `approve_literal` hook, supply the
+trusted reviewer on the `ScanPlanApproval` or `ScanProfile` for supervised
+`literal-v1` answers. The callback
+`approve_literal(page, question, citation, end)` receives the protected
+reviewed page, the exact admitted question, the immutable canonical citation
+bytes from fresh reopening, and the original operation end.
+
+Use a separate operator decision for that operation. For example, inspect
+the original page and verify that the exact excerpt answers the admitted
+question. Check that the request ID, image reference and full source span
+in the canonical citation match the page and the decision. Have the
+callback return exact `True` only while that same decision and authority
+remain current, and finish within the supplied end. Keep the question,
+excerpt and review inputs inside the supervised operation and out of logs.
+Page, image and citation permissions remain separate checks.
+
+The first relevance check follows fresh citation reopening. A current,
+ordinary decline produces insufficient evidence and retains the available
+private usage. A candidate that passes remains subject to review through
+release, including after usage accounting and owned-store settlement.
+Withdrawal, changed authority, callback failure or expiry withholds the
+evidence. The recorded usage still reflects work already performed. Review
+requires no second inference.
+
+Leaving the hook unset keeps the existing literal behavior. A unique
+on-page quote can pass that path without an independent decision that it
+answers the question. A supervisor requiring relevance review should
+withhold supervised release when the reviewer is absent. Layout choices,
+including a layout line choice, and search keep their separate approval
+roles.
+
+### Stage a reviewed layout answer privately
+
+The opt-in internal staging boundary accepts one reviewed choice and its exact
+ordered literal citations from a single readable page. The trusted caller
+binds the question, current rights, independent review, fresh original image
+and exact reviewed layout before staging. A provisional selection identifies a
+candidate. The reviewer checks its relevance to the question and verifies the
+roles, values, units or directed edges against the page before approval.
+
+Cell support follows title, key header, key, value header and value order.
+Outgoing support starts at the source and follows the reviewed destination
+order. A line choice uses the existing literal response. Cell and outgoing
+answers identify the interpretation separately from each literal
+transcription. Following a cited image requires its own current access check.
+This is a private staging operation for a later trusted owner.
+
+The supervised reopen checks current source rights and independent citation
+approval under the original request deadline. It verifies the original and
+rereads the selected manifest before binding each supporting position to the
+current layout. Prior inference approval and the held selection carry no
+current citation authority. The caller retains ownership of the original
+store, and an image follow still requires its own access check.
+
 ## Rebuild a reviewed roster after restart
 
 Use the offline restart adapter in a build that includes it. Retain the

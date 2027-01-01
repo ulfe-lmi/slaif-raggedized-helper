@@ -6,7 +6,9 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'unit'))
+unit_dir = str(Path(__file__).resolve().parents[1] / 'unit')
+if unit_dir not in sys.path:
+    sys.path.append(unit_dir)
 from test_native_tokenizers import make_native  # noqa: E402
 from test_bundle_pdf_records_composition import encode  # noqa: E402
 from test_pdf_extraction_composition import (  # noqa: E402

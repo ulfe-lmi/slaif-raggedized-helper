@@ -46,6 +46,7 @@ class VisualDispatch:
     revision_bindings: dict[str, RevisionBinding]
     current: Callable[[float], bool]
     authorize_search: Callable[[tuple[ReviewedPage, ...], str, str, float], bool] | None = None
+    authorize_layout: Callable[[ReviewedPage, str, float], bool] | None = None
 
     def __repr__(self) -> str:
         return "VisualDispatch(<redacted>)"
@@ -57,7 +58,7 @@ def _stage_visual_dispatch(
     byte_ceiling, body_cap_bytes,
 ):
     profile = inventory = custody = reservation = observe = roles = staged = None
-    authorize_search = pages = admission = request = None
+    authorize_search = authorize_layout = pages = admission = request = None
     try:
         route = handoff.envelope.route
         if route is HTTPRouteKind.HEALTH:
@@ -85,7 +86,10 @@ def _stage_visual_dispatch(
 
         if route is HTTPRouteKind.SEARCH:
             authorize_search = visual.authorize_search
-            if not callable(authorize_search):
+            authorize_layout = visual.authorize_layout
+            if not callable(authorize_search) or (
+                authorize_layout is not None and not callable(authorize_layout)
+            ):
                 return unavailable()
         if route not in (
             HTTPRouteKind.READINESS, HTTPRouteKind.ANSWER, HTTPRouteKind.IMAGE,
@@ -119,6 +123,7 @@ def _stage_visual_dispatch(
                 and callable(observe) and visual.current is observe
                 and (route is not HTTPRouteKind.SEARCH or (
                     visual.authorize_search is authorize_search and profile.pages is pages
+                    and visual.authorize_layout is authorize_layout
                 ))
             )
 
@@ -180,13 +185,25 @@ def _stage_visual_dispatch(
                 raise pra.OnlineRouteRefused("retrieval_mode", "retrieval_mode")
             from .private_visual_search import stage_owned_visual_search
 
+            def layout_current(cutoff):
+                # The search owner can hold a page lease during this check.
+                return (
+                    visual.authorize_layout is authorize_layout and observe(cutoff) is True
+                    and visual.authorize_layout is authorize_layout
+                )
+
+            layout_options = {}
+            search_current = observe
+            if authorize_layout is not None:
+                layout_options["authorize_layout"] = authorize_layout
+                search_current = layout_current
             try:
                 staged = stage_owned_visual_search(
                     handoff, reader=reader, request_id=request_id, restrictions=restrictions,
                     end=end, pool=slots, pages=pages, page_records=page_records,
                     store_roots=store_roots, revision_bindings=revision_bindings,
                     byte_ceiling=byte_ceiling, body_cap_bytes=body_cap_bytes,
-                    authorize_search=authorize_search, current=observe,
+                    authorize_search=authorize_search, current=search_current, **layout_options,
                 )
             except ValueError:
                 return unavailable()
@@ -208,5 +225,5 @@ def _stage_visual_dispatch(
         return staged if current() else unavailable()
     finally:
         handoff = visual = reader = store_roots = page_records = revision_bindings = None
-        authorize_search = pages = admission = request = None
+        authorize_search = authorize_layout = pages = admission = request = None
         profile = inventory = custody = reservation = observe = roles = staged = None

@@ -1,4 +1,4 @@
-"""Project one specifically reviewed retained page into private visual blocks.
+"""Project one retained reviewed page into literal blocks and private layout.
 
 The trusted operator supplies a cooperative authority callback closed over the
 exact operator-held manifest ID and external review record. On each call it
@@ -19,9 +19,11 @@ import json
 from math import isfinite
 from time import monotonic
 
+from .private_page_layout import PageLayout
 from .private_page_observation_record import PageWork, page_work_key
 from .private_page_observation_store import read_observation
 from .private_page_transcription_output import PageTranscription
+from .private_page_transcription_request import _LAYOUT_FORMAT
 from .provenance_records import Block, Dependency, Registry, catalog, extraction_id
 from .schema import fingerprint
 from .source_admission import Revision
@@ -44,7 +46,7 @@ def _check_revision(revision: Revision, work: PageWork) -> None:
 
 
 def _project(
-    transcription: PageTranscription, revision: Revision, page_ref: str,
+    transcription: PageTranscription | PageLayout, revision: Revision, page_ref: str,
     work_key: str, manifest_id: str, image_id: str,
 ) -> tuple[Dependency, tuple[Block, ...]]:
     if not transcription.lines:
@@ -90,7 +92,27 @@ def read_reviewed_page_blocks(
     authorize: Callable[[PageWork, float], bool],
     end: float,
 ) -> tuple[Dependency, tuple[Block, ...]]:
-    """Read one authorized observation and validate its private visual projection."""
+    """Return the literal blocks from one authorized observation."""
+    dependency, blocks, _ = read_reviewed_page_projection(
+        root, manifest_id, work, revision=revision, authorize=authorize, end=end,
+    )
+    return dependency, blocks
+
+
+def read_reviewed_page_projection(
+    root: str,
+    manifest_id: str,
+    work: PageWork,
+    *,
+    revision: Revision,
+    authorize: Callable[[PageWork, float], bool],
+    end: float,
+) -> tuple[Dependency, tuple[Block, ...], PageLayout | None]:
+    """Return literal blocks and separate layout from one authorized read.
+
+    The layout remains private to the caller, which owns any further review
+    and release decision. Block text and anchors derive from the literal lines.
+    """
     try:
         if (
             type(end) is not float or not isfinite(end) or not 0 < end - monotonic() <= 30
@@ -125,11 +147,19 @@ def read_reviewed_page_blocks(
         )
         if not current(work):
             raise ValueError
-        result = _project(
-            observation.transcription, approved_revision, page_ref, key, manifest_id, image_id,
+        transcription = observation.transcription
+        layout = None
+        if work.observation_format == _LAYOUT_FORMAT:
+            if type(transcription) is not PageLayout:
+                raise ValueError
+            layout = transcription
+        elif type(transcription) is not PageTranscription:
+            raise ValueError
+        dependency, blocks = _project(
+            transcription, approved_revision, page_ref, key, manifest_id, image_id,
         )
         if authorize_current(work, end):
-            return result
+            return dependency, blocks, layout
     except Exception:
         pass
     raise ValueError(_FAILURE) from None

@@ -9,9 +9,8 @@ import pytest
 
 from slaif_raggedized_helper import private_online_serving_plan_run as plan_run
 from slaif_raggedized_helper.private_online_serving_encoder_warmup import ServingEncoderWarmup
-from slaif_raggedized_helper.provenance_records import SourceFragment
 from slaif_raggedized_helper.rerank_local_transport import RerankLocalClient
-from test_mixed_selected_search import QUESTION
+from test_mixed_selected_search import QUESTION, _literal_spans
 from test_mixed_selected_search import (  # noqa: F401 - shared plan and its dependencies
     cpu_query_activity,
     declaration,
@@ -45,16 +44,6 @@ def mixed_answer_setup(monkeypatch):
 
     monkeypatch.setattr(native.answer_fixture, "_install_policy", install_policy)
     monkeypatch.setattr(native, "_native_plan", answer_plan)
-
-
-def _literal_spans(doc):
-    blocks = {block.block_id: block for block in doc.bundle.blocks}
-    spans = []
-    for fragment in doc.target.fragments:
-        if isinstance(fragment, SourceFragment):
-            block = blocks[fragment.block_id]
-            spans.append((fragment, block, block.text[fragment.start:fragment.end]))
-    return spans
 
 
 def test_checked_mixed_selected_answer(mixed_plan, tmp_path, monkeypatch):  # noqa: F811

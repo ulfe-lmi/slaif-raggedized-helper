@@ -227,12 +227,24 @@ def load_verified_enriched_row(originals, derived, row, *, journal_root, plan_by
     invocation, no derived payload publication, and no detached
     accepted record or caller-supplied digest becomes authority.
     """
+    return _load_verified_partition_row(
+        originals, derived, row, journal_root=journal_root, plan_bytes=plan_bytes,
+        builder=builder, grants=grants, restrictions=restrictions, template_id=template_id,
+        policy=policy, space_id=space_id, definition_fingerprint=definition_fingerprint,
+        runtime=runtime, policy_observation=policy_observation,
+    )
+
+
+def _load_verified_partition_row(originals, derived, row, *, journal_root, plan_bytes, builder,
+                                 grants, restrictions, template_id, policy, space_id,
+                                 definition_fingerprint, runtime, policy_observation,
+                                 scratch=None):
     try:
         return _load_enriched_row(originals, derived, row, journal_root,
                                   plan_bytes, builder, grants, restrictions,
                                   template_id, policy, space_id,
                                   definition_fingerprint, runtime,
-                                  policy_observation, complete_only=True)
+                                  policy_observation, complete_only=True, scratch=scratch)
     except Exception:
         raise EnrichedSourceRowsError('enriched source row refused') from None
 
@@ -240,7 +252,7 @@ def load_verified_enriched_row(originals, derived, row, *, journal_root, plan_by
 def _load_enriched_row(originals, derived, row, journal_root, plan_bytes, builder,
                        grants, restrictions, template_id, policy, space_id,
                        definition_fingerprint, runtime, policy_observation,
-                       complete_only):
+                       complete_only, scratch=None):
     end = time.monotonic() + 30
 
     def check_time():
@@ -272,7 +284,8 @@ def _load_enriched_row(originals, derived, row, journal_root, plan_bytes, builde
     #    metadata and chunk policy on the internal expected row, with
     #    the partition ID bound to the original reopened authorized
     #    scope (the same partition formula as the raw group).
-    bundle = ingestion_store.load(originals, derived, row.bundle_container_id)
+    load_bundle = ingestion_store.load if scratch is None else scratch.load
+    bundle = load_bundle(originals, derived, row.bundle_container_id)
     check_time()
     _check(row.revision_id == bundle.revision.revision_id
            and row.extraction_id == bundle.dependency.extraction_id
