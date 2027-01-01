@@ -1,6 +1,6 @@
 """Bounded mechanical validation of native policy, chunks and exported receipts."""
 
-from dataclasses import dataclass, fields
+from dataclasses import dataclass
 import hashlib
 import json
 import re
@@ -110,8 +110,9 @@ def validate(chunking_header_json_bytes, chunks_jsonl_bytes, receipts_json_bytes
             raise ValueError
         header = _parse(chunking_header_json_bytes, HEADER_NODES)
         _fields(header, ("policy", "query", "definitions", "policy_definition", "policy_id"))
-        _fields(header["policy"], (f.name for f in fields(chunking.Policy)))
-        policy = chunking.Policy(**header["policy"])
+        policy = chunking.policy_from_mapping(header["policy"])
+        fragment_cap = (policy.max_source_fragments
+                        if type(policy) is chunking.FragmentPolicy else None)
         query = header["query"]
         if type(query) is not str or len(query) > 10000:
             raise ValueError
@@ -194,8 +195,12 @@ def validate(chunking_header_json_bytes, chunks_jsonl_bytes, receipts_json_bytes
                 raise ValueError
             seen.add(chunk.chunk_id)
             parts = []
+            source_fragments = 0
             for fragment in chunk.fragments:
                 if isinstance(fragment, p.SourceFragment):
+                    source_fragments += 1
+                    if fragment_cap is not None and source_fragments > fragment_cap:
+                        raise ValueError
                     if (
                         fragment.end - fragment.start != len(fragment.copied_text)
                         or fragment.end <= fragment.start

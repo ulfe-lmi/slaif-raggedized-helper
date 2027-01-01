@@ -83,6 +83,7 @@ from dataclasses import dataclass
 
 from . import private_online_listener as pol
 from . import private_online_serving_turn as turn
+from .private_online_serving_stop import _ServingStopLatch
 
 __all__ = (
     "PROCESS_OUTCOME_KINDS",
@@ -216,6 +217,9 @@ def serve_private_serving_process(
 ) -> PrivateServingProcessOutcome:
     """Serve serial private listener turns until the trusted stop.
 
+    The checked stop latch also gates the provisional peer handoff.
+    Other trusted callbacks are polled before each accept wait.
+
     ``host``, ``port`` and ``backlog`` are the exact private
     listener configuration fields the process re-admits before any
     socket work, ``accept_wait_seconds`` the explicit positive
@@ -277,6 +281,10 @@ def serve_private_serving_process(
             raise
         failed_turn = False
         try:
+            handoff_stop = (
+                {"stop_at_handoff": stop_requested}
+                if type(stop_requested) is _ServingStopLatch else {}
+            )
             while True:
                 if stop_requested():
                     break
@@ -317,7 +325,13 @@ def serve_private_serving_process(
                     span_store_custody=span_store_custody,
                     **({"page_records": page_records} if page_records is not None else {}),
                     **({"scan_profile": scan_profile} if scan_profile is not None else {}),
+                    **handoff_stop,
                 )
+                if (type(result) is turn.PrivateServingTurnOutcome
+                        and result.kind == turn.KIND_REFUSED
+                        and result.reason == turn.REASON_STOP_AT_HANDOFF
+                        and handoff_stop and stop_requested()):
+                    break
                 if type(result) is not turn.PrivateServingTurnOutcome \
                         or (result.kind == turn.KIND_REFUSED
                             and result.reason != turn.REASON_NO_PEER):

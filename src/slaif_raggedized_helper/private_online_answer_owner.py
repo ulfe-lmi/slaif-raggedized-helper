@@ -63,15 +63,15 @@ checked before the recheck and again at the final decision, with one
 genuine terminal current-policy recheck under the remaining original
 end sampled once before the observation.  A withheld result is
 covered if either binding changes or the original end is crossed at
-the final cut. The exact required-worker absence from the admitted query
-leaves the pin normally and returns a private field-free outcome after
-clean pin closure and binding validation. The owner rechecks current
+the final cut. Exact required-worker absence and exact scope unavailability from the
+admitted query leave the pin normally and preserve distinct private
+outcomes after clean pin closure and binding validation. The owner rechecks current
 policy when the original end is live. A definite expiry can proceed to
 route disposition after cleanup. Other ordinary failures use one fixed
 content-free :class:`OnlineAnswerOwnerError` without a caught cause or
 context or a released partial public value. These include a refused
-envelope or guarded pin start, another query refusal or scope-unavailable
-outcome, a refused answer-support scope or composition, a failed closure,
+envelope or guarded pin start, another query refusal, a refused
+answer-support scope or composition, a failed closure,
 a changed or unavailable terminal policy, and a crossed deadline during
 ordinary answer work. A non-Exception BaseException
 propagates by identity, preserving interruption and cleanup semantics.
@@ -123,12 +123,19 @@ class _AnswerRerankWorkerUnavailable:
     __slots__ = ()
 
 
+@dataclass(frozen=True, slots=True, repr=False)
+class _AnswerScopeUnavailable:
+    """Private query refusal bound to the originally admitted request."""
+
+    request_id: str
+
+
 def _check(value):
     if not value:
         raise ValueError
 
 
-def _check_worker_refusal_binding_shape(route_admission, record):
+def _check_query_refusal_binding_shape(route_admission, record):
     _check(
         route_admission.route is request_body.OnlineRoute.ANSWER
         and type(route_admission.request_id) is str
@@ -231,9 +238,9 @@ def _execute_admitted_online_answer_owner(
     immediately before the successful return with the complete value
     already staged.  A withheld result is covered if either binding
     changes or the original end is crossed at the final cut.
-    The exact required-worker absence returns a private field-free outcome
-    after clean pin closure and binding validation, with the current-policy
-    recheck required while the original end is live.
+    Exact required-worker absence and exact query scope unavailability return
+    distinct private outcomes after clean pin closure and binding validation,
+    with the current-policy recheck required while the original end is live.
     Other ordinary failures use the fixed content-free refusal carrying no
     caught cause or context and no released partial public value; a
     non-Exception BaseException propagates by identity.  The answered
@@ -473,6 +480,11 @@ def _execute(
                 raise
             # A normal pin exit gives any close failure its ordinary precedence.
             staged = _AnswerRerankWorkerUnavailable()
+        except query.ScopeUnavailableError as exc:
+            if type(exc) is not query.ScopeUnavailableError:
+                raise
+            # Close the pin normally so a cleanup fault still owns the result.
+            staged = _AnswerScopeUnavailable(request_id)
         else:
             # The reviewed answer-support preparation for the same
             # provider scope, binding the existing verified contextual
@@ -557,9 +569,9 @@ def _execute(
     # the complete value already staged.  A withheld result is
     # covered if either binding changes or the original end is
     # crossed at the final cut.
-    worker_unavailable = type(staged) is _AnswerRerankWorkerUnavailable
-    if worker_unavailable:
-        _check_worker_refusal_binding_shape(route_admission, record)
+    query_refused = type(staged) in (_AnswerRerankWorkerUnavailable, _AnswerScopeUnavailable)
+    if query_refused:
+        _check_query_refusal_binding_shape(route_admission, record)
     _check(route_admission.request is request)
     _check(route_admission.request_id == request_id)
     _check(route_admission.operation is operation)
@@ -569,18 +581,18 @@ def _execute(
     _check(record._end == end)
     _check(type(end) is float and math.isfinite(end))
     live = time.monotonic() < end
-    if worker_unavailable and not live:
+    if query_refused and not live:
         return staged
     _check(live)
     remaining = end - time.monotonic()
-    if worker_unavailable and remaining <= 0:
+    if query_refused and remaining <= 0:
         return staged
     remaining_ms = int(remaining * 1000)
     _check(1 <= remaining_ms <= 120000)
     terminal = record.recheck(deadline_ms=remaining_ms)
     _check(terminal is True)
-    if worker_unavailable:
-        _check_worker_refusal_binding_shape(route_admission, record)
+    if query_refused:
+        _check_query_refusal_binding_shape(route_admission, record)
     _check(route_admission.request is request)
     _check(route_admission.request_id == request_id)
     _check(route_admission.operation is operation)
@@ -588,7 +600,7 @@ def _execute(
     _check(route_admission.end == end)
     _check(record._invalid is False)
     _check(record._end == end)
-    if worker_unavailable:
+    if query_refused:
         # The route observes the final cutoff after any owned store release.
         return staged
     # The staged value is the complete private candidate itself: a
