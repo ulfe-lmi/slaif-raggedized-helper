@@ -1832,40 +1832,52 @@ def test_answer_custody_keeps_one_pending_pair_and_the_existing_full_slot_priori
     monkeypatch.setattr(custody, "reserve", reserve)
     monkeypatch.setattr(paw, "stage_answer_response_wire", no_publication)
     monkeypatch.setattr(osa, "register_answer_citations_guarded_at_end", no_publication)
-    end = time.monotonic() + 30.0
-    owner, peer, handoff, _ = tsa._owned_answer_input(world.reader, end)
-    with owner, peer:
-        assert _custody_answer(world, custody, handoff, monkeypatch) == _generic_wire()
+    # This custody test uses exact admission intervals. The real loopback
+    # exchange and cleanup remain under the external test runner's bounds.
+    clock = _armed_clock()
+    config = tar.make_config(world.gateway.url)
+    fingerprint = tar.gateway_backend_fingerprint(config.route)
+    observe, _, _ = tar.make_observe(tar.RENDER_CAPACITY, fingerprint)
+    world.generator = tar._guarded_generator(
+        config, observe=observe, capacity=tar.RENDER_CAPACITY, clock=clock,
+    )
+    with monkeypatch.context() as scoped:
+        scoped.setattr(time, "monotonic", clock)
+        end = clock() + 30.0
+        owner, peer, handoff, _ = tsa._owned_answer_input(world.reader, end)
+        with owner, peer:
+            assert _custody_answer(world, custody, handoff, monkeypatch) == _generic_wire()
 
-    pending = custody.pair
-    assert type(pending) is ess.ExistingStorePair and pending.end is end
-    assert pending.original._closed and pending.original._owner.fds == set()
-    assert not pending.derived._closed and pending.derived._owner.fds
-    assert not custody._reservation.locked()
-    _assert_custody_slot_released(world)
+        pending = custody.pair
+        assert type(pending) is ess.ExistingStorePair and pending.end is end
+        assert pending.original._closed and pending.original._owner.fds == set()
+        assert not pending.derived._closed and pending.derived._owner.fds
+        assert not custody._reservation.locked()
+        _assert_custody_slot_released(world)
 
-    next_end = time.monotonic() + 30.0
-    owner, peer, handoff, _ = tsa._owned_answer_input(world.reader, next_end)
-    with owner, peer:
-        held = sots.admit_serving_operation(handoff.route_admission, world.pool)
-        assert type(held) is sots.ServingOperationSlot
-        try:
-            assert _custody_answer(world, custody, handoff, monkeypatch) is sots._LIMIT_OUTCOME
-            assert attempts == [None] and world.pool._answer_active == 1
-        finally:
-            held.release()
-        assert _custody_answer(world, custody, handoff, monkeypatch) == _generic_wire()
+        clock.advance(1.0)
+        next_end = clock() + 30.0
+        owner, peer, handoff, _ = tsa._owned_answer_input(world.reader, next_end)
+        with owner, peer:
+            held = sots.admit_serving_operation(handoff.route_admission, world.pool)
+            assert type(held) is sots.ServingOperationSlot
+            try:
+                assert _custody_answer(world, custody, handoff, monkeypatch) is sots._LIMIT_OUTCOME
+                assert attempts == [None] and world.pool._answer_active == 1
+            finally:
+                held.release()
+            assert _custody_answer(world, custody, handoff, monkeypatch) == _generic_wire()
 
-    assert attempts == [None, pending] and custody.pair is pending
-    assert [len(calls) for calls in world.opens] == [1, 1]
-    assert len(owner_calls) == world.gateway.count(tar.RESPONSES_PATH) == 1
-    assert world.registry.remaining == 2
-    assert [event[0] for event in world.state["close_events"]] == ["derived", "original"]
-    _assert_custody_slot_released(world)
-    pending.derived.close = world.state["real_closes"]["derived"]
-    custody.retry_release()
-    assert custody.pair is None and pending.derived._closed
-    assert pending.derived._owner.fds == set() and not custody._reservation.locked()
+        assert attempts == [None, pending] and custody.pair is pending
+        assert [len(calls) for calls in world.opens] == [1, 1]
+        assert len(owner_calls) == world.gateway.count(tar.RESPONSES_PATH) == 1
+        assert world.registry.remaining == 2
+        assert [event[0] for event in world.state["close_events"]] == ["derived", "original"]
+        _assert_custody_slot_released(world)
+        pending.derived.close = world.state["real_closes"]["derived"]
+        custody.retry_release()
+        assert custody.pair is None and pending.derived._closed
+        assert pending.derived._owner.fds == set() and not custody._reservation.locked()
 
 
 def test_answer_custody_keeps_uncertain_close_and_first_interruption(
