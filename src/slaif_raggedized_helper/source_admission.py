@@ -165,28 +165,54 @@ def _identity(source: Source) -> str:
 def _open_source(
     root_fd: int, path: str, hook: Callable[[str], None]
 ) -> tuple[int, list[int], list[tuple[int, str, int]]]:
+    """Transfer the checked leaf and traversal descriptors on success.
+
+    The caller retains the root. On failure each acquired descriptor is
+    closed once. The first interruption takes priority over an ordinary
+    acquisition error. Ordinary cleanup faults leave that error in flight.
+    """
     # Independently enforce the boundary even if a caller bypasses model validation.
     try:
         Source.path_valid(path)
     except (ValueError, AttributeError, TypeError):
         raise AdmissionError("invalid source") from None
-    dirs = [os.dup(root_fd)]
+
+    # Reserve the tracking slot before each acquisition.
+    owned = [-1]
     links: list[tuple[int, str, int]] = []
     try:
+        owned[0] = os.dup(root_fd)
         parts = path.split("/")
         for part in parts[:-1]:
-            fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=dirs[-1])
-            links.append((dirs[-1], part, fd))
-            dirs.append(fd)
+            parent = owned[-1]
+            owned.append(-1)
+            owned[-1] = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+            links.append((parent, part, owned[-1]))
             hook("directory_opened")
-        fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dirs[-1])
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            os.close(fd)
+        parent = owned[-1]
+        owned.append(-1)
+        owned[-1] = os.open(
+            parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent,
+        )
+        leaf = owned[-1]
+        if not stat.S_ISREG(os.fstat(leaf).st_mode):
             raise AdmissionError("source unavailable")
-        return fd, dirs, links
-    except BaseException:
-        for fd in dirs:
-            os.close(fd)
+        return leaf, owned[:-1], links
+    except BaseException as primary:
+        interruption = None
+        for fd in reversed(owned):
+            if fd >= 0:
+                try:
+                    os.close(fd)
+                except BaseException as cleanup:
+                    if (
+                        isinstance(primary, Exception)
+                        and not isinstance(cleanup, Exception)
+                        and interruption is None
+                    ):
+                        interruption = cleanup
+        if interruption is not None:
+            raise interruption from None
         raise
 
 
