@@ -48,6 +48,11 @@ Acceptance coverage (order PAR-010-OWNED-RESUME-A):
   retained outcome, and the healthy generator over the same state
   inspects with no duplicate attempt and no transport invocation.
 
+Current-policy coverage observes the loopback count before the attempt
+and before accepted publication.  The refusal tests verify the
+retained journal and empty output store, and the deadline and
+interruption tests verify the partial facts and release of the owner.
+
 All synthetic and offline: owned 127.0.0.1 loopback, unique synthetic
 canary key, no external network, product services, real keys, GPU or
 model downloads.  Whole 010 PARTIAL, representative baseline
@@ -56,7 +61,9 @@ NOT_RUN.  DHA NONE.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
+import functools
 import re
 import time
 
@@ -208,6 +215,224 @@ def test_resume_fresh_dispatch_publish_then_no_call_reuse(tmp_path, server):
         assert srv.paths == ["/v1/responses"]
     finally:
         store.close()
+
+
+@pytest.fixture
+def fresh_policy_resume(tmp_path, server):
+    (
+        source_store, rev_a, _, _, _, registry, blocks,
+        extraction_id, target, *_unused,
+    ) = _journey(tmp_path)
+    with contextlib.closing(source_store):
+        support = _widest_source_fragment(target)
+        srv = server(_completed_scenario([
+            _message_item("m_acc", _annotation_json(_grounded_context(support), [support.block_id]))
+        ]))
+        generator, _ = make_generator(srv.url)
+        builder = make_builder(registry, model=MODEL_ROUTE)
+        _, plan = _plan_for(builder, rev_a, extraction_id, blocks, target)
+        journal_root = _journal_root(tmp_path, "journal-fresh-policy")
+        store_root = _store_root(tmp_path, "store-fresh-policy")
+        with derived_store.Store(store_root) as output_store:
+            resume = functools.partial(
+                _resume, journal_root, plan.plan_bytes, builder, generator,
+                rev_a=rev_a, registry=registry, blocks=blocks, target=target, store=output_store,
+            )
+            yield resume, srv, journal_root, plan, store_root
+
+
+def test_resume_fresh_current_policy_dispatch_publish_and_reuse(fresh_policy_resume):
+    resume, srv, journal_root, plan, store_root = fresh_policy_resume
+    observations = []
+
+    def observe():
+        observations.append(srv.count("/v1/responses"))
+        return POLICY
+
+    with resume(policy_observation=observe) as outcome:
+        assert outcome.job_id == plan.job_id
+        assert outcome.path == "dispatch"
+        assert outcome.durable_status == "COMPLETE"
+        assert outcome.adapter_invocations == 1
+        assert outcome.usage is not None
+        assert outcome.usage.input_tokens == 111
+        assert outcome.usage.output_tokens == 6
+        assert observations == [0, 1]
+    envelope = _read_journal(journal_root, plan.plan_bytes)
+    assert _statuses(envelope) == ["PENDING", "CLAIMED", "RUNNING", "COMPLETE"]
+    assert len(_attempt_ids(envelope)) == 1
+    assert envelope["events"][-1]["state"]["output"]["ref"] == outcome.container_id
+
+    with (
+        derived_store.Store(store_root) as reuse_store,
+        resume(call_allowance=0, policy_observation=observe, store=reuse_store) as reused,
+    ):
+        assert reused.job_id == outcome.job_id
+        assert reused.path == "reuse"
+        assert reused.durable_status == "COMPLETE"
+        assert reused.adapter_invocations == 0
+        assert reused.usage is None
+        assert reused.container_id == outcome.container_id
+    assert _read_journal(journal_root, plan.plan_bytes) == envelope
+    assert observations == [0, 1, 1]
+    assert srv.paths == ["/v1/responses"]
+
+
+class _PolicyString(str):
+    pass
+
+
+@pytest.mark.parametrize(
+    "current_policy", [POLICY_OTHER, None, _PolicyString(POLICY)],
+    ids=["changed", "non-string", "string-subclass"],
+)
+def test_resume_fresh_policy_refusal_before_attempt(fresh_policy_resume, current_policy):
+    resume, srv, journal_root, plan, store_root = fresh_policy_resume
+    observations = []
+
+    def observe():
+        observations.append(srv.count("/v1/responses"))
+        return current_policy
+
+    with pytest.raises(cw.ContextWorkerError) as refused, resume(policy_observation=observe):
+        pytest.fail("fresh attempt was admitted")
+    assert refused.value.code == "retry"
+    assert str(refused.value) == "owned annotation dispatch refused: retry"
+    assert observations == [0]
+    assert srv.paths == []
+    # A fresh journal owner can read the original PENDING after refusal.
+    envelope = _read_journal(journal_root, plan.plan_bytes)
+    assert _statuses(envelope) == ["PENDING"]
+    assert _attempt_ids(envelope) == set()
+    assert envelope["outputs"] == []
+    assert not any(path.is_file() for path in store_root.rglob("*"))
+
+
+def test_resume_fresh_policy_change_after_response(fresh_policy_resume):
+    resume, srv, journal_root, plan, store_root = fresh_policy_resume
+    observations = []
+
+    def observe():
+        observations.append(srv.count("/v1/responses"))
+        return POLICY_OTHER if len(observations) == 2 else POLICY
+
+    with pytest.raises(cw.ContextWorkerError) as refused, resume(policy_observation=observe):
+        pytest.fail("accepted result was published")
+    assert refused.value.code == "retry"
+    assert observations == [0, 1]
+    envelope = _read_journal(journal_root, plan.plan_bytes)
+    assert _statuses(envelope) == ["PENDING", "CLAIMED", "RUNNING"]
+    assert len(_attempt_ids(envelope)) == 1
+    assert envelope["outputs"] == []
+    assert not any(path.is_file() for path in store_root.rglob("*"))
+
+    with resume(call_allowance=0, policy_observation=observe) as inspected:
+        assert inspected.job_id == plan.job_id
+        assert inspected.path == "inspect"
+        assert inspected.durable_status == "RUNNING"
+        assert inspected.adapter_invocations == 0
+        assert inspected.usage is None
+        assert inspected.container_id is None
+    assert observations == [0, 1]
+    assert srv.paths == ["/v1/responses"]
+    assert _read_journal(journal_root, plan.plan_bytes) == envelope
+
+
+@pytest.mark.parametrize("phase", ["attempt", "publication"])
+def test_resume_policy_observation_error_is_fixed_refusal(fresh_policy_resume, phase):
+    resume, srv, journal_root, plan, store_root = fresh_policy_resume
+    observations = []
+    expected_calls = int(phase == "publication")
+
+    def observe():
+        observations.append(srv.count("/v1/responses"))
+        if len(observations) == expected_calls + 1:
+            raise OSError("synthetic non-authoritative observation marker")
+        return POLICY
+
+    with pytest.raises(cw.ContextWorkerError) as refused, resume(policy_observation=observe):
+        pytest.fail("phase was admitted after observation failure")
+    assert refused.value.code == "retry"
+    assert str(refused.value) == "owned annotation dispatch refused: retry"
+    assert refused.value.__context__ is None
+    assert refused.value.__cause__ is None
+    assert observations == list(range(expected_calls + 1))
+    assert srv.paths == ["/v1/responses"] * expected_calls
+    envelope = _read_journal(journal_root, plan.plan_bytes)
+    expected_statuses = ["PENDING"] if phase == "attempt" else ["PENDING", "CLAIMED", "RUNNING"]
+    assert _statuses(envelope) == expected_statuses
+    assert envelope["outputs"] == []
+    assert not any(path.is_file() for path in store_root.rglob("*"))
+
+
+@pytest.mark.parametrize("phase", ["attempt", "publication"])
+def test_resume_outer_end_expires_within_policy_observation(
+    fresh_policy_resume, monkeypatch, phase,
+):
+    resume, srv, journal_root, plan, store_root = fresh_policy_resume
+    now = _now()
+    outer_end = now + 10.0
+    monkeypatch.setattr(cr, "_now", lambda: now)
+    observations = []
+    expected_calls = int(phase == "publication")
+
+    def observe():
+        nonlocal now
+        observations.append(srv.count("/v1/responses"))
+        if len(observations) == expected_calls + 1:
+            now = outer_end
+        return POLICY
+
+    with (
+        pytest.raises(cr.ContextResumeError) as refused,
+        resume(outer_end=outer_end, policy_observation=observe),
+    ):
+        pytest.fail("expired phase was admitted")
+    assert refused.value.code == "deadline"
+    partial = refused.value.context_resume_outcome
+    assert partial.job_id == plan.job_id
+    assert partial.adapter_invocations == expected_calls
+    assert partial.container_id is None
+    assert partial.outer_end_expired is True
+    assert observations == list(range(expected_calls + 1))
+    assert srv.paths == ["/v1/responses"] * expected_calls
+    envelope = _read_journal(journal_root, plan.plan_bytes)
+    if phase == "attempt":
+        assert partial.path == "inspect"
+        assert partial.durable_status == "PENDING"
+        assert partial.usage is None
+        assert _statuses(envelope) == ["PENDING"]
+    else:
+        assert partial.path == "dispatch"
+        assert partial.durable_status == "RUNNING"
+        assert partial.usage is not None
+        assert partial.usage.input_tokens == 111
+        assert partial.usage.output_tokens == 6
+        assert _statuses(envelope) == ["PENDING", "CLAIMED", "RUNNING"]
+    assert envelope["outputs"] == []
+    assert not any(path.is_file() for path in store_root.rglob("*"))
+
+
+def test_resume_policy_interruption_before_publication_releases_owner(fresh_policy_resume):
+    resume, srv, journal_root, plan, store_root = fresh_policy_resume
+    interruption = KeyboardInterrupt()
+    observations = []
+
+    def observe():
+        observations.append(srv.count("/v1/responses"))
+        if len(observations) == 2:
+            raise interruption
+        return POLICY
+
+    with pytest.raises(KeyboardInterrupt) as stopped, resume(policy_observation=observe):
+        pytest.fail("accepted result was published after interruption")
+    assert stopped.value is interruption
+    assert observations == [0, 1]
+    assert srv.paths == ["/v1/responses"]
+    envelope = _read_journal(journal_root, plan.plan_bytes)
+    assert _statuses(envelope) == ["PENDING", "CLAIMED", "RUNNING"]
+    assert envelope["outputs"] == []
+    assert not any(path.is_file() for path in store_root.rglob("*"))
 
 
 def test_resume_zero_allowance_inspects_fresh_pending(tmp_path, server):

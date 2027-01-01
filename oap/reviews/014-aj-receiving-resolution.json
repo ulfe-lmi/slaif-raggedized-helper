@@ -1,0 +1,62 @@
+{
+  "at": "2026-12-30T21:55:11.472051+00:00",
+  "identifier": "014-aj",
+  "pr": 16,
+  "base": "0d8849cf7a35e70c7d06ea97d6548d0cb32a7ef9",
+  "main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "report_commit": "820871f09124a2dd6dd38f38aed7c9d1f778e467",
+  "implementation": "dfdc608b6fe20b0263d597bd1923bdf34ccb9a1a",
+  "product_tree": "11c3164a7891bea60511611e80e8f6dd400dd40a",
+  "decision": "CLOSED_EXACT_014_AJ_HOSTED_SUCCESS_FOR_CONTINUATION",
+  "gate": "PASSED",
+  "exact_report_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-aj-canonical-report-identity.json",
+    "bytes": 2653,
+    "sha256": "9dfd45c7a090561785d5b0473aa1baefdd2aa8b89ef0abcbd0d446e6f249485e"
+  },
+  "independent_local_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-aj-independent-exact-implementation-tests.json",
+    "bytes": 27770,
+    "sha256": "5e11127cd2751282eb2f85b333cb8815b57d2000f4fb3897385b1e61370f91d7"
+  },
+  "hosted_run": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52832025333-attempt-1/run.json",
+    "bytes": 15405,
+    "sha256": "f5657992c4fa6367834408ebdb75bc75375bd65b86a211becb27a6e627329a21"
+  },
+  "hosted_proof": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52832025333-attempt-1/exact-required-proof.json",
+    "bytes": 1339,
+    "sha256": "2ac782e0d324cb3174f9a05a6164667f1265eda1a3fb62c9957f5c6ac72d59fd"
+  },
+  "exact_unit_proof": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52832025333-attempt-1/exact-unit-proof.json",
+    "bytes": 3461,
+    "sha256": "10ee95a7112f00930ef82f07879275fd8e2acf448e256356af60bfddea099c2c"
+  },
+  "hosted_checkout_and_integration": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52832025333-attempt-1/checkout-and-integration-reconciliation.json",
+    "bytes": 3930,
+    "sha256": "139824ccecfdc69d77cc500276c2c8df7e833178e6dcafd013d3216984403583"
+  },
+  "previous_resolution": {
+    "path": "workorders/014-ai-receiving-resolution.json",
+    "bytes": 2680,
+    "sha256": "1019ac0e35e5705c03aff95bceb1cb0cc767f7279121cdb4d5780b336b2fb2c1"
+  },
+  "reviewed_product_tree": "11c3164a7891bea60511611e80e8f6dd400dd40a",
+  "donor_preview": "11c3164a7891bea60511611e80e8f6dd400dd40a",
+  "job_limit": {
+    "path": ".github/workflows/oap.yml",
+    "mode": "100644",
+    "blob": "7b11545dcaa9c75e4860ede9b835729fe522da20",
+    "sha256": "4cde1f3568ebe8f6159fe210b3d6241d890f323fa821f7dbff33a204fb9492d6",
+    "bytes": 14236
+  },
+  "strongest_remaining_reason": "The native page proof covers text extracted from synthetic PDFs. Live device and renderer behavior require separate evidence. Quiet hosted integration output establishes totals only.",
+  "rationale": "The checked plan, warm encoder and native PDF controls preserve the protected fixtures and prior test order. The four previous hosted failures are covered in the successful complete run. Worker CPU evidence is distinct from the hosted checks. PR 16 remains open for objective review.",
+  "qualification": "SOFTWARE_FIXTURES_ONLY",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE",
+  "next_round": "014-ak"
+}

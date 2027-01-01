@@ -90,6 +90,16 @@ the existing typed artifact and journal completion gates exactly, and
 the verified locator identity the resume carries is the canonical
 journal output ref form.
 
+Current policy.  For a fresh PENDING job with allowance one, a supplied
+``policy_observation`` is called immediately before entering the owned
+attempt and again immediately before publishing an accepted result.
+Each observation runs within the caller's single outer end and must
+return an exact ``str`` matching the admitted policy.  A changed,
+invalid or failed observation keeps the existing ``retry`` refusal.
+An online caller also needs to bind current policy to the existing Gateway
+adapter's ``generate_guarded`` dispatch check, which runs after rendered
+token counting at the generation dispatch boundary.
+
 Receipt.  The yielded outcome is machine-readable, fixed and
 content-free: the job identity, the local phase path (inspect,
 dispatch, reuse or repair), the exact durable state after the
@@ -404,6 +414,20 @@ def _owned_resume(
     usage: UsageMetrics | None = None
     container_id: str | None = None
 
+    def check_fresh_policy() -> None:
+        if policy_observation is None:
+            return
+        try:
+            current_policy = policy_observation()
+        except Exception:
+            current_policy = None
+        if _outer_expired(outer_end):
+            raise _deadline_receipt(
+                job_id, path, last_status, observed.invocations, usage, container_id
+            )
+        if type(current_policy) is not str or current_policy != spec.configuration.policy:
+            raise cw.ContextWorkerError("retry")
+
     # Local phase: observe the exact durable state through the existing
     # journal owner (closed before any lower entry runs).
     if _outer_expired(outer_end):
@@ -450,6 +474,7 @@ def _owned_resume(
     if fresh_pending and call_allowance == 1:
         if _outer_expired(outer_end):
             raise _deadline_receipt(job_id, "inspect", last_status, 0, None, None)
+        check_fresh_policy()
         path = "dispatch"
         with cw.owned_annotation_attempt(
             journal_root,
@@ -482,6 +507,7 @@ def _owned_resume(
                         usage,
                         None,
                     )
+                check_fresh_policy()
                 with dispatch_outcome.publish(store) as published:
                     # The canonical verified locator identity (the
                     # journal's verified output ref form).
