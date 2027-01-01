@@ -209,13 +209,30 @@ class _armed_clock:
     # The bounded polling clock of the crossed-end controls: the
     # fixture-owned readings never advance on their own.
     def __init__(self):
-        self.now = time.monotonic()
+        # A nearby whole second keeps the fixture's 30 s ends and
+        # 31 s advances exact even across a binary exponent boundary.
+        self.now = float(int(time.monotonic()))
 
     def __call__(self):
         return self.now
 
     def advance(self, delta):
         self.now += delta
+
+
+@pytest.mark.parametrize("sample", [2033.001, 2002.001], ids=["first-interval", "second-interval"])
+def test_armed_clock_preserves_exact_caps_and_crossings(monkeypatch, sample):
+    monkeypatch.setattr(time, "monotonic", lambda: sample)
+    clock = _armed_clock()
+    assert 0.0 <= sample - clock() < 1.0
+
+    for _ in range(2):
+        start = clock()
+        end = start + 30.0
+        assert end - start == 30.0
+        clock.advance(31.0)
+        assert clock() - start == 31.0
+        assert clock() - end == 1.0
 
 
 def _arm_pair_spies(monkeypatch, state):
