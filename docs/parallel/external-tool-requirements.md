@@ -104,6 +104,65 @@ The operator owns binary and runtime installation, the above approvals and
 binding the resulting PNG to trusted original evidence. These private
 primitives supply no model, route, service, production or distribution approval.
 
+### Prepare an inventory from approved stored PDF pages
+
+Use `prepare_rendered_page_inventory` in a build that includes the batch
+helper. This private Python operation runs offline. Trusted operator code
+supplies the absolute path to the existing
+original store and a nonempty tuple of approved `(revision_id, page)`
+pairs. Choose the exact immutable revisions and one-based page numbers in
+advance. The helper has no page discovery step. Each page must be in
+`1..32`, and the tuple can contain at most 32 distinct pairs. Supply
+independently approved positive integer caps on page count and total PNG
+bytes. Boolean values are refused. Each requested page counts toward the
+page cap, and each validated PNG contributes its full size to the byte cap
+even when PNGs share bytes.
+
+Approve processing and explicit `allowed` redistribution for each original
+PDF revision. The helper checks the input shape, root, revision IDs, page
+numbers, duplicate pairs, pins, and caller limits before opening the store.
+It uses the verified stored original, with the same 2,000,000-byte original
+read cap and fixed 72 DPI profile described above. Supply two independently
+approved lowercase 64-digit SHA-256 pins. The process verifies the Poppler
+executable against `tool_sha256`. The `runtime_sha256` records the approval
+of the exact runtime, including libraries, fonts and font configuration.
+The operator verifies that runtime separately.
+
+```python
+from time import monotonic
+
+from slaif_raggedized_helper.private_page_render import prepare_rendered_page_inventory
+
+
+def prepare_approved_inventory(
+    original_store, approved_pages, *, max_pages, max_bytes, tool_sha256, runtime_sha256,
+):
+    end = monotonic() + 25.0
+    return prepare_rendered_page_inventory(
+        original_store,
+        approved_pages,
+        max_pages=max_pages,
+        max_bytes=max_bytes,
+        tool_sha256=tool_sha256,
+        runtime_sha256=runtime_sha256,
+        end=end,
+    )
+```
+
+The example creates one finite absolute monotonic deadline for the whole
+batch, with at most 30 seconds remaining on entry. The same end covers the
+verified reads, rendering, PNG validation, inventory assembly and cleanup.
+An ordinary failure raises `ValueError` without returning a partial
+inventory. Interruption propagates to the caller. Review the rendered pages
+and their provenance before handoff.
+
+For one approved page, `render_stored_citation_page` returns the bound PNG
+pair. For PNGs already prepared externally, use the existing
+[stored or direct-record inventory APIs](../api.md#provision-approved-citation-pages).
+Pass an approved inventory to the checked serving entry as described there.
+Preparation confers no access. Each page release requires a fresh authorized
+original read and current scope checks.
+
 ## Office import profile
 
 The Office import profile requires system-wide LibreOffice Writer for DOCX,
