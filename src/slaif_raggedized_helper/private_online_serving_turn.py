@@ -72,6 +72,7 @@ from dataclasses import dataclass
 from . import private_online_listener as pol
 from . import private_online_serving_connection as conn
 from .model_clients.guarded_completion import _GuardedCompletionScope, _UnknownCompletion
+from .private_online_serving_stop import _ServingStopLatch
 from .schema import CompletionOutcome
 
 _LOGGER = logging.getLogger(__name__)
@@ -84,6 +85,7 @@ __all__ = (
     "REASON_DURATION",
     "REASON_NO_PEER",
     "REASON_ACCEPT_REFUSED",
+    "REASON_STOP_AT_HANDOFF",
     "PrivateServingTurnOutcome",
     "serve_private_serving_turn",
 )
@@ -107,7 +109,10 @@ REASON_DURATION = "turn operation duration refused"
 # fault under the provisional peer.
 REASON_NO_PEER = "turn peer unavailable"
 REASON_ACCEPT_REFUSED = "turn accept refused"
-TURN_REFUSAL_REASONS = (REASON_DURATION, REASON_NO_PEER, REASON_ACCEPT_REFUSED)
+REASON_STOP_AT_HANDOFF = "turn stopped at handoff"
+TURN_REFUSAL_REASONS = (
+    REASON_DURATION, REASON_NO_PEER, REASON_ACCEPT_REFUSED, REASON_STOP_AT_HANDOFF,
+)
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -166,7 +171,7 @@ def _rollback_peer_once(peer, failure):
     except BaseException as cleanup_fault:
         if isinstance(cleanup_fault, Exception):
             return
-        if not isinstance(failure, Exception):
+        if failure is not None and not isinstance(failure, Exception):
             raise failure
         raise cleanup_fault
 
@@ -202,7 +207,8 @@ def serve_private_serving_turn(
     runtime=None, selection=None, snapshot=None, status_policy=None,
     gateway=None, profile=None, fallback=None,
     store_custody=None, store_roots=None, answer_store_custody=None,
-    span_store_custody=None, page_records=None,
+    span_store_custody=None, page_records=None, scan_profile=None,
+    stop_at_handoff: _ServingStopLatch | None = None,
 ) -> PrivateServingTurnOutcome:
     """Serve one private listener turn under one trusted accept end.
 
@@ -228,9 +234,18 @@ def serve_private_serving_turn(
     one bounded redacted account: the served peer carrying the
     redacted connection account, or the refused turn with one fixed
     content-free cause and zero connected operations.
+    The optional checked stop latch is observed after accepting a
+    provisional peer and before allocating its operation or identity.
+    A latched stop closes that peer and returns a distinct refusal.
+    A clear observation admits the peer under the original operation
+    duration. Later stop observations apply to subsequent turns.
+
     The independent search, answer and span holders and their typed
     serving-store roots forward unchanged. Their references clear from
     this frame through failure and interruption.
+    The supervisor owns the borrowed scan profile and its resources
+    through each accepted operation end. The optional profile forwards
+    unchanged to the connected owner.
 
     The private operational logger attempts one WARNING after the
     synchronous connection unwinds when its one-use guarded answer scope
@@ -241,120 +256,134 @@ def serve_private_serving_turn(
     logging setup. Ordinary logging faults leave delivery and the redacted
     account intact. A primary interruption retains its identity.
     """
-    fault = _admit_duration(operation_duration_seconds)
-    if fault is not None:
-        store_custody = store_roots = answer_store_custody = span_store_custody = None
-        page_records = None
-        return PrivateServingTurnOutcome(KIND_REFUSED, fault, None)
     try:
-        accept = pol.accept_private_peer(listener, accept_end)
-    except pol.PrivatePeerAcceptError:
-        # The accept owner's fixed content-free refusal: the
-        # provisional peer is already withheld and closed exactly
-        # once where one was taken, no connected operation runs and
-        # the listener stays caller-owned with its exact original
-        # timeout state.
-        # The new custody references clear from this frame on this
-        # failure exit.
-        store_custody = store_roots = answer_store_custody = span_store_custody = None
-        page_records = None
-        return PrivateServingTurnOutcome(KIND_REFUSED, REASON_ACCEPT_REFUSED, None)
-    except BaseException:
-        # The non-Exception interruption of the accept keeps its
-        # identity across this span: the new custody references
-        # clear from this frame on that exit too.
-        store_custody = store_roots = answer_store_custody = span_store_custody = None
-        page_records = None
-        raise
-    if accept.outcome == pol.PEER_ACCEPT_TIMEOUT:
-        # The fixed timeout result, admitted by value with no
-        # peer: zero connected
-        # operations, the queued peers still available and the
-        # listener usable under its exact original timeout state.
-        return PrivateServingTurnOutcome(KIND_REFUSED, REASON_NO_PEER, None)
-    peer = accept.peer
-    try:
-        # The accepted operation starts with one new absolute end
-        # made from the trusted duration and the exact clock sample
-        # for that operation: the listener wait end and the accepted
-        # operation end stay separate, and one server-generated
-        # request identity is determined for the same operation.
-        operation_end = time.monotonic() + operation_duration_seconds
-        request_id = uuid.uuid4().hex
-        scope = _GuardedCompletionScope(request_id)
-        activation = ExitStack()
-        activation.enter_context(scope.activate())
-    except Exception as failure:
-        # An ordinary trusted setup fault under the provisional
-        # peer: the turn closes it exactly once and keeps the one
-        # fixed content-free refusal with no field, value or fault
-        # context.
-        # The new custody references clear from this frame on this
-        # failure exit.
-        store_custody = store_roots = answer_store_custody = span_store_custody = None
-        page_records = None
-        _rollback_peer_once(peer, failure)
-        return PrivateServingTurnOutcome(
-            KIND_REFUSED, REASON_ACCEPT_REFUSED, None)
-    except BaseException as failure:
-        # The provisional peer stays locally owned until the
-        # connected owner takes ownership: the one owned close keeps
-        # the in-flight interruption identity, and the new custody
-        # references clear from this frame on that exit too.
-        store_custody = store_roots = answer_store_custody = span_store_custody = None
-        page_records = None
-        _rollback_peer_once(peer, failure)
-        raise
-    interrupted = False
-    try:
-        connection = conn.serve_online_serving_connection(
-            peer, end=operation_end, request_id=request_id,
-            head_bound_bytes=head_bound_bytes,
-            read_bound_bytes=read_bound_bytes,
-            body_ceiling_bytes=body_ceiling_bytes,
-            body_cap_bytes=body_cap_bytes,
-            send_chunk_bytes=send_chunk_bytes,
-            max_result_count=max_result_count,
-            supported_retrieval_modes=supported_retrieval_modes,
-            supported_response_languages=supported_response_languages,
-            slots=slots, originals=originals, derived=derived,
-            store_root=store_root, encoder=encoder, composition=composition,
-            expected_snapshot_id=expected_snapshot_id,
-            expected_generation=expected_generation,
-            owners=owners, grants=grants, restrictions=restrictions,
-            template_id=template_id, policy=policy,
-            policy_observation=policy_observation,
-            default_result_count=default_result_count,
-            count=count, budget=budget, count_sequence=count_sequence,
-            generator=generator, output_reserve=output_reserve,
-            deadline_seconds=deadline_seconds, support_plan=support_plan,
-            annotation_owner=annotation_owner,
-            address_owner=address_owner, byte_ceiling=byte_ceiling,
-            revision_bindings=revision_bindings, reader=reader,
-            runtime=runtime, selection=selection, snapshot=snapshot,
-            status_policy=status_policy, gateway=gateway, profile=profile,
-            fallback=fallback,
-            store_custody=store_custody, store_roots=store_roots,
-            answer_store_custody=answer_store_custody,
-            span_store_custody=span_store_custody,
-            **({"page_records": page_records} if page_records is not None else {}),
-        )
-    except BaseException as failure:
-        interrupted = not isinstance(failure, Exception)
-        raise
-    finally:
-        # The new custody references clear from this frame on
-        # every exit of the connected owner span: the served
-        # return, the ordinary phase fault and the in-flight
-        # interruption that keeps its identity.
-        store_custody = store_roots = answer_store_custody = span_store_custody = None
-        page_records = None
+        fault = _admit_duration(operation_duration_seconds)
+        if fault is not None:
+            store_custody = store_roots = answer_store_custody = span_store_custody = None
+            page_records = None
+            return PrivateServingTurnOutcome(KIND_REFUSED, fault, None)
+        if stop_at_handoff is not None and type(stop_at_handoff) is not _ServingStopLatch:
+            return PrivateServingTurnOutcome(KIND_REFUSED, REASON_ACCEPT_REFUSED, None)
         try:
-            activation.close()
+            accept = pol.accept_private_peer(listener, accept_end)
+        except pol.PrivatePeerAcceptError:
+            # The accept owner's fixed content-free refusal: the
+            # provisional peer is already withheld and closed exactly
+            # once where one was taken, no connected operation runs and
+            # the listener stays caller-owned with its exact original
+            # timeout state.
+            # The new custody references clear from this frame on this
+            # failure exit.
+            store_custody = store_roots = answer_store_custody = span_store_custody = None
+            page_records = None
+            return PrivateServingTurnOutcome(KIND_REFUSED, REASON_ACCEPT_REFUSED, None)
         except BaseException:
-            if not interrupted:
-                interrupted = True
-                raise
+            # The non-Exception interruption of the accept keeps its
+            # identity across this span: the new custody references
+            # clear from this frame on that exit too.
+            store_custody = store_roots = answer_store_custody = span_store_custody = None
+            page_records = None
+            raise
+        if accept.outcome == pol.PEER_ACCEPT_TIMEOUT:
+            # The fixed timeout result, admitted by value with no
+            # peer: zero connected
+            # operations, the queued peers still available and the
+            # listener usable under its exact original timeout state.
+            return PrivateServingTurnOutcome(KIND_REFUSED, REASON_NO_PEER, None)
+        peer = accept.peer
+        try:
+            stopped = stop_at_handoff is not None and stop_at_handoff()
+            if not stopped:
+                # The accepted operation starts with one new absolute end
+                # made from the trusted duration and the exact clock sample
+                # for that operation: the listener wait end and the accepted
+                # operation end stay separate, and one server-generated
+                # request identity is determined for the same operation.
+                operation_end = time.monotonic() + operation_duration_seconds
+                request_id = uuid.uuid4().hex
+                scope = _GuardedCompletionScope(request_id)
+                activation = ExitStack()
+                activation.enter_context(scope.activate())
+        except Exception as failure:
+            # An ordinary trusted setup fault under the provisional
+            # peer: the turn closes it exactly once and keeps the one
+            # fixed content-free refusal with no field, value or fault
+            # context.
+            # The new custody references clear from this frame on this
+            # failure exit.
+            store_custody = store_roots = answer_store_custody = span_store_custody = None
+            page_records = None
+            _rollback_peer_once(peer, failure)
+            return PrivateServingTurnOutcome(
+                KIND_REFUSED, REASON_ACCEPT_REFUSED, None)
+        except BaseException as failure:
+            # The provisional peer stays locally owned until the
+            # connected owner takes ownership: the one owned close keeps
+            # the in-flight interruption identity, and the new custody
+            # references clear from this frame on that exit too.
+            store_custody = store_roots = answer_store_custody = span_store_custody = None
+            page_records = None
+            _rollback_peer_once(peer, failure)
+            raise
+        if stopped:
+            store_custody = store_roots = answer_store_custody = span_store_custody = None
+            page_records = None
+            _rollback_peer_once(peer, None)
+            return PrivateServingTurnOutcome(KIND_REFUSED, REASON_STOP_AT_HANDOFF, None)
+
+        interrupted = False
+        try:
+            connection = conn.serve_online_serving_connection(
+                peer, end=operation_end, request_id=request_id,
+                head_bound_bytes=head_bound_bytes,
+                read_bound_bytes=read_bound_bytes,
+                body_ceiling_bytes=body_ceiling_bytes,
+                body_cap_bytes=body_cap_bytes,
+                send_chunk_bytes=send_chunk_bytes,
+                max_result_count=max_result_count,
+                supported_retrieval_modes=supported_retrieval_modes,
+                supported_response_languages=supported_response_languages,
+                slots=slots, originals=originals, derived=derived,
+                store_root=store_root, encoder=encoder, composition=composition,
+                expected_snapshot_id=expected_snapshot_id,
+                expected_generation=expected_generation,
+                owners=owners, grants=grants, restrictions=restrictions,
+                template_id=template_id, policy=policy,
+                policy_observation=policy_observation,
+                default_result_count=default_result_count,
+                count=count, budget=budget, count_sequence=count_sequence,
+                generator=generator, output_reserve=output_reserve,
+                deadline_seconds=deadline_seconds, support_plan=support_plan,
+                annotation_owner=annotation_owner,
+                address_owner=address_owner, byte_ceiling=byte_ceiling,
+                revision_bindings=revision_bindings, reader=reader,
+                runtime=runtime, selection=selection, snapshot=snapshot,
+                status_policy=status_policy, gateway=gateway, profile=profile,
+                fallback=fallback,
+                store_custody=store_custody, store_roots=store_roots,
+                answer_store_custody=answer_store_custody,
+                span_store_custody=span_store_custody,
+                **({"page_records": page_records} if page_records is not None else {}),
+                **({"scan_profile": scan_profile} if scan_profile is not None else {}),
+            )
+        except BaseException as failure:
+            interrupted = not isinstance(failure, Exception)
+            raise
         finally:
-            _report_unknown_completion(scope, request_id, interrupted=interrupted)
-    return PrivateServingTurnOutcome(KIND_SERVED, None, connection)
+            # The new custody references clear from this frame on
+            # every exit of the connected owner span: the served
+            # return, the ordinary phase fault and the in-flight
+            # interruption that keeps its identity.
+            store_custody = store_roots = answer_store_custody = span_store_custody = None
+            page_records = None
+            try:
+                activation.close()
+            except BaseException:
+                if not interrupted:
+                    interrupted = True
+                    raise
+            finally:
+                _report_unknown_completion(scope, request_id, interrupted=interrupted)
+        return PrivateServingTurnOutcome(KIND_SERVED, None, connection)
+    finally:
+        scan_profile = None

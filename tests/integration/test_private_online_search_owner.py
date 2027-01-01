@@ -260,8 +260,9 @@ def _store_two_product_titled(ptmp):
     the original excerpt seam requires."""
     root = ptmp / "root"
     root.mkdir()
-    raw_a = SHORT_A.encode("utf-8")
-    raw_c = SHORT_C.encode("utf-8")
+    # Each former blank line is a separate meaningful native list record.
+    raw_a = SHORT_A.replace("\n\n", "\n- item\n").encode("utf-8")
+    raw_c = SHORT_C.replace("\n\n", "\n- note\n").encode("utf-8")
     (root / "a").write_bytes(raw_a)
     (root / "c").write_bytes(raw_c)
 
@@ -940,6 +941,15 @@ def test_search_owner_releases_the_truthful_authorized_hits(
         n_a = len(hit_a.source_spans)
         n_c = len(hit_c.source_spans)
         assert n_c == n_a and 0 < n_c < 12
+        assert n_a == n_c == 5
+        for public_hit, key in ((hit_a, "a"), (hit_c, "c")):
+            blocks = {block.block_id: block for block in d["journeys"][key]["blocks"]}
+            assert all(
+                blocks[span.block_id].text[span.start:span.end].strip()
+                for span in public_hit.source_spans
+            )
+            assert sum(blocks[span.block_id].kind == "list"
+                       for span in public_hit.source_spans) == 2
         # The search-only evidence provider was prepared once, with
         # no nominal restriction for the full reader allowance, and
         # served the exact per-source sequence in stage order: the

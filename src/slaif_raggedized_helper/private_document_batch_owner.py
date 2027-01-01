@@ -43,6 +43,7 @@ from .private_online_serving_document_annotation import (
 )
 from .private_online_serving_document_job import _remaining, prepare_serving_document_job
 from .private_policy_capture import _root_path_ok
+from .raw_lexical_search import _authority
 
 
 class DocumentBatchOwnerRefused(ValueError):
@@ -154,6 +155,18 @@ def _check_store(store: Store, identity: tuple[int, int]) -> None:
         guard.release()
 
 
+def _check_shared_authority(shared, approved) -> None:
+    if type(shared) is not ApprovedServingAnnotationAuthority:
+        raise DocumentBatchOwnerRefused()
+    for name in ("_path", "_expected_sha256", "template_id", "policy", "runtime"):
+        expected = getattr(approved, name)
+        supplied = getattr(shared, name)
+        if type(supplied) is not type(expected) or supplied != expected:
+            raise DocumentBatchOwnerRefused()
+    if _authority(shared.grants, shared.restrictions) != (approved.grants, approved.restrictions):
+        raise DocumentBatchOwnerRefused()
+
+
 def prepare_document_batch_owner(
     original_root: str,
     derived_root: str,
@@ -164,17 +177,19 @@ def prepare_document_batch_owner(
     borrow_store: Callable[[float], Store],
     end: float,
     native_page_sha256: str | None = None,
+    shared_authority: ApprovedServingAnnotationAuthority | None = None,
 ) -> PreparedDocumentBatchOwner:
     """Verify one target under the caller's original absolute monotonic end.
 
     The remaining allowance at entry is at most 30 seconds. The callable
     receives that same end and returns an open store under caller custody.
     Preparation owns no part of the borrowed store's lifetime, even on refusal.
+    An explicitly shared authority must match the freshly checked approval.
     """
     group = prepare_document_batch_group(
         original_root, derived_root, bundle_id, (target_chunk_id,),
         approvals=(approval,), borrow_store=borrow_store, end=end,
-        native_page_sha256=native_page_sha256,
+        native_page_sha256=native_page_sha256, shared_authority=shared_authority,
     )
     return PreparedDocumentBatchOwner(group.authority, group.policy_observation, group.requests[0])
 
@@ -189,6 +204,7 @@ def prepare_document_batch_group(
     borrow_store: Callable[[float], Store],
     end: float,
     native_page_sha256: str | None = None,
+    shared_authority: ApprovedServingAnnotationAuthority | None = None,
 ) -> PreparedDocumentBatchGroup:
     """Prepare 1–128 distinct targets with one store borrow and one handoff recheck.
 
@@ -197,7 +213,9 @@ def prepare_document_batch_group(
     native page pin under the caller's original absolute end. The caller
     retains store custody on success, refusal and interruption.
 
-    The shared authority selects the approved V1 or V2 whole-parent template.
+    The authority selects the approved V1 or V2 whole-parent template.
+    A caller may reuse a previous group's authority by identity when it
+    matches this group's independently checked file and approved fields.
     The private Gateway handoff prepares owner requests for
     completed annotation readback.
     """
@@ -246,12 +264,23 @@ def prepare_document_batch_group(
             protected.append((paths, roots))
         _remaining(end)
 
-        authority = read_approved_serving_annotation_authority(
+        approved = read_approved_serving_annotation_authority(
             first.authority_path, first.authority_sha256, end,
         )
-        if authority is None:
+        if approved is None:
             raise DocumentBatchOwnerRefused()
+        authority = approved
+        if shared_authority is not None:
+            _check_shared_authority(shared_authority, approved)
+            authority = shared_authority
+        grants, restrictions = authority.grants, authority.restrictions
         observe = authority.bind(end)
+
+        def check_shared():
+            if shared_authority is not None:
+                _check_shared_authority(shared_authority, approved)
+                if authority.grants is not grants or authority.restrictions is not restrictions:
+                    raise DocumentBatchOwnerRefused()
 
         prepared_jobs = []
         for chunk_id, approval in zip(target_chunk_ids, approvals, strict=True):
@@ -260,8 +289,8 @@ def prepare_document_batch_group(
                 derived_root,
                 bundle_id,
                 chunk_id,
-                grants=authority.grants,
-                restrictions=authority.restrictions,
+                grants=grants,
+                restrictions=restrictions,
                 model=approval.model,
                 sampling=approval.sampling,
                 output_reserve=approval.output_reserve,
@@ -278,6 +307,7 @@ def prepare_document_batch_group(
             ):
                 raise DocumentBatchOwnerRefused()
             prepared_jobs.append(prepared)
+        check_shared()
         _remaining(end)
 
         store = borrow_store(end)
@@ -289,8 +319,11 @@ def prepare_document_batch_group(
             _check_journal(approval)
         _check_store(store, derived_identity)
         _remaining(end)
+        check_shared()
         if observe() != authority.policy:
             raise DocumentBatchOwnerRefused()
+
+        check_shared()
 
         requests = []
         for prepared, approval in zip(prepared_jobs, approvals, strict=True):

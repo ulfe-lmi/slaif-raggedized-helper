@@ -228,6 +228,48 @@ spans or approved native page evidence.
 
 ## 3. Produce and publish an enriched candidate
 
+Before preparing owners, list the intended chunk IDs from each verified
+bundle and count them. Group preparation accepts up to 128 distinct targets
+per bundle. The default worker wire policy allows eight rows, so a group
+of nine targets is refused by the enriched plan before token counting or encoding
+with that policy. `publish_enriched_corpus` takes one produced batch per
+active bundle. All intended rows for a bundle must fit one approved batch.
+Repeated entries for the same bundle are refused and cannot concatenate.
+
+For a new, independently approved launch for nine targets, prepare a copy
+of the intended `LaunchInputs` with an explicit row bound. This example
+only constructs inputs.
+
+```python
+from dataclasses import replace
+
+nine_row_inputs = replace(
+    launch_inputs,
+    wire_policy=replace(launch_inputs.wire_policy, max_rows=9),
+)
+```
+
+This changes one field for that launch and preserves the other settings,
+including any existing `batch_first_idle_seconds_v1`. Recheck and approve
+the resulting launch policy and identity before use. Frame sizes, time,
+call and cumulative I/O limits, resource bounds, reservation, current
+authority and cleanup checks still apply. The row bound grants no capacity
+or launch approval.
+
+Keep the intended chunk IDs, approvals and requests in the same order.
+Compare the produced batch's ordered chunk IDs and owner declarations with
+that list. For full-bundle coverage, require the intended set to equal all
+chunk IDs in the verified bundle. At checked reopen, compare the selected
+membership with the expected bundle and chunk IDs. Snapshot rows may be
+sorted into canonical order, so check the retained batch positions against
+the original batch order.
+
+Publication admits up to 4,096 rows, while a single serving inventory
+admits at most 128 rows across the whole corpus. Before selection, check
+the serving inventory's aggregate limits of 8,388,608 bytes of plans and
+33,554,432 characters of verified original blocks, counting a shared
+parent again for each row.
+
 1. Use `prepare_document_batch_owner` for one target or
    `prepare_document_batch_group` for 1–128 distinct targets of one bundle.
    Pair targets with exact approvals in caller order and keep the borrowed
@@ -244,6 +286,36 @@ spans or approved native page evidence.
    end. The original observer keeps its preparation deadline. This window
    grants no launch authority. [Group ownership tests](../../tests/integration/test_private_document_batch_group.py) ·
    [Operation observation tests](../../tests/integration/test_private_document_operation_observation.py)
+
+   When preparing several bundles for one publication, retain the
+   `authority` returned by the first prepared owner or group. Pass that
+   exact object as `shared_authority` to later
+   `prepare_document_batch_owner` or `prepare_document_batch_group` calls
+   with the same authority approval.
+
+   ```python
+   from slaif_raggedized_helper.private_document_batch_owner import prepare_document_batch_group
+
+   authority = first_prepared.authority
+   next_prepared = prepare_document_batch_group(
+       original_root,
+       derived_root,
+       next_bundle_id,
+       next_target_chunk_ids,
+       approvals=next_approvals,
+       borrow_store=borrow_store,
+       end=next_preparation_end,
+       native_page_sha256=next_native_page_sha256,
+       shared_authority=authority,
+   )
+   ```
+
+   The owner checks compare grants and restrictions by object identity.
+   Reading the same approved bytes independently can produce equal values
+   in different objects, which fail that check. Shared preparation still
+   rereads the pinned authority. A different authority path, pin or
+   policy requires separate compatible preparation. Use fresh observers
+   bound to the appropriate preparation, production or publication end.
 
    For an independently approved private offline worker launch, supply
    `wire.Policy(batch_first_idle_seconds_v1=N)` explicitly as `wire_policy`
@@ -264,10 +336,13 @@ spans or approved native page evidence.
    wire policy bounds the worker's initial wait after READY. Each requires
    explicit configuration. Neither activates the other or serving, and
    serving readiness follows its existing checks independently.
-2. Pass the ordered requests, same store and scope, and current observer to
-   `produce_enriched_batch`. Supply the separately approved offline GPU
-   reservation, authorization provider, pinned artifacts and runtime inputs,
-   and embedding journal. Production verifies each target's existing
+2. Pass the ordered requests, same store and current observer to
+   `produce_enriched_batch`. Use the exact shared authority's `grants` and
+   `restrictions`, its template, policy and runtime, and the observer bound
+   to those requests for the approved operation. Supply the separately
+   approved offline GPU reservation, authorization provider, pinned
+   artifacts and runtime inputs, and embedding journal. Production verifies
+   each target's existing
    `COMPLETE` journal and accepted member before GPU batch work. It returns
    the producer result and matching owner declarations in row order.
    Separately obtain an observed query result from the intended resident CPU
@@ -279,8 +354,9 @@ spans or approved native page evidence.
 3. Call `publish_enriched_corpus` with the existing stores, approved snapshot
    root, and one `(bundle_id, producer_result, owners)` tuple per active
    bundle. Supply the exact sorted active bundle roster, sorted withdrawn revision
-   IDs, current grants and restrictions, template, policy, runtime and
-   observer, and the observed CPU query result. The roster allows 1–128
+   IDs, the same authority's exact `grants` and `restrictions`, template,
+   policy and runtime, a fresh observer for the publication end, and the
+   observed CPU query result. The roster allows 1–128
    distinct bundles, at most 4,096 rows total and at most 1,024 withdrawn
    revisions. Preparation and checked construction share a cooperative
    `deadline_ms` of 1–120,000. The constructor rereads the stored batches,
@@ -310,29 +386,138 @@ the exact batch file path and pin and include them in the serving plan
 alongside its separately pinned current annotation authority.
 [Ordered batch tests](../../tests/integration/test_private_online_serving_job_batch_wire.py)
 
-Independently verify serving fit before advancing the pointer. Plan for at
-most 128 rows **across all groups** from the start. A candidate with 129
-rows fits the offline row limit but exceeds the single serving inventory's
-row limit. Compare the candidate's full row map to the owners and ordered
-references. Keep one exact approved job per row and preserve all references.
-Sum the byte lengths of the exact plans and the character lengths of all
-verified original blocks for each row, counting a shared parent again for
-each of its rows. The inventory caps these totals at 8,388,608 plan bytes
-and 33,554,432 block characters. Also verify the actual serialized batch is
-at most 5 MiB. Keep an oversized candidate unselected for this workflow and
-prepare a separately approved candidate that fits.
+Check the published candidate while it is still unselected. Use the
+independently approved serving plan path and bare SHA-256 pin. Its
+declaration and config identify the intended candidate, generation and
+store roots. Its batch and annotation authority have their own approved
+paths and pins. Supply the published snapshot ID and proposed generation
+as separate expectations. For a first selection, expect generation 1.
+For a replacement, expect one more than the generation in the exact
+approved prior pointer bytes. The fit check does not read the current
+pointer or confirm those bytes.
+
+```python
+from time import monotonic
+
+from slaif_raggedized_helper.private_online_serving_candidate import check_serving_candidate
+from slaif_raggedized_helper.private_online_serving_stores import ExistingStorePair
+
+pair = ExistingStorePair(monotonic() + 30.0)
+fits = check_serving_candidate(
+    approved_plan_path,
+    approved_plan_sha256,
+    candidate_snapshot_id=published.snapshot_id,
+    expected_generation=proposed_generation,
+    pair=pair,
+)
+```
+
+Pass a fresh, unopened pair and keep that exact owner through the check
+and cleanup. The pair carries one absolute monotonic end with at most
+30 seconds remaining. The check opens existing stores as needed and
+settles its owned handles before returning `True`. If cleanup is pending
+or uncertain, keep the same pair and use its supported `release()` after
+quiescence. Use a fresh pair for a new check. The detached loader has its
+own cooperative check intervals. The original end bounds acceptance of
+the result and does not forcibly interrupt an in-progress store read.
+
+A `True` result covers the planned owner inventory and final candidate
+under current annotation authority, including the exact approved job for
+each row and its retained `COMPLETE` evidence. Plan for at most 128 rows
+**across all groups**. A candidate with 129 rows fits the offline row
+limit but exceeds the single serving inventory's row limit. The checked
+batch is capped at 5 MiB. The inventory caps aggregate plans at
+8,388,608 bytes and verified original blocks at 33,554,432 characters,
+counting a shared parent again for each of its rows. Keep a candidate
+that fails the check unselected. When changing the candidate, job batch,
+or authority, review the new inputs and run the check again.
 [Inventory limits](../../src/slaif_raggedized_helper/private_online_serving_owner_inventory.py) ·
 [Batch reader](../../src/slaif_raggedized_helper/private_online_serving_job_batch_file.py)
 
-After review, call `compare_and_select_enriched_data` with the approved
-candidate snapshot ID, exact expected current pointer bytes (`None` if
-absent), and current owners and scope. The selector checks the pointer
-under lock and freshly validates the candidate with complete owner coverage
-before replacing the pointer. `read_selected_enriched_data` reopens it
-under current ownership checks. Retain the approved snapshot ID and
-generation for startup. Current withdrawals and rights still apply
-when a prior snapshot is retained.
+Fit verification and selection are separate operations. After independent
+selection approval, call `compare_and_select_enriched_data` with the
+approved candidate snapshot ID, exact expected current pointer bytes
+(`None` if absent), and current owners and scope. The selector checks
+those bytes under lock and freshly validates complete owner coverage
+before replacing the pointer. If the current bytes differ, reconcile them
+and review the replacement before proceeding. Use
+`read_selected_enriched_data` to reopen under current ownership checks and
+retain the actual snapshot ID and generation for checked startup.
+Withdrawn revisions and current rights still apply to a retained prior
+snapshot. Runtime readiness is checked separately at startup.
 [Selection and reopen test](../../tests/integration/test_private_enriched_selection_journey.py)
+
+### Replace one revision and withdraw another
+
+1. Install and [select the current reader policy](../../src/slaif_raggedized_helper/private_policy_selection.py)
+   before rebuilding. Remove the withdrawn revision's exact revision ID and
+   source-scope digest pair. Decide separately whether the superseded revision
+   retains approved historical access. Any grant for the replacement uses its
+   own exact pair. Reader policy governs access. Current annotation authority
+   governs which journal evidence the serving inventory can accept.
+2. Verify the replacement against its original source. Remove the superseded
+   and withdrawn bundles from the active roster and add the replacement.
+   [Publish a candidate](../../src/slaif_raggedized_helper/private_enriched_batch_publication.py)
+   with the exact active bundle IDs, the explicit `withdrawn_revisions` and
+   verified original records, owners and batches. Check current annotation authority
+   and accepted `COMPLETE` evidence for the candidate rows. Keep the prior
+   verified snapshot available and approve the candidate's exact ordered
+   serving inventory with one approved job per row.
+3. Call `compare_and_select_enriched_data` with the exact previously read
+   pointer bytes. If the compare fails or the result is uncertain, call
+   `read_selected_enriched_data` with the owners for the actual selection.
+   Review the selected snapshot and
+   generation before deciding whether to retry with newly verified expected
+   bytes. To recover using a retained snapshot, validate and select it through
+   the same compare to get a new generation. Keep the current reader policy
+   in force. Run fresh checked startup with the selected snapshot and
+   generation, current annotation authority and exact approved owner batch.
+
+A withdrawal can block a [whole retained partition](../../src/slaif_raggedized_helper/private_online_query_authority.py).
+A scope that still reaches an authorized neighbor in that partition can stay
+unavailable. An authorized scope disjoint from the blocked partition can
+proceed when its own checks pass.
+[Withdrawal test](../../tests/integration/test_private_online_retained_request_query.py#L949)
+For exact original evidence, [source reads](../../src/slaif_raggedized_helper/private_source_read.py)
+independently check current access to the stored revision and source scope,
+including on historical reads.
+
+### Verify a cold restore at new roots
+
+1. Restore into isolated, operator-owned private roots. Compare the exact
+   bytes and expected snapshot ID and generation with a trusted backup
+   inventory. Retain the original bytes and revision and rights records,
+   derived bundles, accepted annotations and vector batches, COMPLETE
+   journals, and the selected pointer, core and snapshot files. Preserve
+   the checked layout and permissions, including `0700` private store and
+   journal directories, `0500` immutable snapshot directories, and
+   caller-owned `0400` or `0600` approval files in protected `0700`
+   directories. Keep the old roots out of the restore path.
+2. Check the [analyzer identity](technical-analyzer-api.md) before reopening.
+   It binds the policy and Python Unicode database version. Check the
+   declared lexical backend and pinned bm25s, NumPy and SciPy versions.
+   The synthetic restore with Python 3.12 and Unicode 15 matched the retained
+   analyzer. The Python 3.14 and Unicode 16 case was refused.
+3. Independently approve the destination paths and fresh journal device and
+   inode identities. Use `prepare_serving_document_packet` with the relocated
+   roots and approved inputs to rebuild each job declaration and reference.
+   Require the regenerated canonical plan bytes and digest, job ID, bundle ID
+   and target to match the retained approvals. Carry the separate approved
+   native PDF pin. Rebuild the batch with `prepare_serving_job_batch_wire`,
+   refresh the operator declaration and configuration for the new paths and
+   retained snapshot ID and generation, and independently approve the new
+   serving plan, exact file paths and pins.
+4. An identical pointer confirms the selection bytes. The detached candidate
+   check verifies fit without reading that pointer. Use
+   `read_selected_enriched_data` with the rebuilt current owners and existing
+   store handles. It reopens the selected final snapshot under lock, verifies
+   the retained COMPLETE and accepted-member evidence, and rereads the
+   pointer. Require the exact retained pointer, snapshot ID and generation
+   and clean store release. Keep annotation approval separate from current
+   reader authorization. Check the independently current reader policy and
+   source eligibility, then complete the ordinary startup checks below
+   before serving. Stop the restore on a missing member, stale input,
+   incompatible runtime, changed authority or failed cleanup.
 
 ## 5. Verify the startup inventory
 
@@ -347,6 +532,25 @@ stable through these checks. Follow the [checked serving plan](serving-plan-run.
 for independent answer counters, current Gateway and reranker evidence, and
 ongoing readiness. [Inventory tests](../../tests/integration/test_private_online_serving_owner_inventory.py) ·
 [Checked native PDF serving tests](../../tests/integration/test_private_online_serving_native_page.py)
+
+### Recover from a changed CPU execution identity
+
+The [CPU worker](../../src/slaif_raggedized_helper/cpu_embedding_worker.py)
+includes `native_tokenizers.py` in its code identity. A change to that file
+can make checked startup refuse a previously selected snapshot even when
+an example vector matches.
+[Startup identity tests](../../tests/integration/test_private_online_startup_query_identity.py#L364)
+
+Use the approved compatible worker with a verified selected snapshot, or
+qualify the intended worker and obtain genuine observed query embedding
+evidence from it. Use that evidence to publish and select a compatible
+candidate, then run fresh checked startup with the approved plan. Reuse
+stored batches where current owner and annotation checks and recorded
+embedding space, encoder and tokenizer checks still pass. Regenerate
+batches whose checks require it. Keep the last verified snapshot and
+compatible worker artifacts available for reselection under the current
+reader policy and annotation authority. Keep recorded pins and readiness
+evidence intact.
 
 The linked tests cover bounded synthetic paths. The loopback peer and
 fixture counts show request-byte parity and zero-call reuse, and the

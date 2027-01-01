@@ -60,6 +60,41 @@ in-tree contract
 admission, digest-named blob and versioned revision record, exact
 verification on inspect.
 
+## Ranked original spans and standalone prose layout
+
+The ranked projection serves complete groups of eligible native spans in
+selected-hit order and original fragment order. Synthetic separators and
+visual transcriptions supply no literal selectors. Search and answer apply the
+same span-selection rules. Answer packing then applies its own support and
+token-budget checks.
+
+A blank run can be omitted from ranked exposure only when an exact whole-block
+fragment copies a verified structured-text block made of ASCII spaces, tabs,
+CR or LF with at least one line break. In a group with content, the preceding
+fragment must be a complete literal prose or heading block ending in a line
+break. A following fragment must also be a complete literal prose or heading
+block. The inspected fragments and original blocks must be consecutive, and a
+trailing run must end the chunk. Leading layout in mixed groups and ambiguous
+joins stay literal, including boundaries interrupted by a synthetic separator
+or an excluded fragment. The rule preserves clipped fragments, meaningful
+Unicode whitespace, indented or fenced code, lists, table structure, PDF text
+and uncertain or protected warning and procedure boundaries.
+
+A hit with no eligible original span, including a layout-only hit, yields
+insufficient evidence. The ranked limit is 16 selectors across the complete
+selected groups. Seventeen eligible spans yield insufficiency before excerpt
+exposure. The projection never clips a group to fit. This limit is separate
+from the stored chunk record's 256-fragment maximum and the contextualization
+job's 16-fragment maximum, which still counts the admitted job fragments.
+Stored layout and coverage are untouched. Released spans keep the exact UTF-8
+bytes of the extracted block slice and its start-inclusive, end-exclusive
+Unicode code-point positions. An issued citation still reopens its exact
+retained revision and span under current source-read authorization.
+
+[Ranked projection](../src/slaif_raggedized_helper/private_ranked_originals.py) ·
+[Contextualization job bounds](../src/slaif_raggedized_helper/jobs.py) ·
+[Citation reopening](#reopening-current-source-authorization-and-retained-immutable-revision-identity)
+
 ## Accepted support expansion and qualifier integrity
 
 Support expansion happens only over the selected target's existing
