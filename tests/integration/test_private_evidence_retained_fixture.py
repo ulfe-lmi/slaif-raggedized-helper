@@ -521,12 +521,12 @@ def test_retained_stage_top_hit_admits_the_original_support_seam(
     # The exact one explicit verified read of the concrete admitted
     # original revision at the exact declared source size, between
     # the second observation and the release observation.
-    assert [
-        (rid, mb) for rid, mb in reads if mb == size
-    ] == [(d["rev_b"].revision_id, size)]
-    assert provider.marks[1] <= support_test._exact_read_index(
-        reads, 0, size
-    ) < provider.marks[2]
+    read_index = support_test._exact_read_index(reads, 0, size)
+    assert read_index is not None
+    assert provider.marks[1] <= read_index < provider.marks[2]
+    assert reads[read_index] == (
+        d["rev_b"].revision_id, d["rev_b"].source.size, se.verify_original_read.__code__,
+    )
     # The released spans and the literal retained original bytes
     # against the independent oracle.
     assert [(s.block_id, s.anchor, s.start, s.end) for s in unit.spans
