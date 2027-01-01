@@ -236,13 +236,23 @@ def test_visual_launch_journey(launch_owned, tmp_path, monkeypatch, case):
     )
 
     reviews = []
+    dispatches = []
     release = True
+    change_layout = False
+
+    def authorize_layout(page, question, cutoff):
+        pytest.fail("the literal launch reached layout authorization")
 
     def authorize_search(eligible, question, phase, cutoff):
         reviews.append((eligible, question, phase, cutoff))
+        if change_layout:
+            object.__setattr__(dispatches[0], "authorize_layout", lambda *args: True)
         return release if phase == "release" else True
 
-    search_options = {"authorize_search": authorize_search} if case == "search" else {}
+    search_options = (
+        {"authorize_search": authorize_search, "authorize_layout": authorize_layout}
+        if case == "search" else {}
+    )
     bound, outcome, stop = Queue(maxsize=1), Future(), Event()
     pools = []
     bootstrap = listener.bootstrap_private_listener
@@ -250,6 +260,7 @@ def test_visual_launch_journey(launch_owned, tmp_path, monkeypatch, case):
 
     def capture_slots(*args, **kwargs):
         pools.append(kwargs["slots"])
+        dispatches.append(kwargs["scan_profile"])
         return serve_process(*args, **kwargs)
 
     monkeypatch.setattr(process, "serve_private_serving_process", capture_slots)
@@ -308,6 +319,9 @@ def test_visual_launch_journey(launch_owned, tmp_path, monkeypatch, case):
         assert get("/healthz") == (200, b"alive")
         assert rendered == posts == usage == receipts == events == []
         if case == "search":
+            dispatch, = dispatches
+            assert dispatch.authorize_search is authorize_search
+            assert dispatch.authorize_layout is authorize_layout
             search = _search_request(retrieval_mode="reviewed_scan_lexical", limit=1)
             (hit,) = _search_hits(_exchange(address, search))
             _assert_search_hit(hit, owned, pages[0], end)
@@ -328,6 +342,18 @@ def test_visual_launch_journey(launch_owned, tmp_path, monkeypatch, case):
             assert "hits" not in json.loads(reply[1])
             assert any(phase == "release" for _, _, phase, _ in reviews)
             release = True
+
+            change_layout = True
+            reviews.clear()
+            try:
+                refused(_exchange(address, search), 503, "profile-unavailable")
+                assert {phase for _, _, phase, _ in reviews} == {"lookup"}
+                _assert_settled(page_records)
+                assert pools[0]._active == 0
+            finally:
+                change_layout = False
+                object.__setattr__(dispatch, "authorize_layout", authorize_layout)
+
             replacement = directory / "next-roster.json"
             _write(replacement, scan_roster_bytes(pages, generation=2, end=end))
             replacement.replace(roster)

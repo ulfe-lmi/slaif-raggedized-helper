@@ -45,6 +45,7 @@ def run_visual_serving(
     text_budget, page_records, store_roots, output_reserve, deadline_seconds, aggregate_read_cap,
     byte_ceiling, body_cap_bytes, port, backlog, accept_wait_seconds, operation_duration_seconds,
     stop_requested, startup_end, restrictions=None, api_key=None, authorize_search=None,
+    authorize_layout=None,
 ) -> process.PrivateServingProcessOutcome:
     """Prepare a pinned visual roster and serve serial turns on private loopback.
 
@@ -52,7 +53,8 @@ def run_visual_serving(
     later release. The independent roster and Gateway association are checked
     under the startup end, then under each operation's own cutoff. Source
     authorization stays with the existing connection owners. A trusted callable
-    opts into reviewed search with separate lookup and release approval. Synthetic setup
+    opts into reviewed search with separate lookup and release approval. Layout requires
+    an additional independent approval for the exact reviewed page. Synthetic setup
     tests exercise the composition and cleanup boundaries without a listener
     or a live Gateway.
     """
@@ -77,6 +79,9 @@ def run_visual_serving(
                 or (restrictions is not None and type(restrictions) is not Restrictions)
                 or (api_key is not None and type(api_key) is not str)
                 or (authorize_search is not None and not callable(authorize_search))
+                or (authorize_layout is not None and (
+                    not callable(authorize_layout) or authorize_search is None
+                ))
                 or not _valid_aggregate_read_cap(aggregate_read_cap)
                 or type(byte_ceiling) is not int or byte_ceiling < 1
                 or type(body_cap_bytes) is not int or body_cap_bytes < 1
@@ -176,10 +181,12 @@ def run_visual_serving(
                 gateway.profile, replace(pinned, authorize_review=review_with_gateway),
                 end=startup_end,
             )
+            layout_options = ({} if authorize_layout is None else
+                              {"authorize_layout": authorize_layout})
             dispatch = VisualDispatch(
                 profile=guarded, reader=reader, store_roots=store_roots,
                 page_records=page_records, revision_bindings=bindings, current=current,
-                authorize_search=authorize_search,
+                authorize_search=authorize_search, **layout_options,
             )
             slots = ServingOperationSlots(1, 1)
             if (
@@ -240,7 +247,8 @@ def run_visual_serving(
             return outcome
         return process.PrivateServingProcessOutcome(process.KIND_REFUSED, process.REASON_RUNTIME)
     finally:
-        api_key = selection = approval = config = reference = reader = authorize_search = None
+        api_key = selection = approval = config = reference = reader = None
+        authorize_search = authorize_layout = None
         text_budget = store_roots = page_records = None
         gateway = pinned = prepared_approval = prepared_reference = None
         guarded = dispatch = bindings = None

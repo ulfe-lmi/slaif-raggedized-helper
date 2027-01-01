@@ -13,6 +13,7 @@ from .private_online_revision_binding import _valid_aggregate_read_cap
 from .private_online_serving_plan import _valid_pin
 from .private_page_observation_record import _DIGEST, PageWork, _checked_model, page_work_key
 from .private_page_render import _MAX_PAGES, _check_page, prepare_rendered_page_inventory
+from .private_page_transcription_request import _LAYOUT_FORMAT, _LITERAL_FORMAT
 from .private_page_visual_blocks import _check_revision
 from .private_scan_roster import _MAX_BYTES, check_scan_roster
 from .private_scan_selection import ScanSelection, prepare_scan_selection
@@ -39,6 +40,7 @@ class ApprovedScanProducer:
     backend_fingerprint: str
     projector_fingerprint: str
     producer_fingerprint: str
+    observation_format: str = _LITERAL_FORMAT
 
 
 def _read_roster(selection: ScanSelection, end: float) -> bytes:
@@ -84,6 +86,9 @@ def _capture_producer(producer: ApprovedScanProducer) -> ApprovedScanProducer:
                     producer.producer_fingerprint)
     ):
         raise ValueError
+    if (type(producer.observation_format) is not str
+            or producer.observation_format not in (_LITERAL_FORMAT, _LAYOUT_FORMAT)):
+        raise ValueError
     return replace(producer, model=_checked_model(producer.model))
 
 
@@ -100,6 +105,7 @@ def _recover_page(row: ScanRosterRow, producer: ApprovedScanProducer, inventory:
     work = PageWork(
         binding, producer.model, producer.backend_fingerprint, producer.projector_fingerprint,
         producer.producer_fingerprint, row.scope_fingerprint,
+        observation_format=producer.observation_format,
     )
     _check_revision(record.revision, work)
     if page_work_key(work) != row.work_key:
@@ -125,7 +131,7 @@ def prepare_restarted_scan_selection(
 
     The supervisor owns the independent roster pin, qualified renderer and
     runtime, store roots, and current review decisions. The resolver approves
-    rerender and reconstruction for each exact row. Selection review still
+    rerender and selects the observation format for each exact row. Selection review still
     governs use of retained evidence. Both callbacks share the original end.
     The aggregate read cap covers final verification of distinct originals.
     max_bytes bounds the rendered inventory. The renderer applies its own
