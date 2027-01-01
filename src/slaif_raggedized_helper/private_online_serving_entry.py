@@ -548,10 +548,15 @@ def serve_private_serving_entry(
     require the exact configured store roots and their trusted snapshot
     root agreement. They reach only their respective operation owners.
     Each route keeps its borrowed stores when its holder is absent.
+    An explicit serving-page scan input requires the owned startup
+    source views, all route holders and the prepared Gateway and
+    rerank pair. Its approved roster must match the startup revision
+    bindings under the original end before the process can start.
     """
     acquired_resident = startup_encoder = startup_roots = None
     store_roots = None
     startup_source_views = source_binding_result = startup_address_owner = None
+    scan_input = scan_profile = None
     outcome = None
     try:
         if type(config_path) is operator_resources.PreparedServingOperatorResources:
@@ -655,6 +660,18 @@ def serve_private_serving_entry(
             )
         ):
             return PrivateServingEntryOutcome(KIND_REFUSED, REASON_CONFIG)
+        scan_input = getattr(page_records, "scan_input", None)
+        if scan_input is not None:
+            from .private_online_serving_pages import _valid_scan_input
+
+            if (
+                not _valid_scan_input(scan_input, page_records.inventory)
+                or startup_source_views is None
+                or startup_gateway is None or startup_rerank is None
+                or store_custody is None or answer_store_custody is None
+                or span_store_custody is None or originals is not None or derived is not None
+            ):
+                return PrivateServingEntryOutcome(KIND_REFUSED, REASON_CONFIG)
         derived_selection = selection
         derived_snapshot = snapshot
         if startup_selection is not None:
@@ -820,6 +837,46 @@ def serve_private_serving_entry(
                     address_owner = startup_address_owner
                 else:
                     derived_selection = derived_snapshot = None
+            if scan_input is not None:
+                from .private_scan_plan import bind_scan_profile
+                from .private_scan_profile import ScanProfile, _roster_rows
+
+                if (
+                    type(derived_selection) is pss.ServingStatusSelection
+                    and type(derived_snapshot) is pss.SnapshotObservation
+                    and type(prepared_gateway) is psg.PreparedServingGateway
+                    and type(prepared_rerank) is rsq.RetainedRerankRuntime
+                    and type(startup_address_owner) is osa.SourceAddressOwner
+                    and address_owner is startup_address_owner
+                    and source_binding_result is not None
+                    and derived_snapshot is source_binding_result.snapshot
+                    and revision_bindings is source_binding_result.revision_bindings
+                    and type(byte_ceiling) is int and byte_ceiling > 0
+                    and type(body_cap_bytes) is int and body_cap_bytes > 0
+                    and time.monotonic() < startup_selection.startup_end
+                    and page_records.scan_input is scan_input
+                    and _valid_scan_input(scan_input, page_records.inventory)
+                ):
+                    try:
+                        scan_profile = bind_scan_profile(
+                            scan_input[1], plan_sha256=scan_input[0],
+                            prepared_gateway=prepared_gateway, selection=derived_selection,
+                            page_records=page_records, store_roots=store_roots,
+                            output_reserve=output_reserve, deadline_seconds=deadline_seconds,
+                            end=startup_selection.startup_end,
+                        )
+                        _roster_rows(
+                            scan_profile.pages, page_records.inventory, None,
+                            revision_bindings, byte_ceiling, body_cap_bytes,
+                        )
+                    except (AttributeError, TypeError, ValueError):
+                        scan_profile = None
+                if (
+                    type(scan_profile) is not ScanProfile
+                    or time.monotonic() >= startup_selection.startup_end
+                ):
+                    outcome = PrivateServingEntryOutcome(KIND_REFUSED, REASON_CONFIG)
+        if outcome is None:
             outcome = proc.serve_private_serving_process(
                 listener.host, listener.port, listener.backlog,
                 accept_wait_seconds=process.accept_wait_seconds,
@@ -859,6 +916,7 @@ def serve_private_serving_entry(
                 answer_store_custody=answer_store_custody,
                 span_store_custody=span_store_custody,
                 **({"page_records": page_records} if page_records is not None else {}),
+                **({"scan_profile": scan_profile} if scan_profile is not None else {}),
             )
     except BaseException as failure:
         if acquired_resident is not None:
@@ -893,4 +951,4 @@ def serve_private_serving_entry(
         composition = None
         profile = None
         store_custody = answer_store_custody = span_store_custody = store_roots = None
-        page_records = None
+        page_records = scan_input = scan_profile = None
