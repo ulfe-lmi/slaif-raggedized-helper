@@ -1,4 +1,4 @@
-"""Read-only preflight of a detached candidate against an approved serving plan."""
+"""Checked detached candidate scope under an approved serving plan."""
 
 from pathlib import Path
 
@@ -32,6 +32,39 @@ def check_serving_candidate(
     The caller retains the single-use pair, including any pending cleanup.
     The original end bounds admission and every cooperative observation.
     """
+    return _candidate_scope(
+        path, expected_sha256, candidate_snapshot_id, expected_generation, pair,
+    )
+
+
+def _with_serving_candidate(
+    path: str,
+    expected_sha256: str,
+    *,
+    candidate_snapshot_id: str,
+    expected_generation: int,
+    pair: ExistingStorePair,
+    snapshot_root: str,
+    policy_root: str,
+    operation=None,
+) -> bool:
+    """Lend the checked plan scope to one trusted synchronous operation.
+
+    Both roots must match the prepared plan. The caller retains the pair,
+    and the open-store approval expires when the operation returns or raises.
+    """
+    if type(snapshot_root) is not str or type(policy_root) is not str or not callable(operation):
+        return False
+    return _candidate_scope(
+        path, expected_sha256, candidate_snapshot_id, expected_generation, pair,
+        operation=operation, expected_snapshot_root=snapshot_root, expected_policy_root=policy_root,
+    )
+
+
+def _candidate_scope(
+    path, expected_sha256, candidate_snapshot_id, expected_generation, pair, *,
+    operation=None, expected_snapshot_root=None, expected_policy_root=None,
+):
     try:
         if type(pair) is not ExistingStorePair or not _fresh(pair):
             return False
@@ -57,7 +90,7 @@ def check_serving_candidate(
         if authority is None:
             return False
 
-        approved = authority.bind(end)
+        annotation_observation = authority.bind(end)
         scope = dict(
             grants=authority.grants, restrictions=authority.restrictions,
             template_id=authority.template_id, policy=authority.policy,
@@ -65,8 +98,10 @@ def check_serving_candidate(
         )
 
         def observe_policy():
+            if annotation_observation is None:
+                raise ValueError
             check_end()
-            policy = approved()
+            policy = annotation_observation()
             check_end()
             if policy != scope["policy"]:
                 raise ValueError
@@ -79,7 +114,8 @@ def check_serving_candidate(
         check_end()
         if type(prepared) is not launch.PreparedPrivateServingLaunch or not _fresh(pair):
             return False
-        application = prepared.resources.prepared
+        resources = prepared.resources
+        application = resources.prepared
         declaration = application.declaration
         inventory = prepared.inventory
         roots = application.roots
@@ -88,6 +124,11 @@ def check_serving_candidate(
 
         original_root, derived_root, snapshot_root = roots.originals, roots.derived, roots.snapshots
         owners = inventory.owners
+        if operation is not None:
+            config = application.config
+            policy_root = declaration.policy_root
+            if type(snapshot_root) is not str or type(policy_root) is not str:
+                return False
 
         def check_prepared():
             check_end()
@@ -108,8 +149,17 @@ def check_serving_candidate(
                 or any(getattr(prepared, name) is not value for name, value in scope.items())
             ):
                 raise ValueError
+            if operation is not None and (
+                prepared.resources is not resources
+                or application.config is not config
+                or declaration.policy_root is not policy_root
+                or snapshot_root != expected_snapshot_root
+                or policy_root != expected_policy_root
+            ):
+                raise ValueError
 
-        load = selection._enriched_directory(owners, policy_observation=observe_policy, **scope)
+        if operation is None:
+            load = selection._enriched_directory(owners, policy_observation=observe_policy, **scope)
         check_prepared()
         if not _fresh(pair):
             return False
@@ -132,7 +182,29 @@ def check_serving_candidate(
         fault = release_fault = None
         try:
             check_stores(closed=False)
-            load(originals, derived, snapshot_root, candidate_snapshot_id)
+            if operation is None:
+                load(originals, derived, snapshot_root, candidate_snapshot_id)
+            else:
+                open_check = check_stores
+
+                def approved():
+                    if open_check is None:
+                        return False
+                    try:
+                        open_check(closed=False)
+                    except Exception:
+                        return False
+                    return True
+
+                try:
+                    result = operation(
+                        originals, derived, snapshot_root, owners=owners,
+                        policy_observation=observe_policy, approved=approved, **scope,
+                    )
+                finally:
+                    open_check = None
+                if result is not True:
+                    raise ValueError
             check_stores(closed=False)
         except BaseException as exc:
             fault = exc
@@ -153,3 +225,10 @@ def check_serving_candidate(
         return True
     except Exception:
         return False
+    finally:
+        if operation is not None:
+            # A saved observer expires without retaining the authority, the
+            # prepared scope, or the end checker that holds the borrowed pair.
+            annotation_observation = None
+            scope = None
+            check_end = None
