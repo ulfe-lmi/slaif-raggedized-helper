@@ -32,7 +32,9 @@ from test_private_online_serving_native_page import cpu_query_activity, declarat
 QUESTION = "hello"
 
 
-def _packet(tmp_path, doc, end, directory):
+def _packet(tmp_path, doc, end, directory=None):
+    if directory is None:
+        directory = tmp_path / f"job-{doc.bundle.scope.corpus}"
     packet = packets.prepare_serving_document_packet(
         *doc.args, approval=doc.approval, native_page_sha256=doc.pin, end=end,
         declaration_path=str(directory / "declaration.json"),
