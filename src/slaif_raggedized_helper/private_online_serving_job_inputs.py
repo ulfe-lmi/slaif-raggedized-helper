@@ -16,7 +16,11 @@ from .schema import ModelIdentity
 
 @dataclass(frozen=True, repr=False, slots=True)
 class ApprovedServingJobInput:
-    """Independent private pins for one retained whole-parent prepare job."""
+    """Independent private pins for one retained whole-parent prepare job.
+
+    An optional native page pin is a bare lowercase SHA-256 digest for the
+    approved PDF bundle on this row. Text inputs keep the default of None.
+    """
 
     declaration_path: str
     job_id: str
@@ -27,6 +31,7 @@ class ApprovedServingJobInput:
     output_reserve: int
     journal_root: str
     journal_identity: tuple[int, int]
+    native_page_sha256: str | None = None
 
 
 class ServingJobInputsRefused(ValueError):
@@ -48,6 +53,7 @@ def _admit_references(references: tuple[ApprovedServingJobInput, ...]) -> None:
     for reference in references:
         _require(type(reference) is ApprovedServingJobInput)
         identity = reference.journal_identity
+        pin = reference.native_page_sha256
         _require(
             _root_path_ok(reference.declaration_path)
             and commands._digest(reference.job_id)
@@ -56,6 +62,9 @@ def _admit_references(references: tuple[ApprovedServingJobInput, ...]) -> None:
             and inventory._PLAN_DIGEST.fullmatch(reference.bundle_id) is not None
             and type(reference.plan_sha256) is str
             and inventory._PLAN_DIGEST.fullmatch(reference.plan_sha256) is not None
+            and (pin is None or (
+                type(pin) is str and inventory._PLAN_DIGEST.fullmatch(pin) is not None
+            ))
             and type(reference.model) is ModelIdentity
             and type(reference.output_reserve) is int and reference.output_reserve > 0
             and _root_path_ok(reference.journal_root)
@@ -97,6 +106,8 @@ def prepare_serving_job_inventory(
 
     The caller protects the approved journal namespace through the later
     selected check. That check owns current membership and COMPLETE evidence.
+    Each supplied native page pin applies to its own selected bundle under
+    the same scope and end.
     """
     rows = []
     try:
@@ -133,13 +144,19 @@ def prepare_serving_job_inventory(
             plan_bytes += len(command.plan_bytes)
             _require(plan_bytes <= inventory._MAX_PLAN_BYTES)
 
+            pin = reference.native_page_sha256
+            native_options = {} if pin is None else {"native_page_sha256": pin}
             with bundles.verified_bundle_inputs(
                 prepared.roots.originals, prepared.roots.derived,
                 reference.bundle_id, reference.chunk_id,
-                grants=grants, restrictions=restrictions, end=end,
+                grants=grants, restrictions=restrictions, end=end, **native_options,
             ) as bundle:
                 pass
             commands._check_end(end)
+            if pin is not None:
+                _require(type(bundle.native_page) is bundles.NativePageBinding
+                         and bundle.native_page.native_page_sha256 == pin
+                         and bundle.native_page.bundle_id == reference.bundle_id)
             block_chars += inventory._bundle_text_chars(bundle, reference.chunk_id, grants,
                                                         restrictions)
             _require(block_chars <= inventory._MAX_BLOCK_CHARS)
@@ -163,4 +180,5 @@ def prepare_serving_job_inventory(
         rows.clear()
         prepared = references = reference = command = bundle = result = None
         grants = restrictions = approved_grants = approved_restrictions = scope = None
+        pin = native_options = None
     raise ServingJobInputsRefused() from None

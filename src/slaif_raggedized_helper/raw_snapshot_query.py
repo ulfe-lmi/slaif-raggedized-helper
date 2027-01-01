@@ -39,7 +39,7 @@ class ScopeUnavailableError(PinnedQueryError):
 
 
 class _RetainedRerankWorkerUnavailable(PinnedQueryError):
-    """The bound fixed-end rerank dispatch observed local connect unavailability."""
+    """Fixed-end scoring observed local connect unavailability or a changed listener."""
 
     def __init__(self):
         super().__init__("pinned query refused")
@@ -1082,7 +1082,7 @@ def _normal_rerank_controls(composition, *, observe_worker_unavailable=False):
         # query end supplied by the guarded kernel.
         try:
             return composition.client.rerank(request, operation_end)
-        except rlt._RerankWorkerConnectUnavailable:
+        except (rlt._RerankWorkerConnectUnavailable, rlt._RerankWorkerListenerChanged):
             if not observe_worker_unavailable:
                 raise
         raise _RetainedRerankWorkerUnavailable()

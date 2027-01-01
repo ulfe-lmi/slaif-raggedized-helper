@@ -1,0 +1,54 @@
+{
+  "at": "2026-12-30T18:51:31.820338+00:00",
+  "identifier": "014-ai",
+  "pr": 16,
+  "base": "05710e2e5ec11e121e9981c08a71ea31704a5cd7",
+  "main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "report_commit": "0d8849cf7a35e70c7d06ea97d6548d0cb32a7ef9",
+  "implementation": "4056823f1e2628875b16b7ae1cc0e67c244640e1",
+  "product_tree": "f7e8dd35f7975b0439d84119ecc81f761a471868",
+  "decision": "CORRECTION_REQUIRED_SAME_OBJECTIVE",
+  "gate": "FAILED",
+  "exact_report_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-ai-canonical-report-identity.json",
+    "bytes": 2670,
+    "sha256": "56b427172ba1ca49bf6bd2a813a7f448099c60a00e5bc9e2c3816c6d2888f013"
+  },
+  "independent_local_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-ai-independent-exact-implementation-tests.json",
+    "bytes": 23548,
+    "sha256": "6cd9dd9b0af054768c4a78ea0c0c660002aebfc5dcf1be58ed0d50826bac9900"
+  },
+  "hosted_observation": {
+    "path": "logs/recovery-1230/ai-at-local-failure-resolution.json",
+    "bytes": 18993,
+    "sha256": "6076bfb23f9329b8aaaf850d14befae6700c79a52f64409a159aeace3b26cf91"
+  },
+  "hosted_status": "in_progress",
+  "hosted_conclusion": null,
+  "previous_resolution": {
+    "path": "workorders/014-ah-receiving-resolution.json",
+    "bytes": 3125,
+    "sha256": "d9aa426f6629f26fe23ad3d99eb16f3d6924adc29af47d11ac80c2ebae7b9983"
+  },
+  "reviewed_product_tree": "f7e8dd35f7975b0439d84119ecc81f761a471868",
+  "donor_preview": "f7e8dd35f7975b0439d84119ecc81f761a471868",
+  "job_limit": {
+    "path": ".github/workflows/oap.yml",
+    "mode": "100644",
+    "blob": "7b11545dcaa9c75e4860ede9b835729fe522da20",
+    "sha256": "4cde1f3568ebe8f6159fe210b3d6241d890f323fa821f7dbff33a204fb9492d6",
+    "bytes": 14236
+  },
+  "strongest_remaining_reason": "Both versions reproduced deadline-dependent identity differences in graded comparisons and repeated publication. Both versions also observed a partial JSON frame in a model-free process fixture. The second fixture case waited for output until the interrupted local suite was stopped.",
+  "failure": {
+    "path": "logs/recovery-1230/ai-at-local-failure-resolution.json",
+    "bytes": 18993,
+    "sha256": "6076bfb23f9329b8aaaf850d14befae6700c79a52f64409a159aeace3b26cf91"
+  },
+  "rationale": "Require exact fixture corrections with the same production checks and intact controls. The hosted attempt is separately watched. This local failure precludes acceptance regardless of the hosted outcome. No acceptance or merge. Require all five jobs on the corrected head.",
+  "qualification": "SOFTWARE_FIXTURES_ONLY",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE",
+  "next_round": "014-aj"
+}

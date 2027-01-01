@@ -240,6 +240,7 @@ def test_checked_plan_forwards_exact_supply_and_operation_binding(
         "status": "warmed",
         "model_fingerprint": "sha256:" + attachment.worker.model_artifact_sha256,
         "tokenizer_fingerprint": attachment.worker.observed_tokenizer_definition_fingerprint,
+        "listener_lifetime": "0123456789abcdef0123456789abcdef",
     })
     worker_ends, exchange_ends = [], []
 
@@ -248,7 +249,7 @@ def test_checked_plan_forwards_exact_supply_and_operation_binding(
         return _READ_WORKER_FIXED_END(attachment.client, end)
 
     def observe_worker(method, path, body, limit, end):
-        assert (method, path, body) == ("GET", "/internal/v1/readiness", b"")
+        assert (method, path, body) == ("GET", "/internal/v1/checked-readiness", b"")
         assert len(warmed) <= limit
         exchange_ends.append(end)
         return 200, warmed

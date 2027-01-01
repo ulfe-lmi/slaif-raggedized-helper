@@ -169,7 +169,7 @@ def test_checked_search_releases_scores_from_the_resident_worker(
     client = result.startup_rerank.client
     transport = lane.transport
     peers, listeners, connections, responses = [], [], [], []
-    work_seen, replies, turns, ready = [], [], [], []
+    work_seen, replies, turns, ready, exchanges = [], [], [], [], []
     encodes, pair_checks, encodings, releases = [], [], [], []
     dispositions = tuple(signal.getsignal(number) for number in checked._SIGNALS)
     bootstrap = launch.process.pol.bootstrap_private_listener
@@ -179,6 +179,7 @@ def test_checked_search_releases_scores_from_the_resident_worker(
     leaf = search._execute_connected_serving_search_operation
     read_ready = client._readiness_fixed_end
     rerank = client.rerank
+    socket_exchange = client._socket_exchange
     score = lane.resident.score
     encode_query = ResidentQueryEncoder.encode_query
     admit_pairs = admission.admit_pairs
@@ -247,6 +248,10 @@ def test_checked_search_releases_scores_from_the_resident_worker(
         replies.append((request, reply, dispatched_at, time.monotonic()))
         return reply
 
+    def observe_exchange(method, path, body, limit, end, *, listener_lifetime=None):
+        exchanges.append((method, path, end, listener_lifetime))
+        return socket_exchange(method, path, body, limit, end, listener_lifetime=listener_lifetime)
+
     def observe_score(work):
         assert transport.state(work.operation) == RUNNING
         work_seen.append(work)
@@ -273,13 +278,13 @@ def test_checked_search_releases_scores_from_the_resident_worker(
     monkeypatch.setattr(search, "_execute_connected_serving_search_operation", observe_leaf)
     monkeypatch.setattr(client, "_readiness_fixed_end", observe_ready)
     monkeypatch.setattr(client, "rerank", observe_dispatch)
+    monkeypatch.setattr(client, "_socket_exchange", observe_exchange)
     monkeypatch.setattr(lane.resident, "score", observe_score)
     monkeypatch.setattr(ResidentQueryEncoder, "encode_query", observe_query)
     monkeypatch.setattr(admission, "admit_pairs", observe_pairs)
     monkeypatch.setattr(Session, "_encode_reranker_pair", observe_tokens)
     starts = _watch(monkeypatch, lane.worker._handoff, "start")
     submissions = _watch(monkeypatch, transport, "submit_result")
-    exchanges = _watch(monkeypatch, client, "_socket_exchange")
 
     with ExitStack() as cleanup:
         cleanup.callback(client.close)
@@ -313,9 +318,11 @@ def test_checked_search_releases_scores_from_the_resident_worker(
     assert result.search_store_custody.pair is None
 
     exchange_ready, exchange_search = exchanges
-    assert exchange_ready[:2] == ("GET", "/internal/v1/readiness")
-    assert exchange_search[:2] == ("POST", "/internal/v1/rerank")
-    assert exchange_search[-1] is end
+    assert exchange_ready[:2] == ("GET", "/internal/v1/checked-readiness")
+    assert exchange_search[:2] == ("POST", "/internal/v1/checked-rerank")
+    assert exchange_search[2] is end
+    assert exchange_ready[3] is None
+    assert exchange_search[3] == transport._listener_lifetime
     (request, reply, dispatched_at, returned_at), = replies
     released_at, = releases
     work, = work_seen

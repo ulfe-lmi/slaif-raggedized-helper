@@ -42,7 +42,7 @@ import json
 import os
 import sys
 import time
-from dataclasses import fields
+from dataclasses import fields, replace
 from pathlib import Path
 
 import pytest
@@ -50,6 +50,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "unit"))
 
 from slaif_raggedized_helper import cpu_embedding_worker as cpu  # noqa: E402
+from slaif_raggedized_helper import declared_stage_geometry  # noqa: E402
 from slaif_raggedized_helper import embedding_tokenizer  # noqa: E402
 from slaif_raggedized_helper import private_policy_capture as capture  # noqa: E402
 from slaif_raggedized_helper import private_policy_pin_eligibility as pin_eligibility  # noqa: E402
@@ -63,11 +64,113 @@ from slaif_raggedized_helper import supplied_policy_eligibility as policy_eligib
 from slaif_raggedized_helper import text_evaluation_dataset  # noqa: E402
 import test_current_cohort_encoder_producer_composition as producer_fixture  # noqa: E402
 import test_current_gold_dispatch_composition as gold_fixture  # noqa: E402
+import test_declared_stage_geometry as geometry_fixture  # noqa: E402
 import test_guarded_encoder_transport_composition as transport  # noqa: E402
 import test_source_cohort_runner_composition as cohort_fixture  # noqa: E402
 
 QUESTION_H1 = "DistinctiveZephyr one?"
 QUESTION_H4 = "DistinctiveZephyr none?"
+
+
+
+_BINDER_DOMAIN = b"slaif-source-bound-stage-loss-v1\n"
+
+
+def _observe_stage_calls(patched):
+    bindings, geometry_calls, binder_inputs = [], [], []
+    bind = stage_loss._bind_stages
+    diagnose = declared_stage_geometry.diagnose
+    canonical_hash = stage_loss._canonical_hash
+
+    def observe_bind(*args, **kwargs):
+        result = bind(*args, **kwargs)
+        bindings.append(result)
+        return result
+
+    def observe_geometry(*inputs, deadline_ms):
+        result = diagnose(*inputs, deadline_ms=deadline_ms)
+        geometry_calls.append((inputs, deadline_ms, result))
+        return result
+
+    def observe_hash(value, domain, *args, **kwargs):
+        result = canonical_hash(value, domain, *args, **kwargs)
+        if domain == _BINDER_DOMAIN:
+            binder_inputs.append(value)
+        return result
+
+    patched.setattr(stage_loss, "_bind_stages", observe_bind)
+    patched.setattr(declared_stage_geometry, "diagnose", observe_geometry)
+    patched.setattr(stage_loss, "_canonical_hash", observe_hash)
+    return bindings, geometry_calls, binder_inputs
+
+
+def _stage_calls_by_case(observed, *case_ids):
+    calls = {}
+    for case_id, call in zip(case_ids, zip(*observed, strict=True), strict=True):
+        diagnosis, geometry_call, binder_input = call
+        assert diagnosis.case_id == geometry_call[0][1] == binder_input["case"] == case_id
+        assert diagnosis.geometry is geometry_call[2]
+        calls[case_id] = call
+    return calls
+
+
+def _assert_geometry_calls(current, legacy):
+    current_inputs, current_deadline, current_geometry = current
+    legacy_inputs, legacy_deadline, legacy_geometry = legacy
+    assert current_inputs == legacy_inputs
+    for field in fields(legacy_geometry):
+        assert getattr(current_geometry, field.name) == getattr(
+            legacy_geometry, field.name
+        ), f"geometry {field.name}"
+
+    # Successful geometry identifies the supplied relations. The deadline
+    # still bounds each diagnosis, including the independent replay.
+    if current_deadline != legacy_deadline:
+        replay = declared_stage_geometry.diagnose(
+            *legacy_inputs, deadline_ms=current_deadline
+        )
+        assert replay == current_geometry
+
+
+def _assert_stage_calls(item, current, legacy):
+    current_diag, current_geometry, current_input = current
+    legacy_diag, legacy_geometry, legacy_input = legacy
+    _assert_geometry_calls(current_geometry, legacy_geometry)
+    assert current_diag.geometry is current_geometry[2]
+    assert legacy_diag.geometry is legacy_geometry[2]
+    for field in fields(legacy_diag):
+        assert getattr(current_diag, field.name) == getattr(
+            legacy_diag, field.name
+        ), field.name
+    assert item["binder_invocation_id"] == current_diag.invocation_id == legacy_diag.invocation_id
+    assert item["geometry_invocation_id"] == current_diag.geometry.invocation_id
+    assert current_input == legacy_input
+    for diagnosis, value in ((current_diag, current_input), (legacy_diag, legacy_input)):
+        assert value["geometry"] == diagnosis.geometry.invocation_id
+        digest = stage_loss._canonical_hash(
+            value, _BINDER_DOMAIN, stage_loss._Meter(), lambda: None
+        )
+        assert diagnosis.invocation_id == "sha256:" + digest
+
+
+def test_stage_geometry_identity_with_different_deadlines():
+    inputs = (geometry_fixture.data(), "case1", geometry_fixture.rows(),
+              geometry_fixture.stages((0, 1, 2, 3, 4)))
+    legacy = declared_stage_geometry.diagnose(*inputs, deadline_ms=10000)
+    current = declared_stage_geometry.diagnose(*inputs, deadline_ms=8000)
+    legacy_call = (inputs, 10000, legacy)
+    _assert_geometry_calls((inputs, 8000, current), legacy_call)
+    _assert_geometry_calls(legacy_call, legacy_call)
+
+    with pytest.raises(AssertionError, match="stages"):
+        _assert_geometry_calls((inputs, 8000, replace(current, stages=())), legacy_call)
+    other_id = "sha256:" + hashlib.sha256(b"unrelated geometry").hexdigest()
+    assert other_id != current.invocation_id
+    with pytest.raises(AssertionError, match="geometry invocation_id"):
+        _assert_geometry_calls(
+            (inputs, 8000, replace(current, invocation_id=other_id)),
+            legacy_call,
+        )
 
 
 def _case_reads(u_rank, bundle_count):
@@ -256,6 +359,7 @@ def test_stage_loop_positive_two_cases_match_legacy_dispatch(
                 monkeypatch, ctx, owner, reader, counts)
             dir_counts = producer_fixture._directory_counts(monkeypatch)
             with monkeypatch.context() as patched:
+                current_calls = _observe_stage_calls(patched)
                 catalog_counts = producer_fixture._catalog_counts(patched)
                 producer_calls = []
                 producer_fixture._install_producer_counter(
@@ -454,6 +558,8 @@ def test_stage_loop_positive_two_cases_match_legacy_dispatch(
             # requiring exact current-versus-legacy report identity
             # after the different truthful meters.
             restore()
+            current_by_case = _stage_calls_by_case(
+                current_calls, "h1", "h4")
             items = {c["case_id"]: c for c in cases_doc}
             for case_id, question, payload, (rows, u, case, original,
                                              effective, _restricted) in (
@@ -482,6 +588,7 @@ def test_stage_loop_positive_two_cases_match_legacy_dispatch(
                     assert phase_catalog == {"direct": 2, "nested": 6}
                     assert phase_dirs == {"start": 16, "done": 16}
                 with monkeypatch.context() as bind_patch:
+                    legacy_calls = _observe_stage_calls(bind_patch)
                     bind_catalog = producer_fixture._catalog_counts(
                         bind_patch)
                     bind_dirs = producer_fixture._directory_counts(
@@ -503,10 +610,9 @@ def test_stage_loop_positive_two_cases_match_legacy_dispatch(
                 assert item["gold_binding_id"] == legacy_diag.gold_binding_id
                 assert item["ranking_binding_id"] == (
                     legacy_diag.ranking_binding_id)
-                assert item["binder_invocation_id"] == (
-                    legacy_diag.invocation_id)
-                assert item["geometry_invocation_id"] == (
-                    legacy_diag.geometry.invocation_id)
+                legacy_call = _stage_calls_by_case(legacy_calls, case_id)[case_id]
+                assert legacy_call[0] is legacy_diag
+                _assert_stage_calls(item, current_by_case[case_id], legacy_call)
                 assert item["eligible_row_count"] == (
                     legacy_diag.eligible_row_count)
                 assert item["chosen_atom_occurrences"] == (

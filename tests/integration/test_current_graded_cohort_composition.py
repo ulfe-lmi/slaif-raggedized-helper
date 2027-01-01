@@ -71,6 +71,7 @@ from slaif_raggedized_helper import supplied_rank_metrics as metrics  # noqa: E4
 from slaif_raggedized_helper import supplied_policy_eligibility as policy_eligibility  # noqa: E402
 from slaif_raggedized_helper import text_evaluation_dataset  # noqa: E402
 import test_current_cohort_encoder_producer_composition as producer_fixture  # noqa: E402
+import test_current_cohort_stage_loop_composition as stage_fixture  # noqa: E402
 import test_current_gold_dispatch_composition as gold_fixture  # noqa: E402
 import test_current_grade_catalog_composition as grade_fixture  # noqa: E402
 import test_guarded_encoder_transport_composition as transport  # noqa: E402
@@ -301,6 +302,7 @@ def test_graded_cohort_positive_two_cases_match_legacy_dispatch(
                 monkeypatch, ctx, owner, reader, counts)
             dir_counts = producer_fixture._directory_counts(monkeypatch)
             with monkeypatch.context() as patched:
+                current_calls = stage_fixture._observe_stage_calls(patched)
                 catalog_counts = producer_fixture._catalog_counts(patched)
                 producer_calls = []
                 producer_fixture._install_producer_counter(
@@ -688,6 +690,8 @@ def test_graded_cohort_positive_two_cases_match_legacy_dispatch(
             # on the exact case-bound grants derived through the
             # genuine existing case-scope intersection.
             restore()
+            current_by_case = stage_fixture._stage_calls_by_case(
+                current_calls, "h1", "h4")
             items = {c["case_id"]: c for c in source_cases}
             for case_id, question, payload, (rows, u, case, original,
                                              effective, _restricted) in (
@@ -717,6 +721,7 @@ def test_graded_cohort_positive_two_cases_match_legacy_dispatch(
                     assert phase_catalog == {"direct": 2, "nested": 6}
                     assert phase_dirs == {"start": 16, "done": 16}
                 with monkeypatch.context() as bind_patch:
+                    legacy_calls = stage_fixture._observe_stage_calls(bind_patch)
                     bind_catalog = producer_fixture._catalog_counts(
                         bind_patch)
                     bind_dirs = producer_fixture._directory_counts(
@@ -738,10 +743,9 @@ def test_graded_cohort_positive_two_cases_match_legacy_dispatch(
                 assert item["gold_binding_id"] == legacy_diag.gold_binding_id
                 assert item["ranking_binding_id"] == (
                     legacy_diag.ranking_binding_id)
-                assert item["binder_invocation_id"] == (
-                    legacy_diag.invocation_id)
-                assert item["geometry_invocation_id"] == (
-                    legacy_diag.geometry.invocation_id)
+                legacy_call = stage_fixture._stage_calls_by_case(legacy_calls, case_id)[case_id]
+                assert legacy_call[0] is legacy_diag
+                stage_fixture._assert_stage_calls(item, current_by_case[case_id], legacy_call)
                 assert item["eligible_row_count"] == (
                     legacy_diag.eligible_row_count)
                 assert item["chosen_atom_occurrences"] == (

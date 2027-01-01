@@ -39,10 +39,11 @@ The builder's configuration must be the same trusted configuration that
 produced the construction: the same registry, grants and restrictions
 objects. A mismatched builder configuration is an identity refusal.
 
-The portable first scope admits only owned structured-text originals
-(``text/plain`` and ``text/markdown``); other media are deferred. Scope
-is checked against the actual supplied original, registry, grants and
-restrictions.
+Scope is checked against the actual supplied original, registry, grants and
+restrictions. Structured-text originals use the adaptive entry. A verified
+native PDF must satisfy the same pin and record checks as worker admission
+and is reconstructed through ``build_request`` for the whole-parent view.
+The recheck performs no extraction or generation.
 
 Request-to-view checks owned by this receiving composition (the builder
 owns its own input, binding, scope, window, snapshot and budget gates,
@@ -51,7 +52,7 @@ and its fixed refusals are mapped to the fixed reasons below):
       registry, grants and restrictions objects; the expected purpose is
       ANNOTATION and the result carries the expected request ID;
   RV2 the full nominal expected request equals the authoritative
-      reconstruction through the same adaptive entry (exact ordered
+      reconstruction through the authoritative builder entry (exact ordered
       serialized whole-parent or admitted section_plus_references items,
       purpose, output format and effective generation configuration);
   RV3 the result request ID and the supplied generation/view
@@ -403,7 +404,8 @@ def validate_result(
     reconstruction on the explicit original, approved block view and
     target (the whole-parent construction, or the
     section_plus_references construction after an actual whole-parent
-    structural overflow); the full nominal expected
+    structural overflow). For a verified native PDF, ``build_request``
+    reconstructs the whole-parent request. The full nominal expected
     request and the supplied identities must be the identities of that
     authoritative construction. The outcome is then classified, the
     output bounded and parsed, and target and support bound through the
@@ -444,13 +446,18 @@ def validate_result(
         or result.request_id != expected.request_id
     ):
         return ContextValidationOutcome("rejected", None, "identity")
-    # The portable first scope owns structured-text originals only;
-    # scope is checked against the actual supplied original.
+    # The native-page handoff selects the same whole-parent path as worker
+    # admission. Structured text retains the existing adaptive recheck.
+    native_page = (
+        builder._native_page is not None or original.source.media_type == "application/pdf"
+    )
     if (
-        original.source.media_type not in ("text/plain", "text/markdown")
+        (not native_page and original.source.media_type not in ("text/plain", "text/markdown"))
         or original.source.processing_approved is not True
         or target.revision_id != original.revision_id
     ):
+        return ContextValidationOutcome("rejected", None, "scope")
+    if native_page and not builder._matches_native_page(original, approved_blocks, target):
         return ContextValidationOutcome("rejected", None, "scope")
     # RV2 preparation: the authoritative reconstruction. The builder owns
     # its own input, binding, scope, window, snapshot and budget gates;
@@ -459,13 +466,14 @@ def validate_result(
     # the legacy entry) or the section_plus_references construction after
     # an actual whole-parent structural overflow.
     try:
-        reconstructed = builder.build_adapted_request(
-            original,
-            target.revision_id,
-            target.extraction_id,
-            approved_blocks,
-            target,
-        )
+        if native_page:
+            reconstructed = builder.build_request(
+                target.revision_id, target.extraction_id, approved_blocks, target
+            )
+        else:
+            reconstructed = builder.build_adapted_request(
+                original, target.revision_id, target.extraction_id, approved_blocks, target
+            )
     except ContextualizationError as exc:
         return ContextValidationOutcome(
             "rejected", None, _BUILDER_REFUSAL_REASONS.get(str(exc), "view")

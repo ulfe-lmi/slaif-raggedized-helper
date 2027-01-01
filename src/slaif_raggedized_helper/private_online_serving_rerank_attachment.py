@@ -31,18 +31,22 @@ def prepare_serving_rerank_attachment(
     definition: native.Definition,
     runtime: native.Runtime,
     limit: int,
+    require_listener_continuity: bool = False,
 ) -> PrivateServingStartupRerank:
     """Prepare the existing startup form under the caller's original end.
 
     The operator supplies an already approved private worker root and independent
     scope and qualification inputs. The configured entry owns their qualification
     and the warm observation. The operator owns the worker's lifetime.
+    When requested, the retained client binds during its first warmed observation
+    and refuses a replacement listener for the lifetime of that attachment.
     """
     try:
         query._check_retained_rerank_end(end)
         if (not _root_path_ok(private_root)
                 or type(client_exchange_cap) not in (int, float)
                 or not 0 < client_exchange_cap <= 120
+                or type(require_listener_continuity) is not bool
                 or type(manifest) is not ModelManifest
                 or type(serving_scope) is not readiness.TrustedServingScope
                 or type(gate_evidence) is not dict
@@ -68,6 +72,7 @@ def prepare_serving_rerank_attachment(
             expected_model_fingerprint="sha256:" + lock.artifact_sha256,
             expected_tokenizer_fingerprint=tokenizer_fingerprint,
             deadline_seconds=client_exchange_cap,
+            require_listener_continuity=require_listener_continuity,
         )
         attachment = PrivateServingStartupRerank(
             client=client, manifest=manifest, worker=worker, gate_evidence=gate_evidence,

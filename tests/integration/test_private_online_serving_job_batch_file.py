@@ -1,6 +1,7 @@
 """One checked approved batch leaf through the real selected startup owner."""
 
-from dataclasses import asdict
+from contextlib import closing, contextmanager
+from dataclasses import asdict, replace
 from hashlib import sha256
 import json
 import os
@@ -11,25 +12,41 @@ from types import SimpleNamespace
 
 import pytest
 
-from slaif_raggedized_helper import context_command_input
+from slaif_raggedized_helper import context_bundle_inputs as bundles
+from slaif_raggedized_helper import context_command_input, context_job_plan
 from slaif_raggedized_helper import context_model_route
 from slaif_raggedized_helper import cpu_embedding_worker
 from slaif_raggedized_helper import derived_store
-from slaif_raggedized_helper import jobs
+from slaif_raggedized_helper import ingestion_prepare, ingestion_store, jobs
 from slaif_raggedized_helper import private_evaluate_input_file as checked_file
 from slaif_raggedized_helper import private_online_serving_job_batch_file as batch_file
 from slaif_raggedized_helper import private_online_serving_job_inputs as job_inputs
+from slaif_raggedized_helper import private_online_serving_owner_inventory as owner_inputs
 from slaif_raggedized_helper import private_online_serving_policy_observation as observations
 from slaif_raggedized_helper import private_online_serving_startup_store_lease as lease
 from slaif_raggedized_helper import private_online_serving_status as status
+from slaif_raggedized_helper import provenance_records as provenance
 from slaif_raggedized_helper import raw_snapshot_selection as selection
 from slaif_raggedized_helper.schema import Capability, ModelIdentity
-from slaif_raggedized_helper.source_admission import OriginalStore
+from slaif_raggedized_helper.source_admission import OriginalStore, parse_manifest
 
-from test_contextualization_command_input import _write_private
-from test_contextualization_owned_reuse import POLICY
+from test_contextualization_command_input import _declaration_bytes, _write_private
+from test_contextualization_native_page_inputs import (
+    authored_pdf,  # noqa: F401
+    no_pdf_work,
+    pdf_stores,  # noqa: F401
+    pinned_pdf,  # noqa: F401
+)
+from test_contextualization_owned_reuse import MODEL_ROUTE, POLICY
+from test_parent_request_seam_composition import make_builder
 from test_private_evaluate_input_file import _assert_serving_release, _observe_serving_read
-from test_private_online_serving_job_inputs import RESTRICTIONS, _prepare, _reference, _supply
+from test_private_online_serving_job_inputs import (
+    RESTRICTIONS,
+    _prepare,
+    _reference,
+    _supply,
+    _write_reference,
+)
 from test_private_online_serving_operator_input import app_data, declaration  # noqa: F401
 from test_private_online_serving_owner_inventory import (
     GRANTS_OK,
@@ -56,10 +73,23 @@ def _wire(document):
     return json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
 
 
+def _v1_row(reference):
+    return dict(
+        declaration_path=reference.declaration_path,
+        job_id=reference.job_id,
+        chunk_id=reference.chunk_id,
+        bundle_id=reference.bundle_id,
+        plan_sha256=reference.plan_sha256,
+        model=reference.model.model_dump(mode="json"),
+        output_reserve=reference.output_reserve,
+        journal_root=reference.journal_root,
+        journal_identity=reference.journal_identity,
+    )
+
+
 def _document(references):
-    return {"schema": 1, "jobs": [asdict(reference) | {
-        "model": reference.model.model_dump(mode="json"),
-    } for reference in references]}
+    assert all(reference.native_page_sha256 is None for reference in references)
+    return {"schema": 1, "jobs": [_v1_row(reference) for reference in references]}
 
 
 def _leaf(tmp_path, raw, name="approved-job-batch.json"):
@@ -131,6 +161,7 @@ def test_checked_batch_reaches_real_selected_startup(
         assert type(actual.model) is ModelIdentity and actual.model == expected.model
         assert actual.journal_identity == expected.journal_identity
         assert actual.journal_root == expected.journal_root
+        assert actual.native_page_sha256 is expected.native_page_sha256 is None
 
     captures = {}
     originals, derived = _spy_existing_opens(monkeypatch, captures)
@@ -230,6 +261,160 @@ def test_checked_batch_reaches_real_selected_startup(
     assert [startup_fixture.tree(root) for root in roots] == trees
 
 
+@pytest.fixture(scope="module")
+def published_markdown(pdf_stores):  # noqa: F811
+    source, original, derived, profile = pdf_stores
+    raw = b"# Service note\n\nCheck the local status before the scheduled restart.\n"
+    (source / "note.md").write_bytes(raw)
+    entry = dict(
+        logical_id="note", relative_path="note.md", display_uri="urn:owned-note",
+        corpus="text", access_labels=["label"], processing_approved=True,
+        redistribution_rights="prohibited", media_type="text/markdown",
+        size=len(raw), sha256=_expected(raw), title="Owned service note", version="v1",
+    )
+    manifest = parse_manifest(_wire(dict(schema_version=1, sources=[entry])))
+    with closing(OriginalStore(original)) as originals:
+        revision = originals.admit(source, manifest.sources[0])
+    bundle_id = ingestion_prepare.prepare(
+        original, derived, revision.revision_id, "structured_text", profile, "hello",
+    )["bundle_id"]
+    with closing(OriginalStore(original)) as originals, derived_store.Store(derived) as retained:
+        return bundle_id, ingestion_store.load(originals, retained, bundle_id)
+
+
+@pytest.mark.parametrize("case", [
+    "accepted", "wrong-row", "wrong-bundle", "wrong-pin", "scope",
+    "missing-binding", "returned-bundle", "returned-pin", "cutoff",
+])
+def test_schema_2_mixed_batch_uses_exact_scoped_native_pin(
+    tmp_path, declaration, app_data, pinned_pdf, published_markdown, monkeypatch, case,  # noqa: F811
+):
+    (original, derived, pdf_id, pdf_target), pdf_records, pin = pinned_pdf
+    text_id, text_records = published_markdown
+    grants = provenance.Grants(schema_version=1, corpora=("text", "private"),
+                               versions=("v1",), labels=("label",))
+    allowed = provenance.Restrictions(schema_version=1, corpora=("text", "private"))
+    restrictions = (provenance.Restrictions(schema_version=1, corpora=("text",))
+                    if case == "scope" else allowed)
+    root = tmp_path / "journal"
+    root.mkdir(mode=0o700)
+    rows = []
+    plans = []
+    for name, bundle_id, records in (("text", text_id, text_records), ("pdf", pdf_id, pdf_records)):
+        registry = provenance.Registry((records.revision,), (records.dependency,), records.blocks)
+        builder = make_builder(registry, grants=grants, restrictions=allowed, model=MODEL_ROUTE)
+        target = records.chunks[0]
+        request = builder.build_request(records.revision.revision_id,
+                                        records.dependency.extraction_id, records.blocks, target)
+        plan = context_job_plan.build_job_plan(request, target, template_id=TEMPLATE_ID,
+                                              policy=POLICY)
+        reference, _ = _write_reference(tmp_path, name, plan, target.chunk_id, bundle_id,
+                                        root, grants, restrictions)
+        rows.append(_v1_row(reference) | {
+            "native_page_sha256": pin if name == "pdf" else None,
+        })
+        plans.append((plan, builder))
+    text_row, pdf_row = rows
+    if case == "wrong-row":
+        text_row["native_page_sha256"], pdf_row["native_page_sha256"] = pin, None
+    elif case == "wrong-bundle":
+        pdf_row["bundle_id"] = text_id
+        path = Path(pdf_row["declaration_path"])
+        document = json.loads(path.read_bytes())
+        document["bundle"] = text_id
+        path.write_bytes(_declaration_bytes(document))
+    elif case == "wrong-pin":
+        pdf_row["native_page_sha256"] = "0" * 64
+        assert pdf_row["native_page_sha256"] != pin
+
+    raw = _wire({"schema": 2, "jobs": rows})
+    path = _leaf(tmp_path, raw)
+    prepared = _supply(tmp_path, declaration, app_data, {
+        "store_root": original, "derived_root": derived,
+    }).prepared
+    end = prepared.startup_end
+    references = batch_file.read_approved_serving_job_batch(path, _expected(raw), end)
+    assert tuple(ref.native_page_sha256 for ref in references) == tuple(
+        row["native_page_sha256"] for row in rows
+    )
+    no_pdf_work(monkeypatch)
+    monkeypatch.setattr(context_model_route, "prepare_annotation_route", _unexpected)
+    real_bundle = bundles.verified_bundle_inputs
+    real_rebuild = owner_inputs.command_builder.rebuild_command
+    captures, closes, loaded, rebuilt = {}, [], [], []
+    originals, deriveds = _spy_existing_opens(monkeypatch, captures)
+    _record_closes(monkeypatch, captures, closes)
+
+    @contextmanager
+    def observe_bundle(original_root, derived_root, bundle_id, chunk_id, **kwargs):
+        reference = references[len(loaded)]
+        assert (bundle_id, chunk_id) == (reference.bundle_id, reference.chunk_id)
+        assert kwargs["grants"] is grants and kwargs["restrictions"] is restrictions
+        assert kwargs["end"] is end
+        if reference.native_page_sha256 is None:
+            assert "native_page_sha256" not in kwargs
+        else:
+            assert kwargs["native_page_sha256"] == reference.native_page_sha256
+        loaded.append(chunk_id)
+        with real_bundle(original_root, derived_root, bundle_id, chunk_id, **kwargs) as result:
+            if chunk_id == pdf_target:
+                binding = result.native_page
+                assert type(binding) is bundles.NativePageBinding
+                assert (binding.bundle_id, binding.native_page_sha256) == (pdf_id, pin)
+                assert binding.target is result.target
+                assert binding.target == pdf_records.chunks[0]
+                assert binding.blocks is result.blocks and result.blocks == pdf_records.blocks
+                # The fault-injection cases check the adapter's own receipt agreement.
+                if case == "missing-binding":
+                    result = replace(result, native_page=None)
+                elif case == "returned-bundle":
+                    result = replace(result, native_page=replace(binding, bundle_id=text_id))
+                elif case == "returned-pin":
+                    wrong_binding = replace(binding, native_page_sha256="0" * 64)
+                    result = replace(result, native_page=wrong_binding)
+            else:
+                assert result.native_page is None
+            yield result
+        if chunk_id == pdf_target and case == "cutoff":
+            clock = SimpleNamespace(monotonic=lambda: end)
+            monkeypatch.setattr(context_command_input, "time", clock)
+
+    def rebuild(bundle, plan_bytes, **kwargs):
+        assert case == "accepted"
+        assert closes == ["derived", "original"] * 2
+        assert all(owner._closed and not owner._owner.fds for owner in captures.values())
+        plan, fixture_builder = plans[len(rebuilt)]
+        assert plan_bytes == plan.plan_bytes and kwargs["end"] is end
+        rebuilt.append(bundle.target.chunk_id)
+        if bundle.target.chunk_id == pdf_target:
+            assert bundle.native_page.native_page_sha256 == pin
+            return fixture_builder
+        return real_rebuild(bundle, plan_bytes, **kwargs)
+
+    monkeypatch.setattr(bundles, "verified_bundle_inputs", observe_bundle)
+    monkeypatch.setattr(owner_inputs.command_builder, "rebuild_command", rebuild)
+    kwargs = dict(grants=grants, restrictions=restrictions, template_id=TEMPLATE_ID,
+                  policy=POLICY, runtime=None)
+    if case == "accepted":
+        result = job_inputs.prepare_serving_job_inventory(prepared, references, **kwargs)
+        assert result.end is end
+        assert [owner.chunk_id for owner in result.owners] == rebuilt == loaded
+    else:
+        with pytest.raises(job_inputs.ServingJobInputsRefused,
+                           match="^private serving job inputs refused$"):
+            job_inputs.prepare_serving_job_inventory(prepared, references, **kwargs)
+        assert rebuilt == []
+    expected = references[:1] if case == "wrong-row" else references
+    assert loaded == [ref.chunk_id for ref in expected]
+    assert closes == ["derived", "original"] * len(expected)
+    assert len(originals) == len(deriveds) == len(expected)
+    assert all(cutoff is end and actual is wanted
+               for calls, wanted in ((originals, prepared.roots.originals),
+                                     (deriveds, prepared.roots.derived))
+               for actual, cutoff in calls)
+    assert all(owner._closed and not owner._owner.fds for owner in captures.values())
+
+
 def _synthetic_row(index):
     digest = f"{index + 1:064x}"
     return dict(
@@ -253,6 +438,15 @@ def _long_path(prefix, index):
 
 
 def test_full_128_row_regular_file_preserves_path_model_and_integer_limits(tmp_path, monkeypatch):
+    _assert_full_128_row_file(tmp_path, monkeypatch, "v1")
+
+
+@pytest.mark.parametrize("shape", ["v2-mixed", "v2-all-pinned"])
+def test_schema_2_full_128_row_regular_file(tmp_path, monkeypatch, shape):
+    _assert_full_128_row_file(tmp_path, monkeypatch, shape)
+
+
+def _assert_full_128_row_file(tmp_path, monkeypatch, shape):
     model = dict(name="🟢" * 256, adapter="🔷" * 256, revision="🟠" * 256,
                  declared_capabilities=[capability.value for capability in Capability])
     rows = [_synthetic_row(index) | dict(
@@ -261,7 +455,12 @@ def test_full_128_row_regular_file_preserves_path_model_and_integer_limits(tmp_p
     ) for index in range(128)]
     assert all(len(row[key].encode("utf-8")) == 4096 for row in rows
                for key in ("declaration_path", "journal_root"))
-    payload = _wire({"schema": 1, "jobs": rows})
+    if shape != "v1":
+        for index, row in enumerate(rows):
+            row["native_page_sha256"] = (
+                f"{index + 200:064x}" if shape == "v2-all-pinned" or index % 2 else None
+            )
+    payload = _wire({"schema": 1 if shape == "v1" else 2, "jobs": rows})
     assert 4 * 1024**2 < len(payload) < CAP
     path = _leaf(tmp_path, payload)
     end = time.monotonic() + 15.0
@@ -288,6 +487,10 @@ def test_full_128_row_regular_file_preserves_path_model_and_integer_limits(tmp_p
         }
         actual = asdict(approved)
         actual.update(model=model, journal_identity=list(approved.journal_identity))
+        if shape == "v1":
+            assert actual.pop("native_page_sha256") is None
+        else:
+            assert approved.native_page_sha256 == row["native_page_sha256"]
         assert actual == row
 
 
@@ -417,6 +620,49 @@ def test_closed_batch_shape_withholds_all_rows(tmp_path, monkeypatch, case):
         monkeypatch.setattr(batch_file, "json", SimpleNamespace(loads=_unexpected))
     path = _leaf(tmp_path, raw)
     _refuse(path, _expected(raw), time.monotonic() + 10.0)
+
+
+@pytest.mark.parametrize("pin", [
+    False, 7, [], {}, "", "a" * 63, "a" * 65, "A" * 64,
+    "sha256:" + "a" * 64, "a" * 64 + "\n",
+])
+def test_schema_2_refuses_malformed_pin_even_with_another_pinned_row(tmp_path, pin):
+    rows = [
+        _synthetic_row(0) | {"native_page_sha256": "a" * 64},
+        _synthetic_row(1) | {"native_page_sha256": pin},
+    ]
+    raw = _wire({"schema": 2, "jobs": rows})
+    _refuse(_leaf(tmp_path, raw), _expected(raw), time.monotonic() + 10.0)
+
+
+@pytest.mark.parametrize("case", [
+    "missing-pin", "all-null", "unknown-top", "unknown-row", "duplicate-pin",
+    "over-capacity", "v1-null", "v1-pinned", "unknown-schema",
+])
+def test_schema_2_closed_shape_and_v1_pin_refusals(tmp_path, case):
+    row = _synthetic_row(0) | {"native_page_sha256": "a" * 64}
+    second = _synthetic_row(1) | {"native_page_sha256": None}
+    document = {"schema": 2, "jobs": [row, second]}
+    if case == "missing-pin":
+        del second["native_page_sha256"]
+    elif case == "all-null":
+        row["native_page_sha256"] = None
+    elif case == "unknown-top":
+        document["extra"] = True
+    elif case == "unknown-row":
+        row["extra"] = True
+    elif case == "over-capacity":
+        document["jobs"].extend(_synthetic_row(index) | {"native_page_sha256": None}
+                                for index in range(2, 129))
+    elif case in ("v1-null", "v1-pinned"):
+        document = {"schema": 1, "jobs": [second if case == "v1-null" else row]}
+    elif case == "unknown-schema":
+        document["schema"] = 3
+    raw = _wire(document)
+    if case == "duplicate-pin":
+        raw = raw.replace(b'"native_page_sha256":null',
+                          b'"native_page_sha256":null,"native_page_sha256":null')
+    _refuse(_leaf(tmp_path, raw), _expected(raw), time.monotonic() + 10.0)
 
 
 class _Interruption(BaseException):

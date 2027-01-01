@@ -1,4 +1,4 @@
-"""Bounded verified one-target structured-text input for the installed command.
+"""Bounded verified one-target input for private contextualization.
 
 The loader admits the exact bounded identifiers and caller DTOs, revalidated
 through the existing nominal provenance snapshot rules, before any
@@ -6,8 +6,10 @@ store is opened, then performs one real ``ingestion_store.load`` under
 existing-only read owners.  The genuine loader re-parses the bounded
 structured text of the already-admitted original, so no separate
 extraction, rechunking or rewriting happens here and the selected chunk
-keeps its exact fragment order.  The read owners create nothing and cannot
-publish: their only release path is the existing bounded close.  The same
+keeps its exact fragment order.  An explicit operator pin also permits a
+fully native PDF through the same load, without fresh PDF extraction.
+The read owners create nothing and cannot publish. Their only release
+path is the existing bounded close. The same
 finite ``end`` is reasserted across every phase.  A first non-ordinary
 interruption keeps its identity, every ordinary refusal is a fixed
 content-free ``BundleInputError`` carrying truthful fixed release-state
@@ -22,10 +24,14 @@ import contextlib
 import math
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from hmac import compare_digest
 
 from . import derived_store, ingestion_store
 from . import provenance_records as p
+from .ingestion_bundle import Validated
+from .private_native_page_comparison import verify_native_pages
+from .schema import fingerprint
 from .source_admission import AdmissionError, OriginalStore
 
 _BUNDLE_ID = re.compile(r"[0-9a-f]{64}\Z")
@@ -45,6 +51,18 @@ class BundleInputError(ValueError):
         self.releases = tuple(releases)
 
 
+@dataclass(frozen=True, slots=True)
+class NativePageBinding:
+    """Exact verified records for the selected target of a pinned native PDF."""
+
+    bundle_id: str
+    native_page_sha256: str
+    revision: p.Revision = field(repr=False)
+    dependency: p.Dependency = field(repr=False)
+    blocks: tuple[p.Block, ...] = field(repr=False)
+    target: p.Chunk = field(repr=False)
+
+
 @dataclass(frozen=True)
 class BundleInputs:
     """Authoritative verified records for exactly one admitted target chunk."""
@@ -57,6 +75,31 @@ class BundleInputs:
     registry: p.Registry
     grants: p.Grants
     restrictions: p.Restrictions | None
+    native_page: NativePageBinding | None = None
+
+
+def _native_page_digest(bundle_id: str, verified: Validated) -> str:
+    return fingerprint(
+        {
+            "kind": "native-page-pin",
+            "version": 1,
+            "bundle_id": bundle_id,
+            "source_sha256": verified.revision.source.sha256,
+            "revision_id": verified.revision.revision_id,
+            "extraction_id": verified.dependency.extraction_id,
+        }
+    ).removeprefix("sha256:")
+
+
+def native_page_pin(originals, derived, bundle_id, runtime, *, policy) -> str:
+    """Compare the exact PDF bundle afresh for a trusted offline caller.
+
+    The operator records the returned v1 digest in protected approval only
+    after this fresh comparison. A matching pin establishes identity only.
+    Existing approvals, policy and current scope remain necessary.
+    """
+    verified = verify_native_pages(originals, derived, bundle_id, runtime, policy=policy)
+    return _native_page_digest(bundle_id, verified)
 
 
 def _admit(original_root, derived_root, bundle_id, target_chunk_id, grants, restrictions, end):
@@ -138,18 +181,22 @@ def verified_bundle_inputs(
     grants,
     restrictions,
     end,
+    native_page_sha256=None,
 ):
     """Yield the verified records of exactly one admitted existing chunk.
 
-    The genuine loader re-parses the bounded structured text under the
-    existing-only read owners; exactly the requested chunk is selected, the
-    registry is rebuilt from the returned records, and the actual scope is
-    admitted with the supplied current grants and restrictions before the
-    yield.  Missing or changed scopes, wrong identifiers, incomplete or
-    unsupported media and expired admissions are refused with fixed
-    content-free errors.
+    By default the loader re-parses bounded structured text under existing-only
+    read owners. A trusted operator may supply the protected pin of a fully
+    native PDF for a recheck of the stored records without launching the PDF
+    parser. The registry binds the exact requested chunk and its scope must
+    satisfy the supplied current grants and restrictions before the yield.
+    Refusals use fixed content-free errors.
     """
     _admit(original_root, derived_root, bundle_id, target_chunk_id, grants, restrictions, end)
+    if native_page_sha256 is not None and (
+        type(native_page_sha256) is not str or _BUNDLE_ID.fullmatch(native_page_sha256) is None
+    ):
+        raise BundleInputError("identity")
     _check_end(end)
     original = None
     derived = None
@@ -160,8 +207,24 @@ def verified_bundle_inputs(
         _check_end(end)
         verified = ingestion_store.load(original, derived, bundle_id)
         _check_end(end)
-        if verified.adapter != "structured_text" or verified.status != "complete_text":
-            raise BundleInputError("media")
+        if native_page_sha256 is None:
+            if verified.adapter != "structured_text" or verified.status != "complete_text":
+                raise BundleInputError("media")
+        else:
+            source = verified.revision.source
+            if (
+                verified.adapter != "pdf_extraction"
+                or source.media_type != "application/pdf"
+                or verified.coverage_kind != "pdf_pages"
+                or verified.status != "native_text"
+                or not verified.pages
+                or not verified.blocks
+                or any(status != "native_text" for _, status in verified.pages)
+                or not (source.title or "").strip()
+                or not (source.version or "").strip()
+                or not compare_digest(native_page_sha256, _native_page_digest(bundle_id, verified))
+            ):
+                raise BundleInputError("media")
         selected = [chunk for chunk in verified.chunks if chunk.chunk_id == target_chunk_id]
         if len(selected) != 1:
             raise BundleInputError("target")
@@ -188,6 +251,18 @@ def verified_bundle_inputs(
             registry=registry,
             grants=grants,
             restrictions=restrictions,
+            native_page=(
+                NativePageBinding(
+                    bundle_id=bundle_id,
+                    native_page_sha256=native_page_sha256,
+                    revision=verified.revision,
+                    dependency=verified.dependency,
+                    blocks=verified.blocks,
+                    target=target,
+                )
+                if native_page_sha256 is not None
+                else None
+            ),
         )
     except BaseException as error:
         releases, nonordinary = _release(derived, original)

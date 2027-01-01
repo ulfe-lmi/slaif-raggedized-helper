@@ -1,14 +1,15 @@
 # Checked private text serving plan
 
-`ServingPlanRunOwner` is the private Python entry for one checked text serving
-run. The trusted caller supplies the approved absolute plan path, an
-independently approved SHA-256 of the exact plan bytes, and the original
-`startup_end`. The end is a finite absolute monotonic time in seconds with
-positive time remaining and at most 30 seconds remaining on entry. The caller
-also supplies an approved Gateway count declaration and an approved
-evidence sequence counter.
+`run_serving_plan_with_approved_counts` is the recommended private Python
+entry for one checked text serving run with an independently approved pair
+of counters. The trusted caller retains a `ServingPlanRunOwner` and supplies
+the approved absolute plan path, an independently approved SHA-256 of the
+exact plan bytes, and the original `startup_end`. The end is a finite
+absolute monotonic time in seconds with positive time remaining and at most
+30 seconds remaining on entry.
 [Plan reader](../../src/slaif_raggedized_helper/private_online_serving_plan.py) ·
-[Run owner](../../src/slaif_raggedized_helper/private_online_serving_plan_run.py)
+[Run owner](../../src/slaif_raggedized_helper/private_online_serving_plan_run.py) ·
+[Approved counts entry](../../src/slaif_raggedized_helper/private_online_serving_plan_counts.py)
 
 ## Approve the inputs
 
@@ -74,16 +75,59 @@ its resident CPU encoder and local stores. The Gateway model stays with its
 existing supervisor. The separate reranker worker and GPU stay with their own
 operator. Route readiness requires matching current Gateway Responses evidence
 and a warm reranker with applicable qualification evidence. The checked path
-uses reranked mode and the configured Gateway.
+uses reranked mode and the configured Gateway. Generation, routing, quota, and
+accounting stay with the external Gateway.
 [Operator declaration](../../src/slaif_raggedized_helper/private_online_serving_operator_input.py) ·
 [Checked supply](../../src/slaif_raggedized_helper/private_online_serving_plan_supply.py) ·
 [Listener configuration](private-serving-listener-api.md) ·
 [Supply tests](../../tests/integration/test_private_online_serving_plan_supply.py)
 
+## Check runtime readiness
+
+- **Approved files.** Run the existing offline inspections and confirm the
+  approved inputs above. `raggedized serve --check-plan` opens only the plan
+  and checks its pin and format. Reranker plan inspection covers its input
+  and metadata checks. Keep execution and service readiness evidence
+  separately.
+  [Serving plan inspection](serve-plan-inspection.md) ·
+  [Reranker input inspection](rerank-plan.md#offline-input-inspection)
+- **Serving CPU encoder.** Supply the approved encoder declaration, model
+  files, and locked CPU and native tokenizer package roots. Confirm an
+  observed encode in the resident CPU runtime and match its embedding space,
+  encoder definition, query policy, and execution identity to the selected
+  snapshot under current policy.
+  [Isolated CPU session](isolated-cpu-embedding-api.md) ·
+  [Serving encoder test](../../tests/integration/test_private_online_serving_encoder.py)
+- **API-side native pair tokenizer.** Supply the pinned full pair definition
+  and artifact, local Python 3.12 native runtime, and working isolation. A
+  warm socket reports the worker's status and model and tokenizer fingerprints
+  from a separate process. Before opening the listener, the checked run
+  admits one fixed synthetic query and passage through the actual API-side
+  native tokenizer and completes session cleanup under the original
+  `startup_end`. This check runs with either encoder setup. A nonempty
+  reranked request also exercises local pair admission before worker dispatch.
+  [Pair admission](../../src/slaif_raggedized_helper/rerank_pair_admission.py) ·
+  [Warm-check test](../../tests/integration/test_private_online_serving_rerank_declaration.py)
+- **Separate same-host reranker.** The worker operator supplies the worker's
+  own native runtime and pinned classifier and tokenizer inputs, holds the
+  device lease, and warms the worker on the approved private Unix socket.
+  Match the serving attachment's socket and authorized UID, scope, model and
+  tokenizer fingerprints, and pair limits to the worker. Confirm native
+  warmup at the qualified pair width and batch size, current worker and gate
+  evidence, and a successful scoped reranked request.
+  [Worker plan and lifecycle](rerank-plan.md#running-an-approved-plan) ·
+  [Worker plan tests](../../tests/integration/test_private_rerank_plan_process.py)
+- **Approved generator counters.** Supply both callbacks from the independent
+  approval below. Confirm counts for grouped original excerpts and final
+  request bytes against the deployed tokenizer and rendering under their
+  respective ends. The checked answer test supplies synthetic counters.
+  Gateway usage arrives after dispatch.
+  [Approved counts test](../../tests/integration/test_private_online_serving_plan_approved_counts.py)
+
 For a checked plan with a startup selection and snapshot, admitted
 `GET /readyz`, `POST /v1/search` and `POST /v1/answer` requests recheck current
 observations under the same accepted operation end. The check relies on the
-runtime and qualifications validated at startup. It checks the pinned
+startup runtime bindings and qualification evidence. It checks the pinned
 annotation authority and policy, the pinned Gateway and reranker evidence
 files, the selected snapshot ID and generation, and the worker's warmed
 status and startup model and tokenizer fingerprints. Missing, changed or
@@ -96,28 +140,56 @@ fingerprints, and external changes can leave the evidence files unchanged.
 
 ## Approve the counting and time bounds
 
-The caller needs separate evidence that the counters match the exact serving
-generator tokenizer and the rendering used by the approved route, including
-the deployed template build and its overhead. Bind `GatewayTextCountDeclaration`
-to the route identity, runtime scope, tokenizer policy, template build ID,
-approved context capacity and payload byte cap. Checked startup verifies
-declaration compatibility and leaves both callbacks dormant. Qualification
-must establish parity with the real generator and rendering.
+Build `ServingPlanCountApproval` from an independent approval record for the
+exact plan pin, Gateway route identity and runtime scope, shared generator
+tokenizer artifact SHA-256 and preprocessing identity, grouped excerpt policy,
+Gateway tokenizer policy, template build ID, approved context capacity, and
+payload byte cap. Obtain those values from the operator's approval record.
+Build each role record from the corresponding counter implementation's
+declared identity and policy.
 
-- `EvidenceSequenceCounterWithEnd` wraps a callback with signature
-  `count(sequence: tuple[tuple[str, ...], ...], end: float) -> int`.
-  The sequence preserves the grouped, ordered original excerpts. The callback
-  receives the original absolute monotonic end for the accepted operation and
-  returns a nonnegative token count for the evidence budget.
-- `GatewayTextCounterWithEnd` wraps the declaration's `count_bytes` callback
+- `EvidenceCountRole` declares the shared tokenizer artifact and preprocessing
+  identity, the grouped excerpt policy, and an `EvidenceSequenceCounterWithEnd`.
+  Its callback has signature
+  `count(sequence: tuple[tuple[str, ...], ...], end: float) -> int`. The sequence
+  preserves the ordered groups of original excerpts. The callback receives the
+  accepted operation's original absolute monotonic end and returns a
+  nonnegative token count for the evidence budget.
+- `GatewayCountRole` declares the same tokenizer artifact and preprocessing
+  identity and carries a `GatewayTextCountDeclaration`. That declaration binds
+  the route identity, runtime scope, tokenizer policy, template build ID,
+  context capacity, and payload byte cap. Its `GatewayTextCounterWithEnd`
+  wraps the declaration's `count_bytes` callback
   with signature `count(payload: bytes, dispatch_end: float) -> int | None`.
-  The callback receives the exact rendered request bytes for each permitted
-  dispatch attempt and the clipped absolute monotonic end. It reports the
-  measured input count or `None` if unavailable.
+  The callback receives the exact final Gateway request bytes for each
+  permitted dispatch attempt and the clipped absolute monotonic end. It
+  reports the measured input count or `None` if unavailable.
+
+Joint preflight checks the original startup end and both cooperative callback
+forms. It matches the supplied plan pin, role identities, and declaration
+fields against the independent approval. A joint preflight refusal returns
+`REFUSED` before the plan read and leaves the owner's one startup attempt
+available. A match delegates to the owner with the same startup end. Checked
+startup reads the plan and checks declaration compatibility with the
+configured route, runtime, and limits while both callbacks remain dormant.
+
+The declaration checks establish that the supplied identities match the
+approval. Actual parity requires separate evidence from the approved serving
+generator and its deployed rendering. Compare each callback's observed counts
+with reference counts from independently verified renders or token traces.
+The reference uses the exact tokenizer artifact and preprocessing, including
+special tokens and deployed template overhead.
+Exercise representative grouped excerpts and complete Gateway requests,
+including Unicode, ordering, and context limits. The roles count different
+inputs. The synthetic loopback tests establish request wiring and bounds.
+Live tokenizer and renderer qualification remains an operator obligation.
 
 Both callbacks must bound their own work by the supplied ends. The checks are
-cooperative. The legacy one-argument forms receive only their respective
-counting inputs.
+cooperative. The lower-level `ServingPlanRunOwner.run` entry accepts the
+Gateway declaration as `gateway_count` and the evidence callback as
+`count_sequence` under the same checked startup and lifecycle. Its legacy
+one-argument forms receive only their respective counting inputs. Callers to
+that entry are responsible for approving the pair.
 
 The plan's evidence budget plus output reserve must fit the declared context
 capacity, which is bounded by the generator's configured context. The plan
@@ -133,53 +205,88 @@ seconds. Configure `accept_wait_seconds` separately for waiting on connections.
 [Evidence budget](../../src/slaif_raggedized_helper/evidence_pack_budget.py) ·
 [Gateway budget](../../src/slaif_raggedized_helper/private_online_serving_gateway_budget.py) ·
 [Query admission](../../src/slaif_raggedized_helper/private_online_route_admission.py) ·
-[Counter tests](../../tests/integration/test_private_online_serving_plan_counters.py)
+[Counter tests](../../tests/integration/test_private_online_serving_plan_counters.py) ·
+[Approved counts journey](../../tests/integration/test_private_online_serving_plan_approved_counts.py)
 
-## Keep the run owner through cleanup
+## Choose cold startup or prepare the encoder
 
-The trusted caller creates and retains the owner before invoking the example
-function on the main thread. The function forwards only pre-approved values.
+For cold startup, create `ServingPlanRunOwner()` and invoke the checked entry
+with a fresh `startup_end`. The checked startup loads, stages, and opens the
+resident encoder under that end.
+
+To prepare the encoder in advance, the same trusted process holds a
+single-use `ServingEncoderWarmup` exclusively. Use the exact approved
+encoder declaration path selected by the serving operator declaration.
+`read_end` bounds the declaration and manifest reads and has at most 30
+seconds remaining at warmup entry. The subsequent standalone load uses its
+own staging, tokenizer, and CPU worker bounds. Create `startup_end` after
+`warm()` completes, just before the checked entry on the main thread.
 
 ```python
-from slaif_raggedized_helper.evidence_pack_budget import EvidenceSequenceCounterWithEnd
-from slaif_raggedized_helper.private_online_serving_gateway_budget import (
-    GatewayTextCountDeclaration,
-)
-from slaif_raggedized_helper.private_online_serving_plan_run import (
-    ServingPlanRunOwner,
-    ServingSupplyLifetimeOutcome,
-)
+from time import monotonic
 
+from slaif_raggedized_helper.private_online_serving_encoder_warmup import ServingEncoderWarmup
+from slaif_raggedized_helper.private_online_serving_plan_counts import (
+    run_serving_plan_with_approved_counts,
+)
+from slaif_raggedized_helper.private_online_serving_plan_run import ServingPlanRunOwner
 
-def run_approved_plan(
-    owner: ServingPlanRunOwner,
-    path: str,
-    expected_sha256: str,
-    *,
-    startup_end: float,
-    gateway_count: GatewayTextCountDeclaration,
-    count_sequence: EvidenceSequenceCounterWithEnd,
-) -> ServingSupplyLifetimeOutcome:
-    return owner.run(
-        path,
-        expected_sha256,
+warmup = ServingEncoderWarmup()
+try:
+    warmup.warm(approved_encoder_declaration, read_end=monotonic() + 25.0)
+    owner = ServingPlanRunOwner(warmup=warmup)
+    startup_end = monotonic() + 25.0
+    outcome = run_serving_plan_with_approved_counts(
+        owner,
+        approved_plan_path,
+        approved_plan_sha256,
         startup_end=startup_end,
-        gateway_count=gateway_count,
-        count_sequence=count_sequence,
+        approval=approval,
+        evidence=evidence,
+        gateway=gateway,
     )
+finally:
+    warmup.close()
 ```
+
+An inadmissible encoder reference in the operator declaration refuses
+startup before listening. During handoff, the checked entry re-reads the
+approved encoder inputs and checks the live children under the original
+`startup_end`. If the fresh inputs differ from the prepared record, the
+handoff refuses and the entry can still start a listener with readiness
+unavailable. The synthetic changed-manifest test receives HTTP 503 for the
+answer request and observes zero counter and Gateway calls. The caller
+closes the warmup after preparation failure, refusal, interruption, or return.
+If that close is unconfirmed or interrupted, keep the same warmup and call
+`close()` again after unwind with exclusive control. After a successful
+handoff, the run owner settles the resident encoder through serving supply
+release and `warmup.close()` has no encoder left to close.
+[Warmup owner](../../src/slaif_raggedized_helper/private_online_serving_encoder_warmup.py) ·
+[Checked warm answer tests](../../tests/integration/test_private_online_serving_plan_warm_answer.py)
+
+## Keep the run owner through cleanup
 
 The launch temporarily owns `SIGINT` and `SIGTERM` in its stop scope. The
 handlers latch a cooperative stop for the process to observe at its next stop
 check. Scope exit restores the prior handlers. Keep the main-thread signal
 dispositions under the launch's control during that scope. Each owner permits
-one start attempt, including a refused attempt. Busy and repeated calls return
-`REFUSED`, leave any pending supply with the owner, and provide no confirmation
-of prior cleanup.
+one startup attempt after preflight delegates to it or the caller invokes
+`owner.run` directly. A startup refusal within that attempt spends it. Busy
+and repeated owner calls return `REFUSED`, leave any pending supply with the
+owner, and provide no confirmation of prior cleanup.
 
-`CLEAN_STOP` confirms stop and release. For the original admitted start attempt,
-`REFUSED` records a refusal with no pending release. If `run` returns
-`CLEANUP_UNCONFIRMED` or propagates an interruption, keep the same owner.
+`CLEAN_STOP` confirms serving supply release and that the serving process
+returned its stopped outcome. The synthetic ordinary listener close-fault test
+observes that outcome with the listener descriptor still open. Observe
+retirement of the exact listener or exit of its owning process separately.
+The worker operator separately confirms worker settlement and device lease
+release before handoff.
+[Listener close-fault test](../../tests/integration/test_private_online_serving_process.py) ·
+[Worker stop and lease lifecycle](rerank-plan.md#cooperative-stop-in-the-separate-worker-process)
+
+For the original admitted start attempt, `REFUSED` records a refusal with no
+pending release. If the run returns `CLEANUP_UNCONFIRMED` or propagates an
+interruption, keep the same owner.
 After unwind, inspect `pending_supply` if needed. Once the serving operation
 and its resources are quiescent, call
 `reconcile()` with exclusive control of those resources. A `False` result
