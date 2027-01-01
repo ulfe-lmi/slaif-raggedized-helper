@@ -19,13 +19,12 @@ The two owned content kinds keep their exact stage contract: the
 minimal status-endpoint text/plain body is one of the canonical
 bounded status tokens produced by the reviewed serving status
 owner, and the JSON document body is the already produced complete
-byte value of a reviewed response wire, staged without re-parsing.
+byte value of a reviewed response wire. JSON 503 bodies receive an
+exact canonical document check.
 The status-to-body combination is admitted by the exact owned pair:
-liveness 200 keeps the alive token, readiness keeps ready on 200 and
-the explicit stable 503 unavailable token, and every owned refusal
-wire status keeps its JSON document, so the explicit 503 carries
-only the exact owned profile-unavailable JSON document and every
-other foreign combination is refused.
+liveness uses 200 with alive, and readiness uses either 200 with
+ready or 503 with unavailable. A JSON 503 carries the exact
+profile-unavailable or scope-unavailable document.
 
 The separate private page PNG stage is documented by ``stage_page_png``.
 
@@ -50,9 +49,8 @@ Safety structure:
    encoding, the JSON body is a non-empty exact ``bytes`` value, and
    the status-to-body combination is the exact owned pair, so a
    foreign token, an empty document or a foreign kind-and-status
-   pair is refused; the 503 JSON body is the exact owned
-   profile-unavailable document, verified as the exact owned
-   document bytes;
+   pair is refused. A 503 JSON body must match one of the two owned
+   availability documents byte for byte.
 6. the complete body's exact byte length is checked against the
    configured cap after admission, before any head is built;
 7. the one final clock observation after the complete staged value
@@ -205,8 +203,8 @@ def _body_bytes(status, content_kind, body):
     # the minimal status body is one of the canonical bounded status
     # tokens in exact strict UTF-8, the JSON body is a non-empty
     # exact bytes value, and the status-to-body combination is the
-    # exact owned pair; the 503 JSON body is the exact owned
-    # profile-unavailable document.
+    # exact owned pair. The 503 JSON body is one of the two owned
+    # availability documents.
     if content_kind == CONTENT_STATUS:
         if type(body) is not str or body not in _MINIMAL_STATUS_TOKENS:
             return None, REASON_BODY
@@ -226,11 +224,7 @@ def _body_bytes(status, content_kind, body):
     if type(body) is not bytes or not body:
         return None, REASON_BODY
     if status == _STATUS_SERVICE_UNAVAILABLE:
-        # The one newly owned application refusal: the complete
-        # bounded profile-unavailable document, verified as the
-        # exact owned document bytes, so every other 503 JSON
-        # combination stays refused.
-        if not wire.verify_profile_unavailable_document(body):
+        if not wire.verify_availability_document(body):
             return None, REASON_COMBINATION
     return body, None
 

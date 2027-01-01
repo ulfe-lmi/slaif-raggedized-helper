@@ -25,6 +25,7 @@ import pytest
 
 import test_contextualization_owned_reuse as v2
 from test_evidence_original_support import (
+    DOC,
     GRANTS_DENIED,
     _authority,
     support_world,  # noqa: F401
@@ -123,18 +124,43 @@ def _covered_by_unit(f, block_id, start, stop):
 
 
 def _b0_spans(f):
+    """Literal inventory of this fixture's original and retained b0."""
+    heading = "# Café guide\n"
+    warning = "Café\u0301 résumé: naïve café. 世界你好. Привет свет.\n"
+    following = "alpha beta gamma delta epsilon. " * 179 + "world"
+    assert DOC.encode("utf-8") == (heading + "\n" + warning + "\n" + following).encode("utf-8")
+
     blocks = _blocks_by_id(f)
     chunk = f["world"]["chunk_b0"]
-    fragments = [part for part in chunk.fragments if type(part) is p.SourceFragment]
-    assert all(
-        blocks[part.block_id].revision_id == chunk.revision_id
-        for part in fragments
+    fragments = chunk.fragments
+    assert len(fragments) == 4
+    records = (
+        (0, "section:1/line:1", "heading", 13, heading),
+        (1, "section:1/line:2", "text", 1, "\n"),
+        (2, "section:1/line:3", "text", 45, warning),
+        (3, "section:1/line:4", "text", 1, "\n"),
     )
-    return tuple(
-        (part.block_id, part.start, part.end)
-        for part in fragments
-        if blocks[part.block_id].origin == "native" and blocks[part.block_id].kind != "visual"
-    )
+    for fragment, (order, anchor, kind, stop, text) in zip(fragments, records, strict=True):
+        assert type(fragment) is p.SourceFragment
+        block = blocks[fragment.block_id]
+        assert block.revision_id == chunk.revision_id
+        assert (block.order, block.anchor, block.kind, block.origin) == (
+            order, anchor, kind, "native",
+        )
+        assert (fragment.start, fragment.end, len(block.text)) == (0, stop, stop)
+        assert fragment.copied_text.encode("utf-8") == block.text.encode("utf-8") == text.encode(
+            "utf-8"
+        )
+
+    alpha = blocks[f["world"]["alpha_block"].block_id]
+    assert (alpha.order, alpha.anchor) == (4, "section:1/line:5")
+    assert alpha.text.encode("utf-8") == following.encode("utf-8")
+    assert all(fragment.block_id != alpha.block_id for fragment in fragments)
+
+    # The first blank sits between the complete heading and prose records.
+    # The second is terminal in b0 after the complete prose record.
+    # The following partial contributor spans are accounted for separately.
+    return tuple((fragments[i].block_id, 0, records[i][3]) for i in (0, 2))
 
 
 def _expected_ordered(f):

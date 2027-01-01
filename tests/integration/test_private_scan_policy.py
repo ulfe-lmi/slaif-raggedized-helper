@@ -99,6 +99,12 @@ def test_current_policy_brackets_real_scan_answer(scan, publish, monkeypatch, ph
     actual_admit = policy._admit_online_operation_fixed_end
     actual_observe = policy.observe_scan_line
     actual_recheck = PolicyRequestAdmission.recheck
+    decision_sample = None
+
+    def sample_clock():
+        nonlocal decision_sample
+        decision_sample = monotonic()
+        return decision_sample
 
     def admit(candidate, supplied_bytes, *, end, operations):
         assert candidate is reader and operations == _OPERATIONS
@@ -109,7 +115,10 @@ def test_current_policy_brackets_real_scan_answer(scan, publish, monkeypatch, ph
 
     def recheck(record, *, deadline_ms):
         assert snapshots == [record] and record._reader is reader
-        assert type(deadline_ms) is int and 1 <= deadline_ms <= (end - monotonic()) * 1000 + 1
+        # A clipped cutoff can only shorten the budget from this same clock sample.
+        assert record._end is end and decision_sample is not None
+        assert type(deadline_ms) is int
+        assert 1 <= deadline_ms <= min(30_000, int((end - decision_sample) * 1000))
         transitions.append(("recheck", deadline_ms))
         return actual_recheck(record, deadline_ms=deadline_ms)
 
@@ -151,6 +160,7 @@ def test_current_policy_brackets_real_scan_answer(scan, publish, monkeypatch, ph
         posts.append(body)
         return 200, _provider_response(json.dumps({"quote": journey._LINE}), None)
 
+    monkeypatch.setattr(policy, "monotonic", sample_clock)
     monkeypatch.setattr(policy, "_admit_online_operation_fixed_end", admit)
     monkeypatch.setattr(policy, "observe_scan_line", observe_outcome)
     monkeypatch.setattr(PolicyRequestAdmission, "recheck", recheck)

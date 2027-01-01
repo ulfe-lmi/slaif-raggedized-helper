@@ -14,9 +14,11 @@ from . import private_online_serving_rerank_declaration as rerank_declaration
 from .context_command_input import _check_end
 from .evidence_pack_budget import EvidenceSequenceCounterWithEnd
 from .private_online_serving_gateway_budget import GatewayTextCountDeclaration
+from .private_online_serving_pages import _valid_scan_input
 
 if TYPE_CHECKING:
     from .private_online_page_inventory import PageInventory
+    from .private_scan_plan import ScanPlanApproval
 
 __all__ = ("prepare_approved_serving_supply",)
 
@@ -42,6 +44,7 @@ def prepare_approved_serving_supply(
     gateway_count: GatewayTextCountDeclaration,
     count_sequence: Callable[[tuple[tuple[str, ...], ...]], int] | EvidenceSequenceCounterWithEnd,
     page_inventory: PageInventory | None = None,
+    scan_approval: ScanPlanApproval | None = None,
 ) -> supply.PreparedServingOperatorSupply | entry.PrivateServingEntryOutcome:
     """Prepare once under the original monotonic end, keeping owners unopened.
 
@@ -66,7 +69,7 @@ def prepare_approved_serving_supply(
     Ordinary failures return the fixed configuration refusal. Interruptions
     propagate unchanged.
     """
-    plan = authority = rerank = result = None
+    plan = authority = rerank = result = scan_input = None
     try:
         _check_end(startup_end)
         if (
@@ -79,6 +82,11 @@ def prepare_approved_serving_supply(
             return launch._configuration_refused()
 
         page_input = _page_inventory_kwargs(page_inventory)
+        if scan_approval is not None:
+            scan_input = (expected_sha256, scan_approval)
+            if not _valid_scan_input(scan_input, page_inventory):
+                return launch._configuration_refused()
+            page_input["scan_input"] = scan_input
         plan = plan_file.read_approved_serving_plan(path, expected_sha256, startup_end)
         _check_end(startup_end)
         if plan is None or plan.budget + plan.output_reserve > gateway_count.context_capacity:
@@ -133,4 +141,5 @@ def prepare_approved_serving_supply(
     finally:
         path = expected_sha256 = gateway_count = count_sequence = None
         plan = authority = rerank = result = page_inventory = page_input = None
+        scan_input = scan_approval = None
     return launch._configuration_refused()
