@@ -136,10 +136,14 @@ import re
 import sys
 import tempfile
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from . import __version__
 from .config import ConfigLoadError, SecretRef, load_config, safe_validation_errors
 from .schema import ModelManifest
+
+if TYPE_CHECKING:
+    from .private_online_serve_cli import ServingLaunchContext
 
 _SHA256_DIGEST_RE = re.compile(r"sha256:[0-9a-f]{64}\Z")
 
@@ -1115,8 +1119,19 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(
+    argv: list[str] | None = None, *, serve_context: ServingLaunchContext | None = None,
+) -> int:
+    """Dispatch CLI arguments with an optional trusted, serve-only context."""
     arguments = sys.argv[1:] if argv is None else argv
+    if arguments and arguments[0] == "serve":
+        from .private_online_serve_cli import main as serve_main
+
+        return serve_main(arguments[1:], serve_context=serve_context)
+    if serve_context is not None:
+        from .private_online_serve_cli import _run_refused
+
+        return _run_refused()
     if arguments and arguments[0] == "parity":
         # Delegate parsing and all work to the existing parity entrypoint.
         from .qualification.parity_cli import main as parity_main
@@ -1135,10 +1150,6 @@ def main(argv: list[str] | None = None) -> int:
         from .private_office_cli import main as office_main
 
         return office_main(arguments[1:])
-    if arguments and arguments[0] == "serve":
-        from .private_online_serve_cli import main as serve_main
-
-        return serve_main(arguments[1:])
     parser = _build_parser()
     args = parser.parse_args(arguments)
     if args.command == "doctor":
