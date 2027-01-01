@@ -176,6 +176,36 @@ spans or approved native page evidence.
    grants no launch authority. [Group ownership tests](../../tests/integration/test_private_document_batch_group.py) ·
    [Operation observation tests](../../tests/integration/test_private_document_operation_observation.py)
 
+   When preparing several bundles for one publication, retain the
+   `authority` returned by the first prepared owner or group. Pass that
+   exact object as `shared_authority` to later
+   `prepare_document_batch_owner` or `prepare_document_batch_group` calls
+   with the same authority approval.
+
+   ```python
+   from slaif_raggedized_helper.private_document_batch_owner import prepare_document_batch_group
+
+   authority = first_prepared.authority
+   next_prepared = prepare_document_batch_group(
+       original_root,
+       derived_root,
+       next_bundle_id,
+       next_target_chunk_ids,
+       approvals=next_approvals,
+       borrow_store=borrow_store,
+       end=next_preparation_end,
+       native_page_sha256=next_native_page_sha256,
+       shared_authority=authority,
+   )
+   ```
+
+   The owner checks compare grants and restrictions by object identity.
+   Reading the same approved bytes independently can produce equal values
+   in different objects, which fail that check. Shared preparation still
+   rereads the pinned authority. A different authority path, pin or
+   policy requires separate compatible preparation. Use fresh observers
+   bound to the appropriate preparation, production or publication end.
+
    For an independently approved private offline worker launch, supply
    `wire.Policy(batch_first_idle_seconds_v1=N)` explicitly as `wire_policy`
    at launch preparation. The opt-in is an exact integer from `io_seconds`
@@ -195,10 +225,13 @@ spans or approved native page evidence.
    wire policy bounds the worker's initial wait after READY. Each requires
    explicit configuration. Neither activates the other or serving, and
    serving readiness follows its existing checks independently.
-2. Pass the ordered requests, same store and scope, and current observer to
-   `produce_enriched_batch`. Supply the separately approved offline GPU
-   reservation, authorization provider, pinned artifacts and runtime inputs,
-   and embedding journal. Production verifies each target's existing
+2. Pass the ordered requests, same store and current observer to
+   `produce_enriched_batch`. Use the exact shared authority's `grants` and
+   `restrictions`, its template, policy and runtime, and the observer bound
+   to those requests for the approved operation. Supply the separately
+   approved offline GPU reservation, authorization provider, pinned
+   artifacts and runtime inputs, and embedding journal. Production verifies
+   each target's existing
    `COMPLETE` journal and accepted member before GPU batch work. It returns
    the producer result and matching owner declarations in row order.
    Separately obtain an observed query result from the intended resident CPU
@@ -210,8 +243,9 @@ spans or approved native page evidence.
 3. Call `publish_enriched_corpus` with the existing stores, approved snapshot
    root, and one `(bundle_id, producer_result, owners)` tuple per active
    bundle. Supply the exact sorted active bundle roster, sorted withdrawn revision
-   IDs, current grants and restrictions, template, policy, runtime and
-   observer, and the observed CPU query result. The roster allows 1–128
+   IDs, the same authority's exact `grants` and `restrictions`, template,
+   policy and runtime, a fresh observer for the publication end, and the
+   observed CPU query result. The roster allows 1–128
    distinct bundles, at most 4,096 rows total and at most 1,024 withdrawn
    revisions. Preparation and checked construction share a cooperative
    `deadline_ms` of 1–120,000. The constructor rereads the stored batches,
