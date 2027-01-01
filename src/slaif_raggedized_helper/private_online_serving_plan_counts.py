@@ -21,6 +21,7 @@ from .private_policy_capture import _root_path_ok
 
 if TYPE_CHECKING:
     from .private_online_page_inventory import PageInventory
+    from .private_scan_plan import ScanPlanApproval
 
 __all__ = (
     "EvidenceCountRole",
@@ -105,6 +106,7 @@ def run_serving_plan_with_approved_counts(
     evidence: EvidenceCountRole,
     gateway: GatewayCountRole,
     page_inventory: PageInventory | None = None,
+    scan_approval: ScanPlanApproval | None = None,
 ) -> ServingSupplyLifetimeOutcome:
     """On the main thread, check the declarations and delegate to the caller's owner.
 
@@ -145,11 +147,16 @@ def run_serving_plan_with_approved_counts(
         if not _matches(approval, evidence, gateway):
             return refused
         page_input = _page_inventory_kwargs(page_inventory)
+        if scan_approval is not None:
+            page_input["scan_approval"] = scan_approval
         _check_end(startup_end)
     except (AttributeError, ValueError):
         return refused
 
-    return owner.run(
-        path, expected_sha256, startup_end=startup_end,
-        gateway_count=gateway.declaration, count_sequence=evidence.counter, **page_input,
-    )
+    try:
+        return owner.run(
+            path, expected_sha256, startup_end=startup_end,
+            gateway_count=gateway.declaration, count_sequence=evidence.counter, **page_input,
+        )
+    finally:
+        scan_approval = page_input = None
