@@ -264,6 +264,66 @@ release and `warmup.close()` has no encoder left to close.
 [Warmup owner](../../src/slaif_raggedized_helper/private_online_serving_encoder_warmup.py) ·
 [Checked warm answer tests](../../tests/integration/test_private_online_serving_plan_warm_answer.py)
 
+## Run through the supervised CLI entry
+
+Use [offline inspection](serve-plan-inspection.md) to check the plan file
+before any launch. For a supervised run, a trusted local Python caller passes
+a `ServingLaunchContext` explicitly to `cli.main`. The installed shell command
+on its own lacks this context and refuses a run. There is no ambient
+discovery or global registration.
+
+Build the context with the exact `ServingPlanRunOwner`, the independently
+approved absolute plan path and SHA-256 pin, the original `startup_end`, and
+the typed `ServingPlanCountApproval`, `EvidenceCountRole` and
+`GatewayCountRole` described above. Keep one owner for the attempt and call
+on the main thread with positive time remaining and at most 30 seconds left
+on that original end. After a warmup, bind the owner as shown above and set
+the startup end once just before entry. The context can also carry an
+already approved `PageInventory`. Each page read still requires its own
+authorization and original revision check. See
+[approved citation pages](../api.md#provision-approved-citation-pages).
+
+The caller builds the context from its own approvals before using this
+function. The argument list uses those approved values.
+
+```python
+from slaif_raggedized_helper import cli
+from slaif_raggedized_helper.private_online_serve_cli import ServingLaunchContext
+
+
+def run_approved_plan(context: ServingLaunchContext) -> int:
+    return cli.main(
+        ["serve", "--run-plan", "--plan", context.path,
+         "--plan-sha256", context.expected_sha256],
+        serve_context=context,
+    )
+```
+
+The parser requires the full options once each, with separate values. The
+path and pin in the arguments must exactly match the independent context.
+The context neither grants document access nor changes the configured
+Gateway's generation, routing, quota, or usage accounting. The direct
+`run_serving_plan_with_approved_counts` call remains available.
+
+The supervised entry writes one compact JSON line with `schema` equal to 1,
+`scope` equal to `plan_run`, and one of these statuses.
+
+| Exit | Status | What the caller observes |
+| --- | --- | --- |
+| 0 | `clean_stop` | The run returned the clean-stop outcome. Confirm listener retirement separately. |
+| 2 | `refused` | The invocation or run was refused. This gives no confirmation about earlier cleanup. |
+| 3 | `cleanup_unconfirmed` | The supervising caller must retain the owner for settlement. |
+
+Interruptions propagate to the caller. Keep the owner and any warmup through
+return or interruption, and follow the cleanup procedure below after unwind.
+The entry neither retries nor reconciles. An ambiguous outcome calls for
+explicit settlement with the same owner after quiescence. Keep main-thread
+signal dispositions under the launch's control during its stop scope.
+
+The [supervised CLI tests](../../tests/integration/test_private_online_serve_run_cli.py)
+exercise the explicit binding, fixed outcomes, and interruption with
+synthetic inputs.
+
 ## Keep the run owner through cleanup
 
 The launch temporarily owns `SIGINT` and `SIGTERM` in its stop scope. The

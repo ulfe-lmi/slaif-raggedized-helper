@@ -23,12 +23,34 @@ A successful check exits 0 and writes one compact JSON line to standard output.
 {"schema":1,"status":"plan_checked","scope":"plan_only"}
 ```
 
-Invalid arguments, unsuccessful reads or validation, deadline expiry, and
+Invalid inspection arguments, unsuccessful reads or validation, deadline expiry, and
 ordinary inspection errors exit 2 with the same fixed JSON line.
 
 ```json
 {"schema":1,"status":"plan_check_failed","scope":"plan_only"}
 ```
 
-Help exits 0 with usage text. The JSON is limited to the schema, status, and
-scope shown above.
+Help exits 0 with usage text. It lists both entry forms and distinguishes
+offline inspection from a trusted supervisor's in-memory launch context.
+
+```text
+usage: raggedized serve --check-plan --plan PATH --plan-sha256 HEX
+       raggedized serve --run-plan --plan PATH --plan-sha256 HEX
+       raggedized serve [-h | --help]
+
+Inspect a pinned serving plan offline (plan only).
+Run only under a trusted supervisor with an approved in-memory launch context.
+Supply each option once. PATH is absolute and HEX is lowercase SHA-256.
+```
+
+An installed shell invocation of `--run-plan` with no context exits 2 and
+writes this separate fixed line to standard output.
+
+```json
+{"schema":1,"status":"refused","scope":"plan_run"}
+```
+
+For a launch with independently approved local Python bindings, see the
+[supervised CLI entry](serving-plan-run.md#run-through-the-supervised-cli-entry).
+The inspection result covers the plan file only. It supplies neither launch
+approval nor proof of runtime readiness.
