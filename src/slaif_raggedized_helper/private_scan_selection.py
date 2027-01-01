@@ -12,9 +12,10 @@ from types import MappingProxyType
 from .config import ServingStoreRootsConfig
 from .context_command_input import _check_end
 from .private_online_page_inventory import PageInventory
+from .private_online_serving_plan import _valid_pin
 from .private_online_revision_binding import RevisionBinding, _valid_aggregate_read_cap
 from .private_scan_profile import _roster_rows
-from .private_scan_roster import check_scan_roster
+from .private_scan_roster import _check_roster_file, check_scan_roster, scan_roster_bytes
 from .private_scan_roster_sources import verify_scan_sources
 from .private_visual_lookup import ReviewedPage
 
@@ -77,6 +78,41 @@ def scan_selection_current(selection, pages, *, end) -> bool:
         return True
     except Exception:
         return False
+
+
+def _hold_scan_selection(selection, pages, *, end) -> Callable[[float], bool]:
+    """Bind canonical bytes for the visual launch currentness callback."""
+    from .private_visual_lookup import _pin_reviewed_pages
+
+    expected = _snapshot(selection, end)
+    if not _valid_pin(expected.expected_sha256):
+        raise ValueError(_FAILURE)
+    canonical = scan_roster_bytes(pages, generation=expected.generation, end=end)
+    pages_match = _pin_reviewed_pages(pages)
+
+    def check_inputs(cutoff):
+        _check_selection(selection, expected, cutoff)
+        if pages_match() is not True:
+            raise ValueError(_FAILURE)
+        _check_end(cutoff)
+
+    def check_pin(cutoff):
+        check_inputs(cutoff)
+        if not _check_roster_file(expected.path, expected.expected_sha256, canonical, cutoff):
+            raise ValueError(_FAILURE)
+        check_inputs(cutoff)
+
+    def current(cutoff):
+        try:
+            check_pin(cutoff)
+            for page in pages:
+                _review(selection, expected, page, cutoff)
+            check_pin(cutoff)
+            return True
+        except Exception:
+            return False
+
+    return current
 
 
 def prepare_scan_selection(

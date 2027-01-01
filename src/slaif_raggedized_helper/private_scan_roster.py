@@ -71,6 +71,13 @@ def scan_roster_bytes(pages: tuple[ReviewedPage, ...], *, generation: int, end: 
     raise ValueError(_FAILURE) from None
 
 
+def _check_roster_file(path: str, expected_sha256: str, canonical: bytes, end: float) -> bool:
+    raw = checked_file._read_checked(path, end, _MAX_BYTES, checked_file.InputFileError)
+    matches = sha256(raw).hexdigest() == expected_sha256 and raw == canonical
+    _check_end(end)
+    return matches
+
+
 def check_scan_roster(
     path: str, expected_sha256: str, pages: tuple[ReviewedPage, ...], *,
     generation: int, end: float,
@@ -80,9 +87,6 @@ def check_scan_roster(
         if not _valid_pin(expected_sha256):
             return False
         canonical = scan_roster_bytes(pages, generation=generation, end=end)
-        raw = checked_file._read_checked(path, end, _MAX_BYTES, checked_file.InputFileError)
-        matches = sha256(raw).hexdigest() == expected_sha256 and raw == canonical
-        _check_end(end)
-        return matches
+        return _check_roster_file(path, expected_sha256, canonical, end)
     except Exception:
         return False

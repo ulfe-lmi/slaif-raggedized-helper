@@ -16,7 +16,7 @@ from .private_online_serving_stores import PageStoreCustody
 from .private_online_serving_supply_release import _release_owner
 from .private_policy_capture import PolicyCaptureReader
 from .private_scan_plan import ScanPlanApproval
-from .private_scan_selection import ScanSelection, prepare_scan_selection, scan_selection_current
+from .private_scan_selection import ScanSelection, _hold_scan_selection, prepare_scan_selection
 from .private_scan_selection_profile import guard_selected_profile
 from .private_visual_dispatch import VisualDispatch
 from .private_visual_gateway import VisualGateway, prepare_visual_gateway
@@ -124,6 +124,8 @@ def run_visual_serving(
                     ))
                 )
 
+            roster_current = _hold_scan_selection(pinned, pages, end=startup_end)
+
             gateway = prepare_visual_gateway(
                 prepared_approval, config=config, roster_sha256=pinned.expected_sha256,
                 reference=prepared_reference, reader=reader, code_scope=code_scope,
@@ -157,7 +159,7 @@ def run_visual_serving(
             def current(end):
                 try:
                     return (
-                        associated() and scan_selection_current(pinned, pages, end=end) is True
+                        associated() and roster_current(end) is True
                         and gateway.current(end) is True and associated()
                     )
                 except Exception:
