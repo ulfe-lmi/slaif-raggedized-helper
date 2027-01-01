@@ -364,7 +364,12 @@ def test_checked_queued_search_observes_current_policy(
     acquire_slot = slots.admit_serving_operation
     release_slot = slots.ServingOperationSlot.release
     acquire_pair = checked.stores.ExistingStorePair.acquire
-    encode = ResidentQueryEncoder.encode_query
+    encode = ResidentQueryEncoder._encode_expected_identity_admitted
+    embedding = json.loads(fixture.selected.data.core_bytes)["embedding"]
+    selected_identity = (
+        embedding["space_id"], embedding["definition_fingerprint"],
+        embedding["query_policy_fingerprint"], embedding["query_execution_fingerprint"],
+    )
     rerank = RerankLocalClient.rerank
     post = GatewayTransport.post_json
 
@@ -449,9 +454,19 @@ def test_checked_queued_search_observes_current_policy(
         pairs.append(pair)
         return acquire_pair(pair, originals, derived)
 
-    def observe_encode(encoder, question):
-        encodes.append((accepted[-1][1], question))
-        return encode(encoder, question)
+    @_observe
+    def observe_encode(encoder, question, expected, admission):
+        _, request_id, end = accepted[-1]
+        admitted_id, _, result = admissions[-1]
+        assert encoder is startup.resident.encoder
+        assert request_id == admitted_id and admission is result.admission
+        assert admission._end is end
+        assert expected == selected_identity and question == document["question"]
+        encodes.append((request_id, question))
+        return encode(encoder, question, expected, admission)
+
+    def unexpected_plain_encode(*args, **kwargs):
+        pytest.fail("the retained query reached the plain encoder")
 
     @_observe
     def observe_rerank(client, request, operation_end=None):
@@ -495,7 +510,8 @@ def test_checked_queued_search_observes_current_policy(
     monkeypatch.setattr(slots, "admit_serving_operation", observe_slot)
     monkeypatch.setattr(slots.ServingOperationSlot, "release", observe_release)
     monkeypatch.setattr(checked.stores.ExistingStorePair, "acquire", observe_pair)
-    monkeypatch.setattr(ResidentQueryEncoder, "encode_query", observe_encode)
+    monkeypatch.setattr(ResidentQueryEncoder, "encode_query", unexpected_plain_encode)
+    monkeypatch.setattr(ResidentQueryEncoder, "_encode_expected_identity_admitted", observe_encode)
     monkeypatch.setattr(RerankLocalClient, "rerank", observe_rerank)
     monkeypatch.setattr(GatewayTransport, "post_json", observe_post)
     monkeypatch.setattr(connection.phrd, "deliver_staged_http_response", observe_delivery)
