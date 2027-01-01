@@ -19,6 +19,7 @@ from .private_online_serving_supply_lifetime import ServingSupplyLifetimeOutcome
 
 if TYPE_CHECKING:
     from .private_online_page_inventory import PageInventory
+    from .private_scan_plan import ScanPlanApproval
 
 __all__ = ("ServingPlanRunOwner", "ServingSupplyLifetimeOutcome")
 
@@ -67,6 +68,7 @@ class ServingPlanRunOwner:
             Callable[[tuple[tuple[str, ...], ...]], int] | EvidenceSequenceCounterWithEnd
         ),
         page_inventory: PageInventory | None = None,
+        scan_approval: ScanPlanApproval | None = None,
     ) -> ServingSupplyLifetimeOutcome:
         """Serve once and return the fixed disposition after the release attempt.
 
@@ -101,6 +103,8 @@ class ServingPlanRunOwner:
             try:
                 _check_end(startup_end)
                 page_input = plan_supply._page_inventory_kwargs(page_inventory)
+                if scan_approval is not None:
+                    page_input["scan_approval"] = scan_approval
                 prepared = plan_supply.prepare_approved_serving_supply(
                     path, expected_sha256, startup_end=startup_end,
                     gateway_count=gateway_count, count_sequence=count_sequence, **page_input,
@@ -148,7 +152,7 @@ class ServingPlanRunOwner:
             return ServingSupplyLifetimeOutcome.CLEANUP_UNCONFIRMED
         finally:
             path = expected_sha256 = gateway_count = count_sequence = prepared = warmup = None
-            page_inventory = page_input = None
+            page_inventory = page_input = scan_approval = None
             self._lock.release()
 
     def reconcile(self) -> bool:
