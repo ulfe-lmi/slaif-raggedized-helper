@@ -241,28 +241,65 @@ the exact batch file path and pin and include them in the serving plan
 alongside its separately pinned current annotation authority.
 [Ordered batch tests](../../tests/integration/test_private_online_serving_job_batch_wire.py)
 
-Independently verify serving fit before advancing the pointer. Plan for at
-most 128 rows **across all groups** from the start. A candidate with 129
-rows fits the offline row limit but exceeds the single serving inventory's
-row limit. Compare the candidate's full row map to the owners and ordered
-references. Keep one exact approved job per row and preserve all references.
-Sum the byte lengths of the exact plans and the character lengths of all
-verified original blocks for each row, counting a shared parent again for
-each of its rows. The inventory caps these totals at 8,388,608 plan bytes
-and 33,554,432 block characters. Also verify the actual serialized batch is
-at most 5 MiB. Keep an oversized candidate unselected for this workflow and
-prepare a separately approved candidate that fits.
+Check the published candidate while it is still unselected. Use the
+independently approved serving plan path and bare SHA-256 pin. Its
+declaration and config identify the intended candidate, generation and
+store roots. Its batch and annotation authority have their own approved
+paths and pins. Supply the published snapshot ID and proposed generation
+as separate expectations. For a first selection, expect generation 1.
+For a replacement, expect one more than the generation in the exact
+approved prior pointer bytes. The fit check does not read the current
+pointer or confirm those bytes.
+
+```python
+from time import monotonic
+
+from slaif_raggedized_helper.private_online_serving_candidate import check_serving_candidate
+from slaif_raggedized_helper.private_online_serving_stores import ExistingStorePair
+
+pair = ExistingStorePair(monotonic() + 30.0)
+fits = check_serving_candidate(
+    approved_plan_path,
+    approved_plan_sha256,
+    candidate_snapshot_id=published.snapshot_id,
+    expected_generation=proposed_generation,
+    pair=pair,
+)
+```
+
+Pass a fresh, unopened pair and keep that exact owner through the check
+and cleanup. The pair carries one absolute monotonic end with at most
+30 seconds remaining. The check opens existing stores as needed and
+settles its owned handles before returning `True`. If cleanup is pending
+or uncertain, keep the same pair and use its supported `release()` after
+quiescence. Use a fresh pair for a new check. The detached loader has its
+own cooperative check intervals. The original end bounds acceptance of
+the result and does not forcibly interrupt an in-progress store read.
+
+A `True` result covers the planned owner inventory and final candidate
+under current annotation authority, including the exact approved job for
+each row and its retained `COMPLETE` evidence. Plan for at most 128 rows
+**across all groups**. A candidate with 129 rows fits the offline row
+limit but exceeds the single serving inventory's row limit. The checked
+batch is capped at 5 MiB. The inventory caps aggregate plans at
+8,388,608 bytes and verified original blocks at 33,554,432 characters,
+counting a shared parent again for each of its rows. Keep a candidate
+that fails the check unselected. When changing the candidate, job batch,
+or authority, review the new inputs and run the check again.
 [Inventory limits](../../src/slaif_raggedized_helper/private_online_serving_owner_inventory.py) ·
 [Batch reader](../../src/slaif_raggedized_helper/private_online_serving_job_batch_file.py)
 
-After review, call `compare_and_select_enriched_data` with the approved
-candidate snapshot ID, exact expected current pointer bytes (`None` if
-absent), and current owners and scope. The selector checks the pointer
-under lock and freshly validates the candidate with complete owner coverage
-before replacing the pointer. `read_selected_enriched_data` reopens it
-under current ownership checks. Retain the approved snapshot ID and
-generation for startup. Current withdrawals and rights still apply
-when a prior snapshot is retained.
+Fit verification and selection are separate operations. After independent
+selection approval, call `compare_and_select_enriched_data` with the
+approved candidate snapshot ID, exact expected current pointer bytes
+(`None` if absent), and current owners and scope. The selector checks
+those bytes under lock and freshly validates complete owner coverage
+before replacing the pointer. If the current bytes differ, reconcile them
+and review the replacement before proceeding. Use
+`read_selected_enriched_data` to reopen under current ownership checks and
+retain the actual snapshot ID and generation for checked startup.
+Withdrawn revisions and current rights still apply to a retained prior
+snapshot. Runtime readiness is checked separately at startup.
 [Selection and reopen test](../../tests/integration/test_private_enriched_selection_journey.py)
 
 ### Replace one revision and withdraw another
