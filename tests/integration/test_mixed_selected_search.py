@@ -1,6 +1,6 @@
 """Checked loopback search over a selected V2 native PDF and structured text."""
 
-from contextlib import closing
+from contextlib import closing, contextmanager
 from dataclasses import replace
 from hashlib import sha256
 import json
@@ -32,8 +32,42 @@ from test_private_online_serving_native_page import cpu_query_activity, declarat
 QUESTION = "hello"
 
 
-def _packet(tmp_path, doc, end):
-    directory = tmp_path / f"job-{doc.bundle.scope.corpus}"
+def _literal_spans(doc):
+    blocks = {block.block_id: block for block in doc.bundle.blocks}
+    spans = tuple(
+        (fragment, blocks[fragment.block_id],
+         blocks[fragment.block_id].text[fragment.start:fragment.end])
+        for fragment in doc.target.fragments if isinstance(fragment, SourceFragment)
+    )
+    if doc.pin is not None:
+        return spans
+
+    # This fixture has two whole prose blocks separated by exactly one source LF.
+    assert doc.bundle.adapter == "structured_text"
+    first, layout, last = spans
+    assert tuple(fragment for fragment, _, _ in spans) == doc.target.fragments
+    assert tuple(block for _, block, _ in spans) == doc.bundle.blocks
+    line = 1
+    for order, (fragment, block, text) in enumerate(spans):
+        assert (block.order, block.anchor, block.kind, block.origin) == (
+            order, f"section:0/line:{line}", "text", "native",
+        )
+        assert (block.revision_id, block.extraction_id) == (
+            doc.target.revision_id, doc.target.extraction_id,
+        )
+        assert (fragment.start, fragment.end, fragment.copied_text) == (0, len(block.text), text)
+        line += text.count("\n")
+    assert layout[2] == "\n"
+    assert all(text.endswith("\n") and text.strip() for _, _, text in (first, last))
+    assert b"".join(fragment.copied_text.encode("utf-8") for fragment, _, _ in spans) == (
+        doc.target.text.encode("utf-8")
+    ) == doc.raw
+    return first, last
+
+
+def _packet(tmp_path, doc, end, directory=None):
+    if directory is None:
+        directory = tmp_path / f"job-{doc.bundle.scope.corpus}"
     packet = packets.prepare_serving_document_packet(
         *doc.args, approval=doc.approval, native_page_sha256=doc.pin, end=end,
         declaration_path=str(directory / "declaration.json"),
@@ -71,8 +105,32 @@ def mixed_plan(request, cpu_query_activity, mixed_corpus, pdf_stores, declaratio
     by_kind = {doc.pin is not None: doc for doc in corpus.documents.values()}
     pdf, text = by_kind[True], by_kind[False]
     ordered = (pdf, text) if request.param == "pdf-first" else (text, pdf)
+    with _mixed_checked_plan(
+        corpus, selected, offline, ordered, pdf_stores, declaration, server,
+        tmp_path, monkeypatch, cpu_query_activity,
+    ) as plan:
+        fixture, corpus, offline, references, documents, supplied, activity = plan
+        by_corpus = {
+            doc.bundle.scope.corpus: supplied[doc.bundle.scope.revision_id] for doc in documents
+        }
+        yield fixture, corpus, offline, references, documents, by_corpus, activity
+
+
+@contextmanager
+def _mixed_checked_plan(
+    corpus, selected, offline, ordered, stores, operator_declaration, server,
+    tmp_path, monkeypatch, activity,
+):
+    pdf, = (doc for doc in ordered if doc.pin is not None)
+    texts = tuple(doc for doc in ordered if doc.pin is None)
+    documents = (pdf, *texts)
     packet_end = time.monotonic() + 25.0
-    prepared = [_packet(tmp_path, doc, packet_end) for doc in ordered]
+    corpora = [doc.bundle.scope.corpus for doc in ordered]
+    prepared = []
+    for index, (doc, name) in enumerate(zip(ordered, corpora, strict=True)):
+        name = f"job-{name}" if corpora.count(name) == 1 else f"job-{name}-{index}"
+        directory = tmp_path / name
+        prepared.append(_packet(tmp_path, doc, packet_end, directory))
     references = [packet.reference for packet in prepared]
     assert [ref.native_page_sha256 for ref in references] == [doc.pin for doc in ordered]
     rows = [_v1_row(ref) | {"native_page_sha256": ref.native_page_sha256} for ref in references]
@@ -82,39 +140,72 @@ def mixed_plan(request, cpu_query_activity, mixed_corpus, pdf_stores, declaratio
         root=str(corpus.root), held=selected, bundle=pdf.bundle, native_pin=pdf.pin,
         batch=batch, approval=pdf.approval, declarations=dict(owners=tuple(offline.values())),
     )
-    supplied = {doc.bundle.scope.corpus: sha256(doc.raw).hexdigest().encode() for doc in ordered}
-    principals = [
-        (f"{scope.corpus}-reader", sha256(supplied[scope.corpus]).digest(), SEARCH_OPERATIONS,
-         (scope.corpus,), (scope.version,), scope.labels)
-        for scope in (pdf.bundle.scope, text.bundle.scope)
-    ]
+    supplied = {}
+    principals = []
+    for index, doc in enumerate(documents):
+        scope = doc.bundle.scope
+        principal = f"{scope.corpus}-reader"
+        if corpora.count(scope.corpus) > 1:
+            principal = f"{principal}-{index}"
+        marker = sha256(doc.raw).hexdigest().encode()
+        supplied[scope.revision_id] = marker
+        principals.append(
+            (principal, sha256(marker).digest(), SEARCH_OPERATIONS,
+             (scope.corpus,), (scope.version,), scope.labels),
+        )
 
     # The shared plan fixture supplies the loopback peers and approved launch files.
     # These fixture adapters provide the mixed policy and aggregate original size.
     install = native.answer_fixture._install_policy
     writer = native.checked.operator_fixture._write_files
+    publish_policy = native.answer_fixture._publish_selection
+    approved_files = native._approved_files
+    epoch = selected.pointer.generation
 
     def install_policy(base, name, unused_principals, documents):
         return install(base, name, principals, documents)
 
     def write_files(base, operator, payload):
-        cap = len(pdf.raw) + len(text.raw)
+        cap = sum(len(doc.raw) for doc in documents)
         return writer(base, dict(operator, aggregate_read_cap=cap), payload)
 
+    # The native plan fixture defaults its reader and worker evidence to epoch one.
+    def publish_current_policy(root, unused_epoch, raw):
+        return publish_policy(root, epoch, raw)
+
+    def write_current_observations(directory, gateway, rerank):
+        return approved_files(directory, gateway, SimpleNamespace(
+            worker=replace(rerank.worker, epoch=epoch), gate_evidence=rerank.gate_evidence,
+        ))
+
     plan = native._native_plan(
-        snapshot, pdf_stores, dict(declaration), server, tmp_path, monkeypatch,
+        snapshot, stores, dict(operator_declaration), server, tmp_path, monkeypatch,
         (QUESTION, "Synthetic unused answer", "E1"),
     )
     with closing(plan):
-        with patch.object(native.answer_fixture, "_install_policy", install_policy), patch.object(
-            native.checked.operator_fixture, "_write_files", write_files,
+        with (
+            patch.object(native.answer_fixture, "_install_policy", install_policy),
+            patch.object(native.checked.operator_fixture, "_write_files", write_files),
+            patch.object(native.answer_fixture, "_publish_selection", publish_current_policy),
+            patch.object(native, "_approved_files", write_current_observations),
         ):
             fixture = next(plan)
-        yield fixture, corpus, offline, references, (pdf, text), supplied, cpu_query_activity
+        yield fixture, corpus, offline, references, documents, supplied, activity
 
 
 def test_checked_mixed_selected_search(mixed_plan, tmp_path, monkeypatch):
     fixture, corpus, offline, references, documents, supplied, activity = mixed_plan
+    by_revision = {
+        doc.bundle.scope.revision_id: supplied[doc.bundle.scope.corpus] for doc in documents
+    }
+    _assert_checked_mixed_search(
+        (fixture, corpus, offline, references, documents, by_revision, activity),
+        tmp_path, monkeypatch, generation=1,
+    )
+
+
+def _assert_checked_mixed_search(plan, tmp_path, monkeypatch, *, generation, excluded=()):
+    fixture, corpus, offline, references, documents, supplied, activity = plan
     checked = native.checked
     native._producer_guards(monkeypatch)
     state = SimpleNamespace(listeners=[], streams=[], pairs=[], results=[], supplies=[], leases=[])
@@ -129,10 +220,12 @@ def test_checked_mixed_selected_search(mixed_plan, tmp_path, monkeypatch):
         return rerank(client, request, operation_end)
 
     def send(listener, doc):
-        body = json.dumps(_search_doc(question=QUESTION, product_version="v1")).encode()
+        body = json.dumps(
+            _search_doc(question=QUESTION, product_version=doc.bundle.scope.version),
+        ).encode()
         raw = checked.entry_fixture._raw_head("POST", "/v1/search", [
             (b"Host", b"synthetic-mixed"),
-            (b"Authorization", b"Bearer " + supplied[doc.bundle.scope.corpus]),
+            (b"Authorization", b"Bearer " + supplied[doc.bundle.scope.revision_id]),
             (b"Content-Length", str(len(body)).encode()),
         ]) + body
         state.peer = fixture.cleanup.enter_context(
@@ -155,8 +248,8 @@ def test_checked_mixed_selected_search(mixed_plan, tmp_path, monkeypatch):
         result = turn(listener, **kwargs)
         assert result.connection.kind == checked.connection.KIND_COMPLETE
         state.results.append(checked.source_fixture._response(state.peer, 200))
-        if len(state.results) == 1:
-            send(listener, documents[1])
+        if len(state.results) < len(documents):
+            send(listener, documents[len(state.results)])
         else:
             signal.raise_signal(signal.SIGTERM)
         return result
@@ -218,7 +311,9 @@ def test_checked_mixed_selected_search(mixed_plan, tmp_path, monkeypatch):
     inventory = supply.prepared.inventory
     selected = fixture.snapshot["held"]
     assert inventory.end is fixture.startup_end
-    assert (inventory.snapshot_id, inventory.generation) == (selected.pointer.snapshot_id, 1)
+    assert (inventory.snapshot_id, inventory.generation) == (
+        selected.pointer.snapshot_id, generation,
+    )
     assert startup.snapshot.ready
     assert (corpus.root / "current.json").read_bytes() == selected.pointer.pointer_bytes
     assert set(startup.revision_bindings) == {
@@ -248,9 +343,9 @@ def test_checked_mixed_selected_search(mixed_plan, tmp_path, monkeypatch):
         assert startup.revision_bindings[revision.revision_id].revision == revision
         assert corpus.stores[0].read_original(revision.revision_id) == doc.raw
 
-    assert len({request_id for _, request_id, _ in state.streams}) == 2
-    for doc, other, response, (_, request_id, end), work in zip(
-        documents, documents[::-1], state.results, state.streams,
+    assert len({request_id for _, request_id, _ in state.streams}) == len(documents)
+    for doc, response, (_, request_id, end), work in zip(
+        documents, state.results, state.streams,
         fixture.collaborator.starts, strict=True,
     ):
         assert (response["status"], response["request_id"], response["snapshot_id"]) == (
@@ -262,23 +357,20 @@ def test_checked_mixed_selected_search(mixed_plan, tmp_path, monkeypatch):
         assert (hit["chunk_id"], hit["document_id"], hit["document_revision"]) == (
             doc.target.chunk_id, doc.bundle.scope.document_id, doc.bundle.revision.revision_id,
         )
-        blocks = {block.block_id: block for block in doc.bundle.blocks}
-        fragments = [
-            fragment for fragment in doc.target.fragments if isinstance(fragment, SourceFragment)
-        ]
-        assert hit["excerpt"] == "".join(
-            blocks[fragment.block_id].text[fragment.start:fragment.end] for fragment in fragments
-        )
+        spans = _literal_spans(doc)
+        assert hit["excerpt"] == "".join(text for _, _, text in spans)
         assert hit["source_spans"] == [
             dict(block_id=fragment.block_id, start=fragment.start, end=fragment.end,
-                 anchor=blocks[fragment.block_id].anchor)
-            for fragment in fragments
+                 anchor=block.anchor)
+            for fragment, block, _ in spans
         ]
         assert work.request.request_id == work.wire.request_id == request_id
         assert dispatch_ends[request_id] is end
         pair, = work.wire.pairs
         assert pair.query == QUESTION and doc.target.text in pair.passage
-        assert other.target.text not in pair.passage
+        for other in (*documents, *excluded):
+            if other is not doc:
+                assert other.target.text not in pair.passage
 
     resident = fixture.resident
     manifest, _, definition, token, identity, _ = corpus.model
@@ -287,7 +379,7 @@ def test_checked_mixed_selected_search(mixed_plan, tmp_path, monkeypatch):
     )
     assert replace(resident["token"], artifact=token.artifact) == token
     assert len(activity.starts) == 2
-    assert activity.encodes == [(QUESTION, corpus.query)] * 3
+    assert activity.encodes == [(QUESTION, corpus.query)] * (1 + len(documents))
     assert not fixture.gateway.requests and not fixture.transport.live_operations()
     assert fixture.run_owner.pending_supply is None and fixture.run_owner.reconcile()
     listener, = state.listeners
@@ -295,7 +387,7 @@ def test_checked_mixed_selected_search(mixed_plan, tmp_path, monkeypatch):
     assert all(stream.fileno() == -1 for stream, _, _ in state.streams)
     startup_pair, *request_pairs = state.pairs
     assert startup_pair.end is fixture.startup_end
-    assert state.streams[0][2] < state.streams[1][2]
+    assert all(first[2] < second[2] for first, second in zip(state.streams, state.streams[1:]))
     for pair, (_, _, end) in zip(request_pairs, state.streams, strict=True):
         assert pair.end is end
     for pair in state.pairs:
@@ -307,3 +399,4 @@ def test_checked_mixed_selected_search(mixed_plan, tmp_path, monkeypatch):
     assert resources.slots._active == resources.slots._answer_active == 0
     assert resources.startup_resources.resources.resident.encoder._state == "closed"
     assert tuple(signal.getsignal(number) for number in checked._SIGNALS) == dispositions
+    return state.results

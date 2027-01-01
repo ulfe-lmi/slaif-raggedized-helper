@@ -35,7 +35,7 @@ MVP gates remain outstanding. No model, hardware or real-corpus qualification is
 
 A maximal adjacent chain of recognized warnings, prerequisites and numbered procedure
 items (with at most one literal blank block between units) is kept together when all
-budgets fit, even above the target. If the chain cannot fit, eligible adjacent pairs
+budgets fit, even above the target. If the chain cannot fit the token budgets, eligible adjacent pairs
 are considered independently; unrelated text is never crossed. Empty originals have
 no blocks and are refused by this builder. Zero-length blocks contribute no fragments;
 a revision containing only zero-length blocks is refused. Indivisible over-budget
@@ -46,3 +46,20 @@ Structural policy definitions use version 2, binding `query_sha256` to the exact
 query bytes instead of embedding the raw query as in version 1. This changes legacy
 policy and chunk IDs, including for unchanged inputs; queries are neither normalized nor
 truncated. Native final policy definitions retain their separate version 1 format.
+
+## Source fragment cap
+
+Pass `chunking.FragmentPolicy(max_source_fragments=16)` to opt in. This frozen extension adds a
+required keyword-only integer from 1 through 16 to the existing policy. Each source entry counts,
+including blank runs, repeated table headers and sentence overlap. Synthetic separators are
+excluded from this count. The builder splits at safe boundaries before measuring an over-cap
+combination and still applies the existing token, work and stored-fragment bounds. A protected
+warning, prerequisite and procedure group that exceeds the cap is refused intact, including its
+literal gap. A table continuation must fit with its original header. All emitted offsets and
+bytes retain their original meaning.
+
+The producer cap applies to each chunk. Annotation plans have a separate limit of 16 original
+entries per target. Ranked exposure also has a separate ceiling of 16 selectors across the
+complete selected group. Leave headroom for required support in the answer pack. A smaller cap
+can increase chunk count and the work of preparing, annotating and embedding a bundle. Review
+the rebuilt evidence and its limits before selection. See the [evidence contract](../evidence-contract.md).

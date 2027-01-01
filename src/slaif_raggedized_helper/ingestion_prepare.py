@@ -1,6 +1,6 @@
 """Private operator preparation and verified publication of native bundles."""
 
-from dataclasses import asdict, fields
+from dataclasses import asdict
 import json
 import math
 from pathlib import Path
@@ -68,10 +68,7 @@ def _profile_snapshot(profile):
     if pdf is not None:
         exact(pdf, pdf_extraction.PdfRuntime, ('runtime_dir', 'packages_dir'))
         pdf = dict(runtime_dir=path(pdf.runtime_dir), packages_dir=path(pdf.packages_dir))
-    names = tuple(f.name for f in fields(chunking.Policy))
-    exact(profile.chunk_policy, chunking.Policy, names)
-    policy = {name: getattr(profile.chunk_policy, name) for name in names}
-    chunking.Policy(**policy)
+    policy = asdict(chunking.policy_snapshot(profile.chunk_policy))
     if type(runtime.python) is not str or runtime.python not in ('python3.12', 'python3.14'):
         raise ValueError
     raw = json.dumps(dict(schema_version=1, native_runtime=dict(root=path(runtime.root),

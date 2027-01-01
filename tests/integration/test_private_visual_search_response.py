@@ -8,10 +8,15 @@ import pytest
 
 from slaif_raggedized_helper import private_visual_search_response as response
 from slaif_raggedized_helper.private_online_http_response import HTTPResponseStaged
+from slaif_raggedized_helper.private_page_layout import PageLayout, PageTable
 from slaif_raggedized_helper.private_page_observation_record import page_work_key
-from slaif_raggedized_helper.private_page_visual_blocks import read_reviewed_page_blocks
+from slaif_raggedized_helper.private_page_visual_blocks import (
+    read_reviewed_page_blocks,
+    read_reviewed_page_projection,
+)
 from slaif_raggedized_helper.private_visual_lookup import ReviewedPage, VisualHit
 from slaif_raggedized_helper.provenance_records import catalog
+from test_private_page_visual_blocks import _publish_layout
 import test_private_scan_lookup_journey as lookup
 from test_private_scan_lookup_journey import retained  # noqa: F401
 
@@ -172,3 +177,61 @@ def test_interruption_propagates(reviewed, monkeypatch):
     with pytest.raises(KeyboardInterrupt) as caught:
         _stage(reviewed)
     assert caught.value is interruption
+
+
+@pytest.fixture
+def reviewed_layout(reviewed, request):
+    root, _, _ = request.getfixturevalue("retained")
+    hits, pages, fresh = reviewed
+    layout = PageLayout(
+        (_LINE, "Item", "Amount", "valve", "17", "inlet", "outlet"),
+        True, (PageTable(1, (2, 3), ((4, 5),)),), ((6, 7),),
+    )
+    manifest, work = _publish_layout(root, pages[0].work, layout)
+    page = replace(pages[0], manifest_id=manifest, work=work)
+    dependency, blocks, candidate = read_reviewed_page_projection(
+        root, manifest, work, revision=page.revision, authorize=lambda *_: True,
+        end=monotonic() + 10.0,
+    )
+    assert candidate == layout
+    hit = replace(
+        hits[0], manifest_id=manifest, work_key=page_work_key(work),
+        extraction_id=dependency.extraction_id, blocks=blocks,
+    )
+    return ((hit, hits[1]), (page, pages[1]), (blocks, fresh[1])), candidate
+
+
+def test_only_approved_layout_row_gains_metadata_and_counts_against_limit(reviewed_layout):
+    evidence, layout = reviewed_layout
+    default = _stage(evidence)
+    assert _stage(evidence, layouts=(None, None)) == default
+    expected = json.loads(default.body)
+    assert all("layout" not in row for row in expected["hits"])
+    expected["hits"][0]["layout"] = {
+        "origin": "visual_interpretation", "uncertainty": "reviewed layout interpretation",
+        "tables": [{"title": 1, "headers": [2, 3], "rows": [[4, 5]]}],
+        "arrows": [[6, 7]],
+    }
+    staged = _stage(evidence, layouts=(layout, None))
+    _assert_http(staged, expected)
+    assert len(staged.body) > len(default.body)
+    assert _stage(evidence, layouts=(layout, None), byte_ceiling=len(staged.body)) == staged
+    _assert_refused(evidence, layouts=(layout, None), byte_ceiling=len(staged.body) - 1)
+
+
+def test_refuses_unaligned_layouts_and_malformed_or_changed_evidence(reviewed_layout, reviewed):
+    evidence, layout = reviewed_layout
+    for invalid in (
+        (), (layout,), (layout, None, None), [layout, None], (None, layout),
+        (object(), None),
+        (replace(layout, lines=layout.lines[::-1]), None),
+        (replace(layout, unreadable=False), None),
+        (replace(layout, arrows=((6, 8),)), None),
+        (replace(layout, tables=(PageTable(1, (2, 3), ((4, 4),)),)), None),
+    ):
+        _assert_refused(evidence, layouts=invalid)
+
+    # A structurally valid layout with exact literal text still needs layout work.
+    literal_blocks = reviewed[2][0]
+    literal_candidate = PageLayout(tuple(block.text for block in literal_blocks), False, (), ())
+    _assert_refused(reviewed, layouts=(literal_candidate, None))

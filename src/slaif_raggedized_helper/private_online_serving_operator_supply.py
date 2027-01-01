@@ -22,6 +22,7 @@ from .config import SecretRef
 from .context_command_input import CommandInputError, _check_end
 from .evidence_pack_budget import EvidenceSequenceCounterWithEnd
 from .private_online_serving_gateway import ServingGatewayEvidence
+from .private_online_serving_pages import _valid_scan_input
 from .probes import SecretResolution, _header_value_unsafe_reason, resolve_secret_reference
 from .provenance_records import Grants, Restrictions
 from .schema import ModelManifest, QualificationRecord
@@ -69,6 +70,7 @@ class PreparedServingOperatorSupply:
     deadline_seconds: float
     page_inventory: "PageInventory | None" = None
     page_store_custody: stores.PageStoreCustody | None = None
+    scan_input: tuple[str, object] | None = None
 
     def __repr__(self) -> str:
         return "PreparedServingOperatorSupply(<redacted>)"
@@ -128,6 +130,7 @@ def prepare_serving_operator_supply(
     rerank_current_path: str | None = None,
     expected_rerank_current_sha256: str | None = None,
     page_inventory: "PageInventory | None" = None,
+    scan_input: tuple[str, object] | None = None,
 ) -> PreparedServingOperatorSupply | entry.PrivateServingEntryOutcome:
     """Prepare checked files and attach supplied runtime declarations.
 
@@ -191,6 +194,7 @@ def prepare_serving_operator_supply(
             or type(budget) is not int or budget < 1
             or not callable(count_sequence)
             or (page_inventory is not None and not _is_prepared_page_inventory(page_inventory))
+            or not _valid_scan_input(scan_input, page_inventory)
         ):
             return launch._configuration_refused()
         generation._admit_reserve(output_reserve)
@@ -279,6 +283,7 @@ def prepare_serving_operator_supply(
             output_reserve=output_reserve, deadline_seconds=deadline_seconds,
             page_inventory=page_inventory,
             page_store_custody=stores.PageStoreCustody() if page_inventory is not None else None,
+            **({} if scan_input is None else {"scan_input": scan_input}),
         )
         _check_end(startup_end)
         return result
@@ -299,7 +304,7 @@ def prepare_serving_operator_supply(
         gateway_count = gateway_current = gateway_api_key = rerank = None
         gateway_current_path = expected_gateway_current_sha256 = None
         rerank_current_path = expected_rerank_current_sha256 = None
-        rerank_current = worker = gate_evidence = page_inventory = None
+        rerank_current = worker = gate_evidence = page_inventory = scan_input = None
 
 
 def run_serving_operator_supply(
@@ -328,6 +333,7 @@ def run_serving_operator_supply(
             or type(result.budget) is not int or result.budget < 1
             or not callable(result.count_sequence)
             or not _valid_page_supply(result.page_inventory, result.page_store_custody)
+            or not _valid_scan_input(result.scan_input, result.page_inventory)
         ):
             return launch._configuration_refused()
         generation._admit_reserve(result.output_reserve)
@@ -346,6 +352,8 @@ def run_serving_operator_supply(
             arguments.update(
                 page_inventory=result.page_inventory, page_store_custody=result.page_store_custody,
             )
+        if result.scan_input is not None:
+            arguments["scan_input"] = result.scan_input
     except (AttributeError, generation.EvidenceGenerationRefused):
         return launch._configuration_refused()
     else:

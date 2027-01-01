@@ -24,6 +24,7 @@ from .private_online_serving_policy_observation import (
 from .private_policy_capture import PolicyCaptureReader
 from .private_scan_plan import ScanPlanApproval, bind_scan_profile
 from .private_scan_profile import ScanProfile
+from .private_scan_selection_profile import _hold_answer_reviews
 
 __all__ = ("VisualGateway", "prepare_visual_gateway")
 
@@ -70,7 +71,7 @@ def prepare_visual_gateway(
     end: float,
     api_key: str | None = None,
 ) -> VisualGateway:
-    """Bind the existing Gateway and scan profile without counting or dispatch."""
+    """Bind the Gateway and distinct answer reviews without running the callbacks."""
     try:
         _check_end(end)
         if (
@@ -87,16 +88,19 @@ def prepare_visual_gateway(
         path = ServingStoreRootsConfig._check_path(reference.path)
         pin = reference.sha256
         reader_root = reader._root
+        approval_pin = approval.plan_sha256
+        review_matches = _hold_answer_reviews(approval)
 
         def association_unchanged() -> bool:
             return (
                 type(reference.path) is str and reference.path == path
                 and type(reference.sha256) is str and reference.sha256 == pin
                 and type(reader._root) is str and reader._root == reader_root
+                and approval.plan_sha256 is approval_pin and review_matches(approval)
             )
 
         initial = _capture_startup_policy_selection(reader, end)
-        if type(initial) is not PolicySelection:
+        if type(initial) is not PolicySelection or not association_unchanged():
             raise ValueError
         route = status.nominal_route_evidence(config.route)
         selection = status.ServingStatusSelection(
@@ -105,27 +109,41 @@ def prepare_visual_gateway(
             code_scope=code_scope, model_scope=model_scope, runtime_scope=runtime_scope,
         )
         evidence = read_approved_serving_gateway_current(path, pin, end)
+        if not association_unchanged():
+            raise ValueError
         prepared = prepare_serving_gateway(
             config, selection, route, end=end, budget=text_budget, current=evidence,
             api_key=api_key,
         )
+        if not association_unchanged():
+            raise ValueError
         profile = bind_scan_profile(
             approval, plan_sha256=roster_sha256, prepared_gateway=prepared, selection=selection,
             page_records=page_records, store_roots=store_roots, output_reserve=output_reserve,
             deadline_seconds=deadline_seconds, end=end,
         )
-        def check_current(operation_end: float) -> bool:
+        if type(profile) is not ScanProfile or not review_matches(profile):
+            raise ValueError
+
+        def bound():
             return (
-                association_unchanged()
-                and read_approved_serving_gateway_current(path, pin, operation_end) == evidence
-                and _startup_policy_selection_matches(reader, initial, operation_end)
-                and association_unchanged()
+                gateway.profile is profile and gateway._check_current is check_current
+                and review_matches(profile)
             )
 
+        def check_current(operation_end: float) -> bool:
+            return (
+                association_unchanged() and bound()
+                and read_approved_serving_gateway_current(path, pin, operation_end) == evidence
+                and _startup_policy_selection_matches(reader, initial, operation_end)
+                and association_unchanged() and bound()
+            )
+
+        gateway = VisualGateway(profile, initial.generation, check_current)
         if not check_current(end):
             raise ValueError
         _check_end(end)
-        return VisualGateway(profile, initial.generation, check_current)
+        return gateway
     except Exception:
         pass
     finally:

@@ -1,14 +1,15 @@
 # External tool requirements
 
 Ordinary native text ingestion needs neither tool below. Poppler has a private
-offline citation-page preparation primitive. Office conversion remains a
-proposed application adapter. Enablement and qualification are separate for
-each capability.
+offline citation-page preparation primitive. The private offline Office helper
+converts approved DOCX, PPTX and XLSX to provisional PDFs for inspection.
+Native Office ingestion and citations are outside this helper's scope.
+Enablement and qualification are separate for each capability.
 
 | Optional capability | System package | Executable and purpose | Read-only version probe |
 | --- | --- | --- | --- |
 | Offline PDF citation-page preparation | Poppler (`poppler-utils`) | The fixed Linux profile uses `/usr/bin/pdftoppm` to render one approved original page at 72 DPI. | `/usr/bin/pdftoppm -v` |
-| Office-to-PDF conversion | LibreOffice (Debian/Ubuntu examples: `libreoffice-writer`, `libreoffice-impress`, `libreoffice-calc`) | `soffice --headless` converts DOCX, PPTX and XLSX to PDF. | `soffice --version` |
+| Office-to-PDF conversion | LibreOffice (Debian/Ubuntu examples: `libreoffice-writer`, `libreoffice-impress`, `libreoffice-calc`) | `soffice --headless` is used for the qualification smoke check. The private helper uses fixed `/usr/lib/libreoffice/program/oosplash`. | `soffice --version` |
 
 See the [ingestion guide](../ingestion.md) for implemented input paths,
 including native PDF text extraction.
@@ -67,8 +68,11 @@ regular executable at `/usr/bin/pdftoppm`. The process verifies the executable
 before launch and mounts its private copy and the supplied PDF read-only.
 Its read-only runtime mounts are `/usr/lib/x86_64-linux-gnu`, `/usr/lib64`,
 `/etc/fonts`, `/usr/share/fonts`, `/usr/share/fontconfig` and
-`/usr/share/poppler`. The sandbox clears the inherited environment, drops
-capabilities, and disables nested user namespaces. It uses a private
+`/usr/share/poppler`. After those runtime mounts, the sandbox adds a
+read-only bind of the single fixed file with
+`--ro-bind /usr/bin/prlimit /prlimit`.
+The sandbox clears the inherited environment, drops capabilities, and
+disables nested user namespaces. It uses a private
 temporary workspace, with `LANG=C`, `HOME=/tmp` and `XDG_CACHE_HOME=/tmp`
 inside the sandbox.
 
@@ -77,9 +81,26 @@ inside the sandbox.
 | Input | Immutable PDF bytes, 1–2,000,000 bytes. One integer page number, 1–32 inclusive. The executable is capped at 8 MiB and checked against an independently approved lowercase 64-digit SHA-256 digest. |
 | Render | One complete page at 72 DPI. The same index sets the first and last page. Single-file PNG output goes to stdout, with no output prefix. |
 | Time | One finite absolute monotonic deadline, at most 30 seconds ahead at entry. Verification, execution, cleanup and PNG validation share the original cutoff. An expired operation cannot return success. |
-| Process | 5 CPU seconds, 256 MiB address space, 32 open file descriptors, a real-user process limit of 1,024 and a 16 MiB sandbox temporary filesystem. Core dumps are disabled. The process limit also counts tasks already running for the real user. |
+| Trusted setup and inherited limits | Outer `/usr/bin/prlimit` applies 5 CPU seconds, 256 MiB address space, 32 open file descriptors, the per-file output cap and disabled core dumps before it runs `/usr/bin/bwrap`. The sandbox temporary filesystem is 16 MiB. The setup command adds no real-user process-count limit. |
+| Renderer process limit | In the same sandbox, `/prlimit --nproc=1 --` sets both soft and hard `RLIMIT_NPROC` to one immediately before executing the renderer. |
 | PNG material | 33–3,145,710 bytes, inclusive. The upper bound also applies to per-file output. Each dimension is 1–8,192 pixels and the image is at most 16,777,216 pixels. |
 | PNG structure | Non-interlaced 8-bit RGB. The validator checks chunk CRCs, one complete compressed row stream with exactly (height × (1 + 3 × width)) filtered bytes, and filter values 0–4. The only optional metadata chunk is `pHYs` before image data, with equal axes at 2,834 or 2,835 pixels per metre. The stream ends at `IEND` with no trailing bytes. |
+
+Inside the sandbox, the fixed argument sequence is shown below. Both
+instances of `PAGE` stand for the same validated page number. The runner
+passes an argument vector directly without a shell or caller-supplied paths.
+
+```text
+/prlimit --nproc=1 -- /pdftoppm -png -r 72 -f PAGE -l PAGE -singlefile /input.pdf
+```
+
+On Linux, `RLIMIT_NPROC` limits creation of tasks, including threads, using
+the kernel's accounting for the caller's real user ID. It is not a private
+PID namespace quota. Applying it at the renderer boundary avoids rejecting
+sandbox setup solely because the original real user already has 1,024 tasks.
+Concurrent tasks and host limits can still affect launch. An ordinary
+setup or render failure returns the same content-free refusal without a
+retry or fallback.
 
 Before any use, the operator checks the following.
 
@@ -87,10 +108,12 @@ Before any use, the operator checks the following.
    package origin and version. Retain the approved values separately from the
    render inputs. A version probe establishes availability and reported
    version only.
-2. Record a runtime manifest for the exact isolation tools, dynamic loader,
+2. Record a runtime manifest for the exact isolation command, mounts and
+   trusted builds of `prlimit` and `bwrap`, along with the dynamic loader,
    libraries, fonts, font configuration and Poppler data builds. Review their
    pins, origins, namespace support and applicable license terms. The renderer
-   hash covers the executable copy only.
+   hash covers the executable copy only. Reapprove the runtime manifest for
+   this command change before use.
 3. In the approved isolated runtime, verify a known synthetic fixture against
    its expected page, dimensions and PNG digest. Check complete PNG validity
    and full-page provenance, including orientation, geometry and fidelity.
@@ -125,8 +148,9 @@ It uses the verified stored original, with the same 2,000,000-byte original
 read cap and fixed 72 DPI profile described above. Supply two independently
 approved lowercase 64-digit SHA-256 pins. The process verifies the Poppler
 executable against `tool_sha256`. The `runtime_sha256` records the approval
-of the exact runtime, including libraries, fonts and font configuration.
-The operator verifies that runtime separately.
+of the exact runtime, including the isolation command, trusted helper
+builds, libraries, fonts and font configuration. The operator verifies and
+approves that runtime separately.
 
 ```python
 from time import monotonic
@@ -197,7 +221,84 @@ provenance storage or indexing. The result is a model observation for human
 review, never verified native text or authorization. Partial or unreadable
 results remain review-only.
 
+#### Prepare and inspect one approved stored page
+
+In a build that includes `private_page_inspection`, use one supervised
+call to prepare or reopen a provisional observation and read it back
+privately. Supply the trusted stored revision ID, one-based page number,
+separate approved original, derived and attempt roots, and independently
+approved renderer and runtime pins. The private attempt directory still
+has the custody requirements below.
+
+Supply an `ApprovedScanProducer` with the approved model, backend, projector
+and producer fingerprints, and explicitly set `observation_format` to
+`literal-v1` or `layout-v1`. Use the approved Gateway config, exact transport
+and deadline-aware rendered budget. The request ID is an operator-issued
+32-digit lowercase hexadecimal value. Pass the original finite absolute
+monotonic end with at most 30 seconds remaining. All phases share that
+deadline and use tighter cutoffs where applicable.
+
+The trusted supervisor supplies these checks. Each must return exact `True`
+within its cutoff.
+
+- `authorize_source(revision_id, page, cutoff)` checks current processing,
+  render and source access before any original read or render and across
+  the operation.
+- `authorize(work, phase, cutoff)` approves the exact work for the applicable
+  `retain`, `infer` or `reopen` phase.
+- `authorize_inspection(work, manifest_id, cutoff)` separately approves
+  private readback of that exact work and retained manifest.
+
+```python
+from slaif_raggedized_helper.private_page_inspection import (
+    PageInspection,
+    prepare_page_inspection,
+)
+from slaif_raggedized_helper.private_scan_restart import ApprovedScanProducer
+
+
+def inspect_approved_stored_page(
+    originals_root, revision_id, page, *, derived_root, attempt_root,
+    tool_sha256, runtime_sha256, producer: ApprovedScanProducer, request_id,
+    config, transport, budget, authorize_source, authorize, authorize_inspection, end,
+) -> PageInspection:
+    return prepare_page_inspection(
+        originals_root, revision_id, page, derived_root=derived_root,
+        attempt_root=attempt_root, tool_sha256=tool_sha256,
+        runtime_sha256=runtime_sha256, producer=producer, request_id=request_id,
+        config=config, transport=transport, budget=budget,
+        authorize_source=authorize_source, authorize=authorize,
+        authorize_inspection=authorize_inspection, end=end,
+    )
+```
+
+Keep the returned `PageInspection` in the trusted supervisor. Compare its
+`observation.transcription` against its full original-page `png`, using
+`revision` and `work` to identify the exact source and producer. The
+`PageObservation` contains provisional visual transcription. Table and
+arrow relationships in layout observations have visual interpretation
+origin and need separate verification against the page.
+
+Use the `PreparedPage` receipt for its `work_key`, `manifest_id`, status,
+original `request_id` and original nullable `usage`. On `reused` the
+receipt still identifies the original retained request and usage. Known
+zero remains zero. Reuse and unresolved work allow no second POST.
+
+Current source access and inspection approval must still hold after
+readback. A denial then withholds the inspection, even if a preparation
+attempt has already been retained. Ordinary refusal raises the content-free
+`ValueError("private page inspection refused")`. Nonordinary interruptions
+propagate. A refusal after dispatch can still incur usage.
+
+The inspection grants neither fidelity approval nor a place in a serving
+roster. Continue with the [independent fidelity review](#inspect-project-or-retain-manually)
+and [reviewed roster restart steps](reviewed-scan-answers.md#rebuild-a-reviewed-roster-after-restart)
+when separately approved.
+
 #### Observe one page under supervision
+
+The following lower-level recipes remain available as a reference for
+supervisors who already hold approved renderer output.
 
 In a build that includes the private observation helper, trusted supervisor
 code can use `private_page_transcription.observe_page` for one specifically
@@ -487,7 +588,7 @@ current authorization.
 The Office import profile requires system-wide LibreOffice Writer for DOCX,
 Impress for PPTX, Calc for XLSX, and Poppler for PDF inspection and
 rasterization. Native text-only setup can omit these packages. The profile
-defines system prerequisites for qualification of the proposed adapters.
+defines system prerequisites for qualification of private offline conversion.
 
 On Debian or Ubuntu, use the [Office package list](../../config/office-system-requirements.txt)
 from the repository root. In an approved maintenance window, confirm the
@@ -562,3 +663,135 @@ or incorrect PDF fails qualification even if LibreOffice exits successfully.
 The temporary profile, converted PDF and raster are removed when the check
 exits. Retain the approved version record and check outcomes, and remove
 disposable fixtures after verification.
+
+### Convert approved Office bytes for private inspection
+
+The optional private offline helper `convert_office_bytes` in
+`slaif_raggedized_helper.private_office_process` produces one provisional PDF
+for inspection. Use the example with a reviewed build that includes the helper.
+Before calling it, independently verify the original OOXML package and
+document type, retain the exact approved source bytes, and confirm current
+source-access and conversion permission for this purpose. Supply exact
+immutable bytes within the 2,000,000-byte limit and the matching lowercase
+extension `docx`, `pptx`, or `xlsx`. The ZIP local-file header check covers
+the input envelope. Format verification remains part of operator approval.
+
+Qualify the fixed Linux runtime for each format. In addition to the Office
+components above, the profile uses `/usr/bin/prlimit` and `/usr/bin/bwrap` with
+user and PID namespaces, the installed `dash` and `cat`, and the approved
+LibreOffice libraries, configuration, file filters, loader and fonts in the
+fixed read-only mounts. Verify the complete installed runtime independently
+and keep it stable during conversion. Supply the preapproved bare lowercase
+SHA-256 digests of the exact source bytes and the fixed executable files
+`/usr/lib/libreoffice/program/oosplash` and
+`/usr/lib/libreoffice/program/soffice.bin`. Record the approved package build,
+runtime and filter identity alongside those pins. The two executable hashes
+cover those files. Runtime qualification covers their dependencies.
+
+The helper selects the fixed import filter for the approved extension.
+Writer uses `Office Open XML Text`, Impress uses `Impress MS PowerPoint 2007 XML`,
+and Calc uses `Calc Office Open XML`. It uses one copied read-only input and a
+fresh private LibreOffice profile and a 64 MiB sandbox tmpfs. The sandbox clears the inherited
+environment, isolates networking and processes, drops capabilities, and
+applies fixed limits of 30 CPU seconds, 6 GiB address space, 2,000,000 bytes
+per output file, zero core dump bytes and 256 open file descriptors. Output
+is collected in a capped anonymous regular file. The caller receives
+bytes after cleanup, with converter diagnostics kept private. The absolute
+monotonic end governs the entire call, including cleanup, and must be a finite
+float at most 30 seconds ahead.
+
+#### Convert one reviewed file with the installed command
+
+Use a build with `raggedized office convert` and the qualified Linux tools
+and format-specific LibreOffice components above. The command accepts a
+nonempty regular input file up to 2,000,000 bytes and a reviewed lowercase
+format of `docx`, `pptx`, or `xlsx`. Confirm the input type and purpose,
+current source access and conversion rights, the installed runtime, and
+stable private directories before supplying `--approved`. Keep the source
+and output directories under operator control throughout the run.
+
+Set `OFFICE_SOURCE` to the reviewed original's absolute path and
+`OFFICE_FORMAT` to its reviewed format. Set `OFFICE_SOURCE_SHA256`,
+`OFFICE_LAUNCHER_SHA256`, and `OFFICE_BINARY_SHA256` to the independently
+approved bare lowercase SHA-256 digests described above. Set `OFFICE_PDF`
+to a new PDF path in an existing stable private directory.
+
+```bash
+raggedized office convert \
+  --input "${OFFICE_SOURCE:?set the reviewed original path}" \
+  --format "${OFFICE_FORMAT:?set the reviewed format}" \
+  --source-sha256 "${OFFICE_SOURCE_SHA256:?set the approved source pin}" \
+  --launcher-sha256 "${OFFICE_LAUNCHER_SHA256:?set the approved launcher pin}" \
+  --binary-sha256 "${OFFICE_BINARY_SHA256:?set the approved binary pin}" \
+  --output "${OFFICE_PDF:?set a new PDF path}" \
+  --approved
+```
+
+The command stages the complete PDF in the destination directory and
+publishes the new name atomically without replacing an existing entry.
+On exit zero, standard output contains a JSON object with `status` set to
+`provisional`, the `format`, `source_sha256`, `pdf_sha256`, `pdf_bytes`,
+`launcher_sha256`, and `binary_sha256`. Keep it with the original and
+derivative identity record described below. An ordinary failure exits
+with status 1 and a fixed diagnostic. A failure after publication, such as
+deadline expiry or a receipt write failure, can leave the complete PDF
+at the destination without a successful receipt. Check the destination
+after a failed run and keep any PDF provisional pending review. Use a
+fresh destination for a retry.
+
+Review the PDF against the original before any downstream use. In
+particular, check sheet print areas and page breaks as well as slide order,
+pagination, and placement. Keep the original and derivative identities
+distinct. After separate approval, import the reviewed derivative through
+the [PDF ingestion path](../ingestion.md#supported-formats-and-bounded-subset).
+Conversion and the receipt confer no access or indexing approval, and
+the Office original remains outside native serving.
+
+#### Call the Python helper
+
+```python
+from time import monotonic
+
+from slaif_raggedized_helper.private_office_process import convert_office_bytes
+
+
+def prepare_pdf_for_review(
+    approved_bytes: bytes,
+    approved_extension: str,
+    *,
+    approved_source_sha256: str,
+    approved_launcher_sha256: str,
+    approved_binary_sha256: str,
+) -> bytes:
+    """Return a provisional PDF using an operator-approved source and runtime."""
+    return convert_office_bytes(
+        approved_bytes,
+        approved_extension,
+        original_sha256=approved_source_sha256,
+        launcher_sha256=approved_launcher_sha256,
+        binary_sha256=approved_binary_sha256,
+        end=monotonic() + 15.0,
+    )
+```
+
+A fixed `ValueError` reports ordinary refusal, including a pin mismatch,
+unsupported input, failed isolation or conversion, deadline expiry, invalid or
+oversized output, or incomplete cleanup. Refusal leaves no candidate for
+inspection. The helper requires bounded output with a PDF header and terminal
+`%%EOF`. Independently open and inspect the candidate in a qualified PDF
+environment to verify its structure and compare it with the original. Check
+page order and pagination, slide and image placement, font substitution,
+clipped cells, print areas and hidden sheets. Record omissions and unresolved
+differences. A successful process and valid PDF structure alone establish
+neither fidelity nor release approval.
+
+Keep a separate operator-controlled record associating the original format,
+revision or archival identity and byte digest with the derivative PDF digest,
+approved producer and settings, review outcome, and actual mapping from
+original pages, slides or sheets and ranges to derivative PDF pages. Preserve
+both identities even where a mapping is incomplete. Any later admission
+requires explicit approval of the derivative's own access and retention
+scope through the [PDF ingestion path](../ingestion.md#supported-formats-and-bounded-subset).
+It creates its own PDF revision with PDF page locators. The association
+supports review of the derivative and carries no native OOXML citation or
+release authority.

@@ -5,17 +5,24 @@ from copy import deepcopy
 from math import isfinite
 from time import monotonic
 
+from .private_layout_choices import encode_choices
 from .private_online_page_image import _MAX_PNG_BYTES, OriginalPageImageBinding, _matches_page_png
 from .private_online_page_inventory import PageInventory
 from .private_online_page_original import recheck_original_page
 from .private_online_page_read import OriginalPageReadRecord
-from .private_page_transcription import PageQuote
-from .private_page_visual_blocks import _check_revision, read_reviewed_page_blocks
+from .private_page_transcription import PageChoice, PageQuote
+from .private_page_transcription_request import _LAYOUT_FORMAT
+from .private_page_visual_blocks import (
+    _check_revision,
+    read_reviewed_page_blocks,
+    read_reviewed_page_projection,
+)
 from .private_policy_capture import PolicyCaptureReader, _root_path_ok
 from .private_policy_request import _MAX_DEADLINE_MS
 from .private_scan_answer import ScanLineAnswer
+from .private_scan_citation import ScanLayoutAnswer
 from .private_source_read import SourceReadAuthorization, _authorize_source_read_fixed_end
-from .private_visual_lookup import ReviewedPage, VisualHit, _page_identity
+from .private_visual_lookup import ReviewedPage, VisualHit, _page_identity, _pin_reviewed_pages
 from .provenance_records import Block, Restrictions
 from .raw_lexical_search import _authority
 from .source_admission import OriginalStore
@@ -49,12 +56,70 @@ def reopen_scan_citation(
     carries no current authority. No image bytes leave this operation.
     """
     try:
+        return _reopen_citations(
+            root, answer, page, reader=reader, supplied_bytes=supplied_bytes,
+            restrictions=restrictions, authorize=authorize, inventory=inventory,
+            originals=originals, request_id=request_id, byte_ceiling=byte_ceiling,
+            image_ceiling=image_ceiling, end=end, layout_answer=False,
+        )
+    finally:
+        supplied_bytes = None
+
+
+def reopen_layout_citations(
+    root: str,
+    answer: ScanLayoutAnswer,
+    page: ReviewedPage,
+    *,
+    reader: PolicyCaptureReader,
+    supplied_bytes: bytes,
+    restrictions: Restrictions | None = None,
+    authorize: Callable[[ReviewedPage, float], bool],
+    inventory: PageInventory,
+    originals: OriginalStore,
+    request_id: str,
+    byte_ceiling: int,
+    image_ceiling: int,
+    end: float,
+) -> tuple[bytes, ...]:
+    """Stage ordered literal support after a fresh supervised layout reopen."""
+    try:
+        return _reopen_citations(
+            root, answer, page, reader=reader, supplied_bytes=supplied_bytes,
+            restrictions=restrictions, authorize=authorize, inventory=inventory,
+            originals=originals, request_id=request_id, byte_ceiling=byte_ceiling,
+            image_ceiling=image_ceiling, end=end, layout_answer=True,
+        )
+    finally:
+        supplied_bytes = None
+
+
+def _reopen_citations(
+    root: str,
+    answer: ScanLineAnswer | ScanLayoutAnswer,
+    page: ReviewedPage,
+    *,
+    reader: PolicyCaptureReader,
+    supplied_bytes: bytes,
+    restrictions: Restrictions | None = None,
+    authorize: Callable[[ReviewedPage, float], bool],
+    inventory: PageInventory,
+    originals: OriginalStore,
+    request_id: str,
+    byte_ceiling: int,
+    image_ceiling: int,
+    end: float,
+    layout_answer: bool,
+) -> bytes | tuple[bytes, ...]:
+    try:
         try:
             if (
                 type(end) is not float or not isfinite(end) or not 0 < end - monotonic() <= 30
                 or not _root_path_ok(root)
-                or type(answer) is not ScanLineAnswer or type(answer.hit) is not VisualHit
-                or type(answer.block) is not Block or type(answer.observation) is not PageQuote
+                or type(answer) is not (ScanLayoutAnswer if layout_answer else ScanLineAnswer)
+                or type(answer.hit) is not VisualHit
+                or type(answer.observation) is not (PageChoice if layout_answer else PageQuote)
+                or (not layout_answer and type(answer.block) is not Block)
                 or type(answer.hit.blocks) is not tuple or not 1 <= len(answer.hit.blocks) <= 256
                 or type(inventory) is not PageInventory or type(originals) is not OriginalStore
                 or type(request_id) is not str or not 1 <= len(request_id) <= 128
@@ -64,7 +129,17 @@ def reopen_scan_citation(
                 or not callable(authorize)
             ):
                 raise ValueError
+            if layout_answer:
+                choice = answer.choice
+                observation = answer.observation
+                selected = observation.choice
+                encode_choices((choice,))
+                if type(selected) is not int or not 1 <= selected <= 64:
+                    raise ValueError
+                kind, positions, lines = choice.kind, choice.positions, choice.lines
             identity = _page_identity(page)
+            if layout_answer and page.work.observation_format != _LAYOUT_FORMAT:
+                raise ValueError
             scope, manifest_id, work_key = identity
             _check_revision(page.revision, page.work)
             binding = page.work.binding
@@ -81,6 +156,7 @@ def reopen_scan_citation(
             answer_snapshot = deepcopy(answer)
             page_snapshot = deepcopy(page)
             callback_page = deepcopy(page_snapshot)
+            pages_unchanged = _pin_reviewed_pages((page, callback_page)) if layout_answer else None
             image_index = inventory._pages
             source_read = _authorize_source_read_fixed_end(
                 reader, supplied_bytes, end=end, document=scope.document_id,
@@ -103,6 +179,15 @@ def reopen_scan_citation(
                 monotonic() < cutoff <= end and inventory._pages is image_index
                 and not getattr(originals, "_closed", False)
                 and answer == answer_snapshot and record == record_snapshot
+                and (
+                    not layout_answer
+                    or (pages_unchanged() and answer.observation is observation
+                        and answer.choice is choice and choice.kind is kind
+                        and choice.positions is positions
+                        and choice.lines is lines
+                        and type(answer.observation.choice) is int
+                        and answer.observation.choice == selected)
+                )
                 and _page_identity(page) == identity and _page_identity(callback_page) == identity
                 and _authority(None, restrictions)[1] == restrictions_snapshot
                 and monotonic() < cutoff
@@ -148,6 +233,28 @@ def reopen_scan_citation(
 
         def authorize_manifest(work, cutoff):
             return work is page_snapshot.work and cutoff == end and approved(cutoff)
+
+        if layout_answer:
+            from .private_scan_citation import stage_layout_citations
+
+            _, blocks, layout = read_reviewed_page_projection(
+                root, manifest_id, page_snapshot.work, revision=page_snapshot.revision,
+                authorize=authorize_manifest, end=end,
+            )
+            if not stable(end):
+                raise ValueError
+            staged_support = stage_layout_citations(
+                answer_snapshot, page_snapshot, request_id=request_id,
+                blocks=blocks, layout=layout, byte_ceiling=byte_ceiling,
+            )
+            if (
+                type(staged_support) is tuple and len(staged_support) == len(positions)
+                and all(type(raw) is bytes and 0 < len(raw) <= 8192 for raw in staged_support)
+                and sum(map(len, staged_support)) <= min(65536, byte_ceiling)
+                and approved(end)
+            ):
+                return staged_support
+            raise ValueError
 
         _, blocks = read_reviewed_page_blocks(
             root, manifest_id, page_snapshot.work, revision=page_snapshot.revision,
