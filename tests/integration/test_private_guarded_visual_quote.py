@@ -2,6 +2,7 @@
 
 from base64 import b64encode
 from dataclasses import FrozenInstanceError, replace
+from functools import partial
 import json
 
 import pytest
@@ -13,7 +14,9 @@ from slaif_raggedized_helper.model_clients.gateway import (
     gateway_backend_fingerprint,
 )
 from slaif_raggedized_helper.model_clients.transport import GatewayTransport, TransportTimeoutError
-from slaif_raggedized_helper.schema import Capability, GeneratorPurpose, TextItem, fingerprint
+from slaif_raggedized_helper.schema import (
+    Capability, CompletionOutcome, GeneratorPurpose, TextItem, UsageMetrics, fingerprint,
+)
 import test_private_page_observation as fixture
 
 world = fixture.world
@@ -36,6 +39,15 @@ def _refused(world, **overrides):
     with pytest.raises(ValueError, match="^private visual quote refused$") as caught:
         _quote(world, **overrides)
     assert caught.value.__cause__ is caught.value.__context__ is None
+
+
+def _record_result(world, request_id, outcome, usage, cutoff):
+    world.trace.append(("result", cutoff, request_id, outcome, usage))
+    return True
+
+
+def _receipt(cutoff, usage):
+    return ("result", cutoff, "synthetic-quote-1", CompletionOutcome.TERMINAL, usage)
 
 
 @pytest.mark.parametrize(("line", "usage"), [(_LINE, {"output_tokens": 0}), (None, None)])
@@ -83,24 +95,59 @@ def test_exact_guarded_quote(world, line, usage, end, cutoff):
         quote.quote = "changed"
 
 
+@pytest.mark.parametrize("usage", [None, {"output_tokens": 0}])
+@pytest.mark.parametrize(("end", "cutoff"), [(120.0, 105.0), (103.0, 103.0)])
+def test_attributed_result_precedes_parse_and_release(world, monkeypatch, usage, end, cutoff):
+    world.reply = fixture._response(json.dumps({"quote": _LINE}), usage=usage)
+    expected_usage = UsageMetrics(output_tokens=0) if usage is not None else None
+    parse_quote = quote_protocol.parse_visual_quote
+
+    def parse(text):
+        assert fixture._events(world) == _EVENTS[:-1] + ["result"]
+        assert world.trace[-1] == _receipt(cutoff, expected_usage)
+        return parse_quote(text)
+
+    monkeypatch.setattr(quote_protocol, "parse_visual_quote", parse)
+    quote = _quote(world, end=end, record_result=partial(_record_result, world))
+    assert quote.quote == _LINE and quote.usage == expected_usage
+    assert fixture._events(world) == _EVENTS[:-1] + ["result", "authorize"]
+    assert world.trace[-2:] == [_receipt(cutoff, expected_usage), ("authorize", end)]
+    if expected_usage is not None:
+        assert world.trace[-2][-1] is not quote.usage
+
+
 @pytest.mark.parametrize("question", [None, " ", "Q" * 8193, "\ud800"])
 def test_invalid_question_refuses_before_image_or_budget(world, question):
     _refused(world, question=question)
     assert world.trace == []
 
 
+@pytest.mark.parametrize("with_result", [False, True])
 @pytest.mark.parametrize("text", [
     '{"quote":"[unreadable]"}', '{"quote":"first","quote":"second"}', '{"quote":"two\\nlines"}',
 ])
-def test_bad_quote_refuses_after_one_post(world, text):
-    world.reply = fixture._response(text)
-    _refused(world)
-    assert fixture._events(world) == _EVENTS[:-1]
+def test_bad_quote_refuses_after_one_post(world, monkeypatch, text, with_result):
+    world.reply = fixture._response(text, usage={"output_tokens": 0})
+    parse_quote = quote_protocol.parse_visual_quote
+    seen = []
+
+    def parse(body):
+        seen.append((body, world.trace.copy()))
+        return parse_quote(body)
+
+    monkeypatch.setattr(quote_protocol, "parse_visual_quote", parse)
+    options = {"record_result": partial(_record_result, world)} if with_result else {}
+    _refused(world, **options)
+    expected_events = _EVENTS[:-1] + (["result"] if with_result else [])
+    assert fixture._events(world) == expected_events
+    assert seen == [(text, world.trace)]
+    if with_result:
+        assert world.trace[-1] == _receipt(105.0, UsageMetrics(output_tokens=0))
 
 
 def test_budget_overflow_refuses_before_dispatch(world):
     world.count = 512 - world.config.output_reserve_tokens + 1
-    _refused(world)
+    _refused(world, record_result=partial(_record_result, world))
     assert fixture._events(world) == _EVENTS[:3]
 
 
@@ -136,8 +183,40 @@ def test_authority_withdrawal(world, monkeypatch, phase, expected):
 
     world.budget = replace(world.budget, observe=GatewayRenderedBudgetObserverWithEnd(observe))
     monkeypatch.setattr(quote_protocol, "parse_visual_quote", parse)
-    _refused(world, authorize=authorize)
+    _refused(world, authorize=authorize, record_result=partial(_record_result, world))
+    if phase == "release":
+        assert world.trace[-2:] == [_receipt(105.0, None), ("authorize", world.end)]
+        expected = expected[:-1] + ["result", "authorize"]
     assert fixture._events(world) == expected
+
+
+@pytest.mark.parametrize("behavior", ["false", "truthy", "error", "interrupted", "expired"])
+def test_result_callback_refusal_stops_before_parse(world, monkeypatch, behavior):
+    world.reply = fixture._response(json.dumps({"quote": _LINE}))
+    interrupt = KeyboardInterrupt()
+
+    def record(*receipt):
+        _record_result(world, *receipt)
+        if behavior == "error":
+            raise OSError("synthetic result callback failure")
+        if behavior == "interrupted":
+            raise interrupt
+        if behavior == "expired":
+            world.now = receipt[-1]
+        return {"false": False, "truthy": 1}.get(behavior, True)
+
+    def unexpected_parse(text):
+        pytest.fail("quote parsing ran after result callback refusal")
+
+    monkeypatch.setattr(quote_protocol, "parse_visual_quote", unexpected_parse)
+    if behavior == "interrupted":
+        with pytest.raises(KeyboardInterrupt) as caught:
+            _quote(world, record_result=record)
+        assert caught.value is interrupt
+    else:
+        _refused(world, record_result=record)
+    assert fixture._events(world) == _EVENTS[:-1] + ["result"]
+    assert world.trace[-1] == _receipt(105.0, None)
 
 
 @pytest.mark.parametrize("drift", ["prompt", "binding", "expiry"])

@@ -30,8 +30,11 @@ identifiers as metadata.
 
 Reply with exactly one JSON object whose sole key is "quote". Its value must be
 the literal line, at most 1024 characters, or null if support is absent, uncertain
-or ambiguous. Use null for unreadable material. Return no additional fields or
-surrounding text.
+or ambiguous. Use null if answering needs a separate header or unit, a
+chart-to-legend association, or illegible context. A bare label or detached
+value without its meaning cannot answer a value question. A complete literal
+legend line can answer a label question even if an unrelated area is unreadable.
+Return no additional fields or surrounding text.
 
 Question (one JSON string):
 """
