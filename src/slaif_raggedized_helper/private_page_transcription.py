@@ -41,10 +41,12 @@ from .private_page_transcription_request import (
 from .schema import CompletionOutcome, GeneratorResult, ModelIdentity, UsageMetrics, fingerprint
 
 if TYPE_CHECKING:
+    from .private_layout_choices import LayoutChoice
     from .private_page_layout import PageLayout
 
 _FAILURE = "private page observation refused"
 _QUOTE_FAILURE = "private visual quote refused"
+_CHOICE_FAILURE = "private visual layout choice refused"
 _SHA256 = re.compile(r"sha256:[0-9a-f]{64}")
 
 
@@ -67,6 +69,20 @@ class PageQuote:
     binding: OriginalPageImageBinding
     request_id: str
     quote: str | None
+    backend_fingerprint: str
+    model: ModelIdentity
+    projector_fingerprint: str
+    prompt_fingerprint: str
+    usage: UsageMetrics | None
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class PageChoice:
+    """One provisional index into the approved choices for a page."""
+
+    binding: OriginalPageImageBinding
+    request_id: str
+    choice: int | None
     backend_fingerprint: str
     model: ModelIdentity
     projector_fingerprint: str
@@ -188,6 +204,37 @@ def quote_page(
     )
 
 
+def choose_page(
+    binding: OriginalPageImageBinding,
+    png: bytes,
+    *,
+    choices: "tuple[LayoutChoice, ...]",
+    question: str,
+    request_id: str,
+    model: ModelIdentity,
+    projector_fingerprint: str,
+    config: GeneratorConfig,
+    transport: GatewayTransport,
+    budget: GatewayRenderedBudgetRoute,
+    authorize: Callable[[OriginalPageImageBinding, float], bool],
+    end: float,
+    record_result: Callable[[str, CompletionOutcome, UsageMetrics | None, float], bool]
+    | None = None,
+) -> PageChoice:
+    """Select one provisional choice for independent review of page and question.
+
+    The caller binds the exact choices and question to its fresh inference
+    approval. An index identifies one supplied choice. Relevance, citation and
+    release require separate review. Result accounting precedes parsing.
+    """
+    return _guarded_page(
+        binding, png, request_id=request_id, model=model,
+        projector_fingerprint=projector_fingerprint, config=config, transport=transport,
+        budget=budget, authorize=authorize, end=end, record_result=record_result,
+        select_choice=True, choices=choices, question=question,
+    )
+
+
 def _guarded_page(
     binding: OriginalPageImageBinding,
     png: bytes,
@@ -205,11 +252,18 @@ def _guarded_page(
     quote: bool = False,
     question: str | None = None,
     observation_format: str = _LITERAL_FORMAT,
-) -> PageObservation | PageQuote:
+    select_choice: bool = False,
+    choices: "tuple[LayoutChoice, ...] | None" = None,
+) -> PageObservation | PageQuote | PageChoice:
     try:
         if (
             type(end) is not float or not isfinite(end) or not 0 < end - monotonic() <= 30
             or type(binding) is not OriginalPageImageBinding
+            or (select_choice and (
+                quote or observation_format != _LITERAL_FORMAT
+                or type(choices) is not tuple or not 1 <= len(choices) <= 64
+            ))
+            or (not select_choice and choices is not None)
             or type(projector_fingerprint) is not str
             or not _SHA256.fullmatch(projector_fingerprint)
             or not callable(authorize)
@@ -238,7 +292,28 @@ def _guarded_page(
         now = monotonic()
         duration = min(end - now, config.deadline_seconds)
         cutoff = min(end, now + duration)
-        if quote:
+        choice_fields = ()
+        if select_choice:
+            from .private_layout_choices import LayoutChoice
+            from .private_layout_selection import (
+                build_layout_choice_request,
+                parse_layout_selection,
+            )
+
+            if any(type(candidate) is not LayoutChoice for candidate in choices):
+                raise ValueError
+            choice_fields = tuple(
+                (candidate, candidate.kind, candidate.positions, candidate.lines)
+                for candidate in choices
+            )
+            request = build_layout_choice_request(
+                approved_binding, choices=choices, question=question, request_id=request_id,
+                model=model, max_output_tokens=config.output_reserve_tokens,
+                deadline_seconds=duration,
+            )
+            count = len(choice_fields)
+            result_type = PageChoice
+        elif quote:
             from .private_visual_quote import build_visual_quote_request, parse_visual_quote
 
             request = build_visual_quote_request(
@@ -246,7 +321,9 @@ def _guarded_page(
                 max_output_tokens=config.output_reserve_tokens, deadline_seconds=duration,
             )
             parse_output = parse_visual_quote
+            result_type = PageQuote
         else:
+            result_type = PageObservation
             request = build_page_transcription_request(
                 approved_binding, request_id=request_id, model=model,
                 max_output_tokens=config.output_reserve_tokens, deadline_seconds=duration,
@@ -269,11 +346,19 @@ def _guarded_page(
         if not monotonic() < cutoff:
             raise ValueError
 
+        def choices_match() -> bool:
+            return all(
+                candidate.kind is kind and candidate.positions is positions
+                and candidate.lines is lines
+                for candidate, kind, positions, lines in choice_fields
+            )
+
         def recheck(current: OriginalPageImageBinding, deadline: float) -> bool:
             return (
                 current is approved_binding and binding == approved_binding
-                and monotonic() < cutoff and authorize(binding, deadline) is True
-                and binding == approved_binding and monotonic() < cutoff
+                and monotonic() < cutoff and choices_match()
+                and authorize(binding, deadline) is True
+                and binding == approved_binding and choices_match() and monotonic() < cutoff
             )
 
         dispatch_allowed = False
@@ -325,15 +410,21 @@ def _guarded_page(
                 raise ValueError
         if result.outcome is not CompletionOutcome.TERMINAL or result.error is not None:
             raise ValueError
-        parsed = parse_output(result.text)
-        if not quote and type(parsed) is not output_type:
-            raise ValueError
+        if select_choice:
+            if not choices_match():
+                raise ValueError
+            parsed = parse_layout_selection(result.text, count=count)
+            if parsed is not None and (type(parsed) is not int or not 1 <= parsed <= count):
+                raise ValueError
+        else:
+            parsed = parse_output(result.text)
+            if not quote and type(parsed) is not output_type:
+                raise ValueError
         usage = result.usage
         if usage is not None:
             if type(usage) is not UsageMetrics:
                 raise ValueError
             usage = UsageMetrics.model_validate(vars(usage), strict=True)
-        result_type = PageQuote if quote else PageObservation
         observation = result_type(
             approved_binding, request_id, parsed, backend, approved_request.model,
             projector_fingerprint, prompt, usage,
@@ -342,4 +433,6 @@ def _guarded_page(
             return observation
     except Exception:
         pass
+    if select_choice:
+        raise ValueError(_CHOICE_FAILURE) from None
     raise ValueError(_QUOTE_FAILURE if quote else _FAILURE) from None
