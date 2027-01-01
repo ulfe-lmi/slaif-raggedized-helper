@@ -17,7 +17,11 @@ from .private_online_serving_supply_release import _release_owner
 from .private_policy_capture import PolicyCaptureReader
 from .private_scan_plan import ScanPlanApproval
 from .private_scan_selection import ScanSelection, _hold_scan_selection, prepare_scan_selection
-from .private_scan_selection_profile import guard_selected_profile
+from .private_scan_selection_profile import (
+    _hold_answer_reviews,
+    _literal_approval,
+    guard_selected_profile,
+)
 from .private_visual_dispatch import VisualDispatch
 from .private_visual_gateway import VisualGateway, prepare_visual_gateway
 from .private_visual_search_input import _MODE
@@ -45,6 +49,7 @@ def run_visual_serving(
     text_budget, page_records, store_roots, output_reserve, deadline_seconds, aggregate_read_cap,
     byte_ceiling, body_cap_bytes, port, backlog, accept_wait_seconds, operation_duration_seconds,
     stop_requested, startup_end, restrictions=None, api_key=None, authorize_search=None,
+    authorize_layout=None,
 ) -> process.PrivateServingProcessOutcome:
     """Prepare a pinned visual roster and serve serial turns on private loopback.
 
@@ -52,7 +57,9 @@ def run_visual_serving(
     later release. The independent roster and Gateway association are checked
     under the startup end, then under each operation's own cutoff. Source
     authorization stays with the existing connection owners. A trusted callable
-    opts into reviewed search with separate lookup and release approval. Synthetic setup
+    opts into reviewed search with separate lookup and release approval. Layout requires
+    an additional independent search approval for the exact reviewed page. The plan
+    can separately supply layout answer review callbacks. Synthetic setup
     tests exercise the composition and cleanup boundaries without a listener
     or a live Gateway.
     """
@@ -77,6 +84,9 @@ def run_visual_serving(
                 or (restrictions is not None and type(restrictions) is not Restrictions)
                 or (api_key is not None and type(api_key) is not str)
                 or (authorize_search is not None and not callable(authorize_search))
+                or (authorize_layout is not None and (
+                    not callable(authorize_layout) or authorize_search is None
+                ))
                 or not _valid_aggregate_read_cap(aggregate_read_cap)
                 or type(byte_ceiling) is not int or byte_ceiling < 1
                 or type(body_cap_bytes) is not int or body_cap_bytes < 1
@@ -101,6 +111,7 @@ def run_visual_serving(
             ):
                 raise ValueError
 
+            review_matches = _hold_answer_reviews(approval)
             pinned, prepared_approval, prepared_reference = (
                 replace(selection), replace(approval), replace(reference),
             )
@@ -113,6 +124,7 @@ def run_visual_serving(
                 return (
                     _same_fields(selection, pinned)
                     and _same_fields(approval, prepared_approval)
+                    and review_matches(prepared_approval)
                     and _same_fields(reference, prepared_reference)
                     and reader._root is reader_root
                     and page_records.inventory is inventory and page_records.custody is custody
@@ -124,7 +136,11 @@ def run_visual_serving(
                     ))
                 )
 
+            if not associated():
+                raise ValueError
             roster_current = _hold_scan_selection(pinned, pages, end=startup_end)
+            if not associated():
+                raise ValueError
 
             gateway = prepare_visual_gateway(
                 prepared_approval, config=config, roster_sha256=pinned.expected_sha256,
@@ -135,12 +151,29 @@ def run_visual_serving(
             )
             if type(gateway) is not VisualGateway or not associated():
                 raise ValueError
-            def startup_review(page, end):
+            gateway_profile = gateway.profile
+            gateway_check = gateway._check_current
+
+            def gateway_associated():
                 return (
-                    end is startup_end and associated() and _quiescent(custody, reservation)
-                    and custody.pair is None and pinned.authorize_review(page, end) is True
-                    and associated() and _quiescent(custody, reservation) and custody.pair is None
+                    associated() and gateway.profile is gateway_profile
+                    and gateway._check_current is gateway_check and review_matches(gateway_profile)
                 )
+
+            def startup_review(page, end):
+                if (
+                    end is not startup_end or not gateway_associated()
+                    or not _quiescent(custody, reservation) or custody.pair is not None
+                ):
+                    return False
+                allowed = pinned.authorize_review(page, end) is True
+                return (
+                    gateway_associated() and _quiescent(custody, reservation)
+                    and custody.pair is None and allowed
+                )
+
+            if not gateway_associated():
+                raise ValueError
 
             bindings = prepare_scan_selection(
                 replace(pinned, authorize_review=startup_review), pages, inventory=inventory,
@@ -150,7 +183,7 @@ def run_visual_serving(
             )
 
             if (
-                type(bindings) is not dict or not associated()
+                type(bindings) is not dict or not gateway_associated()
                 or not _quiescent(custody, reservation) or custody.pair is not None
                 or gateway.profile.pages is not pages or gateway.profile.inventory is not inventory
             ):
@@ -159,27 +192,59 @@ def run_visual_serving(
             def current(end):
                 try:
                     return (
-                        associated() and roster_current(end) is True
-                        and gateway.current(end) is True and associated()
+                        gateway_associated() and dispatch_current() and roster_current(end) is True
+                        and gateway.current(end) is True and gateway_associated()
+                        and dispatch_current()
                     )
                 except Exception:
                     return False
 
             def review_with_gateway(page, end):
+                if not gateway_associated() or (guarded is not None and not dispatch_current()):
+                    return False
+                allowed = pinned.authorize_review(page, end) is True
                 return (
-                    associated() and pinned.authorize_review(page, end) is True
-                    and (page is not pages[-1] or gateway.current(end) is True)
-                    and associated()
+                    gateway_associated()
+                    and (guarded is None or dispatch_current())
+                    and allowed and (page is not pages[-1] or gateway.current(end) is True)
+                    and gateway_associated() and (guarded is None or dispatch_current())
+                )
+
+            def dispatch_current():
+                return (
+                    dispatch.profile is guarded and dispatch.current is current
+                    and guarded_review_matches(guarded)
                 )
 
             guarded = guard_selected_profile(
-                gateway.profile, replace(pinned, authorize_review=review_with_gateway),
+                gateway_profile, replace(pinned, authorize_review=review_with_gateway),
                 end=startup_end,
             )
+            source_review = getattr(gateway_profile, "layout_review", None)
+            guarded_review = getattr(guarded, "layout_review", None)
+            if (source_review is None) != (guarded_review is None) or (
+                source_review is not None and source_review is guarded_review
+            ):
+                raise ValueError
+            source_literal = _literal_approval(gateway_profile)
+            guarded_literal = _literal_approval(guarded)
+            if (source_literal is None) != (guarded_literal is None) or (
+                source_literal is not None and (
+                    source_literal is guarded_literal
+                    or (guarded_review is not None and (
+                        guarded_literal is guarded_review.approve_choices
+                        or guarded_literal is guarded_review.approve_answer
+                    ))
+                )
+            ):
+                raise ValueError
+            guarded_review_matches = _hold_answer_reviews(guarded)
+            layout_options = ({} if authorize_layout is None else
+                              {"authorize_layout": authorize_layout})
             dispatch = VisualDispatch(
                 profile=guarded, reader=reader, store_roots=store_roots,
                 page_records=page_records, revision_bindings=bindings, current=current,
-                authorize_search=authorize_search,
+                authorize_search=authorize_search, **layout_options,
             )
             slots = ServingOperationSlots(1, 1)
             if (
@@ -240,7 +305,8 @@ def run_visual_serving(
             return outcome
         return process.PrivateServingProcessOutcome(process.KIND_REFUSED, process.REASON_RUNTIME)
     finally:
-        api_key = selection = approval = config = reference = reader = authorize_search = None
+        api_key = selection = approval = config = reference = reader = None
+        authorize_search = authorize_layout = None
         text_budget = store_roots = page_records = None
         gateway = pinned = prepared_approval = prepared_reference = None
         guarded = dispatch = bindings = None

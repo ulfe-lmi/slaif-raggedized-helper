@@ -57,6 +57,79 @@ change, stop the current launch and start again with freshly approved
 inputs. A review or permission change can withhold an answer or image
 before the current launch stops.
 
+## Review offline page layout
+
+The private preparation owner defaults to `literal-v1`. To retain layout
+for independent review, explicitly set `PageWork.observation_format` to
+`"layout-v1"` for one approved page image. The result keeps literal lines
+in reading order and records tables and directed arrows separately. For
+example, positions below are one-based indexes into `lines`, and both
+arrows start at the printed `PUMP` label.
+
+```json
+{
+  "lines": ["Flow (L/min)", "Station", "Rate", "North", "37", "South", "84",
+            "PUMP", "A", "B"],
+  "unreadable": false,
+  "tables": [{"title": 1, "headers": [2, 3], "rows": [[4, 5], [6, 7]]}],
+  "arrows": [[8, 9], [8, 10]]
+}
+```
+
+Review the exact reopened observation against the original page under
+current original and derived-review rights. Check the printed literals,
+every table cell and the direction of each arrow. An absent table title
+uses `null`. Omit uncertain relationships and unreadable references.
+The format allows up to 256 lines, 1,024 characters per line and 8,192
+UTF-8 bytes of line text, with up to eight tables of 2–16 columns and
+1–64 rows each and up to 64 arrows.
+
+Identical approved work can reopen its verified retained observation
+without another dispatch. The layout format has a distinct work identity
+from literal preparation. Refused or unresolved observations require
+explicit reconciliation before any new work. Review approval is separate
+from retention.
+
+Reviewed visual blocks carry only the literal lines. Keep layout
+relationships separate from native text and quoted evidence. Review each
+header, row and unit association against the original, including any title
+that carries units. For each arrow, verify both printed labels, the visible
+connection and which label the arrowhead points to.
+
+### Private provisional layout choices
+
+A trusted private integration can derive a bounded list of choices from an
+exact reviewed layout and pass it with the approved question and original
+page to `choose_page`. A choice describes one table cell, one source with
+its directed destinations, or one complete literal line. Each entry refers
+to exact positions in the reviewed lines. The request uses one approved
+page image, at most 64 choices, and at most 16,384 UTF-8 bytes for the choice
+list. The guarded result is a one-based index in that list or `null`.
+One attributed attempt is accounted for before parsing, including a result
+that later fails review. The operation has no fallback or retry.
+
+Separately approve the exact page, question and choices for inference.
+Before any use of an index, independently verify its relevance, the exact
+literal values and units, the table headings and row association, or the
+complete directed connections against that page. Recheck current review
+and source rights before any separately authorized interpretation citation.
+A selection is provisional and establishes neither relevance nor a
+quotation. Calling `choose_page` alone leaves the served answer and search
+routes unchanged.
+
+### Recover mixed reviewed pages
+
+On restart, the supervisor's `resolve_approved_work(row, end)` returns
+an [`ApprovedScanProducer`](../../src/slaif_raggedized_helper/private_scan_restart.py)
+for each exact pinned roster row. Its trailing `observation_format`
+defaults to `"literal-v1"`. Return `observation_format="layout-v1"` only for
+a row independently approved for that format. One roster can include both.
+Restart rerenders the bound originals, reconstructs the approved work, and
+requires its work key to match the row before reviewing the retained
+observation. A format mismatch refuses without trying the other format.
+The original cutoff, roster schema and independent review remain in
+force. Recovery performs no model calls.
+
 ## Run and stop
 
 This module accepts supervisor-supplied values. Pass the approved file
@@ -284,3 +357,58 @@ separate current `sources:read` request to `image_path`. The image
 response is the approved PNG of that original page. A hit grants no
 image access, and its span has no native retained-span API. The
 visual profile uses no native snapshot or worker.
+
+### Opt-in layout in reviewed search
+
+`run_visual_serving` accepts `authorize_layout(page, question, end)`
+alongside `authorize_search`. This callback approves release of every reviewed
+relationship for the exact `ReviewedPage` manifest and question under the
+original cutoff. It must return exact `True` for layout release. This
+approval is additional to current reader access, independent review
+against the original page and the search release decision. Recheck
+approval on release. Ordinary search keeps the existing shape when
+layout is disabled, and literal work carries no layout field.
+
+For the approved page in the example above, a layout hit adds this field.
+The indexes refer to the same hit's ordered `lines` entries.
+
+```json
+{
+  "layout": {
+    "origin": "visual_interpretation",
+    "uncertainty": "reviewed layout interpretation",
+    "tables": [{"title": 1, "headers": [2, 3], "rows": [[4, 5], [6, 7]]}],
+    "arrows": [[8, 9], [8, 10]]
+  }
+}
+```
+
+The layout field adds no copies of literal text. It uses the same
+layout limits above, the existing cap of 32 hits and the response byte
+ceiling. Inspect the original through the existing independently
+authorized image path. Layout interpretations carry no quotation
+authority. The one-line answer contract applies to ordinary `literal-v1`
+answers. Search approval alone never enables answers, including for
+`layout-v1` pages.
+
+### Opt-in layout in supervised answers
+
+Supply an in-memory `LayoutReview` on the approved `ScanPlanApproval` to
+enable bounded answers over reviewed layout pages. The callback
+`approve_choices(page, question, choices, cutoff)` approves the exact page,
+question and complete positional choices for one inference. The callback
+`approve_answer(page, question, choice, cutoff)` independently checks the
+selected choice for relevance and verifies its roles, values, units and
+supporting positions against the original. Each callback must return exact
+`True` under the supplied cutoff. The selection alone carries no approval.
+
+Cell and outgoing answers group ordered literal citations from the same
+readable page and identify the interpretation separately. Following an image
+requires current image access. The supervisor retains private result usage
+and the answer disposition. Release requires current rights and independent
+relevance approval after usage accounting and store settlement. If authority
+is withdrawn or the final review declines, the response withholds evidence.
+The recorded usage disposition still accounts for work already performed.
+Missing initial answer approval or a valid insufficient selection yields
+insufficient evidence. The existing deadline, byte ceilings and access restrictions
+continue to apply.

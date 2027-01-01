@@ -1269,14 +1269,14 @@ existing journal decides (fresh-creator resume after
 a clean between-batch stop; unknown/failed/claimed/
 running attempts never retryable by decree).
 
-[docs/parallel/gpu-launch-preparation-owner-api.md](docs/parallel/gpu-launch-preparation-owner-api.md),
-[docs/parallel/gpu-launch-preparation-owner-design.md](docs/parallel/gpu-launch-preparation-owner-design.md),
-[docs/parallel/gpu-embedding-producer-api.md](docs/parallel/gpu-embedding-producer-api.md),
-[docs/parallel/gpu-embedding-producer-design.md](docs/parallel/gpu-embedding-producer-design.md),
-[docs/parallel/corpus-embedding-program-api.md](docs/parallel/corpus-embedding-program-api.md),
-[docs/parallel/corpus-embedding-program-design.md](docs/parallel/corpus-embedding-program-design.md),
-[docs/parallel/corpus-embedding-executor-api.md](docs/parallel/corpus-embedding-executor-api.md),
-[docs/parallel/corpus-embedding-executor-design.md](docs/parallel/corpus-embedding-executor-design.md).
+[docs/parallel/gpu-launch-preparation-owner-api.md](parallel/gpu-launch-preparation-owner-api.md),
+[docs/parallel/gpu-launch-preparation-owner-design.md](parallel/gpu-launch-preparation-owner-design.md),
+[docs/parallel/gpu-embedding-producer-api.md](parallel/gpu-embedding-producer-api.md),
+[docs/parallel/gpu-embedding-producer-design.md](parallel/gpu-embedding-producer-design.md),
+[docs/parallel/corpus-embedding-program-api.md](parallel/corpus-embedding-program-api.md),
+[docs/parallel/corpus-embedding-program-design.md](parallel/corpus-embedding-program-design.md),
+[docs/parallel/corpus-embedding-executor-api.md](parallel/corpus-embedding-executor-api.md),
+[docs/parallel/corpus-embedding-executor-design.md](parallel/corpus-embedding-executor-design.md).
 
 These are finite model-free software: behavior is
 proven by the focused suites at this head — the four

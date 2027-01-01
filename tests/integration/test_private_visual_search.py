@@ -1,5 +1,6 @@
 """Reviewed lexical search over genuine policy and separate owned stores."""
 
+from dataclasses import replace
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -10,12 +11,20 @@ import pytest
 
 from slaif_raggedized_helper import private_visual_lookup as lookup
 from slaif_raggedized_helper import private_visual_search as owner
+from slaif_raggedized_helper.derived_store import Store
 from slaif_raggedized_helper.private_online_serving_slots import admit_serving_operation
+from slaif_raggedized_helper.private_page_layout import PageLayout, PageTable
+from slaif_raggedized_helper.private_page_observation_store import publish_observation
+from slaif_raggedized_helper.private_page_transcription import PageObservation
+from slaif_raggedized_helper.private_page_transcription_request import (
+    build_page_transcription_request,
+)
 from slaif_raggedized_helper.private_policy_capture import PolicyCaptureReader
 from slaif_raggedized_helper.private_policy_payload import (
     PayloadInstallOutcome,
     install_policy_payload,
 )
+from slaif_raggedized_helper.schema import fingerprint
 from slaif_raggedized_helper.source_admission import OriginalStore
 import test_private_policy_fixed_end_composition as publications
 from test_private_scan_answer_journey import _LINE
@@ -285,5 +294,82 @@ def test_changed_original_refuses_before_any_derived_read(prepared, monkeypatch)
         _refused(handoff, options)
     finally:
         retained.rename(blob)
+    _assert_settled(fx.owned.pages)
+    _assert_free(fx.session.pool, handoff.route_admission)
+
+
+
+@pytest.mark.parametrize("case", ["approved", "withdrawn", "denied", "late", "default", "empty",
+                                  "invalid"])
+def test_layout_search_requires_current_independent_approval(prepared, monkeypatch, case):
+    fx = prepared
+    page = fx.pages[0]
+    work = replace(page.work, observation_format="layout-v1")
+    expected = PageLayout(
+        lines=("RAVEN IBIS", "Flow (L/min)", "Station", "Rate", "North", "37", "South", "84",
+               "PUMP", "A", "B"),
+        unreadable=False,
+        tables=(PageTable(title=2, headers=(3, 4), rows=((5, 6), (7, 8))),),
+        arrows=((9, 10), (9, 11)),
+    )
+    request = build_page_transcription_request(
+        work.binding, model=work.model, request_id="synthetic-review", max_output_tokens=32,
+        deadline_seconds=1.0, observation_format="layout-v1",
+    )
+    observation = PageObservation(
+        work.binding, request.request_id, expected, work.backend_fingerprint, work.model,
+        work.projector_fingerprint, fingerprint(request.items[0].text), None,
+    )
+    with Store(fx.owned.roots.derived) as derived:
+        manifest = publish_observation(derived, work, observation)
+    reviewed = replace(page, work=work, manifest_id=manifest)
+    question = "unmatchablezzxqv" if case == "empty" else "RAVEN IBIS"
+    handoff, options = fx.build(question=question, limit=2)
+    options["pages"] = (reviewed, *fx.pages[1:])
+    calls = []
+
+    def authorize(candidate, selected_question, cutoff):
+        assert candidate is reviewed and candidate.manifest_id == manifest
+        assert selected_question == question and cutoff is options["end"]
+        active = fx.session.pool._active
+        calls.append(active)
+        custody = fx.owned.pages.custody
+        if active:
+            assert active == 1 and custody.pair.original is not None
+            assert custody._reservation.locked()
+        else:
+            _assert_settled(fx.owned.pages)
+        if case == "late":
+            monkeypatch.setattr(owner, "monotonic", lambda: cutoff)
+        if case == "denied":
+            return 1
+        return case != "withdrawn" or active == 1
+
+    if case != "default":
+        options["authorize_layout"] = object() if case == "invalid" else authorize
+    if case in {"withdrawn", "denied", "late", "invalid"}:
+        _refused(handoff, options)
+        assert calls == {"withdrawn": [1, 0], "denied": [1], "late": [1], "invalid": []}[case]
+    else:
+        staged = owner.stage_owned_visual_search(handoff, **options)
+        assert staged.status == 200
+        hits = json.loads(staged.body)["hits"]
+        if case == "empty":
+            assert hits == [] and calls == []
+        else:
+            by_page = {hit["page_number"]: hit for hit in hits}
+            assert by_page.keys() == {1, 2}
+            assert [line["excerpt"] for line in by_page[1]["lines"]] == list(expected.lines)
+            assert "layout" not in by_page[2]
+            if case == "approved":
+                assert calls == [1, 0]
+                assert by_page[1]["layout"] == {
+                    "origin": "visual_interpretation",
+                    "uncertainty": "reviewed layout interpretation",
+                    "tables": [{"title": 2, "headers": [3, 4], "rows": [[5, 6], [7, 8]]}],
+                    "arrows": [[9, 10], [9, 11]],
+                }
+            else:
+                assert "layout" not in by_page[1] and calls == []
     _assert_settled(fx.owned.pages)
     _assert_free(fx.session.pool, handoff.route_admission)

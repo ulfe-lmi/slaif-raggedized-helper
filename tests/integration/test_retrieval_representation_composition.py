@@ -5,7 +5,9 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'unit'))
+unit_dir = str(Path(__file__).resolve().parents[1] / 'unit')
+if unit_dir not in sys.path:
+    sys.path.append(unit_dir)
 from test_native_tokenizers import make_native  # noqa: E402
 from test_structured_text_composition import create_store  # noqa: E402
 from slaif_raggedized_helper import ingestion_bundle as bundle, chunking  # noqa: E402

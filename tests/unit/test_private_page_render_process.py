@@ -56,7 +56,7 @@ def test_exact_verified_executable_pdf_and_fixed_argv(executable, monkeypatch):
         assert stdin == stderr == subprocess.DEVNULL
         assert argv == [
             "/usr/bin/prlimit", "--as=268435456", "--cpu=5", "--nofile=32",
-            "--nproc=1024", f"--fsize={render._MAX_PNG_BYTES}", "--core=0", "--",
+            f"--fsize={render._MAX_PNG_BYTES}", "--core=0", "--",
             "/usr/bin/bwrap", "--unshare-user", "--unshare-pid", "--unshare-net",
             "--unshare-ipc", "--unshare-uts", "--disable-userns", "--cap-drop", "ALL",
             "--die-with-parent", "--new-session", "--clearenv", "--setenv", "LANG", "C",
@@ -69,9 +69,11 @@ def test_exact_verified_executable_pdf_and_fixed_argv(executable, monkeypatch):
             "--ro-bind", "/usr/share/fonts", "/usr/share/fonts",
             "--ro-bind", "/usr/share/fontconfig", "/usr/share/fontconfig",
             "--ro-bind", "/usr/share/poppler", "/usr/share/poppler",
+            "--ro-bind", "/usr/bin/prlimit", "/prlimit",
             "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
             "--proc", "/proc", "--dev", "/dev", "--size", "16777216", "--tmpfs", "/tmp",
-            "--chdir", "/tmp", "--", "/pdftoppm", "-png", "-r", "72", "-f", "2",
+            "--chdir", "/tmp", "--", "/prlimit", "--nproc=1", "--",
+            "/pdftoppm", "-png", "-r", "72", "-f", "2",
             "-l", "2", "-singlefile", "/input.pdf",
         ]
         # A changed installed path at launch does not change the pinned copy.
@@ -149,6 +151,33 @@ def test_bad_output_or_status_refuses_and_removes_workspace(
     with pytest.raises(ValueError, match=REFUSAL):
         _render()
     assert len(directories) == 1 and not directories[0].exists()
+
+
+def test_inner_launcher_refusal_removes_private_workspace(executable, monkeypatch):
+    launches = []
+    statuses = []
+
+    class Refused(Finished):
+        def wait(self, *, timeout):
+            status = super().wait(timeout=timeout)
+            statuses.append(status)
+            return status
+
+    def launch(argv, *, cwd, stdout, stderr, **kwargs):
+        launches.append((argv, cwd, cwd.stat().st_mode & 0o777, stdout, stderr))
+        return Refused(126)
+
+    monkeypatch.setattr(render.subprocess, "Popen", launch)
+    with pytest.raises(ValueError, match=REFUSAL) as caught:
+        _render()
+    assert caught.value.__cause__ is caught.value.__context__ is None
+    (argv, workspace, mode, output, stderr), = launches
+    sandbox = argv.index("/usr/bin/bwrap")
+    boundary = argv.index("--", sandbox)
+    assert argv[boundary + 1:boundary + 5] == ["/prlimit", "--nproc=1", "--", "/pdftoppm"]
+    assert mode == 0o700 and stderr == subprocess.DEVNULL
+    assert statuses == [126]
+    assert output.closed and not workspace.exists()
 
 
 @pytest.mark.parametrize("interrupt", [False, True])
