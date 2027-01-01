@@ -19,7 +19,7 @@ until their ordered implementation (see TESTING.md T03/T04).
 - Job `OAP tests (Python <version>)` per Python 3.12, 3.13, 3.14 (fail-fast false),
   10-minute per-job timeout.
 - Job `Product tests (Python <version>)` per Python 3.12, 3.14 (fail-fast false),
-  30-minute per-job timeout (objective 002-a).
+  90-minute per-job timeout, including setup and all test steps.
 
 ## Steps per job
 
@@ -33,41 +33,69 @@ No product requirements are installed; tests use synthetic fixtures only (no key
 services, GPU, tmux or model downloads). The fixture transcript is seeded deterministically,
 so the suite passes from an active checkout as well as a clean clone.
 
-## Product job steps (002-a)
+## Product job steps
 
-1. Check out with `persist-credentials: false`; set up the matrix Python.
-2. Overwrite `.python-version` with the matrix version (the committed file is the
-   development default) and install `uv==0.12.5` from the standard registry.
-3. `uv sync --locked` installs the locked lightweight environment (no heavy ML stack).
-4. `uv run ruff check src tests/unit tests/integration` lints the product scope (the
-   OAP scaffold is governance-owned compact style, out of product lint scope).
-5. `python -m compileall -q oap tests` syntax check.
-6. `uv run pytest tests/unit -q` runs the real product tests; pytest exits 5 on empty
-   discovery, so the suite cannot be falsely green.
-7. `uv run pytest tests/integration -q` runs the real controlled HTTP/SSE behavior
-   tests (objective 003: 003-b transport/gateway, 003-c/d protocol validation,
-   003-e native direct adapter, 003-h/i/j probe composition; objective 004-a:
-   finite qualification trial composition) against owned loopback fixtures with
-   synthetic keys (see TESTING.md T06/T07/T08, docs/generator-contract.md and
-   docs/benchmarks/qualification-protocol.md); same clean locked install.
-8. The existing OAP test suite and governance check run on the same clean checkout.
-9. `uv run raggedized --help` (offline) and `raggedized doctor` on the shipped example:
-   the step asserts exit code 1, `config: valid`, `readiness: not_ready` and the
-   `MODEL_UNQUALIFIED` code in the machine-readable output (honest unqualified examples).
+1. Check out with `persist-credentials: false`, select the matrix Python, install
+   `uv==0.12.5` and create the lightweight environment with `uv sync --locked --no-progress`.
+2. Provision the required isolated PDF and native tokenizer backends and synthetic
+   CPU, CPU-v2 and GPU worker fixtures. The [workflow](../.github/workflows/oap.yml)
+   specifies the isolation smoke, standalone CPython 3.12 worker, hash-verified
+   assets and environment bindings. The locked lightweight environment requires
+   these fixtures for the product tests. See [TESTING.md](../TESTING.md) for the fixture
+   contracts. Missing or incompatible fixture setup fails the job.
+3. Run product Ruff and the Python syntax check.
+4. Run unit diagnostics with `OPENBLAS_NUM_THREADS=1` and
+   `PYTHONUNBUFFERED=1 /usr/bin/time -v python3 oap/bin/ci_unit_diagnostics.py`.
+   The [diagnostics supervisor](../oap/bin/ci_unit_diagnostics.py) preserves the
+   installed pytest command's status, including exit 5 for empty discovery, and
+   runs both unit partition groups.
+5. Resolve and verify the prepared uv artifact cache, then run the integration
+   supervisor with `UV_CACHE_DIR` set for that invocation as shown under Local parity.
+6. Run the OAP test suite and governance check, then offline console help and the
+   doctor example. The doctor step checks exit 1, `config: valid`,
+   `readiness: not_ready` and the `MODEL_UNQUALIFIED` issue.
+
+### Supervised integration trial
+
+A collector subprocess runs first. Both execution subprocesses then perform full
+pytest discovery and select disjoint files by parity of the zero-based index in the
+sorted file paths. Each group preserves the original item order. The worker checks
+that each selected case completes its setup, call and teardown in order, and refuses
+skips, expected failures and unexpected passes. The supervisor compares both full
+ordered inventories with the collector's and each passed list with its assigned
+group. These comparisons require an exact disjoint union of the original collection.
+
+One 5,400-second monotonic limit covers collection and execution within the
+90-minute product job. Each subprocess receives a fresh private `HOME`,
+`XDG_CACHE_HOME` and temporary space and inherits the prepared fixture bindings.
+The invocation-specific `UV_CACHE_DIR` keeps the prepared uv artifact cache
+visible to the offline wheel builds within that isolation. The supervisor refuses nonempty
+`PYTEST_ADDOPTS`, `PYTEST_PLUGINS` and `PYTEST_DISABLE_PLUGIN_AUTOLOAD`. Receipts
+are limited to 128 MiB apiece and failure diagnostics include up to 4 KiB of log
+tail per role. Only after verification does stdout contain three
+`ci-integration-v1` frames in role order `collect`, `0`, `1`. Each gives a
+count and SHA-256 of the UTF-8 node IDs with an LF after each ID. The final line
+is `ci-integration-v1 status=OK`.
+
+A full hosted rehearsal of the combined trial remains required.
 
 ## Local parity
 
-The same commands reproduce CI from any checkout (active or inactive):
+Use a checkout containing both reviewed integration scripts, with the locked
+environment and required isolated fixtures provisioned as in the
+[workflow](../.github/workflows/oap.yml). From the repository root, with the
+pytest overrides above unset, run the following in a shell that stops on errors
+(CI uses Bash with `-e`):
 
 ```sh
 python3 -m unittest discover -s tests/oap -v
 python3 oap/bin/check_state.py --repo-root .
-
-# product foundation (002-a)
-uv sync --locked
+uv sync --locked --no-progress
 uv run ruff check src tests/unit tests/integration
-uv run pytest tests/unit -q
-uv run pytest tests/integration -q
+OPENBLAS_NUM_THREADS=1 PYTHONUNBUFFERED=1 /usr/bin/time -v python3 oap/bin/ci_unit_diagnostics.py
+uv_cache_dir=$(uv cache dir)
+test -d "$uv_cache_dir"
+UV_CACHE_DIR="$uv_cache_dir" uv run python -B tests/support/ci_integration.py
 uv run raggedized doctor --config config/examples/example-config.json
 ```
 
@@ -78,11 +106,11 @@ implementation-head run is recorded in the round report; strategy separately obs
 final report-head run, so the report never certifies its own future checks. Zero passing
 checks never means product verification has passed. The product job proves the foundation
 package, its tests and the OAP checks install and run from a locked clean checkout; it does
-not prove live model, hardware or gateway readiness. The integration suite proves the
-bounded transport/gateway HTTP and SSE behavior described in
-docs/generator-contract.md, the objective 003 bounded probe composition and the
-objective 004-a finite qualification trial composition (strict spec contracts, shared
-budget boundaries at the real transport, the deterministic synthetic MOCK route)
-described in docs/benchmarks/qualification-protocol.md; real
-target/hardware/model qualification stays NOT RUN / pending (order 004-a live
-authorization: NONE).
+not prove live model, hardware or gateway readiness. The integration suite includes
+the objective 003-b transport and Gateway cases, 003-c/d protocol validation,
+003-e native direct adapter, 003-h/i/j bounded probe composition and 004-a finite
+qualification trial composition. These use owned loopback fixtures and synthetic
+inputs. See T06–T08 in [TESTING.md](../TESTING.md), the
+[generator contract](generator-contract.md) and the
+[qualification protocol](benchmarks/qualification-protocol.md). Real target,
+hardware and model qualification remains NOT RUN or pending.
