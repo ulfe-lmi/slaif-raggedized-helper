@@ -117,8 +117,12 @@ unavailable. The scope refusal leaves the affected partition private.
 
 The request and result fields below describe native search and answer. See
 the [reviewed visual search contract](parallel/visual-serving.md#reviewed-visual-search-contract)
-for the proposed opt-in supervised visual-only profile. The default visual
-listener continues to return `503 profile-unavailable` for admitted search.
+for opt-in search on the supervised visual-only listener. The launcher
+requires a trusted `authorize_search` callback. Admitted search without it
+returns `503 profile-unavailable`. The opted-in profile returns
+`422 request-product` for a supplied product and `422 request-retrieval-mode`
+for unsupported modes. Stale profile evidence or a search owner refusal
+returns `503 profile-unavailable`.
 
 Both POSTs require a nonblank `question` of at most 8,192 Unicode code points
 and 32,768 UTF-8 bytes. Optional `corpus_ids`, `product`, and

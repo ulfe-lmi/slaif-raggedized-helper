@@ -193,6 +193,36 @@ def test_launch_setup_bindings_and_refusals(visual_startup, monkeypatch, case):
     _assert_settled(fx.owned.pages)
 
 
+@pytest.mark.parametrize("configured", [None, "callable", "invalid"])
+def test_launch_configures_only_opted_in_search(visual_startup, monkeypatch, configured):
+    fx = visual_startup
+    approval = _unexpected if configured == "callable" else configured
+    fx.options["authorize_search"] = approval
+    launches = []
+    stopped = launch.process.PrivateServingProcessOutcome(launch.process.KIND_STOPPED, None)
+
+    def serve(*args, **kwargs):
+        launches.append(kwargs)
+        return stopped
+
+    monkeypatch.setattr(launch.process, "serve_private_serving_process", serve)
+    result = _run(fx)
+    if configured == "invalid":
+        _assert_startup_refusal(result)
+        assert not launches and not fx.transports
+    else:
+        assert result == stopped
+        kwargs, = launches
+        assert kwargs["scan_profile"].authorize_search is approval
+        if configured == "callable":
+            assert kwargs["supported_retrieval_modes"] == frozenset({"reviewed_scan_lexical"})
+            assert (kwargs["max_result_count"], kwargs["default_result_count"]) == (32, 5)
+        else:
+            assert kwargs["supported_retrieval_modes"] == frozenset({"hybrid"})
+            assert (kwargs["max_result_count"], kwargs["default_result_count"]) == (1, 1)
+    _assert_settled(fx.owned.pages)
+
+
 def kwarg_limits(kwargs):
     return tuple(kwargs[name] for name in (
         "head_bound_bytes", "read_bound_bytes", "body_ceiling_bytes",

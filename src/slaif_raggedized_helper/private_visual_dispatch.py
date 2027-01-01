@@ -9,19 +9,23 @@ from typing import TYPE_CHECKING
 
 from . import private_online_http_response as phr
 from . import private_online_refusal_wire as prw
+from . import private_online_route_admission as pra
 from . import private_online_serving_response as psrv
 from . import private_online_serving_status as pss
 from . import private_online_serving_status_route as psst
 from .config import ServingStoreRootsConfig
 from .private_online_http_envelope import HTTPRouteKind
 from .private_online_page_inventory import PageInventory
+from .private_online_request import OnlineSearchRequest
 from .private_online_serving_pages import ServingPages
 from .private_online_serving_stores import PageStoreCustody
 from .private_policy_capture import PolicyCaptureReader
+from .private_visual_search_input import _MODE
 
 if TYPE_CHECKING:
     from .private_online_revision_binding import RevisionBinding
     from .private_scan_profile import ScanProfile
+    from .private_visual_lookup import ReviewedPage
 
 
 @dataclass(frozen=True, slots=True, repr=False, kw_only=True)
@@ -41,6 +45,7 @@ class VisualDispatch:
     page_records: ServingPages
     revision_bindings: dict[str, RevisionBinding]
     current: Callable[[float], bool]
+    authorize_search: Callable[[tuple[ReviewedPage, ...], str, str, float], bool] | None = None
 
     def __repr__(self) -> str:
         return "VisualDispatch(<redacted>)"
@@ -52,6 +57,7 @@ def _stage_visual_dispatch(
     byte_ceiling, body_cap_bytes,
 ):
     profile = inventory = custody = reservation = observe = roles = staged = None
+    authorize_search = pages = admission = request = None
     try:
         route = handoff.envelope.route
         if route is HTTPRouteKind.HEALTH:
@@ -78,8 +84,13 @@ def _stage_visual_dispatch(
             )
 
         if route is HTTPRouteKind.SEARCH:
-            return unavailable()
-        if route not in (HTTPRouteKind.READINESS, HTTPRouteKind.ANSWER, HTTPRouteKind.IMAGE):
+            authorize_search = visual.authorize_search
+            if not callable(authorize_search):
+                return unavailable()
+        if route not in (
+            HTTPRouteKind.READINESS, HTTPRouteKind.ANSWER, HTTPRouteKind.IMAGE,
+            HTTPRouteKind.SEARCH,
+        ):
             return missing()
 
         from .private_scan_profile import ScanProfile, stage_owned_profile_answer
@@ -106,6 +117,9 @@ def _stage_visual_dispatch(
                 and custody._initialized() and custody._reservation is reservation
                 and custody.pair is None and not reservation.locked()
                 and callable(observe) and visual.current is observe
+                and (route is not HTTPRouteKind.SEARCH or (
+                    visual.authorize_search is authorize_search and profile.pages is pages
+                ))
             )
 
         def current():
@@ -130,6 +144,8 @@ def _stage_visual_dispatch(
                               for name in ("originals", "derived", "snapshots"))
             except (AttributeError, ValueError):
                 pass
+        if route is HTTPRouteKind.SEARCH and type(profile) is ScanProfile:
+            pages = profile.pages
         ready = current()
         if route is HTTPRouteKind.READINESS:
             return phr.stage_http_response(
@@ -150,6 +166,33 @@ def _stage_visual_dispatch(
             return missing()
         if not ready:
             return unavailable()
+        if route is HTTPRouteKind.SEARCH:
+            admission = handoff.route_admission
+            if type(admission) is not pra.OnlineRouteAdmission:
+                return unavailable()
+            request = admission.request
+            if type(request) is not OnlineSearchRequest:
+                return unavailable()
+            if request.product is not None:
+                raise pra.OnlineRouteRefused("product", "product")
+            mode = request.retrieval_mode
+            if mode is not None and (type(mode) is not str or mode != _MODE):
+                raise pra.OnlineRouteRefused("retrieval_mode", "retrieval_mode")
+            from .private_visual_search import stage_owned_visual_search
+
+            try:
+                staged = stage_owned_visual_search(
+                    handoff, reader=reader, request_id=request_id, restrictions=restrictions,
+                    end=end, pool=slots, pages=pages, page_records=page_records,
+                    store_roots=store_roots, revision_bindings=revision_bindings,
+                    byte_ceiling=byte_ceiling, body_cap_bytes=body_cap_bytes,
+                    authorize_search=authorize_search, current=observe,
+                )
+            except ValueError:
+                return unavailable()
+            if type(staged) not in (phr.HTTPResponseStaged, phr.HTTPResponseStagingRefused):
+                return unavailable()
+            return staged if current() else unavailable()
         try:
             staged = stage_owned_profile_answer(
                 handoff, scan_profile=profile, reader=reader, request_id=request_id,
@@ -165,4 +208,5 @@ def _stage_visual_dispatch(
         return staged if current() else unavailable()
     finally:
         handoff = visual = reader = store_roots = page_records = revision_bindings = None
+        authorize_search = pages = admission = request = None
         profile = inventory = custody = reservation = observe = roles = staged = None

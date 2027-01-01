@@ -2,6 +2,8 @@
 
 from contextlib import closing
 import json
+import sys
+from types import ModuleType
 
 import pytest
 
@@ -42,7 +44,7 @@ def _unexpected(*args, **kwargs):
     pytest.fail("the visual route reached a native or unapproved collaborator")
 
 
-def _request(route, owned):
+def _request(route, owned, **search_fields):
     supplied = b"Bearer " + _SUPPLIED
     if route == "health":
         return wire._health_head(auth=None)
@@ -54,7 +56,8 @@ def _request(route, owned):
         }).encode("utf-8")
         return _answer_head(body, auth=supplied) + body
     if route == "search":
-        body = b'{"question":"synthetic scan","corpus_ids":["scans"],"limit":2}'
+        body = json.dumps(dict(question="synthetic scan", corpus_ids=["scans"],
+                               limit=2, **search_fields)).encode("utf-8")
         return wire._raw_head("POST", "/v1/search", (
             (b"Host", b"synthetic-visual"), (b"Authorization", supplied),
             (b"Content-Length", str(len(body)).encode("ascii")),
@@ -82,6 +85,18 @@ def _request(route, owned):
     ("readiness", "busy", 503),
     ("readiness", "changed-binding", 503),
     ("search", "native", 503),
+    ("search", "disabled", 503),
+    ("search", "bad-callback", 503),
+    ("search", "current", 200),
+    ("search", "explicit", 200),
+    ("search", "product", 422),
+    ("search", "mode", 422),
+    ("search", "stale", 503),
+    ("search", "late", 503),
+    ("search", "before-drift", 503),
+    ("search", "after-drift", 503),
+    ("search", "owner-refusal", 503),
+    ("search", "owner-interruption", None),
     ("metadata", "native", 404),
     ("span", "native", 404),
     ("answer", "current", 200),
@@ -97,7 +112,7 @@ def test_visual_only_connection(owned_scan, monkeypatch, route, case, status):  
     owned = owned_scan
     session = owned.serving
     fixture, chosen, end = session.scan, session.chosen, session.end
-    checks, posts, staged_images = [], [], []
+    checks, posts, staged_images, search_calls = [], [], [], []
     interruption = KeyboardInterrupt("synthetic visual current interruption")
     transport = GatewayTransport(fixture.config.route.base_url, timeout_seconds=5.0)
 
@@ -124,6 +139,8 @@ def test_visual_only_connection(owned_scan, monkeypatch, route, case, status):  
         _assert_settled(owned.pages)
         assert session.pool._active == 0
         checks.append(cutoff)
+        if case == "before-drift":
+            object.__setattr__(visual, "authorize_search", None)
         if case == "changed-binding":
             object.__setattr__(visual, "revision_bindings", {})
         if case == "interrupt" and len(checks) == 2:
@@ -148,9 +165,13 @@ def test_visual_only_connection(owned_scan, monkeypatch, route, case, status):  
         ),
         record_usage=lambda request_id, result, usage, cutoff: True,
     )
+    search_approval = None
+    if route == "search" and case not in ("native", "disabled"):
+        search_approval = 1 if case == "bad-callback" else _unexpected
     visual = VisualDispatch(
         profile=profile, reader=session.reader, store_roots=owned.roots,
         page_records=owned.pages, revision_bindings=owned.revisions, current=current,
+        authorize_search=search_approval,
     )
     assert repr(visual) == "VisualDispatch(<redacted>)"
     options = dict(
@@ -181,8 +202,50 @@ def test_visual_only_connection(owned_scan, monkeypatch, route, case, status):  
     ):
         monkeypatch.setattr(module, name, _unexpected)
 
-    request = _request(route, owned)
-    if case == "interrupt":
+    search_body = b'{"hits":[],"evidence_kind":"reviewed_scan"}'
+    search_fields = {}
+    if route == "search":
+        if case == "product":
+            search_fields["product"] = "synthetic-product"
+        if case in ("explicit", "mode"):
+            search_fields["retrieval_mode"] = (
+                "reviewed_scan_lexical" if case == "explicit" else "hybrid"
+            )
+        # Admit a native mode in this direct connection test to test the
+        # visual dispatch refusal independently of opted-in launch input.
+        options.update(max_result_count=32, default_result_count=5,
+                       supported_retrieval_modes=frozenset({"reviewed_scan_lexical", "hybrid"}))
+        sibling = ModuleType("slaif_raggedized_helper.private_visual_search")
+
+        def stage_owned_visual_search(handoff, **kwargs):
+            search_calls.append(handoff)
+            assert handoff.end is end and handoff.route_admission.request_id == _REQUEST
+            assert handoff.route_admission.request.retrieval_mode == search_fields.get(
+                "retrieval_mode",
+            )
+            expected = dict(
+                reader=session.reader, request_id=_REQUEST, restrictions=fixture.restrictions,
+                end=end, pool=session.pool, pages=profile.pages, page_records=owned.pages,
+                store_roots=owned.roots, revision_bindings=owned.revisions, byte_ceiling=_CAP,
+                body_cap_bytes=_CAP, authorize_search=search_approval, current=current,
+            )
+            assert kwargs.keys() == expected.keys()
+            assert all(kwargs[key] is value for key, value in expected.items())
+            if case == "after-drift":
+                object.__setattr__(visual, "authorize_search", None)
+            if case == "owner-refusal":
+                raise ValueError("synthetic visual owner refusal")
+            if case == "owner-interruption":
+                raise interruption
+            return conn.phr.stage_http_response(
+                200, conn.phr.CONTENT_JSON, search_body, end=end, body_cap_bytes=_CAP,
+            )
+
+        sibling.stage_owned_visual_search = stage_owned_visual_search
+        monkeypatch.setitem(sys.modules, sibling.__name__, sibling)
+
+    request = _request(route, owned, **search_fields)
+    if status is None:
         stream, peer = wire._pair()
         with closing(stream), closing(peer):
             peer.sendall(request)
@@ -206,6 +269,15 @@ def test_visual_only_connection(owned_scan, monkeypatch, route, case, status):  
             assert response == (b"ready" if status == 200 else b"unavailable")
         elif status == 503:
             assert json.loads(response)["code"] == "profile-unavailable"
+            assert b"hits" not in response
+        elif status == 422:
+            field = "product" if case == "product" else "retrieval_mode"
+            assert json.loads(response) == {
+                "code": "request-" + field.replace("_", "-"),
+                "message": "request field invalid", "request_id": _REQUEST, "field": field,
+            }
+        elif route == "search":
+            assert response == search_body
         elif status == 404:
             assert json.loads(response) == {
                 "code": "source-unavailable", "message": "resource unavailable",
@@ -219,7 +291,16 @@ def test_visual_only_connection(owned_scan, monkeypatch, route, case, status):  
                 citations=[owned.citation],
             )
 
-    if route in ("health", "search", "metadata", "span") or case in (
+    if route == "search":
+        called = case in ("current", "explicit", "late", "after-drift", "owner-refusal",
+                          "owner-interruption")
+        assert len(search_calls) == int(called)
+        expected_checks = (
+            0 if case in ("native", "disabled", "bad-callback")
+            else 2 if case in ("current", "explicit", "late") else 1
+        )
+        assert checks == [end] * expected_checks
+    elif route in ("health", "metadata", "span") or case in (
         "native", "native-holder", "dict", "inventory", "role-root", "busy",
     ):
         assert checks == []

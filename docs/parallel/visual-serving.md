@@ -78,7 +78,7 @@ def serve_reviewed_visual(
     runtime_scope, text_budget, page_records, store_roots, output_reserve,
     deadline_seconds, aggregate_read_cap, byte_ceiling, body_cap_bytes,
     port, backlog, accept_wait_seconds, operation_duration_seconds,
-    stop_requested, startup_end, restrictions=None, api_key=None,
+    stop_requested, startup_end, restrictions=None, api_key=None, authorize_search=None,
 ):
     selection = ScanSelection(
         path=roster_path,
@@ -97,7 +97,7 @@ def serve_reviewed_visual(
         accept_wait_seconds=accept_wait_seconds,
         operation_duration_seconds=operation_duration_seconds,
         stop_requested=stop_requested, startup_end=startup_end,
-        restrictions=restrictions, api_key=api_key,
+        restrictions=restrictions, api_key=api_key, authorize_search=authorize_search,
     )
 
 
@@ -157,8 +157,8 @@ and service readiness require their own evidence.
 
 ## Reviewed visual search contract
 
-This optional private visual-only profile is pending wiring. A supervisor
-would opt in through the in-process launch keyword `authorize_search`.
+A supervisor opts into reviewed search on the private visual-only listener
+by supplying a callable as the in-process launch keyword `authorize_search`.
 Without it, admitted `POST /v1/search` requests on the visual listener
 continue to receive `503 profile-unavailable`. Native search and the
 reviewed visual answer route keep their existing contracts. The selected
@@ -167,12 +167,12 @@ and independent file pin.
 
 Use the existing fixed-length JSON request and a current bearer with
 both `search` and `sources:read`. The nonblank `question` allows up to
-8,192 Unicode code points and 32,768 UTF-8 bytes within the configured
-request body limit. Optional `corpus_ids` and `product_version` narrow the
+8,192 Unicode code points and 32,768 UTF-8 bytes within the listener's
+4,096-byte request body limit. Optional `corpus_ids` and `product_version` narrow the
 current policy scope within the [shared request bounds](../api.md#search-and-answer-requests).
-The first slice refuses a supplied `product`.
-Omit `retrieval_mode` or send `reviewed_scan_lexical`. Other modes are
-refused. The integer `limit` defaults to 5 and accepts values from 1
+A supplied `product` yields `422 request-product`.
+Omit `retrieval_mode` or send `reviewed_scan_lexical`. Other modes yield
+`422 request-retrieval-mode`. The integer `limit` defaults to 5 and accepts values from 1
 through 32.
 
 ```json
@@ -208,8 +208,9 @@ by that end. Lookup approval supplies no release or reader authority.
 A successful `200` returns the following shape. An authorized lookup
 with no eligible matches returns the same fields with an empty `hits`
 list. A refused operation withholds the hits and uses the existing
-bounded refusal response. Stale or unavailable profile evidence yields
-`503 profile-unavailable`. Final staging rechecks release under the
+bounded refusal response. Stale profile evidence or a search owner refusal yields
+`503 profile-unavailable`. Search slot exhaustion yields
+`429 capacity-exhausted`. Final staging rechecks release under the
 original end. The delivery owner independently checks that same cutoff
 while writing the response.
 
