@@ -39,6 +39,75 @@ protected records. Approve the exact bundle and chunk pair under current
 grants and restrictions before preparing the job. A listed ID is private
 metadata and does not by itself establish approval.
 
+#### Review several jobs in order
+
+Use `prepare_document_job_review` to prepare a private review set for one
+verified bundle. Supply exact listed chunk IDs in the order you want reviewed.
+Use pre-existing protected journal directories and independently verified
+device and inode numbers. Keep the original, derived and journal roots
+disjoint. Supply the approved model, sampling, output reserve and authority
+file with its bare SHA-256 pin. For a native PDF, also supply the separate
+digest from [chunk verify-pdf](../ingestion-operator.md#verify-a-native-pdf-bundle)
+for this bundle. Use `None` for structured text.
+
+```python
+from hashlib import sha256
+from time import monotonic
+
+from slaif_raggedized_helper.private_document_job_review import prepare_document_job_review
+from slaif_raggedized_helper.private_online_serving_document_annotation import (
+    ServingDocumentAnnotationApproval,
+)
+
+targets = (
+    (first_chunk_id, first_journal_root, first_journal_device, first_journal_inode),
+    (second_chunk_id, second_journal_root, second_journal_device, second_journal_inode),
+)
+review_options = dict(
+    authority_path=approved_authority_path,
+    authority_sha256=approved_authority_sha256,
+    model=approved_model,
+    sampling=approved_sampling,
+    output_reserve=approved_output_reserve,
+)
+reviews = prepare_document_job_review(
+    original_root, derived_root, approved_bundle_id, targets,
+    **review_options, end=monotonic() + 30.0,
+    native_page_sha256=approved_native_page_sha256,
+)
+if tuple(row.chunk_id for row in reviews) != tuple(row[0] for row in targets):
+    raise ValueError("review order mismatch")
+for row in reviews:
+    if sha256(row.plan_bytes).hexdigest() != row.plan_sha256:
+        raise ValueError("review digest mismatch")
+
+# Call only after independent approval of the exact review and its input settings.
+def carry_approved_review(row):
+    return ServingDocumentAnnotationApproval(
+        **review_options,
+        job_id=row.job_id,
+        plan_sha256=row.plan_sha256,
+        journal_root=row.journal_root,
+        journal_device=row.journal_device,
+        journal_inode=row.journal_inode,
+    )
+```
+
+Keep each review private and retain its exact bundle and chunk IDs,
+`plan_bytes` and PDF pin alongside the shared input settings for independent
+approval. Carry those same IDs and PDF pin separately to the later annotation
+call. Review preparation issues no approval and leaves stores and journals
+unchanged. One ordinary failure raises `DocumentJobReviewRefused` for the
+whole set with no partial result or input details. Interruptions propagate.
+The cooperative checks use one original absolute end with at most 30 seconds
+remaining at entry. The set allows 1–128 distinct targets, with at most
+8,388,608 aggregate plan bytes and 33,554,432 verified block characters,
+counting a shared parent per target. Root, journal and authority checks
+observe current state at bounded points. Later annotation requires its own
+current checks.
+
+#### Prepare one job
+
 For a reviewed `structured_text` bundle with `complete_text` status, use
 the returned bare bundle ID as `approved_bundle_id` and the selected entry
 from `chunk_ids`, including its prefix, as `approved_target_chunk_id` in
