@@ -2,7 +2,9 @@
 
 from dataclasses import replace
 from pathlib import Path
+import gc
 import time
+import weakref
 from types import SimpleNamespace
 
 import pytest
@@ -104,9 +106,10 @@ def scenario(tmp_path, monkeypatch):
 
     def prepare(*paths, startup_end, **scope):
         calls.append(("prepare", paths, startup_end))
-        return candidate.launch.PreparedPrivateServingLaunch(
+        state.prepared = candidate.launch.PreparedPrivateServingLaunch(
             SimpleNamespace(prepared=application), state.inventory, **scope,
         )
+        return state.prepared
 
     def load(originals, derived, root, snapshot_id, **options):
         calls.append(("load", originals, derived, root, snapshot_id, options))
@@ -280,3 +283,155 @@ def test_candidate_faults_keep_pair_and_first_interruption(scenario, monkeypatch
         if not case.startswith("acquire"):
             monkeypatch.setattr(candidate.Store, "close", real_close)
         scenario.release()
+
+
+@pytest.fixture
+def operation_scope(scenario, tmp_path, monkeypatch):
+    scenario.declaration.policy_root = str(tmp_path / "policy")
+    monkeypatch.setattr(selection, "_enriched_directory", _unexpected)
+
+    def invoke(**kwargs):
+        options = dict(
+            candidate_snapshot_id=_SNAPSHOT, expected_generation=1, pair=scenario.pair,
+            snapshot_root=scenario.roots.snapshots, policy_root=scenario.declaration.policy_root,
+        )
+        return candidate._with_serving_candidate(scenario.plan, scenario.pin, **(options | kwargs))
+
+    scenario.invoke = invoke
+    return scenario
+
+
+@pytest.mark.parametrize("changes", [
+    {"snapshot_root": "/different"},
+    {"policy_root": "/different"},
+    {"snapshot_root": Path("/different")},
+    {"policy_root": Path("/different")},
+    {"operation": None},
+    {"operation": True},
+])
+def test_operation_preflight_refuses_mismatched_roots_or_noncallable(
+    operation_scope, monkeypatch, changes,
+):
+    monkeypatch.setattr(ExistingStorePair, "acquire", _unexpected)
+    assert operation_scope.invoke(**({"operation": _unexpected} | changes)) is False
+    assert not operation_scope.pair._claimed
+    assert not any(call[0] in {"load", "release"} for call in operation_scope.calls)
+
+
+def test_missing_operation_refuses_before_preparation(operation_scope):
+    assert operation_scope.invoke() is False
+    assert not operation_scope.calls and not operation_scope.pair._claimed
+
+
+@pytest.mark.parametrize("result", [True, False, 1, None])
+def test_operation_borrows_exact_scope_and_approval_lifetime(operation_scope, result):
+    scenario = operation_scope
+    observed = []
+    observers = []
+
+    def operation(originals, derived, snapshot_root, **scope):
+        assert not observed
+        assert originals is scenario.pair.original and derived is scenario.pair.derived
+        assert not originals._closed and not derived._closed
+        assert snapshot_root is scenario.roots.snapshots
+        assert scope.pop("owners") is scenario.inventory.owners
+        approval = scope.pop("approved")
+        observed.append(approval)
+        assert approval() is True
+        prepared = scenario.prepared
+        assert set(scope) == {"grants", "restrictions", "template_id", "policy",
+                              "runtime", "policy_observation"}
+        assert all(value is getattr(prepared, name) for name, value in scope.items())
+        assert scope["policy_observation"]() == prepared.policy
+        observers.append(scope["policy_observation"])
+        return result
+
+    def release():
+        assert observed[0]() is False
+
+    scenario.release_hook = release
+    assert scenario.invoke(operation=operation) is (result is True)
+    assert len(observed) == 1 and observed[0]() is False
+    with pytest.raises(ValueError):
+        observers[0]()
+    assert scenario.pair.original._closed and scenario.pair.derived._closed
+    assert not any(call[0] == "load" for call in scenario.calls)
+    assert scenario.calls[-1][0] == ("authority" if result is True else "release")
+
+
+@pytest.mark.parametrize("case", ["snapshot", "policy", "expired", "end", "release-policy"])
+def test_operation_refuses_drift_and_releases_borrowed_handles(operation_scope, monkeypatch, case):
+    scenario = operation_scope
+
+    def operation(originals, derived, root, *, approved, **scope):
+        assert approved() is True
+        if case == "snapshot":
+            scenario.roots.snapshots = "/different"
+        elif case == "policy":
+            scenario.declaration.policy_root = "/different"
+        elif case == "expired":
+            monkeypatch.setattr(time, "monotonic", lambda: scenario.end)
+        elif case == "end":
+            scenario.pair.end = scenario.end + 1.0
+        assert approved() is (case == "release-policy")
+        return True
+
+    if case == "release-policy":
+        scenario.release_hook = lambda: setattr(scenario.declaration, "policy_root", "/different")
+    assert scenario.invoke(operation=operation) is False
+    assert scenario.pair.original._closed and scenario.pair.derived._closed
+
+
+def test_operation_preserves_first_interruption_and_closes_approval(operation_scope, monkeypatch):
+    scenario = operation_scope
+    primary = KeyboardInterrupt("synthetic operation interruption")
+    secondary = SystemExit("synthetic close interruption")
+    observed = []
+
+    def operation(originals, derived, root, *, approved, **scope):
+        assert approved()
+        observed.append(approved)
+        raise primary
+
+    def close(derived):
+        assert observed[0]() is False
+        raise secondary
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(candidate.Store, "close", close)
+            with pytest.raises(KeyboardInterrupt) as caught:
+                scenario.invoke(operation=operation)
+        assert caught.value is primary
+        assert scenario.pair.original._closed and not scenario.pair.derived._closed
+        assert observed[0]() is False
+    finally:
+        scenario.release()
+
+
+@pytest.mark.parametrize("outcome", ["success", "refusal", "interrupt"])
+def test_saved_observer_releases_borrowed_pair(operation_scope, outcome):
+    pair = ExistingStorePair(operation_scope.end)
+    reference = weakref.ref(pair)
+    observers = []
+
+    def operation(originals, derived, root, *, policy_observation, approved, **scope):
+        assert approved() is True
+        observers.append(policy_observation)
+        if outcome == "interrupt":
+            raise KeyboardInterrupt
+        return outcome == "success"
+
+    if outcome == "interrupt":
+        with pytest.raises(KeyboardInterrupt):
+            operation_scope.invoke(pair=pair, operation=operation)
+    else:
+        assert operation_scope.invoke(pair=pair, operation=operation) is (outcome == "success")
+    assert pair.original._closed and pair.derived._closed
+    # The fixture release log owns an independent reference to this pair.
+    operation_scope.calls.clear()
+    del pair
+    gc.collect()
+    assert reference() is None
+    with pytest.raises(ValueError):
+        observers[0]()
