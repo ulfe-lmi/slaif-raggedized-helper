@@ -29,7 +29,11 @@ from .private_online_page_image import (
     _MAX_PNG_BYTES,
 )
 from .private_online_page_inventory import PageInventory
-from .private_online_page_read import OriginalPageReadRecord, _verify_owned_page
+from .private_online_page_read import (
+    OriginalPageReadRecord,
+    _verify_owned_page,
+    read_original_page,
+)
 from .private_online_revision_binding import RevisionBinding
 from .private_online_serving_pages import ServingPages
 from .private_online_serving_slots import ServingOperationSlots, ServingSlotOutcome, _SLOT_LIMIT
@@ -71,6 +75,7 @@ class ScanProfile:
         Callable[[str, CompletionOutcome, UsageMetrics | None, float], bool] | None
     ) = None
     layout_review: LayoutReview | None = None
+    approve_literal: Callable[[ReviewedPage, str, bytes, float], bool] | None = None
 
 
 def _pin_layout_review(
@@ -222,6 +227,9 @@ def _stage_profile_answer(
         ):
             raise ValueError
 
+        literal = profile.approve_literal
+        if literal is not None and not callable(literal):
+            raise ValueError
         layout_review = profile.layout_review
         review_matches = _pin_layout_review(layout_review)
         root_text = profile.root
@@ -322,6 +330,7 @@ def _stage_profile_answer(
                 and profile.model is model and profile.config is config
                 and profile.transport is transport and profile.budget is budget
                 and profile.record_result is record_result
+                and profile.approve_literal is literal
                 and review_matches(profile.layout_review)
                 and budget.observe is observer
                 and all(a is b for a, b in zip(callbacks, live_callbacks, strict=True))
@@ -342,8 +351,38 @@ def _stage_profile_answer(
                 and unchanged(held) and monotonic() < cutoff
             )
 
+        def release_current(owner):
+            return current(owner) and (
+                not owned or (custody.pair is None and not reservation.locked())
+            )
+
         def stage(held):
-            selected = None
+            selected = literal_support = None
+
+            def original_identity():
+                entry = original_root.stat(follow_symlinks=False)
+                return entry.st_dev, entry.st_ino
+
+            original_pin = original_identity() if literal is not None else None
+
+            def approve_literal(page, admitted_question, citation, cutoff):
+                nonlocal literal_support
+                if (
+                    type(admitted_question) is not str or admitted_question != question
+                    or type(citation) is not bytes or cutoff is not end or not current(held)
+                ):
+                    raise ValueError
+                page_matches = _pin_reviewed_pages((page,))
+                if literal_support is not None and (
+                    page != literal_support[0] or citation is not literal_support[1]
+                ):
+                    raise ValueError
+                accepted = literal(page, question, citation, cutoff) is True
+                if not current(held) or not page_matches():
+                    raise ValueError
+                if accepted and literal_support is None:
+                    literal_support = deepcopy(page), citation
+                return accepted
 
             def review(callback, page, admitted_question, value, cutoff):
                 if (
@@ -393,6 +432,7 @@ def _stage_profile_answer(
                 config=config, transport=transport, budget=budget, byte_ceiling=cap,
                 image_ceiling=body_cap_bytes,
                 **({} if record_result is None else {"record_result": record_result}),
+                **({} if literal is None else {"approve_literal": approve_literal}),
                 **({} if layout_review is None else {
                     "layout_review": LayoutReview(approve_choices, approve_answer),
                 }),
@@ -416,11 +456,6 @@ def _stage_profile_answer(
                             and citation.citations is citations and choice_matches()
                         )
 
-                    def release_current(owner):
-                        return current(owner) and (
-                            not owned or (custody.pair is None and not reservation.locked())
-                        )
-
                     def final_approval(owner):
                         page, selected_choice = selected
                         page_matches = _pin_reviewed_pages((page,))
@@ -435,6 +470,61 @@ def _stage_profile_answer(
                         ):
                             raise ValueError
 
+                elif literal_support is not None:
+                    page, approved_citation = literal_support
+                    if result.status != "answered" or citation is not approved_citation:
+                        raise ValueError
+                    image_id = page.work.binding.image_ref.image_id
+                    image_record = inventory.lookup(image_id)
+
+                    def support_matches():
+                        return result.status == "answered" and result.citation is approved_citation
+
+                    def final_approval(owner):
+                        from .private_scan_response import _checked_citation
+
+                        def verify_original():
+                            return read_original_page(
+                                image_id, handoff.supplied_form, reader,
+                                restrictions=effective, end=end, record=image_record,
+                                max_bytes=body_cap_bytes, originals=owner,
+                                **({"original_root": roles[0], "page_store_custody": custody}
+                                   if owned else {}),
+                            ) is not None
+
+                        def evidence_matches():
+                            return (
+                                staged.status == 200 and staged.body is staged_body
+                                and staged.head is staged_head and support_matches()
+                                and original_identity() == original_pin
+                            )
+
+                        candidate = deepcopy(page)
+                        page_matches = _pin_reviewed_pages((candidate,))
+                        checked = _checked_citation(approved_citation, request_id)
+                        expected_body = _json({
+                            "request_id": request_id, "evidence_kind": "reviewed_scan",
+                            "status": "answered", "answer": checked["excerpt"],
+                            "citations": [checked],
+                        })
+                        if (
+                            staged_body != expected_body or not release_current(owner)
+                            or not evidence_matches() or not verify_original()
+                            or not release_current(owner) or not evidence_matches()
+                        ):
+                            raise ValueError
+                        accepted = literal(candidate, question, approved_citation, end) is True
+                        if (
+                            not release_current(owner) or not evidence_matches()
+                            or not verify_original() or not release_current(owner)
+                            or not evidence_matches() or not page_matches() or not accepted
+                        ):
+                            raise ValueError
+                elif (
+                    literal is not None and result.status == "answered" and type(citation) is bytes
+                ):
+                    raise ValueError
+
                 outcome_snapshot = deepcopy(result)
                 accepted = callbacks[3](request_id, result.status, result.usage, end) is True
                 if (
@@ -447,7 +537,10 @@ def _stage_profile_answer(
 
             staged = _stage_response(result, request_id=request_id, end=end, byte_ceiling=cap)
             if type(staged) in (HTTPResponseStaged, HTTPResponseStagingRefused) and current(held):
-                return staged, final_approval if type(staged) is HTTPResponseStaged else None
+                if type(staged) is HTTPResponseStaged:
+                    staged_body, staged_head = staged.body, staged.head
+                    return staged, final_approval
+                return staged, None
             raise ValueError
 
         if not owned:

@@ -4,7 +4,9 @@ from dataclasses import replace
 from math import isfinite
 from time import monotonic
 
+from .private_page_transcription_request import _LITERAL_FORMAT
 from .private_scan_profile import ScanProfile
+from .private_visual_lookup import _pin_reviewed_pages
 from .private_scan_selection import ScanSelection, _hold_scan_selection
 
 _FAILURE = "private selected scan profile refused"
@@ -14,20 +16,27 @@ def _live(end: float) -> bool:
     return type(end) is float and isfinite(end) and 0 < end - monotonic() <= 30
 
 
-def _hold_layout_review(owner):
-    """Pin one approval's review across ownership transfers."""
-    if not hasattr(type(owner), "layout_review"):
-        # Literal-only owners on the pre-layout base have no review field.
-        return lambda candidate: not hasattr(type(candidate), "layout_review")
-
+def _hold_answer_reviews(owner):
+    """Pin the separate layout and literal approvals across ownership transfers."""
     from .private_scan_profile import _pin_layout_review
 
     review_matches = _pin_layout_review(owner.layout_review)
+    literal = _literal_approval(owner)
+    if literal is not None and not callable(literal):
+        raise ValueError(_FAILURE) from None
 
     def matches(candidate):
-        return review_matches(owner.layout_review) and review_matches(candidate.layout_review)
+        return (
+            review_matches(owner.layout_review) and review_matches(candidate.layout_review)
+            and _literal_approval(owner) is literal and _literal_approval(candidate) is literal
+        )
 
     return matches
+
+
+def _literal_approval(owner):
+    # The base profile lacks this slot until the sibling profile is integrated.
+    return owner.approve_literal if hasattr(type(owner), "approve_literal") else None
 
 
 def guard_selected_profile(
@@ -38,14 +47,15 @@ def guard_selected_profile(
     The independent pin and generation are captured at setup. Eligibility and
     accounting remain with the prepared profile's callbacks. A completed result
     is accounted before checking whether the independent review still permits
-    release. The opt-in layout callbacks are checked on both sides of each
+    release. The opt-in answer callbacks are checked on both sides of each
     decision. This guard supplies no reader authority or native membership.
     """
     try:
         if type(profile) is not ScanProfile or type(selection) is not ScanSelection:
             raise ValueError
-        review = getattr(profile, "layout_review", None)
-        original_review_matches = _hold_layout_review(profile)
+        review = profile.layout_review
+        literal = _literal_approval(profile)
+        original_review_matches = _hold_answer_reviews(profile)
         pages, inventory = profile.pages, profile.inventory
         pinned = replace(selection)
         account = profile.record_usage
@@ -101,7 +111,6 @@ def guard_selected_profile(
         review_options = {}
         if review is not None:
             from .private_scan_serving import LayoutReview, _pin_choices
-            from .private_visual_lookup import _pin_reviewed_pages
 
             def guard_layout(callback, *, group):
                 def decide(page, question, value, cutoff):
@@ -129,6 +138,24 @@ def guard_selected_profile(
                 guard_layout(review.approve_answer, group=False),
             )
 
+        if literal is not None:
+            def approve_literal(page, question, citation, cutoff):
+                try:
+                    page_matches = _pin_reviewed_pages((page,))
+                    if (
+                        type(question) is str and type(citation) is bytes and citation
+                        and current(cutoff) and page_matches() and page in pages
+                        and page.work.observation_format == _LITERAL_FORMAT
+                    ):
+                        accepted = literal(page, question, citation, cutoff) is True
+                        if current(cutoff) and page_matches():
+                            return accepted
+                except Exception:
+                    pass
+                raise ValueError(_FAILURE) from None
+
+            review_options["approve_literal"] = approve_literal
+
         guarded = replace(
             profile,
             authorize=guard(profile.authorize),
@@ -138,7 +165,7 @@ def guard_selected_profile(
             record_result=record_result,
             **review_options,
         )
-        guarded_review_matches = _hold_layout_review(guarded)
+        guarded_review_matches = _hold_answer_reviews(guarded)
         if current(end):
             return guarded
     except Exception:

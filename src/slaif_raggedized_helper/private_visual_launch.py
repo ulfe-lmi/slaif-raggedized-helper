@@ -17,7 +17,11 @@ from .private_online_serving_supply_release import _release_owner
 from .private_policy_capture import PolicyCaptureReader
 from .private_scan_plan import ScanPlanApproval
 from .private_scan_selection import ScanSelection, _hold_scan_selection, prepare_scan_selection
-from .private_scan_selection_profile import _hold_layout_review, guard_selected_profile
+from .private_scan_selection_profile import (
+    _hold_answer_reviews,
+    _literal_approval,
+    guard_selected_profile,
+)
 from .private_visual_dispatch import VisualDispatch
 from .private_visual_gateway import VisualGateway, prepare_visual_gateway
 from .private_visual_search_input import _MODE
@@ -107,7 +111,7 @@ def run_visual_serving(
             ):
                 raise ValueError
 
-            review_matches = _hold_layout_review(approval)
+            review_matches = _hold_answer_reviews(approval)
             pinned, prepared_approval, prepared_reference = (
                 replace(selection), replace(approval), replace(reference),
             )
@@ -222,7 +226,19 @@ def run_visual_serving(
                 source_review is not None and source_review is guarded_review
             ):
                 raise ValueError
-            guarded_review_matches = _hold_layout_review(guarded)
+            source_literal = _literal_approval(gateway_profile)
+            guarded_literal = _literal_approval(guarded)
+            if (source_literal is None) != (guarded_literal is None) or (
+                source_literal is not None and (
+                    source_literal is guarded_literal
+                    or (guarded_review is not None and (
+                        guarded_literal is guarded_review.approve_choices
+                        or guarded_literal is guarded_review.approve_answer
+                    ))
+                )
+            ):
+                raise ValueError
+            guarded_review_matches = _hold_answer_reviews(guarded)
             layout_options = ({} if authorize_layout is None else
                               {"authorize_layout": authorize_layout})
             dispatch = VisualDispatch(
