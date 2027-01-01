@@ -371,6 +371,43 @@ For exact original evidence, [source reads](../../src/slaif_raggedized_helper/pr
 independently check current access to the stored revision and source scope,
 including on historical reads.
 
+### Verify a cold restore at new roots
+
+1. Restore into isolated, operator-owned private roots. Compare the exact
+   bytes and expected snapshot ID and generation with a trusted backup
+   inventory. Retain the original bytes and revision and rights records,
+   derived bundles, accepted annotations and vector batches, COMPLETE
+   journals, and the selected pointer, core and snapshot files. Preserve
+   the checked layout and permissions, including `0700` private store and
+   journal directories, `0500` immutable snapshot directories, and
+   caller-owned `0400` or `0600` approval files in protected `0700`
+   directories. Keep the old roots out of the restore path.
+2. Check the [analyzer identity](technical-analyzer-api.md) before reopening.
+   It binds the policy and Python Unicode database version. Check the
+   declared lexical backend and pinned bm25s, NumPy and SciPy versions.
+   The synthetic restore with Python 3.12 and Unicode 15 matched the retained
+   analyzer. The Python 3.14 and Unicode 16 case was refused.
+3. Independently approve the destination paths and fresh journal device and
+   inode identities. Use `prepare_serving_document_packet` with the relocated
+   roots and approved inputs to rebuild each job declaration and reference.
+   Require the regenerated canonical plan bytes and digest, job ID, bundle ID
+   and target to match the retained approvals. Carry the separate approved
+   native PDF pin. Rebuild the batch with `prepare_serving_job_batch_wire`,
+   refresh the operator declaration and configuration for the new paths and
+   retained snapshot ID and generation, and independently approve the new
+   serving plan, exact file paths and pins.
+4. An identical pointer confirms the selection bytes. The detached candidate
+   check verifies fit without reading that pointer. Use
+   `read_selected_enriched_data` with the rebuilt current owners and existing
+   store handles. It reopens the selected final snapshot under lock, verifies
+   the retained COMPLETE and accepted-member evidence, and rereads the
+   pointer. Require the exact retained pointer, snapshot ID and generation
+   and clean store release. Keep annotation approval separate from current
+   reader authorization. Check the independently current reader policy and
+   source eligibility, then complete the ordinary startup checks below
+   before serving. Stop the restore on a missing member, stale input,
+   incompatible runtime, changed authority or failed cleanup.
+
 ## 5. Verify the startup inventory
 
 Checked startup reads the authority and batch and rebuilds the owner
