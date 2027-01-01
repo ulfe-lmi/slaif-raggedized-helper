@@ -194,6 +194,22 @@ def inspect_current_scan_answer(
   requires its own current access, provenance and release checks. Native
   ingestion and serving retain separate evidence contracts.
 
+### Stage a reviewed layout answer privately
+
+The opt-in internal staging boundary accepts one reviewed choice and its exact
+ordered literal citations from a single readable page. The trusted caller
+binds the question, current rights, independent review, fresh original image
+and exact reviewed layout before staging. A provisional selection identifies a
+candidate. The reviewer checks its relevance to the question and verifies the
+roles, values, units or directed edges against the page before approval.
+
+Cell support follows title, key header, key, value header and value order.
+Outgoing support starts at the source and follows the reviewed destination
+order. A line choice uses the existing literal response. Cell and outgoing
+answers identify the interpretation separately from each literal
+transcription. Following a cited image requires its own current access check.
+This is a private staging operation for a later trusted owner.
+
 ## Rebuild a reviewed roster after restart
 
 Use the offline restart adapter in a build that includes it. Retain the
