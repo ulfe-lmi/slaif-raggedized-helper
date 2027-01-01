@@ -5,9 +5,14 @@ Identity declarations describe software inputs; they are not execution authority
 
 import dataclasses
 import hashlib
+import io
 import json
 import os
 import re
+import selectors
+import stat
+import time
+import uuid
 import weakref
 from pathlib import Path
 
@@ -178,8 +183,7 @@ def validate_record(execution_record, native_runtime_record):
         raise SessionRefused("embedding session refused") from None
 
 
-def _prepared_token(prepared):
-    prepared.revalidate()
+def _read_prepared_token(prepared):
     start = wire.parse(prepared.startup)
     definition = EmbeddingDefinition.model_validate(start["definition"], strict=True)
     token = start["tokenizer"]
@@ -201,8 +205,28 @@ def _prepared_token(prepared):
         != token["sha256"]
     ):
         raise ValueError
-    prepared.revalidate()
     return definition, native_tokenizers.Definition(path, **token)
+
+
+def _prepared_token(prepared):
+    prepared.revalidate()
+    result = _read_prepared_token(prepared)
+    prepared.revalidate()
+    return result
+
+
+def _prediction_records(prepared):
+    from . import gpu_worker_launch
+
+    if type(prepared) is not gpu_worker_launch.PreparedLaunch or prepared._pid != os.getpid():
+        raise ValueError
+    # Each observation brackets both record reads with full validation.
+    # The second observation starts afresh after native prediction.
+    prepared.revalidate()
+    worker = gpu_worker_identity._compose_record(prepared)
+    definition, token = _read_prepared_token(prepared)
+    prepared.revalidate()
+    return worker, definition, token
 
 
 def _compose_plan(worker, definition, token, native, bridge):
@@ -243,14 +267,13 @@ def _compose_plan(worker, definition, token, native, bridge):
 def predict(prepared, tokenizer_runtime):
     """Revalidate prepared inputs without launching a worker."""
     try:
-        worker = gpu_worker_identity.predict(prepared)
-        definition, token = _prepared_token(prepared)
+        records = _prediction_records(prepared)
+        worker, definition, token = records
         native = native_identity.predict(tokenizer_runtime)
         bridge = _bridge()
         result = _compose_plan(worker, definition, token, native, bridge)
-        if gpu_worker_identity.predict(prepared) != worker or _bridge() != bridge:
+        if _prediction_records(prepared) != records or _bridge() != bridge:
             raise ValueError
-        _prepared_token(prepared)
         return result
     except Exception:
         raise SessionRefused("embedding session refused") from None
@@ -377,6 +400,7 @@ class GPUTextEmbeddingSession:
                 self._native._tmp,
                 self._native._deadline,
                 self._native._tmp.name,
+                GPUTextEmbeddingSession._pipes(self._native._child),
             )
             record[6] = dataclasses.astuple(self._plan)
             record[7] = (dataclasses.astuple(self._runtime), dataclasses.astuple(self._definition))
@@ -426,13 +450,14 @@ class GPUTextEmbeddingSession:
 
     @staticmethod
     def _guards():
-        from . import embedding_tokenizer
+        from . import embedding_tokenizer, gpu_embedding_worker
 
         cls = GPUTextEmbeddingSession
         return (
             predict,
             validate_record,
             _prepared_token,
+            _read_prepared_token,
             _compose_plan,
             native_tokenizers._read_artifact,
             cls._check_pinned_token,
@@ -446,6 +471,20 @@ class GPUTextEmbeddingSession:
             cls.close,
             cls._renew,
             cls._receipt,
+            cls._pipes,
+            cls._exchange_group,
+            cls._group_budget,
+            cls._read_group,
+            cls._quiet,
+            gpu_embedding_worker.GPUEmbeddingWorker.forward_cls,
+            embedding_tokenizer.TokenIDSession.__new__,
+            embedding_tokenizer.TokenIDSession._check_creator,
+            embedding_tokenizer.TokenIDSession._prepare,
+            embedding_tokenizer.TokenIDSession._start_body,
+            embedding_tokenizer.TokenIDSession._encode_body,
+            embedding_tokenizer.TokenIDSession._read,
+            embedding_tokenizer.TokenIDSession._parse,
+            embedding_tokenizer.TokenIDSession._refuse,
             cls._drain,
             cls._preflight,
             cls._budget,
@@ -534,17 +573,19 @@ class GPUTextEmbeddingSession:
                 type(policy[name]) is not type(value) or policy[name] != value
                 for name, value in expected_policy.items()
             )
+            or type(self._native) is not embedding_tokenizer.TokenIDSession
             or self._native not in embedding_tokenizer._OWNERS
             or self._native._creator_pid != os.getpid()
             or not self._native._initialized
+            or self._native._child is None
             or record[5]
             != (
                 self._native._child,
                 self._native._tmp,
                 self._native._deadline,
                 self._native._tmp.name,
+                GPUTextEmbeddingSession._pipes(self._native._child),
             )
-            or self._native._child is None
             or self._native._child.poll() is not None
             or hashlib.sha256(
                 native_tokenizers._read_artifact(Path(record[5][3]) / "artifact.json", 32_000_000)
@@ -651,8 +692,6 @@ class GPUTextEmbeddingSession:
 
     def _budget(self, count):
         """Refuse before text exposure if the borrowed parent lacks worst-case room."""
-        import time
-
         worker = self._worker
         pump = worker._pump
         policy = worker._policy
@@ -671,7 +710,6 @@ class GPUTextEmbeddingSession:
             raise ValueError
 
     def _renew(self, sizes):
-        import time
         from . import embedding_tokenizer
 
         old = self._native
@@ -696,11 +734,159 @@ class GPUTextEmbeddingSession:
             self._native = fresh
             record[3] = fresh
             embedding_tokenizer.TokenIDSession.__init__(fresh, self._definition, self._runtime)
-            record[5] = (fresh._child, fresh._tmp, fresh._deadline, fresh._tmp.name)
+            record[5] = (
+                fresh._child, fresh._tmp, fresh._deadline, fresh._tmp.name,
+                GPUTextEmbeddingSession._pipes(fresh._child),
+            )
             if insufficient(fresh):
                 raise ValueError
             return True
         return False
+
+    @staticmethod
+    def _pipes(child):
+        """Pin the exact handles and their kernel pipe identities."""
+        pipes = []
+        streams = ((child.stdin, io.BufferedWriter), (child.stdout, io.BufferedReader))
+        for stream, expected in streams:
+            if type(stream) is not expected:
+                raise ValueError
+            fd = stream.fileno()
+            info = os.fstat(fd)
+            if not stat.S_ISFIFO(info.st_mode) or os.get_blocking(fd):
+                raise ValueError
+            pipes.append((stream, fd, info.st_dev, info.st_ino))
+        return tuple(pipes)
+
+    @staticmethod
+    def _group_budget(owner, count, size):
+        policy = owner._policy
+        if (
+            owner._buffer
+            or owner._calls + count > policy.max_calls
+            or owner._input + size > policy.max_input_bytes
+            or owner._output + count * (policy.max_response_bytes + 1)
+            > policy.max_output_bytes
+        ):
+            raise ValueError
+
+    def _exchange_group(self, record, texts, sizes, pipe_bound):
+        from . import embedding_tokenizer
+
+        owner = record[3]
+        child, temporary, lifetime, _, pipes = record[5]
+        (_, write_fd, _, _), (_, read_fd, _, _) = pipes
+        policy = owner._policy
+        policy_values = dataclasses.astuple(policy)
+        nonces = [uuid.uuid4().hex for _ in texts]
+        if (
+            any(re.fullmatch(r"[0-9a-f]{32}", nonce) is None for nonce in nonces)
+            or len(set(nonces)) != len(nonces)
+            or record[8].intersection(nonces)
+        ):
+            raise ValueError
+        frames = [
+            json.dumps({"text": text, "nonce": nonce}, ensure_ascii=True, separators=(",", ":"))
+            .encode("ascii") + b"\n"
+            for text, nonce in zip(texts, nonces, strict=True)
+        ]
+        if [len(frame) for frame in frames] != sizes or max(sizes) > policy.max_request_bytes:
+            raise ValueError
+        payload = b"".join(frames)
+        GPUTextEmbeddingSession._group_budget(owner, len(texts), len(payload))
+
+        end = min(lifetime, time.monotonic() + policy.request_seconds)
+        with selectors.DefaultSelector() as selector:
+            selector.register(write_fd, selectors.EVENT_WRITE)
+            remaining = end - time.monotonic()
+            if remaining <= 0 or not selector.select(remaining):
+                raise ValueError
+            if (
+                self._admit() is not record
+                or self._native is not owner or record[3] is not owner
+                or owner._creator_pid != os.getpid() or owner not in embedding_tokenizer._OWNERS
+                or owner._child is not child or child.poll() is not None
+                or owner._tmp is not temporary or owner._definition != self._definition
+                or owner._deadline != lifetime or owner._policy is not policy
+                or dataclasses.astuple(policy) != policy_values
+                or self._guards() != record[4][8]
+                or GPUTextEmbeddingSession._pipes(child) != pipes
+                or not len(payload) <= min(pipe_bound, os.fpathconf(write_fd, "PC_PIPE_BUF"))
+            ):
+                raise ValueError
+            GPUTextEmbeddingSession._group_budget(owner, len(texts), len(payload))
+            GPUTextEmbeddingSession._quiet(read_fd)
+            if time.monotonic() >= end:
+                raise ValueError
+            owner._calls += len(texts)
+            owner._input += len(payload)
+            # One nonblocking atomic attempt. Any short or interrupted write
+            # stays spent and the bridge drains the native owner.
+            if os.write(write_fd, payload) != len(payload):
+                raise ValueError
+
+        replies = GPUTextEmbeddingSession._read_group(owner, read_fd, len(texts), end)
+        definition = self._definition
+        receipts = []
+        for reply, text, nonce in zip(replies, texts, nonces, strict=True):
+            result = embedding_tokenizer.TokenIDSession._parse(reply)
+            _keys(result, {"nonce", "count", "ids", "digest", "version"})
+            if (
+                type(result["nonce"]) is not str or result["nonce"] != nonce
+                or type(result["digest"]) is not str
+                or type(result["version"]) is not str
+                or result["version"] != definition.backend_version
+                or type(result["ids"]) is not list
+                or type(result["count"]) is not int
+                or not 2 <= result["count"] <= policy.max_ids
+                or any(type(i) is not int or not 0 <= i <= 2**31 - 1 for i in result["ids"])
+            ):
+                raise ValueError
+            receipt = embedding_tokenizer.TokenIDReceipt(
+                tuple(result["ids"]), result["count"], definition.sha256,
+                definition.backend_version, definition.role, definition.model_revision,
+                definition.preprocessing, result["digest"], nonce,
+            )
+            self._receipt(receipt, text)
+            receipts.append(receipt)
+        if time.monotonic() >= end:
+            raise ValueError
+        return receipts
+
+    @staticmethod
+    def _quiet(fd):
+        with selectors.DefaultSelector() as selector:
+            selector.register(fd, selectors.EVENT_READ)
+            if selector.select(0):
+                raise ValueError
+
+    @staticmethod
+    def _read_group(owner, fd, count, end):
+        policy = owner._policy
+        limit = policy.max_response_bytes
+        buffer = bytearray()
+        replies = []
+        with selectors.DefaultSelector() as selector:
+            selector.register(fd, selectors.EVENT_READ)
+            while len(replies) < count:
+                remaining = end - time.monotonic()
+                if remaining <= 0 or not selector.select(remaining):
+                    raise ValueError
+                block = os.read(fd, min(limit + 1, policy.max_output_bytes - owner._output + 1))
+                owner._output += len(block)
+                if not block or owner._output > policy.max_output_bytes:
+                    raise ValueError
+                buffer.extend(block)
+                while (newline := buffer.find(b"\n")) >= 0:
+                    if newline > limit or len(replies) == count:
+                        raise ValueError
+                    replies.append(bytes(buffer[:newline]))
+                    del buffer[:newline + 1]
+                if len(buffer) > limit:
+                    raise ValueError
+            if buffer or selector.select(0) or time.monotonic() >= end:
+                raise ValueError
+        return replies
 
     def _receipt(self, receipt, text):
         from . import embedding_tokenizer
@@ -740,19 +926,40 @@ class GPUTextEmbeddingSession:
                 texts, sizes = self._preflight(texts)
                 self._check()
                 self._budget(len(texts))
-                renewed = self._renew(sizes)
+                if self._renew(sizes):
+                    self._check()
                 receipts = []
-                for text in texts:
-                    if receipts or renewed:
+                index = 0
+                grouped = False
+                pipe_bound = 0
+                if len(texts) > 1:
+                    pipe_bound = os.fpathconf(record[5][4][0][1], "PC_PIPE_BUF")
+                while index < len(texts):
+                    end = index + 1
+                    size = sizes[index]
+                    while end < len(texts) and size + sizes[end] <= pipe_bound:
+                        size += sizes[end]
+                        end += 1
+                    if receipts:
                         self._check()
-                        renewed = False
-                    receipt = embedding_tokenizer.TokenIDSession.encode(record[3], text)
-                    self._receipt(receipt, text)
-                    if receipt.nonce in record[8]:
-                        raise ValueError
-                    record[8].add(receipt.nonce)
-                    receipts.append(receipt)
+                    if end == index + 1:
+                        receipt = embedding_tokenizer.TokenIDSession.encode(record[3], texts[index])
+                        self._receipt(receipt, texts[index])
+                        group = (receipt,)
+                    else:
+                        grouped = True
+                        group = GPUTextEmbeddingSession._exchange_group(
+                            self, record, texts[index:end], sizes[index:end], pipe_bound
+                        )
+                    for receipt in group:
+                        if receipt.nonce in record[8]:
+                            raise ValueError
+                        record[8].add(receipt.nonce)
+                        receipts.append(receipt)
+                    index = end
                 self._check()
+                if grouped:
+                    GPUTextEmbeddingSession._quiet(record[5][4][1][1])
                 result = gpu_embedding_worker.GPUEmbeddingWorker.forward_cls(
                     record[4][0], [list(r.ids) for r in receipts]
                 )
@@ -760,6 +967,8 @@ class GPUTextEmbeddingSession:
                 self._check()
                 vectors = embedding_vectors.normalize_rows(rows)
                 self._check()
+                if grouped:
+                    GPUTextEmbeddingSession._quiet(record[5][4][1][1])
                 if len(vectors.rows) != len(texts):
                     raise ValueError
                 plan = self._plan
