@@ -6,6 +6,8 @@ authorization for the exact binding and current rights, independent of any
 reader grant or inventory. Callbacks must cooperate with the supplied cutoff.
 A returned observation requires human review. Failure after possible dispatch
 can incur usage; this helper does not replay, persist, release or index results.
+A matching connection observation checks the peer before Gateway dispatch.
+Standalone calls need no peer observation.
 """
 
 from collections.abc import Callable
@@ -27,6 +29,7 @@ from .model_clients.transport import (
     resolve_endpoint_url,
     validate_destination_url,
 )
+from .private_dispatch_peer import _peer_allows_dispatch
 from .private_online_page_image import OriginalPageImageBinding, PrivatePageImageResolver
 from .private_page_transcription_output import PageTranscription, parse_page_transcription
 from .private_page_transcription_request import build_page_transcription_request
@@ -256,6 +259,7 @@ def _guarded_page(
                 and recheck(approved_binding, deadline)
                 and request == approved_request
                 and _transport_matches(transport, endpoint)
+                and _peer_allows_dispatch(request_id)
                 and monotonic() < cutoff
             )
             return dispatch_allowed
