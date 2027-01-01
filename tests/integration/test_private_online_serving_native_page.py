@@ -11,6 +11,9 @@ The first- and second-page questions each check the original page labels and
 excerpts in the counted Gateway dispatch. Each registered citation reopens
 its literal page through the same HTTP listener under a source-read principal,
 with the original revision, page anchor and half-open block offsets.
+The published-row case follows one approved PDF through durable production,
+packet selection and verified readback. The real dense scorer observes that
+row in both HTTP requests before the page-two citation reopens.
 The fault-injection tests cover absent and mismatched request builder bindings.
 Both observe a scope refusal before evidence counting, dispatch or registration.
 The current-rights test narrows policy during original support verification and
@@ -42,11 +45,17 @@ from slaif_raggedized_helper import (
     context_command_builder,
     context_model_route,
     context_worker,
+    cpu_embedding_worker,
     derived_store,
     evidence_original_support,
+    private_enriched_batch_production,
     private_online_serving_plan_run as plan_run,
     private_online_source_address as addresses,
     private_policy_payload as policy_payload,
+    query_embedding,
+    raw_dense_search,
+    raw_snapshot_publication,
+    rerank_pair_admission,
     source_evidence,
 )
 from slaif_raggedized_helper.config import RaggedizedConfig
@@ -71,8 +80,23 @@ from test_contextualization_command_input import (
     _declaration_doc,
     _write_private,
 )
-from test_contextualization_native_page_inputs import GRANTS, TITLE, no_pdf_work, pdf_stores  # noqa: F401
+from test_contextualization_native_page_inputs import (
+    GRANTS, TITLE, no_pdf_work, open_input, pdf_stores,  # noqa: F401
+)
 from test_enriched_native_page_snapshot import AUTHORED_PAGES, native_page_snapshot  # noqa: F401
+from test_private_native_batch_production import (
+    _assert_selected_native_readback,
+    app_data,  # noqa: F401 - shared checked packet fixtures
+    authored_pdf,  # noqa: F401
+    completed_native,  # noqa: F401
+    encoder,  # noqa: F401
+    native_document,  # noqa: F401
+    native_peer,  # noqa: F401
+    pinned_pdf,  # noqa: F401
+    published_native,  # noqa: F401
+    restore_owned_directories,  # noqa: F401
+)
+from test_private_native_annotation_journey import _guard_transport
 from test_private_native_page_comparison import native_pdf
 from test_private_online_serving_launch import declaration  # noqa: F401
 from test_private_online_serving_plan import _wire, _write
@@ -135,10 +159,19 @@ def native_plan(
     server, tmp_path, monkeypatch, native_answer,
 ):
     snapshot = native_page_snapshot
+    assert snapshot["catalog"].snapshot_id == snapshot["held"].data.snapshot_id
+    snapshot["owner"].close()
+    yield from _native_plan(
+        snapshot, pdf_stores, declaration, server, tmp_path, monkeypatch, native_answer,
+    )
+
+
+def _native_plan(
+    snapshot, stores, operator_declaration, server, tmp_path, monkeypatch, native_answer,
+):
     bundle = snapshot["bundle"]
     selected = snapshot["held"]
-    snapshot["owner"].close()
-    profile = pdf_stores[3]
+    profile = stores[3]
     operations = answer_fixture.FULL_OPERATIONS
     documents = answer_fixture._policy_documents(selected.data.membership.entries)
     policy_root, policy_bytes = answer_fixture._install_policy(
@@ -184,10 +217,10 @@ def native_plan(
         payload["secrets"] = {"selected": {"kind": "file", "name": str(configured_input)}}
         payload["profiles"] = [p.model_dump(mode="json") for p in profiles.profiles]
         payload["serving_store_roots"] = dict(
-            originals=str(pdf_stores[1]), derived=str(pdf_stores[2]), snapshots=snapshot["root"],
+            originals=str(stores[1]), derived=str(stores[2]), snapshots=snapshot["root"],
         )
         payload["serving_process"].update(accept_wait_seconds=2.0, operation_duration_seconds=28.0)
-        declaration.update(
+        operator_declaration.update(
             policy_root=str(policy_root), encoder_declaration=str(resident["enc_path"]),
             expected_snapshot_id=selected.pointer.snapshot_id,
             expected_generation=selected.pointer.generation,
@@ -197,26 +230,33 @@ def native_plan(
             aggregate_read_cap=bundle.revision.source.size,
             total_slots=2, per_principal_slots=1, address_capacity=2,
         )
-        files = checked.operator_fixture._write_files(tmp_path / "approved", declaration, payload)
+        files = checked.operator_fixture._write_files(
+            tmp_path / "approved", operator_declaration, payload,
+        )
         configured = checked.entry.pss.SnapshotObservation(
             selected.pointer.snapshot_id, selected.pointer.generation, True,
         )
         chosen, route = checked.entry.pss.configured_online_selection(
             RaggedizedConfig.model_validate(payload), configured, selection.rerank.name,
-            selection.query.name, code_scope=declaration["code_scope"],
-            model_scope=declaration["model_scope"], runtime_scope=declaration["runtime_scope"],
+            selection.query.name, code_scope=operator_declaration["code_scope"],
+            model_scope=operator_declaration["model_scope"],
+            runtime_scope=operator_declaration["runtime_scope"],
         )
         current = checked.entry_fixture._synthetic_current(chosen, route)
         current_files = _approved_files(
             approved, current, SimpleNamespace(worker=worker, gate_evidence=gates),
         )
         annotation = snapshot["declarations"]
-        annotation_path, annotation_pin = authority._approved_file(
-            tmp_path, authority._wire(authority._document(
-                grants=GRANTS.model_dump(mode="json"), restrictions=annotation["restrictions"],
-                template_id=annotation["template_id"], policy=annotation["policy"],
-            )),
-        )
+        if "approval" in snapshot:
+            approval = snapshot["approval"]
+            annotation_path, annotation_pin = approval.authority_path, approval.authority_sha256
+        else:
+            annotation_path, annotation_pin = authority._approved_file(
+                tmp_path, authority._wire(authority._document(
+                    grants=GRANTS.model_dump(mode="json"), restrictions=annotation["restrictions"],
+                    template_id=annotation["template_id"], policy=annotation["policy"],
+                )),
+            )
         rerank_path = approved / "rerank.json"
         rerank_pin = _write(rerank_path, _wire(_wire_declaration(dict(
             private_root=str(troot), client_exchange_cap=15.0,
@@ -236,12 +276,18 @@ def native_plan(
             snapshot=snapshot, gateway=gateway, question=question, row=row, approved=approved,
             transport=transport,
             cleanup=cleanup, route=route, chosen=chosen, encoder_path=str(resident["enc_path"]),
+            resident=resident,
             collaborator=collaborator, policy_root=policy_root, policy_documents=documents,
         )
 
 
 def _run_plan(fixture, tmp_path, native_pin, *, warmup=None):
-    row = dict(fixture.row, batch=_job_batch(tmp_path, fixture.snapshot, native_pin))
+    batch = fixture.snapshot.get("batch")
+    if batch is None:
+        batch = _job_batch(tmp_path, fixture.snapshot, native_pin)
+    else:
+        assert native_pin == fixture.snapshot["native_pin"]
+    row = dict(fixture.row, batch=batch)
     path = fixture.approved / "launch.json"
     pin = _write(path, _wire(row))
     evidence_calls, gateway_calls = [], []
@@ -462,7 +508,7 @@ def _exercise_native_plan(fixture, tmp_path, monkeypatch, *, answer_status, bind
         1, _BUDGET, _OUTPUT_RESERVE, _DEADLINE_MS / 1000,
     )
     assert inventory.end is fixture.startup_end
-    assert (inventory.snapshot_id, inventory.generation) == (snapshot["catalog"].snapshot_id, 1)
+    assert (inventory.snapshot_id, inventory.generation) == (snapshot["held"].data.snapshot_id, 1)
     (rebuilt_bundle, plan, builder, rebuild_end), = rebuilt
     assert rebuild_end is fixture.startup_end
     assert rebuilt_bundle.native_page.native_page_sha256 == snapshot["native_pin"]
@@ -470,6 +516,7 @@ def _exercise_native_plan(fixture, tmp_path, monkeypatch, *, answer_status, bind
             rebuilt_bundle.target, rebuilt_bundle.grants) == (
         bundle.revision, bundle.dependency, bundle.blocks, bundle.target, GRANTS,
     )
+    assert rebuilt_bundle.restrictions == bundle.restrictions
     offline_owner, = snapshot["declarations"]["owners"]
     selected_owner, = inventory.owners
     assert selected_owner.builder is builder
@@ -509,6 +556,7 @@ def _exercise_native_plan(fixture, tmp_path, monkeypatch, *, answer_status, bind
     assert request_owner is not prototype and request_owner._registry is builder._registry
     assert request_owner._grants is request_grants and request_grants == GRANTS
     assert request_owner._restrictions is restrictions
+    assert restrictions.versions == ("v1",)
     if binding_fault is None:
         assert request_owner._native_page is builder._native_page
     elif binding_fault == "missing":
@@ -589,7 +637,7 @@ def _assert_checked_native_pdf_answer(
     assert (block.page_ref, block.text) == (page, text)
     assert answer["status"] == "answered" and answer["answer"] == expected_answer
     assert answer["request_id"] == answer_id and reopened["request_id"] == reopen_id
-    snapshot_id = native_plan.snapshot["catalog"].snapshot_id
+    snapshot_id = native_plan.snapshot["held"].data.snapshot_id
     assert answer["snapshot_id"] == reopened["snapshot_id"] == snapshot_id
     citation, = answer["citations"]
     assert citation["id"] == citation_id and citation["product_version"] == "v1"
@@ -633,6 +681,7 @@ def _assert_checked_native_pdf_answer(
         f'Literal source:\n{reopened["excerpt"]}',
         end="",
     )
+    return state
 
 
 def test_checked_native_pdf_search_answer_and_reopen(native_plan, tmp_path, monkeypatch):
@@ -649,6 +698,159 @@ def test_checked_native_pdf_second_page_answer_and_reopen(native_plan, tmp_path,
     _assert_checked_native_pdf_answer(
         native_plan, tmp_path, monkeypatch, expected_answer=SECOND_PAGE_ANSWER,
         citation_id="E2", page_index=1, page="page:2", text="BBBBB\n",
+    )
+
+
+@pytest.fixture
+def cpu_query_activity(monkeypatch):
+    activity = SimpleNamespace(starts=[], encodes=[])
+    start = cpu_embedding_worker.CPUEmbeddingWorker._start_body
+    encode = query_embedding.ResidentQueryEncoder._encode_guarded
+
+    def observe_start(worker, *args, **kwargs):
+        result = start(worker, *args, **kwargs)
+        activity.starts.append(worker)
+        return result
+
+    def observe_encode(query_encoder, text, *args, **kwargs):
+        result = encode(query_encoder, text, *args, **kwargs)
+        activity.encodes.append((text, result))
+        return result
+
+    monkeypatch.setattr(cpu_embedding_worker.CPUEmbeddingWorker, "_start_body", observe_start)
+    monkeypatch.setattr(query_embedding.ResidentQueryEncoder, "_encode_guarded", observe_encode)
+    return activity
+
+
+@pytest.fixture
+def published_native_plan(
+    cpu_query_activity, published_native, native_document, app_data, declaration,  # noqa: F811
+    pdf_stores, server, tmp_path, monkeypatch,  # noqa: F811
+):
+    publication = published_native
+    document, verified, pin = native_document
+    args, target, _, approval = document
+    approved = publication.authority
+    assert approved.grants == GRANTS and approved.restrictions.versions == ("v1",)
+    assert approved.runtime is None
+    assert verified.revision.source.processing_approved
+    assert verified.revision.source.redistribution_rights == "prohibited"
+    with monkeypatch.context() as guards:
+        _guard_transport(guards)
+        selected, batch = _assert_selected_native_readback(
+            document, pin, publication, app_data, dict(declaration), tmp_path,
+        )
+        with open_input(
+            args, grants=approved.grants, restrictions=approved.restrictions,
+            native_page_sha256=pin,
+        ) as bundle:
+            assert bundle.target == target == verified.chunks[0]
+            assert bundle.native_page.native_page_sha256 == pin
+            assert bundle.revision == verified.revision and bundle.blocks == verified.blocks
+            assert bundle.scope == verified.scope
+
+    row, = selected.data.row_map.rows
+    member, = selected.data.membership.references
+    assert (row.batch_container_id, row.batch_metadata_sha256, row.batch_row) == (
+        publication.output.ref.removeprefix("sha256:"),
+        sha256(publication.metadata).hexdigest(), 0,
+    )
+    assert row.revision_id == target.revision_id and row.chunk_id == target.chunk_id
+    assert row.ordinal == member.ordinal == 0
+    assert row.representation_id == json.loads(publication.metadata)["rows"][0]["representation_id"]
+    assert selected.pointer.core_sha256 == sha256(selected.data.core_bytes).hexdigest()
+    query = publication.query
+    core = json.loads(selected.data.core_bytes)["embedding"]
+    assert (core["space_id"], core["definition_fingerprint"], core["query_policy_fingerprint"]) == (
+        query.space_id, query.definition_fingerprint, query.query_policy_id,
+    )
+    assert len(cpu_query_activity.starts) == 1
+    assert cpu_query_activity.encodes == [("hello", query)]
+
+    snapshot = dict(
+        originals=publication.stores[0], root=publication.stores[2],
+        held=selected, bundle=bundle, native_pin=pin, batch=batch, approval=approval,
+        declarations=dict(owners=publication.owners),
+    )
+    yield from _native_plan(
+        snapshot, pdf_stores, declaration, server, tmp_path, monkeypatch,
+        ("What does the second page say?", SECOND_PAGE_ANSWER, "E2"),
+    )
+
+
+def test_checked_published_native_pdf_search_answer_and_reopen(
+    published_native_plan, published_native, cpu_query_activity, pdf_stores,  # noqa: F811
+    tmp_path, monkeypatch,
+):
+    fixture = published_native_plan
+    publication = published_native
+    manifest, _, definition, token, inventory, _ = publication.model_args
+    resident = fixture.resident
+    assert resident["raw"] == manifest and resident["inv"].inventory_id == inventory
+    assert resident["definition"] == definition
+    assert replace(resident["token"], artifact=token.artifact) == token
+
+    scores, turns, startup_pairs = [], [], []
+    activity = cpu_query_activity
+    score = raw_dense_search._score
+    connection = checked.connection.serve_online_serving_connection
+    admit_pairs = rerank_pair_admission.admit_pairs
+
+    def observe_score(matrix, query):
+        assert matrix.shape == (1, 1024) and matrix.dtype.str == "<f4"
+        assert query.shape == (1024,) and query.dtype.str == "<f4"
+        assert matrix.tobytes() == publication.vector
+        scores.append(query.tobytes())
+        return score(matrix, query)
+
+    def observe_connection(stream, **kwargs):
+        before = (len(activity.encodes), len(scores), len(fixture.collaborator.starts))
+        assert len(activity.starts) == 2
+        result = connection(stream, **kwargs)
+        after = (len(activity.encodes), len(scores), len(fixture.collaborator.starts))
+        turns.append((kwargs["request_id"], before, after))
+        return result
+
+    def observe_pairs(definition, runtime, limit, pairs, operation_end=None):
+        result = admit_pairs(definition, runtime, limit, pairs, operation_end=operation_end)
+        if operation_end is fixture.startup_end:
+            assert definition == pdf_stores[3].reranker_pair
+            assert runtime == pdf_stores[3].native_runtime
+            assert len(result) == 1 and not fixture.collaborator.starts
+            startup_pairs.extend(result)
+        return result
+
+    monkeypatch.setattr(raw_dense_search, "_score", observe_score)
+    monkeypatch.setattr(checked.connection, "serve_online_serving_connection", observe_connection)
+    monkeypatch.setattr(rerank_pair_admission, "admit_pairs", observe_pairs)
+    monkeypatch.setattr(
+        private_enriched_batch_production, "produce_enriched_batch", checked._unexpected,
+    )
+    monkeypatch.setattr(raw_snapshot_publication, "publish_enriched_directory", checked._unexpected)
+    state = _assert_checked_native_pdf_answer(
+        fixture, tmp_path, monkeypatch, expected_answer=SECOND_PAGE_ANSWER,
+        citation_id="E2", page_index=1, page="page:2", text="BBBBB\n",
+    )
+
+    assert len(startup_pairs) == 1
+    assert turns == [
+        (request_id, before, after)
+        for (_, request_id, _), (before, after) in zip(
+            state.connections,
+            (((1, 0, 0), (2, 1, 1)), ((2, 1, 1), (3, 2, 2)), ((3, 2, 2), (3, 2, 2))),
+            strict=True,
+        )
+    ]
+    assert len(state.pairs) == 4 and len(activity.starts) == 2
+    assert [worker.policy for worker in activity.starts] == [resident["worker_policy"]] * 2
+    _, *request_encodes = activity.encodes
+    assert [text for text, _ in request_encodes] == [fixture.question, fixture.question]
+    assert scores == [result.payload for _, result in request_encodes]
+    assert all(
+        result.execution_record == publication.query.execution_record
+        and result.execution_fingerprint == publication.query.execution_fingerprint
+        and result.query_policy_id == publication.query.query_policy_id
+        for _, result in request_encodes
     )
 
 

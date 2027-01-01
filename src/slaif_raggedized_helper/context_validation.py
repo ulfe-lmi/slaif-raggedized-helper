@@ -117,8 +117,14 @@ from typing import Literal
 from . import provenance_records as p
 from .context_generation import (
     ContextualizationError,
+    ParentAnnotationRequest,
     ParentRequestBuilder,
     SectionAnnotationRequest,
+)
+from .context_order_labels import (
+    ANNOTATION_INSTRUCTION_V2,
+    ANNOTATION_TEMPLATE_ID_V2,
+    resolve_support_labels,
 )
 from .schema import (
     CompletionOutcome,
@@ -383,6 +389,20 @@ def _view_covers_target(approved_blocks: tuple[p.Block, ...], target: p.Chunk) -
             return False
     return True
 
+def _uses_v2_support_labels(
+    builder: ParentRequestBuilder, built: ParentAnnotationRequest | SectionAnnotationRequest
+) -> bool:
+    """Identify the label protocol from a trusted reconstructed request."""
+    request = built.request
+    return (
+        type(built) is ParentAnnotationRequest
+        and builder._template_id == ANNOTATION_TEMPLATE_ID_V2
+        and request.instructions == ANNOTATION_INSTRUCTION_V2
+        and request.reasoning_effort == "none"
+        and request.model.adapter == "gateway-responses"
+    )
+
+
 def validate_result(
     builder: ParentRequestBuilder,
     expected: GeneratorRequest,
@@ -528,13 +548,21 @@ def validate_result(
         registry.bind_chunk(target)
     except p.ProvenanceError:
         return ContextValidationOutcome("rejected", None, "binding")
+    # The V2 wire labels name original blocks in this exact approved view.
+    # Durable provenance and the remaining checks use original IDs.
+    support_ids = parsed["support_block_ids"]
+    if _uses_v2_support_labels(builder, reconstructed):
+        try:
+            support_ids = resolve_support_labels(approved_blocks, support_ids)
+        except ValueError:
+            return ContextValidationOutcome("rejected", None, "view")
     # Support may draw only from the original sections or referenced fact
     # blocks actually exposed by the admitted view: the complete approved
     # view for a whole-parent reconstruction, or the selected section plus
     # the deduplicated referenced bodies for a section_plus_references
     # reconstruction.  Contents and title guide navigation; a contents
     # label alone cannot qualify hidden factual support.
-    for support in parsed["support_block_ids"]:
+    for support in support_ids:
         if support not in exposed_ids:
             return ContextValidationOutcome("rejected", None, "view")
     # Accepted output identity: distinct meaning, binds the accepted bytes.
@@ -554,7 +582,7 @@ def validate_result(
             artifact_id=artifact_id,
             origin="context",
             target_revision=target.revision_id,
-            support_blocks=parsed["support_block_ids"],
+            support_blocks=support_ids,
             text=parsed["context"],
         )
     except ValueError:
@@ -578,7 +606,7 @@ def validate_result(
         model=expected.model,
         target_chunk_id=target.chunk_id,
         context=parsed["context"],
-        support_block_ids=parsed["support_block_ids"],
+        support_block_ids=support_ids,
         enriched_scope=enriched,
     )
     return ContextValidationOutcome("accepted", accepted, None)

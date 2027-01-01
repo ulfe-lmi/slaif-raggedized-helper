@@ -6,9 +6,11 @@ inputs. The existing read-only loader verifies the stored originals and
 derived records. A native PDF requires an operator pin from a separate
 fresh comparison. Preparation rechecks the stored binding and closes both
 stores before building the bounded whole-parent request from original
-evidence. The single monotonic end has at most 30 seconds remaining on
-entry, matching the tighter existing-store allowance, and is checked
-after cleanup and reconstruction.
+evidence. V1 is the default. A trusted caller may explicitly choose the
+shipped V2 pair for whole-parent Gateway Responses preparation. The single
+monotonic end has at most 30 seconds remaining on entry, matching the
+tighter existing-store allowance, and is checked after cleanup and
+reconstruction.
 
 The result carries data for a later owned annotation resume. The resume
 owner must recheck current scope, exact plan and source binding, route and
@@ -28,11 +30,11 @@ from . import context_command_builder as commands
 from . import context_job_plan as plans
 from . import provenance_records as provenance
 from .context_generation import (
-    ANNOTATION_INSTRUCTION_V1,
     ANNOTATION_TEMPLATE_ID_V1,
     ParentRequestBuilder,
     Sampling,
 )
+from .context_order_labels import ANNOTATION_TEMPLATE_ID_V2
 from .private_policy_capture import _root_path_ok
 from .schema import Capability, ModelIdentity
 
@@ -105,6 +107,7 @@ def prepare_serving_document_job(
     end: float,
     runtime: str | None = None,
     native_page_sha256: str | None = None,
+    template_id: str = ANNOTATION_TEMPLATE_ID_V1,
 ) -> PreparedServingDocumentJob:
     """Build and reconstruct the exact v2 prepare plan for one verified chunk."""
     try:
@@ -112,6 +115,11 @@ def prepare_serving_document_job(
         if not _root_path_ok(original_root) or not _root_path_ok(derived_root):
             raise ServingDocumentJobRefused()
         _admit_operator_inputs(model, sampling, output_reserve, policy, runtime)
+        if type(template_id) is not str or template_id not in commands._ANNOTATION_TEMPLATES:
+            raise ServingDocumentJobRefused()
+        if template_id == ANNOTATION_TEMPLATE_ID_V2 and model.adapter != "gateway-responses":
+            raise ServingDocumentJobRefused()
+        instruction, _ = commands._ANNOTATION_TEMPLATES[template_id]
         with bundles.verified_bundle_inputs(
             original_root,
             derived_root,
@@ -128,8 +136,8 @@ def prepare_serving_document_job(
             grants=inputs.grants,
             restrictions=inputs.restrictions,
             model=model,
-            template_id=ANNOTATION_TEMPLATE_ID_V1,
-            instruction=ANNOTATION_INSTRUCTION_V1,
+            template_id=template_id,
+            instruction=instruction,
             sampling=sampling,
             deadline_seconds=_remaining(end),
         )
@@ -140,12 +148,12 @@ def prepare_serving_document_job(
         )
         _remaining(end)
         plan = plans.build_job_plan(
-            request, inputs.target, template_id=ANNOTATION_TEMPLATE_ID_V1,
+            request, inputs.target, template_id=template_id,
             policy=policy, runtime=runtime, purpose="prepare",
         )
         rebuilt = commands.rebuild_command(
             inputs, plan.plan_bytes, model=model, policy=policy, runtime=runtime,
-            output_reserve=output_reserve, end=end, clock=_now,
+            output_reserve=output_reserve, end=end, template_id=template_id, clock=_now,
         )
         _remaining(end)
         return PreparedServingDocumentJob(plan, inputs, rebuilt)

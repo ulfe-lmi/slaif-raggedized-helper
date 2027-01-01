@@ -33,8 +33,7 @@ import json
 
 from . import context_command_input as commands
 from . import private_evaluate_input_file as checked_file
-from .context_generation import ANNOTATION_TEMPLATE_ID_V1
-from .private_online_serving_owner_inventory import _PLAN_DIGEST
+from .private_online_serving_owner_inventory import _ANNOTATION_INSTRUCTION_DIGESTS, _PLAN_DIGEST
 from .private_online_serving_plan import ServingPlanReference
 from .provenance_records import Grants, Restrictions
 from .qualification.parity_io import _depth_check
@@ -135,7 +134,7 @@ def read_approved_serving_annotation_authority(
         if (type(record) is not dict or record.keys() != _FIELDS
                 or type(record["schema"]) is not int or record["schema"] != 1
                 or type(record["template_id"]) is not str
-                or record["template_id"] != ANNOTATION_TEMPLATE_ID_V1
+                or record["template_id"] not in _ANNOTATION_INSTRUCTION_DIGESTS
                 or not commands._digest(record["policy"])
                 or (record["runtime"] is not None and not commands._digest(record["runtime"]))):
             return None

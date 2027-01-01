@@ -64,10 +64,8 @@ def _validate(value):
     fp = value['definition_fingerprint']
     if type(fp) is not str or not fp.startswith('sha256:') or not _hex(fp[7:]):
         raise ValueError
-    policy = value['wire_policy']
-    if type(policy) is not dict or set(policy) != {f.name for f in dataclasses.fields(wire.Policy)}:
-        raise ValueError
-    if wire.policy_id(wire.Policy(**policy)) != value['wire_policy_id']:
+    policy = wire.parse_policy(value['wire_policy'])
+    if wire.policy_id(policy) != value['wire_policy_id']:
         raise ValueError
     resource = value['resource']
     resource_keys = {f.name for f in dataclasses.fields(launch.ResourcePolicy)}
@@ -115,53 +113,59 @@ def validate_record(record_bytes):
         raise IdentityRefused('identity refused') from None
 
 
+def _compose_record(prepared):
+    """Compose the record within the caller's two validation boundaries."""
+    start = wire.parse(prepared.startup)
+    definition = EmbeddingDefinition.model_validate(start['definition'], strict=True)
+    policy = wire.parse_policy(start['policy'])
+    if (start['profile'] != prepared.profile_id or start['code_id'] != prepared.code_id
+            or start['policy_id'] != wire.policy_id(policy)
+            or start['host'] != prepared._device.host_id
+            or start['device_uuid'] != prepared._device.device_uuid):
+        raise ValueError
+    nodes = []
+    for index, node in enumerate(prepared._device.nodes):
+        rdev = os.fstat(prepared._descriptors[f'device{index}']).st_rdev
+        observed = [os.major(rdev), os.minor(rdev)]
+        if observed == [1, 3]:
+            observed = None  # Explicit private /dev/null fixture, not an NVIDIA observation.
+        elif observed != [node.major, node.minor]:
+            raise ValueError
+        nodes.append({'path': node.path, 'major': node.major, 'minor': node.minor,
+                      'observed_rdev': observed})
+    from . import gpu_embedding_worker as parent
+    import sys
+    record = {'schema': 1, 'contract': 'gpu-fp16-cls-worker-v1',
+              'space_id': start['space'], 'definition_fingerprint': definition.fingerprint(),
+              'inventory_id': start['inventory'], 'profile_id': prepared.profile_id,
+              'code_id': prepared.code_id, 'wire_api': wire.API, 'wire_schema': wire.SCHEMA,
+              'wire_policy': wire.policy_map(policy), 'wire_policy_id': start['policy_id'],
+              'python_sha256': launch._hash_open_file(
+                  prepared._descriptors['python'], 128 * 1024**2),
+              'resource': dataclasses.asdict(prepared._resource),
+              'host_id': prepared._device.host_id,
+              'device_uuid': prepared._device.device_uuid,
+              'nodes': sorted(nodes, key=lambda item: item['path']),
+              'drivers': sorted(({'name': d.name, 'size': d.size, 'sha256': d.sha256}
+                                 for d in prepared._recheck['drivers']),
+                                key=lambda d: d['name']),
+              'parent_sha256': _source_hash(parent), 'launch_sha256': _source_hash(launch),
+              'identity_sha256': _source_hash(sys.modules[__name__]),
+              'hardware_qualification': 'unknown', 'runtime_integrity_scope': _SCOPE}
+    raw = wire.encode(record)
+    fingerprint = validate_record(raw)
+    return PlannedWorkerIdentity(raw, fingerprint)
+
+
 def predict(prepared):
     """Revalidate a current prepared launch and describe its stable worker identity."""
     try:
         if type(prepared) is not launch.PreparedLaunch or prepared._pid != os.getpid():
             raise ValueError
         prepared.revalidate()
-        start = wire.parse(prepared.startup)
-        definition = EmbeddingDefinition.model_validate(start['definition'], strict=True)
-        policy = wire.Policy(**start['policy'])
-        if (start['profile'] != prepared.profile_id or start['code_id'] != prepared.code_id
-                or start['policy_id'] != wire.policy_id(policy)
-                or start['host'] != prepared._device.host_id
-                or start['device_uuid'] != prepared._device.device_uuid):
-            raise ValueError
-        nodes = []
-        for index, node in enumerate(prepared._device.nodes):
-            rdev = os.fstat(prepared._descriptors[f'device{index}']).st_rdev
-            observed = [os.major(rdev), os.minor(rdev)]
-            if observed == [1, 3]:
-                observed = None  # Explicit private /dev/null fixture, not an NVIDIA observation.
-            elif observed != [node.major, node.minor]:
-                raise ValueError
-            nodes.append({'path': node.path, 'major': node.major, 'minor': node.minor,
-                          'observed_rdev': observed})
-        from . import gpu_embedding_worker as parent
-        import sys
-        record = {'schema': 1, 'contract': 'gpu-fp16-cls-worker-v1',
-                  'space_id': start['space'], 'definition_fingerprint': definition.fingerprint(),
-                  'inventory_id': start['inventory'], 'profile_id': prepared.profile_id,
-                  'code_id': prepared.code_id, 'wire_api': wire.API, 'wire_schema': wire.SCHEMA,
-                  'wire_policy': dataclasses.asdict(policy), 'wire_policy_id': start['policy_id'],
-                  'python_sha256': launch._hash_open_file(
-                      prepared._descriptors['python'], 128 * 1024**2),
-                  'resource': dataclasses.asdict(prepared._resource),
-                  'host_id': prepared._device.host_id,
-                  'device_uuid': prepared._device.device_uuid,
-                  'nodes': sorted(nodes, key=lambda item: item['path']),
-                  'drivers': sorted(({'name': d.name, 'size': d.size, 'sha256': d.sha256}
-                                     for d in prepared._recheck['drivers']),
-                                    key=lambda d: d['name']),
-                  'parent_sha256': _source_hash(parent), 'launch_sha256': _source_hash(launch),
-                  'identity_sha256': _source_hash(sys.modules[__name__]),
-                  'hardware_qualification': 'unknown', 'runtime_integrity_scope': _SCOPE}
-        raw = wire.encode(record)
-        fingerprint = validate_record(raw)
+        planned = _compose_record(prepared)
         prepared.revalidate()
-        return PlannedWorkerIdentity(raw, fingerprint)
+        return planned
     except Exception:
         raise IdentityRefused('identity refused') from None
 
@@ -189,8 +193,11 @@ def _live_boundary(worker, parent):
                 type(worker).close, type(worker)._close_owned)
             or parent._dependency_guard(worker._prepared) != worker._dependencies):
         raise ValueError
-    worker._prepared.revalidate()
     snapshot = record[9]
+    # The parent's independent binding check revalidates this exact preparation
+    # before and after the pinned config read. Both live boundaries run on every
+    # observation (four full checks total, versus two for standalone prediction).
+    # These are check counts, not a latency or hardware qualification.
     expected, vocab, policy = parent._expected_binding(worker._prepared)
     pump = worker._pump
     process = worker._process
@@ -257,7 +264,10 @@ def observe(worker):
             raise ValueError
         try:
             ready = _live_boundary(worker, parent)
-            planned = predict(worker._prepared)
+            prepared = worker._prepared
+            if type(prepared) is not launch.PreparedLaunch or prepared._pid != os.getpid():
+                raise ValueError
+            planned = _compose_record(prepared)
             if _live_boundary(worker, parent) != ready:
                 raise ValueError
             return ObservedWorkerIdentity(planned.record_bytes, planned.fingerprint, ready)

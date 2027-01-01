@@ -20,6 +20,9 @@ the repository's controlled synthetic GPU-worker fixture:
   input hashes, fenced token counts, exact normalized vector payload
   bytes), completion is verified through the actual journal output
   reader, and reuse re-enters the same owner with no new GPU parent;
+- the explicit first idle binds the observed execution record and durable
+  completion. The changed-policy test sees the original approval decline
+  a different plan before model work;
 - a fixed bounded negative on the actual enrolled owner refuses an
   authorization epoch change at before_encode with state inspection at
   the exact authorization and journal boundary;
@@ -38,7 +41,8 @@ import math
 import os
 import re
 import struct
-from dataclasses import asdict
+from contextlib import ExitStack
+from dataclasses import asdict, replace
 from pathlib import Path
 import subprocess
 
@@ -62,6 +66,7 @@ from slaif_raggedized_helper import embedding_tokenizer
 from slaif_raggedized_helper import gpu_embedding_producer as producer
 from slaif_raggedized_helper import gpu_embedding_worker as parent
 from slaif_raggedized_helper import gpu_worker_launch as launch
+from slaif_raggedized_helper import gpu_worker_protocol as wire
 from slaif_raggedized_helper import native_tokenizers as nt
 from slaif_raggedized_helper import retrieval_representation as rr
 
@@ -322,6 +327,114 @@ def test_owned_enriched_gpu_producer_composition(owned, tmp_path, server, monkey
     finally:
         for request in reqs:
             request.store.close()
+        for fd in descriptors:
+            os.close(fd)
+
+
+def test_owned_enriched_gpu_producer_explicit_first_idle(owned, tmp_path, server, monkeypatch):
+    """The explicit first idle binds observed execution, completion, and approved reuse."""
+    j, _setup, inputs, reservation = owned
+    target = j["targets"][0]
+    annotation = _complete(j, target, tmp_path, "gpu-first-idle", server)
+    args = _worker_args(_plan_args(j, [target.chunk_id]))
+    intercept, starts, descriptors = _harness(tmp_path)
+    policy = replace(inputs.wire_policy, batch_first_idle_seconds_v1=60)
+    inputs = replace(inputs, wire_policy=policy)
+    changed_inputs = replace(inputs, wire_policy=replace(policy, batch_first_idle_seconds_v1=59))
+    approvals, observations = [], []
+    observe = producer._observe
+
+    def observe_execution(*args):
+        observed = observe(*args)
+        observations.append(observed.execution_record)
+        return observed
+
+    def authorize(data, boundary):
+        assert type(data) is bytes
+        approvals.append((boundary, data))
+        return "a" * 64 if data == approvals[0][1] else None
+
+    def no_parent(*_args, **_kwargs):
+        pytest.fail("the reuse and changed-policy checks must see no new GPU parent")
+
+    try:
+        with ExitStack() as cleanup:
+            store = cleanup.enter_context(derived_store.Store(tmp_path))
+            context = cleanup.enter_context(monkeypatch.context())
+            context.setattr(subprocess.Popen, "__init__", intercept)
+            context.setattr(producer, "_observe", observe_execution)
+
+            def produce_with(launch_inputs):
+                request = _request(j, target, *annotation[:4])
+                try:
+                    return producer._produce_enriched(
+                        *args,
+                        launch_inputs,
+                        reservation,
+                        store,
+                        tmp_path,
+                        authorize,
+                        requests=(request,),
+                    )
+                finally:
+                    request.store.close()
+
+            first = produce_with(inputs)
+            assert not first.reused and len(first.batch.row_ids) == 1
+            assert starts == [1]
+            assert observations == [first.execution_record]
+            worker = wire.parse(observations[0])["worker"]["record"]
+            assert worker["wire_policy"]["batch_first_idle_seconds_v1"] == 60
+            assert worker["wire_policy"] == wire.policy_map(policy)
+            assert worker["wire_policy_id"] == wire.policy_id(policy)
+            approved = approvals[0][1]
+            assert approvals == [
+                (boundary, approved)
+                for boundary in (
+                    "before_model",
+                    "before_encode",
+                    "before_publish",
+                    "before_complete",
+                )
+            ]
+            fingerprint = hashlib.sha256(observations[0]).hexdigest()
+            assert json.loads(approved)["dependencies"]["execution_fingerprint"] == fingerprint
+            journal = embedding_job_journal.Journal(tmp_path)
+            with journal.own(approved) as handle:
+                completed = handle.read()
+                assert [event["state"]["status"] for event in completed[0]["events"]] == [
+                    "PENDING",
+                    "CLAIMED",
+                    "RUNNING",
+                    "COMPLETE",
+                ]
+                assert handle.verified_output(store, first.metadata).ref == first.output_ref
+
+            context.setattr(parent.GPUEmbeddingWorker, "__init__", no_parent)
+            reused = produce_with(inputs)
+            assert reused.reused
+            assert reused.job_id == first.job_id
+            assert reused.output_ref == first.output_ref
+            assert reused.metadata == first.metadata
+            assert reused.execution_record == first.execution_record
+            assert approvals[4:] == [("before_model", approved), ("before_reuse", approved)]
+            with journal.own(approved) as handle:
+                assert handle.read() == completed
+
+            with pytest.raises(producer.ProducerRefused) as refused:
+                produce_with(changed_inputs)
+            assert refused.value.owner is None
+            [(boundary, changed_plan)] = approvals[6:]
+            assert boundary == "before_model"
+            assert changed_plan != approved
+            assert json.loads(changed_plan)["dependencies"]["execution_fingerprint"] != fingerprint
+            assert starts == [1]
+            assert observations == [first.execution_record]
+            with journal.own(approved) as handle:
+                assert handle.read() == completed
+                assert handle.verified_output(store, first.metadata).ref == first.output_ref
+            reservation.assert_owned()
+    finally:
         for fd in descriptors:
             os.close(fd)
 

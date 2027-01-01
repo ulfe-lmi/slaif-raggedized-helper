@@ -42,6 +42,14 @@ associations. The journal root is caller-owned with mode `0700`.
 [Job preparation](../../src/slaif_raggedized_helper/private_online_serving_document_job.py) ·
 [Approval reader](../../src/slaif_raggedized_helper/private_online_serving_annotation_authority.py)
 
+The private job defaults to `context-annotation-template-v1`. For the compact
+support template, explicitly pass `template_id="context-annotation-template-v2"`
+to `prepare_serving_document_job` and record that same `template_id` in the
+independently approved authority file. V2 is for whole-parent document
+annotation on `gateway-responses` through these private Python interfaces.
+The plan binds the selection. A template change requires a newly reviewed plan
+and approval.
+
 ## 2. Obtain and verify durable annotation
 
 Call `run_serving_document_annotation` for the same bundle and target with
@@ -71,6 +79,27 @@ dispatch. It cannot supply the pre-dispatch count.
 [Gateway budget](../../src/slaif_raggedized_helper/private_online_serving_gateway_budget.py) ·
 [Annotation validation](../../src/slaif_raggedized_helper/context_validation.py)
 
+For V2, the configured route must independently declare both `json_mode=true`
+and `reasoning_none=true`, including for reuse. The Responses `input` is an
+array with one `type: "message"`, `role: "user"` item. Its `content` contains
+two `type: "input_text"` items in order, the parent and then the target. V2
+uses the JSON object format above and sends `reasoning.effort = "none"`.
+
+The V2 reply has exactly `context` (one or two sentences), `support_block_ids`
+(an array of labels such as `B0` for original block `order=0`), and
+`needs_review` (a boolean). Labels follow the original block order values in
+the approved parent. Validation resolves them to original block IDs, which
+are stored in the accepted member in reply order.
+[Support label mapping](../../src/slaif_raggedized_helper/context_order_labels.py)
+
+The synthetic V2 repeat test uses the same approved plan with
+`call_allowance=0` and reads the same verified member with zero counts and no
+additional request. Reuse still checks the current route declarations,
+authority, source scope, applicable PDF pin, journal identity and stored
+member.
+[V2 annotation tests](../../tests/integration/test_document_annotation_template.py) ·
+[V2 readback tests](../../tests/integration/test_annotation_label_readback.py)
+
 The operation rebuilds the exact approved plan and rechecks authority and
 journal identity, including at the dispatch boundary after counting. It
 validates output against approved original blocks and scope, durably publishes
@@ -97,10 +126,36 @@ spans or approved native page evidence.
    derived store open under caller control. The group shares one authority,
    its grants and restrictions, and a policy observer under the original
    preparation end. For a separately approved offline operation, use
-   `bind_document_batch_operation` with its fixed absolute end and at most
-   120 seconds remaining on entry. Each authority read gets at most 30
-   seconds within that operation end. [Group ownership tests](../../tests/integration/test_private_document_batch_group.py) ·
+   `bind_document_batch_operation` with a finite, fixed absolute monotonic
+   end and at most 120 seconds remaining on entry by default. For one new,
+   separately approved cold offline GPU batch, the trusted private caller
+   can explicitly pass `cold_gpu_batch=True` to allow up to 900 seconds
+   remaining on entry. The caller still protects the roots and keeps the
+   existing store open. Each fresh authority read checks the original file
+   pin with a deadline of at most 30 seconds, clipped to the fixed operation
+   end. The original observer keeps its preparation deadline. This window
+   grants no launch authority. [Group ownership tests](../../tests/integration/test_private_document_batch_group.py) ·
    [Operation observation tests](../../tests/integration/test_private_document_operation_observation.py)
+
+   For an independently approved private offline worker launch, supply
+   `wire.Policy(batch_first_idle_seconds_v1=N)` explicitly as `wire_policy`
+   at launch preparation. The opt-in is an exact integer from `io_seconds`
+   through 300 seconds inclusive. The default integer zero omits the field
+   from the canonical startup and identity maps and preserves the legacy
+   policy digest. After READY, the allowance covers only the wait for the
+   first byte of the first request. That byte starts a single `io_seconds`
+   deadline to finish the frame. Later bytes cannot renew it, and later
+   requests use the ordinary whole-frame deadline. Bootstrap, readiness,
+   write, row, byte and call limits, the worker watchdog, parent lifetime
+   and lease retain their existing bounds. The explicit value changes the
+   startup map, launch plan, policy digest, predicted identity record and
+   live observed identity. READY binds the resulting policy digest.
+   [GPU worker identity guide](gpu-worker-identity-api.md)
+
+   The operation window bounds fresh document authority observation. The
+   wire policy bounds the worker's initial wait after READY. Each requires
+   explicit configuration. Neither activates the other or serving, and
+   serving readiness follows its existing checks independently.
 2. Pass the ordered requests, same store and scope, and current observer to
    `produce_enriched_batch`. Supply the separately approved offline GPU
    reservation, authorization provider, pinned artifacts and runtime inputs,

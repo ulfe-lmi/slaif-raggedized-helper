@@ -183,6 +183,7 @@ from . import derived_store
 from . import job_records as records
 from . import jobs
 from . import provenance_records as p
+from .context_order_labels import encode_support_labels
 from .context_generation import (
     ContextualizationError,
     ParentAnnotationRequest,
@@ -506,10 +507,18 @@ def _fresh_accepted(
     scope are re-checked against the same trusted construction.  Only an
     accepted outcome with a trusted record returns one.
     """
+    # Durable V2 supports are original IDs. Restore the wire labels from
+    # the reconstructed view so the receiving validator checks them again.
+    support_ids = decoded.support_block_ids
+    if cv._uses_v2_support_labels(builder, built):
+        try:
+            support_ids = encode_support_labels(approved_blocks, support_ids)
+        except ValueError:
+            return None
     payload = json.dumps(
         {
             "context": decoded.context,
-            "support_block_ids": list(decoded.support_block_ids),
+            "support_block_ids": list(support_ids),
             "needs_review": False,
         },
         sort_keys=True,

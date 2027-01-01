@@ -1,0 +1,62 @@
+{
+  "at": "2026-12-31T00:19:01.422793+00:00",
+  "identifier": "014-ak",
+  "pr": 16,
+  "base": "820871f09124a2dd6dd38f38aed7c9d1f778e467",
+  "main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "report_commit": "5e2d3cd002635bc2974a71fefbda2f0142b6e5af",
+  "implementation": "2a285f356f17b72785a8ee98301e2dd2a1f07e27",
+  "product_tree": "17f8401f1ba89bfc9a6aa158c1a880df2d19f1f2",
+  "decision": "CLOSED_EXACT_014_AK_HOSTED_SUCCESS_FOR_CONTINUATION",
+  "gate": "PASSED",
+  "exact_report_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-ak-canonical-report-identity.json",
+    "bytes": 2658,
+    "sha256": "c3e9aca602b951f53c1d9652f8e844a5c855c582766a1fcb30bc8060c1725190"
+  },
+  "independent_local_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-ak-independent-exact-implementation-tests.json",
+    "bytes": 27994,
+    "sha256": "3d3e1c8212def6e5e0e2b5464b2bd81dc21185ff000342a9da3d58d86e1e5d3b"
+  },
+  "hosted_run": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52851065812-attempt-1/run.json",
+    "bytes": 15398,
+    "sha256": "55d1b2f89a34b92d1055576693172d0e5f08127365da2f19e8e4415128b53e2a"
+  },
+  "hosted_proof": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52851065812-attempt-1/exact-required-proof.json",
+    "bytes": 1339,
+    "sha256": "33d17962275b287a22ea7b486c2579537ff05e3b3fff801d60692fec2f3628e4"
+  },
+  "exact_unit_proof": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52851065812-attempt-1/exact-unit-proof.json",
+    "bytes": 3461,
+    "sha256": "cd2b91aadfe399c016deaae8c14c198e37f8fa82dadc6274fe89d89633d5cce8"
+  },
+  "hosted_checkout_and_integration": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52851065812-attempt-1/checkout-and-integration-reconciliation.json",
+    "bytes": 3930,
+    "sha256": "2eebc8ef335b327ac68dc2f7bc2daff48f70464c070eaa0b9718ff4050dc9e76"
+  },
+  "previous_resolution": {
+    "path": "workorders/014-aj-receiving-resolution.json",
+    "bytes": 3136,
+    "sha256": "d333d5de2fc64982d66a8adf1290a8d084643a10bcda6dc7f079f466cb4f22a8"
+  },
+  "reviewed_product_tree": "17f8401f1ba89bfc9a6aa158c1a880df2d19f1f2",
+  "donor_preview": "17f8401f1ba89bfc9a6aa158c1a880df2d19f1f2",
+  "job_limit": {
+    "path": ".github/workflows/oap.yml",
+    "mode": "100644",
+    "blob": "7b11545dcaa9c75e4860ede9b835729fe522da20",
+    "sha256": "4cde1f3568ebe8f6159fe210b3d6241d890f323fa821f7dbff33a204fb9492d6",
+    "bytes": 14236
+  },
+  "strongest_remaining_reason": "Hosted native PDF and corpus preparation cover synthetic fixtures. Live model, end-to-end corpus and visual delivery remain separate. Quiet integration output establishes totals only.",
+  "rationale": "The original citation, annotation, publication and operator packet paths have scoped independent evidence and exact hosted inventory checks. This resolves the transfer only. PR 16 remains open for objective review.",
+  "qualification": "SOFTWARE_FIXTURES_ONLY",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE",
+  "next_round": "014-al"
+}

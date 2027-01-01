@@ -119,6 +119,8 @@ class RouteCapabilities(BaseModel):
     structured_outputs: bool = False
     prompt_caching: bool = False
     stored_responses: bool = False
+    # Independent operator qualification for explicit annotation effort.
+    reasoning_none: bool = Field(default=False, strict=True)
 
 
 class RouteConfig(BaseModel):

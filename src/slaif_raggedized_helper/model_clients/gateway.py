@@ -302,6 +302,11 @@ def gateway_backend_fingerprint(route: object) -> str:
     that a bare hostname would collapse. The deployed runtime/GGUF identity
     is explicitly unverified in this slice and recorded as such.
     """
+    caps = route.capabilities  # type: ignore[attr-defined]
+    # The default-false extension preserves the legacy identity.
+    capabilities = dict(caps.model_dump())
+    if capabilities.get("reasoning_none") is not True:
+        capabilities.pop("reasoning_none", None)
     return fingerprint(
         {
             "kind": "gateway",
@@ -310,7 +315,7 @@ def gateway_backend_fingerprint(route: object) -> str:
             "model": route.model,  # type: ignore[attr-defined]
             "endpoint": str(route.base_url).rstrip("/"),  # type: ignore[attr-defined]
             "timeout_seconds": route.timeout_seconds,  # type: ignore[attr-defined]
-            "capabilities": dict(sorted(route.capabilities.model_dump().items())),  # type: ignore[attr-defined]
+            "capabilities": dict(sorted(capabilities.items())),
             "runtime_identity": "unverified",
         }
     )
@@ -523,6 +528,8 @@ def build_responses_envelope(
         assert request.json_schema is not None
         envelope["text"] = {"format": {"type": "json_schema", "name": "output",
                                        "schema": request.json_schema}}
+    if request.reasoning_effort is not None:
+        envelope["reasoning"] = {"effort": "none"}
     if request.prompt_cache_key:
         envelope["prompt_cache_key"] = request.prompt_cache_key
     if stream:
@@ -1180,6 +1187,12 @@ class GatewayGenerator:
             return "gateway route not configured"
         caps = route.capabilities
         required = request.required_capabilities
+        if request.reasoning_effort is not None and (
+            caps.reasoning_none is not True
+            or caps.json_mode is not True
+            or not request.permits_reasoning_none()
+        ):
+            return "reasoning effort refused: requires qualified JSON object annotation"
         if Capability.STREAMING in required and not caps.streaming:
             return "streaming control refused: route does not advertise Responses streaming"
         # Explicit minimum requirements are honored independently of the

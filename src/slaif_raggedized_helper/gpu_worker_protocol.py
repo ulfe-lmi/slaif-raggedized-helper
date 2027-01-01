@@ -36,13 +36,35 @@ class Policy:
     total_input_bytes: int = 32 * 1024**2
     total_output_bytes: int = 256 * 1024**2
     io_seconds: int = 30
+    batch_first_idle_seconds_v1: int = 0
 
     def __post_init__(self):
         limits = (128, 2 * 1024**2, 8 * 1024**2, 1024, 32 * 1024**2,
                   256 * 1024**2, 120)
         if any(type(v) is not int or not 1 <= v <= cap
-               for v, cap in zip(dataclasses.astuple(self), limits, strict=True)):
+               for v, cap in zip(dataclasses.astuple(self)[:-1], limits, strict=True)):
             raise ValueError("invalid policy")
+        idle = self.batch_first_idle_seconds_v1
+        if type(idle) is not int or (idle != 0 and not self.io_seconds <= idle <= 300):
+            raise ValueError("invalid first idle allowance")
+
+
+def policy_map(policy):
+    """Serialize a policy with the legacy key set when first idle is disabled."""
+    value = dataclasses.asdict(policy)
+    if policy.batch_first_idle_seconds_v1 == 0:
+        del value["batch_first_idle_seconds_v1"]
+    return value
+
+
+def parse_policy(value):
+    """Require the complete canonical policy map, including all legacy keys."""
+    if type(value) is not dict or set(value) - Policy.__dataclass_fields__.keys():
+        raise ValueError("invalid policy fields")
+    policy = Policy(**value)
+    if value != policy_map(policy):
+        raise ValueError("noncanonical policy")
+    return policy
 
 
 def encode(value):
@@ -73,7 +95,7 @@ def identity(value):
 
 
 def policy_id(policy):
-    return identity({"api": API, "schema": SCHEMA, "policy": dataclasses.asdict(policy)})
+    return identity({"api": API, "schema": SCHEMA, "policy": policy_map(policy)})
 
 
 def code_id():
@@ -177,8 +199,9 @@ class Pipe:
         os.set_blocking(self.r, False)
         os.set_blocking(self.w, False)
 
-    def read(self, cap, total, seconds):
-        end = time.monotonic() + seconds
+    def read(self, cap, total, seconds, *, first_idle_seconds=0):
+        end = time.monotonic() + (first_idle_seconds or seconds)
+        waiting_for_first_byte = bool(first_idle_seconds)
         data = bytearray()
         while True:
             remaining = end - time.monotonic()
@@ -191,6 +214,13 @@ class Pipe:
                 continue
             if not chunk:
                 raise ValueError
+            if first_idle_seconds:
+                received = time.monotonic()
+                if received >= end:
+                    raise ValueError
+                if waiting_for_first_byte:
+                    end = received + seconds
+                    waiting_for_first_byte = False
             self.input += 1
             if self.input > total or len(data) + 1 > cap:
                 raise ValueError

@@ -6,7 +6,7 @@ from hashlib import sha256
 from . import config
 from . import context_bundle_inputs as bundles
 from . import context_command_input as commands
-from . import context_generation, provenance_records as provenance
+from . import provenance_records as provenance
 from . import private_online_serving_owner_inventory as inventory
 from . import raw_snapshot_selection as selection
 from .private_online_serving_operator_input import OperatorInput, PreparedOperatorInput
@@ -122,7 +122,7 @@ def prepare_serving_job_inventory(
         generation = prepared.declaration.expected_generation
         _require(selection._startup_expectation(end, snapshot_id, generation)
                  and type(template_id) is str
-                 and template_id == context_generation.ANNOTATION_TEMPLATE_ID_V1
+                 and template_id in inventory._ANNOTATION_INSTRUCTION_DIGESTS
                  and commands._digest(policy)
                  and (runtime is None or commands._digest(runtime)))
         approved_grants = provenance._snapshot(grants, provenance.Grants)

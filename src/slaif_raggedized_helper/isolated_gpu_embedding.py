@@ -205,6 +205,41 @@ def _prepared_token(prepared):
     return definition, native_tokenizers.Definition(path, **token)
 
 
+def _compose_plan(worker, definition, token, native, bridge):
+    worker_record = wire.parse(worker.record_bytes)
+    intended = EmbeddingExecution(definition=definition, device="gpu", dtype="fp16").fingerprint()
+    obj = {
+        "schema": 1,
+        "contract": "isolated-gpu-fp16-cls-v1",
+        "space_id": worker_record["space_id"],
+        "definition_fingerprint": definition.fingerprint(),
+        "intended_execution_fingerprint": intended,
+        "worker": {"record": worker_record, "fingerprint": worker.fingerprint},
+        "native": {
+            "artifact_sha256": token.sha256,
+            "backend_version": token.backend_version,
+            "role": token.role,
+            "model_revision": token.model_revision,
+            "preprocessing": token.preprocessing,
+            "runtime_fingerprint": native.fingerprint,
+            "runtime_record_sha256": hashlib.sha256(native.record_bytes).hexdigest(),
+        },
+        "normalization_policy_id": embedding_vectors.POLICY_ID,
+        "bridge": bridge,
+        "hardware_qualification": "unknown",
+        "runtime_integrity_scope": SCOPE,
+    }
+    raw = _json(obj)
+    return PlannedContract(
+        raw,
+        validate_record(raw, native.record_bytes),
+        native.record_bytes,
+        obj["space_id"],
+        definition.fingerprint(),
+        intended,
+    )
+
+
 def predict(prepared, tokenizer_runtime):
     """Revalidate prepared inputs without launching a worker."""
     try:
@@ -212,40 +247,7 @@ def predict(prepared, tokenizer_runtime):
         definition, token = _prepared_token(prepared)
         native = native_identity.predict(tokenizer_runtime)
         bridge = _bridge()
-        worker_record = wire.parse(worker.record_bytes)
-        intended = EmbeddingExecution(
-            definition=definition, device="gpu", dtype="fp16"
-        ).fingerprint()
-        obj = {
-            "schema": 1,
-            "contract": "isolated-gpu-fp16-cls-v1",
-            "space_id": worker_record["space_id"],
-            "definition_fingerprint": definition.fingerprint(),
-            "intended_execution_fingerprint": intended,
-            "worker": {"record": worker_record, "fingerprint": worker.fingerprint},
-            "native": {
-                "artifact_sha256": token.sha256,
-                "backend_version": token.backend_version,
-                "role": token.role,
-                "model_revision": token.model_revision,
-                "preprocessing": token.preprocessing,
-                "runtime_fingerprint": native.fingerprint,
-                "runtime_record_sha256": hashlib.sha256(native.record_bytes).hexdigest(),
-            },
-            "normalization_policy_id": embedding_vectors.POLICY_ID,
-            "bridge": bridge,
-            "hardware_qualification": "unknown",
-            "runtime_integrity_scope": SCOPE,
-        }
-        raw = _json(obj)
-        result = PlannedContract(
-            raw,
-            validate_record(raw, native.record_bytes),
-            native.record_bytes,
-            obj["space_id"],
-            definition.fingerprint(),
-            intended,
-        )
+        result = _compose_plan(worker, definition, token, native, bridge)
         if gpu_worker_identity.predict(prepared) != worker or _bridge() != bridge:
             raise ValueError
         _prepared_token(prepared)
@@ -332,22 +334,37 @@ class GPUTextEmbeddingSession:
         self._initialized = True
         self._state = "initializing"
         try:
+            guards = self._guards()
             observed = gpu_worker_identity.observe(worker)
             self._worker = worker
             self._prepared = worker._prepared
             self._runtime = tokenizer_runtime
-            self._plan = predict(self._prepared, tokenizer_runtime)
-            if (
-                observed.record_bytes
-                != _json(json.loads(self._plan.execution_record)["worker"]["record"])
-                or observed.fingerprint
-                != json.loads(self._plan.execution_record)["worker"]["fingerprint"]
-            ):
-                raise ValueError
+            startup = self._prepared.startup
+            artifacts_fd = self._prepared._descriptors["artifacts"]
+            definition, self._definition = _prepared_token(self._prepared)
+            native = native_identity.predict(tokenizer_runtime)
+            bridge = _bridge()
+            self._plan = _compose_plan(observed, definition, self._definition, native, bridge)
             self._ready = observed.ready_binding_bytes
             self._vocab = worker._vocab
             self._max_rows = worker._policy.max_rows
-            _, self._definition = _prepared_token(self._prepared)
+            current_worker = gpu_worker_identity.observe(worker)
+            current_native = native_identity.predict(tokenizer_runtime)
+            current_bridge = _bridge()
+            planned = wire.parse(self._plan.execution_record)
+            if (
+                current_worker != observed
+                or current_worker.record_bytes != _json(planned["worker"]["record"])
+                or current_worker.fingerprint != planned["worker"]["fingerprint"]
+                or current_native != native
+                or current_native.record_bytes != self._plan.native_runtime_record
+                or current_native.fingerprint != planned["native"]["runtime_fingerprint"]
+                or current_bridge != bridge
+                or current_bridge != planned["bridge"]
+                or self._guards() != guards
+            ):
+                raise ValueError
+            GPUTextEmbeddingSession._check_pinned_token(self, startup, artifacts_fd)
             self._native = embedding_tokenizer.TokenIDSession.__new__(
                 embedding_tokenizer.TokenIDSession
             )
@@ -372,7 +389,9 @@ class GPUTextEmbeddingSession:
                 self._vocab,
                 self._max_rows,
                 self._definition,
-                self._guards(),
+                guards,
+                startup,
+                artifacts_fd,
             )
             self._state = "open"
             self._check()
@@ -414,6 +433,9 @@ class GPUTextEmbeddingSession:
             predict,
             validate_record,
             _prepared_token,
+            _compose_plan,
+            native_tokenizers._read_artifact,
+            cls._check_pinned_token,
             _bridge,
             _raw_rows,
             gpu_worker_identity.observe,
@@ -439,10 +461,31 @@ class GPUTextEmbeddingSession:
             embedding_tokenizer.TokenIDSession.close,
         )
 
+    def _check_pinned_token(self, startup, artifacts_fd):
+        """Check the token binding immediately after a full live observation.
+
+        The locked worker observation admits the prepared launch, including its
+        startup bytes and descriptor identities. The constructor checked the exact
+        definition from these same bytes. Independently hash the pinned tokenizer
+        here, with no reuse of validation across observations.
+        """
+        prepared = self._prepared
+        path = Path("/proc/self/fd") / str(artifacts_fd) / "tokenizer.json"
+        if (
+            self._worker._prepared is not prepared
+            or type(prepared.startup) is not bytes
+            or prepared.startup != startup
+            or prepared._descriptors["artifacts"] != artifacts_fd
+            or self._definition.artifact != path
+            or hashlib.sha256(native_tokenizers._read_artifact(path, 32_000_000)).hexdigest()
+            != self._definition.sha256
+        ):
+            raise ValueError
+
     def _check(self):
         record = self._admit()
         if (
-            record[4]
+            record[4][:9]
             != (
                 self._worker,
                 self._prepared,
@@ -475,10 +518,8 @@ class GPUTextEmbeddingSession:
             or current_native.record_bytes != self._plan.native_runtime_record
             or current_native.fingerprint != planned["native"]["runtime_fingerprint"]
             or _bridge() != planned["bridge"]
-            or observed.record_bytes
-            != _json(json.loads(self._plan.execution_record)["worker"]["record"])
-            or observed.fingerprint
-            != json.loads(self._plan.execution_record)["worker"]["fingerprint"]
+            or observed.record_bytes != _json(planned["worker"]["record"])
+            or observed.fingerprint != planned["worker"]["fingerprint"]
             or self._worker._vocab != self._vocab
             or self._worker._policy.max_rows != self._max_rows
         ):
@@ -510,9 +551,10 @@ class GPUTextEmbeddingSession:
             ).hexdigest()
             != self._definition.sha256
             or self._native._definition != self._definition
-            or _prepared_token(self._prepared)[1] != self._definition
         ):
             raise ValueError
+
+        GPUTextEmbeddingSession._check_pinned_token(self, *record[4][9:])
 
     def _drain(self):
         record = self._admit()

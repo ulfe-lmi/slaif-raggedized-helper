@@ -58,9 +58,10 @@ import hashlib
 import math
 from dataclasses import dataclass
 from hmac import compare_digest
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from . import provenance_records as p
+from .context_order_labels import ANNOTATION_INSTRUCTION_V2, ANNOTATION_TEMPLATE_ID_V2
 from .provenance_records import (
     ProvenanceError,
     catalog,
@@ -586,6 +587,22 @@ def section_generation_fingerprint(
     )
 
 
+def annotation_reasoning_effort(
+    template_id: str, instruction: str | None, adapter: str, *, whole_parent: bool
+) -> Literal["none"] | None:
+    """Bind the reserved template pair to its supported request mode."""
+    if template_id != ANNOTATION_TEMPLATE_ID_V2 and instruction != ANNOTATION_INSTRUCTION_V2:
+        return None
+    if (
+        template_id != ANNOTATION_TEMPLATE_ID_V2
+        or instruction != ANNOTATION_INSTRUCTION_V2
+        or adapter != "gateway-responses"
+        or not whole_parent
+    ):
+        raise ValueError("invalid V2 annotation template configuration")
+    return "none"
+
+
 class ParentRequestBuilder:
     """Builds whole-parent annotation requests for one caller and generation identity.
 
@@ -629,6 +646,9 @@ class ParentRequestBuilder:
                 or not 1 <= len(instruction) <= MAX_INSTRUCTIONS
             ):
                 raise ValueError
+            reasoning_effort = annotation_reasoning_effort(
+                template_id, instruction, model.adapter, whole_parent=True
+            )
             if type(sampling) is not Sampling:
                 raise ValueError
             if isinstance(deadline_seconds, bool) or not isinstance(
@@ -659,6 +679,7 @@ class ParentRequestBuilder:
         self._model = model
         self._template_id = template_id
         self._instruction = instruction
+        self._reasoning_effort = reasoning_effort
         self._sampling = sampling
         self._deadline_seconds = float(deadline_seconds)
         self._max_parent_bytes = max_parent_bytes
@@ -806,7 +827,7 @@ class ParentRequestBuilder:
             try:
                 return self._build_request(revision_id, extraction_id, blocks, chunk)
             except ContextualizationError as exc:
-                if str(exc) != "parent budget exceeded":
+                if self._reasoning_effort is not None or str(exc) != "parent budget exceeded":
                     raise
                 return self._build_section_request(
                     original, revision_id, extraction_id, blocks, chunk
@@ -972,6 +993,7 @@ class ParentRequestBuilder:
             temperature=float(self._sampling.temperature),
             top_p=float(self._sampling.top_p) if self._sampling.top_p is not None else None,
             response_format="json_object",
+            **({"reasoning_effort": self._reasoning_effort} if self._reasoning_effort else {}),
         )
         view = ParentView(
             revision_id=revision_id,

@@ -781,6 +781,8 @@ class DirectNativeGenerator:
 
     def _preflight(self, request: GeneratorRequest) -> str | None:
         """Local refusal gates; zero network work on any refusal."""
+        if request.reasoning_effort is not None:
+            return "native generation refused: reasoning effort is unsupported"
         direct = self._config
         if direct.mode != "offline_diagnostic":
             return "native generation refused: direct mode is disabled"

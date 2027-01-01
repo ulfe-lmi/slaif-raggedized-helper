@@ -664,7 +664,7 @@ def nominal_route_evidence(route) -> RouteEvidence:
         raise ServingStatusError(ERROR_ROUTE)
     for name in ("streaming", "vision", "json_mode",
                  "structured_outputs", "prompt_caching",
-                 "stored_responses"):
+                 "stored_responses", "reasoning_none"):
         if type(getattr(capabilities, name, _MISSING)) is not bool:
             raise ServingStatusError(ERROR_ROUTE)
     # The canonical RouteConfig URL admission (scheme, userinfo,

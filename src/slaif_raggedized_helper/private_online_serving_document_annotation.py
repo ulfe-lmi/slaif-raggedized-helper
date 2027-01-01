@@ -30,6 +30,7 @@ from .context_command import _real_under, _root_identity
 from .context_generation import Sampling
 from .context_job_plan import _digest
 from .context_model_route import RouteBoundaryEvidence, prepare_guarded_gateway_annotation_route
+from .context_order_labels import ANNOTATION_TEMPLATE_ID_V2
 from .context_resume import ContextResumeError, owned_annotation_resume
 from .derived_store import HEX, Store
 from .jobs import AnnotationJournal
@@ -204,6 +205,13 @@ def run_serving_document_annotation(
         if authority is None:
             raise _Refused()
 
+        # The approved V2 template requires both route declarations even on reuse.
+        capabilities = config.generator.route.capabilities
+        if authority.template_id == ANNOTATION_TEMPLATE_ID_V2 and (
+            capabilities.json_mode is not True or capabilities.reasoning_none is not True
+        ):
+            raise _Refused()
+
         def observe(until: float) -> str:
             policy = authority.bind(until)()
             _check_journal(approval)
@@ -256,6 +264,7 @@ def run_serving_document_annotation(
             runtime=authority.runtime,
             end=end,
             native_page_sha256=native_page_sha256,
+            template_id=authority.template_id,
         )
         plan = prepared.plan
         plan_digest = sha256(plan.plan_bytes).hexdigest()

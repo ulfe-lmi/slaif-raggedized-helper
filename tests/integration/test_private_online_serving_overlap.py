@@ -1,20 +1,30 @@
 """Checked loopback evidence for overlapping peers on the serial serving path."""
 
 from contextlib import contextmanager
+from hashlib import sha256
+from http.client import responses as http_phrases
+import json
 import logging
 import re
 import signal
 import socket
+import time
 from types import SimpleNamespace
 
 import pytest
 
 from slaif_raggedized_helper import private_evidence_generation as evidence
 from slaif_raggedized_helper import private_evidence_release as release
+from slaif_raggedized_helper import private_online_operation_admission as operation
+from slaif_raggedized_helper import private_online_route_admission as route_admission
 from slaif_raggedized_helper import private_online_serving_slots as slots
 from slaif_raggedized_helper import private_online_serving_turn as turn
+from slaif_raggedized_helper import private_policy_payload as policy_payload
 from slaif_raggedized_helper.model_clients.gateway import GatewayGenerator
 from slaif_raggedized_helper.model_clients.transport import GatewayTransport
+from slaif_raggedized_helper.query_embedding import ResidentQueryEncoder
+from slaif_raggedized_helper.rerank_local_transport import RerankLocalClient
+from slaif_raggedized_helper.rerank_wire import RerankWireExecuted
 from slaif_raggedized_helper.schema import CompletionOutcome
 
 import test_private_online_serving_completion as completion
@@ -26,7 +36,9 @@ from test_private_online_serving_completion import (  # noqa: F401
     short_titled_product,
     support_world,
 )
+from test_private_online_serving_plan_principals import _observe
 import test_private_online_serving_turn as turn_fixture
+from test_rerank_normal_composition import OWNER
 
 
 @pytest.mark.parametrize(("case", "stop_while_waiting"), [
@@ -287,3 +299,288 @@ def test_checked_answer_overlap(
     assert startup.resident.encoder._state == "closed"
     assert state.registry.remaining == state.registry.capacity
     assert fixture.retained["transport"].live_operations() == ()
+
+
+@pytest.mark.parametrize("withdraw_search", [
+    pytest.param(True, id="withdrawn"),
+    pytest.param(False, id="unchanged"),
+])
+def test_checked_queued_search_observes_current_policy(
+    answer_plan, monkeypatch, withdraw_search,  # noqa: F811
+):
+    """A search waits on the loopback listener while the first answer slot is live."""
+    plan = completion.checked_plan
+    checked = plan.checked
+    fixture = answer_plan
+    route = plan.answer_fixture
+    world = fixture.world
+    document = route._answer_doc()
+    body = json.dumps({"question": document["question"], "product_version": "1",
+                       "limit": 1}).encode("utf-8")
+    search_request = checked.entry_fixture._raw_head("POST", "/v1/search", [
+        (b"Host", b"synthetic-014"), (b"Authorization", b"Bearer " + route.SUPPLIED),
+        (b"Content-Length", str(len(body)).encode("ascii")),
+    ]) + body
+
+    principal = route.ANSWER_PRINCIPAL
+    journey = checked.source_fixture.journey
+    other_principals = [
+        ("journey-denied", sha256(journey.DENIED_SUPPLIED).digest(),
+         journey.SOURCE_OPERATIONS, ("ctx",), ("2",), ("internal",)),
+        (journey.SOURCE_PRINCIPAL, sha256(journey.SOURCE_SUPPLIED).digest(),
+         journey.SOURCE_OPERATIONS, ("ctx",), ("1",), ("internal",)),
+    ]
+    documents = route._policy_documents(fixture.selected.data.membership.entries)
+    assert route.encode_policy([principal, *other_principals], documents) == fixture.policy_payload
+    assert set(principal[2]) - set(route.ANSWER_OPERATIONS) == {"search"}
+    revised_principal = (*principal[:2], route.ANSWER_OPERATIONS, *principal[3:])
+    revised = route.encode_policy([revised_principal, *other_principals], documents)
+    receipt = policy_payload.install_policy_payload(
+        revised, directory=str(fixture.policy_root), deadline_ms=30_000,
+    )
+    assert receipt.outcome is policy_payload.PayloadInstallOutcome.INSTALLED
+    startup_end = time.monotonic() + 28.0
+    supply = plan._prepare(fixture, monkeypatch, startup_end)
+    resources = supply.prepared.resources
+    startup = resources.startup_resources.resources
+    pool, reader = resources.slots, resources.reader
+    assert (pool._total, pool._per_principal, slots.ANSWER_LIMIT) == (2, 1, 1)
+    holders = (supply.search_store_custody, supply.answer_store_custody, supply.span_store_custody)
+    transport, collaborator = (fixture.retained[key] for key in ("transport", "collaborator"))
+    plan.support._prefer_fixture_document(collaborator, transport, "Data Titre")
+    prior_results, prior_starts = set(transport.results(OWNER)), len(collaborator.starts)
+    dispositions = tuple(signal.getsignal(number) for number in checked._SIGNALS)
+
+    listeners, peers, turns, accepted, starts, deliveries, registries = [], [], [], [], [], [], []
+    admissions, captures, acquired, released, pairs = [], [], [], [], []
+    encodes, rerank_requests, rerank_responses, posts = [], [], [], []
+    connection = turn.conn
+    bootstrap = checked.launch.process.pol.bootstrap_private_listener
+    real_turn = turn.serve_private_serving_turn
+    connect = connection.serve_online_serving_connection
+    deliver = connection.phrd.deliver_staged_http_response
+    admit = route_admission._admit_online_operation_fixed_end
+    capture = reader.capture
+    acquire_slot = slots.admit_serving_operation
+    release_slot = slots.ServingOperationSlot.release
+    acquire_pair = checked.stores.ExistingStorePair.acquire
+    encode = ResidentQueryEncoder.encode_query
+    rerank = RerankLocalClient.rerank
+    post = GatewayTransport.post_json
+
+    def send(listener, request):
+        peer = fixture.cleanup.enter_context(socket.create_connection(listener.getsockname(), 2))
+        peer.sendall(request)
+        peers.append(peer)
+
+    @_observe
+    def observe_listener(*args):
+        listener = bootstrap(*args)
+        fixture.cleanup.callback(listener.close)
+        listeners.append(listener)
+        host, port = listener.getsockname()
+        assert host == "127.0.0.1" and port > 0
+        send(listener, plan.support._question())
+        return listener
+
+    def observe_start():
+        start = time.monotonic()
+        starts.append(start)
+        return start
+
+    def observe_turn(listener, **kwargs):
+        result = real_turn(listener, **kwargs)
+        turns.append((kwargs["operation_duration_seconds"], result))
+        if len(turns) == 2:
+            signal.raise_signal(signal.SIGTERM)
+        return result
+
+    @_observe
+    def observe_connection(peer, *, request_id, end, **kwargs):
+        assert not pool._live and pool._active == pool._answer_active == 0
+        assert peer.getpeername() == peers[len(accepted)].getsockname()
+        accepted.append((peer, request_id, end))
+        registries.append(kwargs["address_owner"])
+        return connect(peer, request_id=request_id, end=end, **kwargs)
+
+    @_observe
+    def observe_admit(current_reader, supplied, *, end, operations):
+        assert current_reader is reader and end is accepted[-1][2]
+        result = admit(current_reader, supplied, end=end, operations=operations)
+        admissions.append((accepted[-1][1], operations, result))
+        return result
+
+    def observe_capture(*, deadline_ms):
+        result = capture(deadline_ms=deadline_ms)
+        if accepted:
+            captures.append((accepted[-1][1], result.selection.generation, result.wire_bytes))
+        return result
+
+    @_observe
+    def observe_slot(admission, current_pool):
+        assert current_pool is pool and not pool._live and pool._active == 0
+        assert admission.request_id == accepted[-1][1] and admission.end is accepted[-1][2]
+        token = acquire_slot(admission, current_pool)
+        assert pool._live == {token} and pool._active == 1
+        assert pool._principals == {principal[0]: 1}
+        acquired.append((admission.request_id, token))
+        return token
+
+    @_observe
+    def observe_release(slot):
+        try:
+            assert pool._live == {slot} and pool._active == 1
+            assert pairs[-1].end is accepted[-1][2]
+            checked._assert_pair_closed(pairs[-1])
+            if not released:
+                assert all(holder.pair is None for holder in holders)
+                assert slot._route is slots.rob.OnlineRoute.ANSWER and pool._answer_active == 1
+                assert len(accepted) == len(starts) == len(acquired) == len(admissions) == 1
+                assert len(posts) == len(fixture.gateway_server.requests) == 1
+                assert not (deliveries or turns)
+                send(listeners[0], search_request)
+                if withdraw_search:
+                    route._publish_selection(fixture.policy_root, 2, revised)
+            released.append((accepted[-1][1], slot))
+        finally:
+            release_slot(slot)
+
+    def observe_pair(pair, originals, derived):
+        pairs.append(pair)
+        return acquire_pair(pair, originals, derived)
+
+    def observe_encode(encoder, question):
+        encodes.append((accepted[-1][1], question))
+        return encode(encoder, question)
+
+    @_observe
+    def observe_rerank(client, request, operation_end=None):
+        assert client is supply.startup_rerank.client
+        assert request.request_id == accepted[-1][1] and operation_end is accepted[-1][2]
+        rerank_requests.append(request.request_id)
+        result = rerank(client, request, operation_end)
+        assert type(result) is RerankWireExecuted and result.scores.keys() == set(request.pair_ids)
+        rerank_responses.append(result.request_id)
+        return result
+
+    def observe_post(client, path, raw, *, deadline):
+        status, response = post(client, path, raw, deadline=deadline)
+        posts.append((accepted[-1][1], path, raw, status))
+        return status, response
+
+    @_observe
+    def observe_delivery(staged, peer, *, end, send_chunk_bytes):
+        assert peer is accepted[-1][0] and end is accepted[-1][2]
+        assert not (pool._live or pool._principals or pool._active or pool._answer_active)
+        assert all(holder.pair is None and not holder._reservation.locked() for holder in holders)
+        deliveries.append(staged.status)
+        return deliver(staged, peer, end=end, send_chunk_bytes=send_chunk_bytes)
+
+    def read_response(peer, status):
+        head, body = turn_fixture._read_all(peer).split(b"\r\n\r\n", 1)
+        assert head == (
+            f"HTTP/1.1 {status} {http_phrases[status]}\r\n"
+            "Content-Type: application/json\r\n"
+            f"Content-Length: {len(body)}\r\n"
+            "Connection: close"
+        ).encode("ascii")
+        return json.loads(body)
+
+    monkeypatch.setattr(checked.launch.process.pol, "bootstrap_private_listener", observe_listener)
+    monkeypatch.setattr(turn, "serve_private_serving_turn", observe_turn)
+    monkeypatch.setattr(turn, "time", SimpleNamespace(monotonic=observe_start))
+    monkeypatch.setattr(connection, "serve_online_serving_connection", observe_connection)
+    monkeypatch.setattr(route_admission, "_admit_online_operation_fixed_end", observe_admit)
+    monkeypatch.setattr(reader, "capture", observe_capture)
+    monkeypatch.setattr(slots, "admit_serving_operation", observe_slot)
+    monkeypatch.setattr(slots.ServingOperationSlot, "release", observe_release)
+    monkeypatch.setattr(checked.stores.ExistingStorePair, "acquire", observe_pair)
+    monkeypatch.setattr(ResidentQueryEncoder, "encode_query", observe_encode)
+    monkeypatch.setattr(RerankLocalClient, "rerank", observe_rerank)
+    monkeypatch.setattr(GatewayTransport, "post_json", observe_post)
+    monkeypatch.setattr(connection.phrd, "deliver_staged_http_response", observe_delivery)
+
+    assert plan.lifetime.run_and_release_serving_supply(supply) is (
+        plan.lifetime.ServingSupplyLifetimeOutcome.CLEAN_STOP
+    )
+    (_, first_id, first_end), (_, second_id, second_end) = accepted
+    assert startup_end < first_end < second_end
+    assert first_id != second_id and all(re.fullmatch(r"[0-9a-f]{32}", value)
+                                         for value in (first_id, second_id))
+    for (duration, outcome), (_, _, end), start in zip(turns, accepted, starts, strict=True):
+        assert duration == 28.0 and end == start + duration
+        assert outcome.kind == turn.KIND_SERVED
+        assert outcome.connection.kind == connection.KIND_COMPLETE
+
+    statuses = [200, 403 if withdraw_search else 200]
+    assert deliveries == statuses
+    first, second = [read_response(peer, status)
+                     for peer, status in zip(peers, statuses, strict=True)]
+    assert first["request_id"] == first_id and first["status"] == "answered"
+    citation, = first["citations"]
+    assert citation["document_revision"] == world["rev_a"].revision_id
+    assert second["request_id"] == second_id
+    (first_admit, first_ops, first_result), (second_admit, second_ops, second_result) = admissions
+    assert (first_admit, first_ops) == (first_id, route.ANSWER_OPERATIONS)
+    assert (second_admit, second_ops) == (second_id, ("search", "sources:read"))
+    assert first_result.admission.principal_id == principal[0]
+    assert first_result.admission._end is first_end
+    second_selection = (2, revised) if withdraw_search else (1, fixture.policy_payload)
+    for request_id, generation, payload in (
+        (first_id, 1, fixture.policy_payload),
+        (second_id, *second_selection),
+    ):
+        selections = [(stamp, raw) for key, stamp, raw in captures if key == request_id]
+        assert selections and set(selections) == {(generation, payload)}
+
+    if withdraw_search:
+        assert second_result == operation._OPERATION_DENIED_OUTCOME
+        assert second == {"request_id": second_id, "code": "operation-denied",
+                          "message": "request refused"}
+    else:
+        assert second_result.admission is not first_result.admission
+        assert second_result.admission.principal_id == principal[0]
+        assert second_result.admission._end is second_end
+        assert second["status"] == "success"
+        assert second["retrieval_mode"] == "contextual_hybrid_reranked"
+        assert second["snapshot_id"] == first["snapshot_id"]
+        hit, = second["hits"]
+        assert hit["document_revision"] == world["rev_a"].revision_id
+        assert hit["excerpt"] == world["data_block"].text
+
+    executed_ids = [first_id] if withdraw_search else [first_id, second_id]
+    assert [key for key, _ in acquired] == executed_ids and released == acquired
+    expected_routes = [slots.rob.OnlineRoute.ANSWER]
+    if not withdraw_search:
+        expected_routes.append(slots.rob.OnlineRoute.SEARCH)
+    assert [slot._route for _, slot in acquired] == expected_routes
+    assert len({slot for _, slot in acquired}) == len(acquired)
+    assert encodes == [(key, document["question"]) for key in executed_ids]
+    assert rerank_requests == rerank_responses == executed_ids
+    assert [start.wire.request_id for start in collaborator.starts[prior_starts:]] == executed_ids
+    assert set(transport.results(OWNER)) - prior_results == set(executed_ids)
+    provider_request, = fixture.gateway_server.requests
+    (rendered, _), = fixture.rendered
+    assert provider_request.path == route.RESPONSES_PATH and provider_request.body == rendered
+    assert posts == [(first_id, route.RESPONSES_PATH, rendered, 200)]
+    registry, second_registry = registries
+    assert registry is second_registry
+    address, = registry._entries.values()
+    assert citation["source_path"] == plan.support.citation_registry.source_path(address.selector)
+
+    assert len(listeners) == 1 and listeners[0].fileno() == -1
+    assert all(stream.fileno() == -1 for stream, _, _ in accepted)
+    for peer in peers:
+        peer.close()
+        assert peer.fileno() == -1
+    assert tuple(signal.getsignal(number) for number in checked._SIGNALS) == dispositions
+    assert all(holder.pair is None and not holder._reservation.locked() for holder in holders)
+    assert not (pool._live or pool._principals or pool._active or pool._answer_active)
+    assert pairs[0] is startup.pair
+    expected_ends = [startup_end, *[end for _, key, end in accepted if key in executed_ids]]
+    assert len(pairs) == len(expected_ends)
+    assert all(pair.end is end for pair, end in zip(pairs, expected_ends, strict=True))
+    for pair in pairs:
+        checked._assert_pair_closed(pair)
+    assert startup.resident.encoder._state == "closed" and transport.live_operations() == ()
+    assert all(path.read_bytes() == data for path, data in fixture.checked_files.items())

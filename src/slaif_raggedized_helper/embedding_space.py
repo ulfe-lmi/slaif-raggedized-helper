@@ -41,6 +41,23 @@ def admit(
     timeout=30,
 ):
     """Verify actual files and bind them to the supported v1 identity policy."""
+    space, _ = _admit_with_inventory(
+        manifest_bytes, artifact_root, definition, tokenizer_definition,
+        expected_inventory_id, timeout=timeout,
+    )
+    return space
+
+
+def _admit_with_inventory(
+    manifest_bytes,
+    artifact_root,
+    definition,
+    tokenizer_definition,
+    expected_inventory_id,
+    *,
+    timeout=30,
+) -> tuple[AdmittedSpace, embedding_artifacts.VerifiedInventory]:
+    """Return admission and the inventory verified within this call."""
     try:
         start = time.monotonic()
         d, t = definition, tokenizer_definition
@@ -121,7 +138,7 @@ def admit(
         ).hexdigest()
         if time.monotonic() - start >= timeout:
             raise ValueError
-        return AdmittedSpace(
+        space = AdmittedSpace(
             inv.inventory_id,
             fp,
             tokenizer.sha256,
@@ -133,5 +150,6 @@ def admit(
             inv.schema,
             inv.checkpoint_format,
         )
+        return space, inv
     except Exception:
         raise SpaceRefused("space admission refused") from None

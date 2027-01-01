@@ -74,16 +74,21 @@ def bind_document_batch_operation(
     prepared: PreparedDocumentBatchOwner | PreparedDocumentBatchGroup,
     *,
     operation_end: float,
+    cold_gpu_batch: bool = False,
 ) -> PreparedDocumentBatchOwner | PreparedDocumentBatchGroup:
     """Bind the same approved requests for one separately approved offline operation.
 
-    The trusted caller supplies the finite absolute monotonic end with at
-    most 120 seconds remaining and keeps the existing store open and roots
-    protected. The producer still requires distinct GPU authorization and
-    fresh COMPLETE verification. Each observation checks the original file
-    pin under a cooperative deadline of at most 30 seconds, clipped to the
-    fixed operation end. The observation is current at its check. The
-    original observer retains the preparation deadline.
+    The trusted private caller supplies a finite absolute monotonic end
+    with at most 120 seconds remaining by default. For a separately approved
+    cold offline GPU batch, the caller may explicitly set cold_gpu_batch=True
+    to allow up to 900 seconds and remains responsible for protecting the
+    roots and keeping the existing store open. This observation window
+    does not authorize a launch or extend a live worker. The producer still
+    requires distinct GPU authorization and fresh COMPLETE verification.
+    Each observation checks the original file pin under a cooperative
+    deadline of at most 30 seconds, clipped to the fixed operation end.
+    The observation is current at its check. The original observer retains
+    the preparation deadline.
     """
     def observe() -> str:
         try:
@@ -100,9 +105,10 @@ def bind_document_batch_operation(
     try:
         if (
             type(prepared) not in (PreparedDocumentBatchOwner, PreparedDocumentBatchGroup)
+            or type(cold_gpu_batch) is not bool
             or type(operation_end) is not float
             or not math.isfinite(operation_end)
-            or not 0.0 < operation_end - monotonic() <= 120.0
+            or not 0.0 < operation_end - monotonic() <= (900.0 if cold_gpu_batch else 120.0)
         ):
             raise DocumentBatchOwnerRefused()
 
@@ -190,6 +196,10 @@ def prepare_document_batch_group(
     output reserve. Each plan is rebuilt from the same bundle and optional
     native page pin under the caller's original absolute end. The caller
     retains store custody on success, refusal and interruption.
+
+    The shared authority selects the approved V1 or V2 whole-parent template.
+    The private Gateway handoff prepares owner requests for
+    completed annotation readback.
     """
     try:
         _remaining(end)
@@ -259,6 +269,7 @@ def prepare_document_batch_group(
                 runtime=authority.runtime,
                 end=end,
                 native_page_sha256=native_page_sha256,
+                template_id=authority.template_id,
             )
             plan = prepared.plan
             if (

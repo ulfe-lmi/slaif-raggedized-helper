@@ -87,7 +87,9 @@ def test_pipe_deadline_and_cumulative_limit():
                                   "init_captured", "bad_nonce", "bad_rows", "bad_output",
                                   "bad_profile", "bad_code", "bad_policy", "bad_device",
                                   "bad_definition", "bad_space", "bad_artifact", "bad_runtime",
-                                  "new_foreign", "other_lease_owner"])
+                                  "new_foreign", "other_lease_owner", "batch_idle", "batch_timeout",
+                                  "batch_missing",
+                                  "batch_zero", "batch_extra", "batch_altered"])
 def test_child_owns_lease_across_return_and_forward(tmp_path, monkeypatch, mode):
     from pathlib import Path
 
@@ -100,7 +102,9 @@ def test_child_owns_lease_across_return_and_forward(tmp_path, monkeypatch, mode)
     admitted = embedding_space.admit(raw, root, definition, tokenizer, inv.inventory_id)
     lease_root = tmp_path / "lease"
     lease_root.mkdir(mode=0o700)
-    policy = wire.Policy(calls=2 if mode == "replay" else 1)
+    batch = mode.startswith("batch_")
+    policy = wire.Policy(calls=2 if batch or mode == "replay" else 1,
+                         batch_first_idle_seconds_v1=60 if batch else 0)
     profile = wire.profile(Path(__file__).resolve().parents[2] / "worker_profiles/gpu/uv.lock",
                            Path(os.environ["SLAIF_GPU_TEST_PACKAGES"]))
     start = {"schema": 1, "api": wire.API, "startup_nonce": "1" * 32,
@@ -109,9 +113,18 @@ def test_child_owns_lease_across_return_and_forward(tmp_path, monkeypatch, mode)
                            "role": tokenizer.role, "model_revision": tokenizer.model_revision,
                            "preprocessing": tokenizer.preprocessing},
              "inventory": inv.inventory_id, "space": admitted.space_id, "profile": profile,
-             "policy": __import__("dataclasses").asdict(policy),
+             "policy": wire.policy_map(policy),
              "policy_id": wire.policy_id(policy),
              "code_id": wire.code_id(), "host": HOST, "device_uuid": DEVICE}
+    rejected_batch = mode in ("batch_missing", "batch_zero", "batch_extra", "batch_altered")
+    if mode == "batch_missing":
+        del start["policy"]["batch_first_idle_seconds_v1"]
+    if mode == "batch_zero":
+        start["policy"]["batch_first_idle_seconds_v1"] = 0
+    if mode == "batch_extra":
+        start["policy"]["batch_first_idle_seconds_v2"] = 60
+    if mode == "batch_altered":
+        start["policy"]["batch_first_idle_seconds_v1"] = 61
     rows = [[3, 4]]
     req = {"nonce": "2" * 32, "digest": hashlib.sha256(wire.encode(rows)).hexdigest(), "rows": rows}
     if mode in ("bad_digest", "body_cleanup_interrupt"):
@@ -223,8 +236,19 @@ def test_child_owns_lease_across_return_and_forward(tmp_path, monkeypatch, mode)
         input = 0
         sent = []
 
-        def read(self, *args):
-            value = start if not self.sent else req
+        def read(self, *args, **kwargs):
+            seconds = args[2]
+            if not self.sent:
+                assert seconds == 120 and not kwargs
+                value = start
+            elif len(self.sent) == 1 and batch:
+                assert seconds == policy.io_seconds and kwargs == {"first_idle_seconds": 60}
+                if mode == "batch_timeout":
+                    raise ValueError
+                value = req
+            else:
+                assert seconds == policy.io_seconds and not kwargs
+                value = dict(req, nonce="3" * 32) if batch else req
             self.input += len(wire.encode(value)) + 1
             return value
 
@@ -236,6 +260,11 @@ def test_child_owns_lease_across_return_and_forward(tmp_path, monkeypatch, mode)
         if mode.startswith("main_"):
             monkeypatch.setattr(child.wire, "Pipe", lambda *args: pipe)
             assert child.main() == (0 if mode == "main_ok" else 1)
+        elif mode == "batch_idle":
+            child._run(pipe)
+            assert calls == ["construct", rows, rows, "close"]
+            assert len(pipe.sent) == 3
+            assert all(frame["policy_id"] == start["policy_id"] for frame in pipe.sent)
         elif mode == "ok":
             child._run(pipe)
             assert calls == ["construct", rows, "close"]
@@ -249,11 +278,14 @@ def test_child_owns_lease_across_return_and_forward(tmp_path, monkeypatch, mode)
                 assert caught.value is body_interrupt
             if mode in ("interrupt_cleanup", "body_cleanup_interrupt"):
                 assert caught.value is cleanup_interrupt
+            if mode == "batch_timeout":
+                assert calls == ["construct", "close"]
+                assert len(pipe.sent) == 1 and pipe.sent[0]["ready"]
             if mode == "replay":
                 assert calls == ["construct", rows, "close"]
             if mode in ("bad_digest", "body_cleanup_interrupt"):
                 assert calls == ["construct", "close"]
-        if mode in ("bad_profile", "bad_code", "bad_policy", "bad_device",
+        if rejected_batch or mode in ("bad_profile", "bad_code", "bad_policy", "bad_device",
                     "bad_definition", "bad_space", "bad_artifact", "bad_runtime"):
             assert not calls and not leases
             return
@@ -329,3 +361,61 @@ def test_pipe_read_deadline_expires():
     finally:
         for fd in (r, w, out_r, out_w):
             os.close(fd)
+
+
+def test_legacy_policy_map_and_digest():
+    legacy = {"calls": 64, "io_seconds": 30, "max_rows": 8, "request_bytes": 2097152,
+              "response_bytes": 8388608, "total_input_bytes": 33554432,
+              "total_output_bytes": 268435456}
+    assert wire.policy_map(wire.Policy()) == legacy
+    assert wire.parse_policy(legacy) == wire.Policy(batch_first_idle_seconds_v1=0)
+    assert wire.policy_id(wire.Policy()) == (
+        "5a676d4f43bdd0485fd887c89e96b9137e65fce52090de95e5e3b502100af52d"
+    )
+    for seconds in (30, 300):
+        explicit = wire.Policy(batch_first_idle_seconds_v1=seconds)
+        assert wire.parse_policy(dict(legacy, batch_first_idle_seconds_v1=seconds)) == explicit
+        assert wire.policy_id(explicit) != wire.policy_id(wire.Policy())
+    for value in (0, True, 30.0, "30", None, -1, 29, 301):
+        with pytest.raises(ValueError):
+            wire.parse_policy(dict(legacy, batch_first_idle_seconds_v1=value))
+    with pytest.raises(ValueError):
+        wire.parse_policy({key: value for key, value in legacy.items() if key != "calls"})
+    with pytest.raises(ValueError):
+        wire.parse_policy(dict(legacy, extra=1))
+
+
+@pytest.mark.parametrize(("idle", "events", "result", "bytes_read"), [
+    (0, [(3, b"1"), (4, b"2"), (6, b"\n")], None, 2),
+    (20, [(19, b"1"), (20, b"2"), (23, b"\n")], 12, 3),
+    (20, [(19, b"1"), (22, b"2"), (25, b"\n")], None, 2),
+    (20, [(21, b"1")], None, 0),
+    (20, [(19, b"")], None, 0),
+])
+def test_first_byte_and_whole_frame_deadlines(monkeypatch, idle, events, result, bytes_read):
+    from types import SimpleNamespace
+
+    clock = 0
+    pending = iter(events)
+    byte = b""
+
+    def readable(readers, _writers, _errors, remaining):
+        nonlocal clock, byte
+        at, byte = next(pending)
+        if at >= clock + remaining:
+            clock += remaining
+            return [], [], []
+        clock = at
+        return readers, [], []
+
+    pipe = wire.Pipe.__new__(wire.Pipe)
+    pipe.r, pipe.input = 0, 0
+    monkeypatch.setattr(wire, "time", SimpleNamespace(monotonic=lambda: clock))
+    monkeypatch.setattr(wire, "select", SimpleNamespace(select=readable))
+    monkeypatch.setattr(wire, "os", SimpleNamespace(read=lambda fd, size: byte))
+    if result is None:
+        with pytest.raises(ValueError):
+            pipe.read(8, 8, 5, first_idle_seconds=idle)
+    else:
+        assert pipe.read(8, 8, 5, first_idle_seconds=idle) == result
+    assert pipe.input == bytes_read
