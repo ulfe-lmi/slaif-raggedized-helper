@@ -57,6 +57,44 @@ change, stop the current launch and start again with freshly approved
 inputs. A review or permission change can withhold an answer or image
 before the current launch stops.
 
+## Review offline page layout
+
+The private preparation owner defaults to `literal-v1`. To retain layout
+for independent review, explicitly set `PageWork.observation_format` to
+`"layout-v1"` for one approved page image. The result keeps literal lines
+in reading order and records tables and directed arrows separately. For
+example, positions below are one-based indexes into `lines`, and both
+arrows start at the printed `PUMP` label.
+
+```json
+{
+  "lines": ["Flow (L/min)", "Station", "Rate", "North", "37", "South", "84",
+            "PUMP", "A", "B"],
+  "unreadable": false,
+  "tables": [{"title": 1, "headers": [2, 3], "rows": [[4, 5], [6, 7]]}],
+  "arrows": [[8, 9], [8, 10]]
+}
+```
+
+Review the exact reopened observation against the original page under
+current original and derived-review rights. Check the printed literals,
+every table cell and the direction of each arrow. An absent table title
+uses `null`. Omit uncertain relationships and unreadable references.
+The format allows up to 256 lines, 1,024 characters per line and 8,192
+UTF-8 bytes of line text, with up to eight tables of 2–16 columns and
+1–64 rows each and up to 64 arrows.
+
+Identical approved work can reopen its verified retained observation
+without another dispatch. The layout format has a distinct work identity
+from literal preparation. Refused or unresolved observations require
+explicit reconciliation before any new work. Review approval is separate
+from retention.
+
+This option is for offline preparation and review. Reviewed visual blocks
+carry only the literal lines. Treat the relationships as layout metadata,
+separate from native text and quoted evidence. Layout preparation neither
+enables served table answers nor changes restart behavior.
+
 ## Run and stop
 
 This module accepts supervisor-supplied values. Pass the approved file

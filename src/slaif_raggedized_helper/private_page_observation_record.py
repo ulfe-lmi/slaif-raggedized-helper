@@ -12,15 +12,24 @@ transcription fidelity, authorize reads, or produce native evidence.
 from dataclasses import asdict, dataclass, replace
 import json
 import re
+from typing import TYPE_CHECKING
 
 from .private_online_page_image import OriginalPageImageBinding
 from .private_page_transcription import PageObservation
 from .private_page_transcription_output import PageTranscription, parse_page_transcription
-from .private_page_transcription_request import build_page_transcription_request
+from .private_page_transcription_request import (
+    _LAYOUT_FORMAT,
+    _LITERAL_FORMAT,
+    build_page_transcription_request,
+)
 from .schema import Capability, ModelIdentity, UsageMetrics, fingerprint
+
+if TYPE_CHECKING:
+    from .private_page_layout import PageLayout
 
 _VERSION = "private-page-observation-v1"
 _PARSER = "literal-page-transcription-v1"
+_LAYOUT_PARSER = "reviewable-page-layout-v1"
 _FAILURE = "private page observation record refused"
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 _MAX_METADATA_BYTES = 8192
@@ -35,6 +44,7 @@ class PageWork:
     projector_fingerprint: str
     producer_fingerprint: str
     scope_fingerprint: str
+    observation_format: str = _LITERAL_FORMAT
 
 
 def _canonical(value: object) -> bytes:
@@ -77,8 +87,10 @@ def _checked_work(work: PageWork) -> tuple[dict, str, ModelIdentity, OriginalPag
     binding = replace(work.binding)
     model = _checked_model(work.model)
     # These placeholders only extract the current fixed prompt from the builder.
+    observation_format = work.observation_format
     request = build_page_transcription_request(
         binding, request_id="record", model=model, max_output_tokens=1, deadline_seconds=1.0,
+        observation_format=observation_format,
     )
     model_fields = vars(model) | {
         "declared_capabilities": sorted(cap.value for cap in model.declared_capabilities),
@@ -86,7 +98,7 @@ def _checked_work(work: PageWork) -> tuple[dict, str, ModelIdentity, OriginalPag
     prompt = fingerprint(request.items[0].text)
     payload = {
         "version": _VERSION,
-        "parser": _PARSER,
+        "parser": _LAYOUT_PARSER if observation_format == _LAYOUT_FORMAT else _PARSER,
         "binding": asdict(binding),
         "model": model_fields,
         "prompt_fingerprint": prompt,
@@ -139,8 +151,35 @@ def _metadata(payload: dict, prompt: str, request_id: str, usage: UsageMetrics |
     return data
 
 
-def _member(transcription: PageTranscription) -> bytes:
+def _member(transcription: "PageTranscription | PageLayout", parser: str) -> bytes:
+    if parser == _LAYOUT_PARSER:
+        from .private_page_layout import PageLayout, encode_page_layout
+
+        if type(transcription) is not PageLayout:
+            raise ValueError
+        return encode_page_layout(transcription)
+
+    if (
+        type(transcription) is not PageTranscription
+        or type(transcription.lines) is not tuple
+        or len(transcription.lines) > 256
+        or any(type(line) is not str or len(line) > 1024 for line in transcription.lines)
+        or type(transcription.unreadable) is not bool
+    ):
+        raise ValueError
+    # Apply the existing parser's content and aggregate bounds before JSON emission.
+    if sum(len(line.encode("utf-8")) for line in transcription.lines) > 8192:
+        raise ValueError
     return _canonical({"lines": transcription.lines, "unreadable": transcription.unreadable})
+
+
+def _parse_member(member: bytes, parser: str) -> "PageTranscription | PageLayout":
+    text = member.decode("utf-8")
+    if parser == _LAYOUT_PARSER:
+        from .private_page_layout import parse_page_layout
+
+        return parse_page_layout(text)
+    return parse_page_transcription(text)
 
 
 def encode_observation(work: PageWork, observation: PageObservation) -> tuple[bytes, bytes]:
@@ -168,19 +207,12 @@ def encode_observation(work: PageWork, observation: PageObservation) -> tuple[by
                 raise ValueError
             usage = _usage(vars(usage).copy())
         transcription = observation.transcription
+        parser = payload["parser"]
+        member = _member(transcription, parser)
         if (
-            type(transcription) is not PageTranscription
-            or type(transcription.lines) is not tuple
-            or len(transcription.lines) > 256
-            or any(type(line) is not str or len(line) > 1024 for line in transcription.lines)
-            or type(transcription.unreadable) is not bool
+            not 0 < len(member) <= _MAX_MEMBER_BYTES
+            or _parse_member(member, parser) != transcription
         ):
-            raise ValueError
-        # Apply the existing parser's content and aggregate bounds before JSON emission.
-        if sum(len(line.encode("utf-8")) for line in transcription.lines) > 8192:
-            raise ValueError
-        member = _member(transcription)
-        if parse_page_transcription(member.decode("utf-8")) != transcription:
             raise ValueError
         return _metadata(payload, prompt, request_id, usage), member
     except Exception:
@@ -204,8 +236,9 @@ def decode_observation(work: PageWork, metadata: bytes, member: bytes) -> PageOb
         # Exact byte equality also rejects duplicate keys, extra fields and coercions.
         if metadata != _metadata(payload, prompt, request_id, usage):
             raise ValueError
-        transcription = parse_page_transcription(member.decode("utf-8"))
-        if member != _member(transcription):
+        parser = payload["parser"]
+        transcription = _parse_member(member, parser)
+        if member != _member(transcription, parser):
             raise ValueError
         return PageObservation(
             binding, request_id, transcription, payload["backend_fingerprint"], model,
