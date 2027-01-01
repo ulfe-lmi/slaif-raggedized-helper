@@ -22,9 +22,12 @@ if TYPE_CHECKING:
 _HELP = """usage: raggedized serve --check-plan --plan PATH --plan-sha256 HEX
        raggedized serve --check-epochs --plan PATH --plan-sha256 HEX
        raggedized serve --run-plan --plan PATH --plan-sha256 HEX
+       raggedized serve --check-candidate --plan PATH --plan-sha256 HEX
+                        --snapshot-id sha256:HEX --generation N
        raggedized serve [-h | --help]
 
 Inspect a pinned serving plan offline (plan only).
+Check a detached serving candidate offline.
 Compare policy epochs offline using trusted operator-approved inputs.
 Epoch agreement does not establish readiness or grant permission.
 Run only under a trusted supervisor with an approved in-memory launch context.
@@ -198,6 +201,20 @@ def main(argv: list[str], *, serve_context: ServingLaunchContext | None = None) 
     if argv in (["-h"], ["--help"]):
         print(_HELP, end="")
         return 0
+    if any(
+        type(arg) is str and (arg == "--check-candidate" or arg.startswith("--check-candidate="))
+        for arg in argv
+    ):
+        try:
+            started = monotonic()
+            if type(started) is not float or not isfinite(started):
+                raise ValueError
+            end = started + 30.0
+            from .private_candidate_cli import main as candidate_main
+        except Exception:
+            print('{"schema":1,"scope":"candidate_only","status":"candidate_check_failed"}')
+            return 2
+        return candidate_main(argv, end=end)
     if "--run-plan" in argv:
         return _run_plan(argv, serve_context)
     if "--check-epochs" in argv and "--check-plan" not in argv:
