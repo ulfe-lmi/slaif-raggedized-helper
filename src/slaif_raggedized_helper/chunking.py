@@ -58,7 +58,12 @@ class Result:
 
 def build(registry: p.Registry, blocks: tuple[p.Block, ...], counters: Counters,
           query: str, policy: Policy | None = None) -> Result:
-    """Build all chunks or refuse. Callbacks are trusted and must cooperate with limits."""
+    """Build all chunks or refuse.
+
+    Homogeneous visual transcriptions keep whole lines and count one LF
+    separator between lines in the same chunk. Callbacks are trusted and
+    must cooperate with limits.
+    """
     try:
         return _build(registry, blocks, counters, query, policy)
     except Exception:
@@ -96,10 +101,15 @@ def _build(registry, blocks, counters, query, policy, reuse=False):
     for b in blocks:
         if p.Block.model_validate(b.model_dump(warnings=False)) != b:
             raise ValueError
-    definition = json.dumps({'version': 2, 'policy': policy.__dict__, 'identities': identities,
-                             'provenance': counters.provenance,
-                             'query_sha256': hashlib.sha256(query.encode('utf-8')).hexdigest()},
-                            sort_keys=True, ensure_ascii=True, separators=(',', ':'))
+    visual_lines = all(b.kind == 'visual' and b.origin == 'visual_transcription'
+                       for b in blocks)
+    definition_fields = {'version': 2, 'policy': policy.__dict__, 'identities': identities,
+                         'provenance': counters.provenance,
+                         'query_sha256': hashlib.sha256(query.encode('utf-8')).hexdigest()}
+    if visual_lines:
+        definition_fields['visual_join'] = 'visual-lines-lf-v1'
+    definition = json.dumps(definition_fields, sort_keys=True, ensure_ascii=True,
+                            separators=(',', ':'))
     pid = p.policy_id(definition)
     deadline = time.monotonic() + policy.deadline_ms / 1000
     calls = work = 0
@@ -181,19 +191,26 @@ def _build(registry, blocks, counters, query, policy, reuse=False):
         if pending and pending_headings != path:
             flush()
         candidate = None
+        addition = unit
         if pending:
-            candidate = measure(pending + unit, path)
-            if not candidate[2] or candidate[1][0] > policy.target:
-                flush()
-                candidate = None
+            if visual_lines:
+                addition = [p.Separator(schema_version=1, kind='separator', text='\n'), *unit]
+                if len(pending) + len(addition) > 256:
+                    flush()
+                    addition = unit
+            if pending:
+                candidate = measure(pending + addition, path)
+                if not candidate[2] or candidate[1][0] > policy.target:
+                    flush()
+                    addition = unit
         if not pending:
             pending_headings = path
             candidate = unit_result if reuse and unit_result else measure(unit, path)
         if not reuse and pending:
-            candidate = measure(pending + unit, path)
+            candidate = measure(pending + addition, path)
         if not candidate[2]:
             raise ValueError
-        pending += unit
+        pending += addition
         pending_result = candidate
 
     # Adjacent warning/prerequisite and numbered procedure, with at most one

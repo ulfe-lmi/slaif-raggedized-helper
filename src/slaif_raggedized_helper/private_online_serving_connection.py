@@ -151,10 +151,12 @@ Safety structure:
 from __future__ import annotations
 
 import math
+from contextlib import nullcontext
 import socket
 import time
 from dataclasses import dataclass
 
+from . import private_dispatch_peer as pdp
 from . import private_online_http_envelope as hpe
 from . import private_online_http_response as phr
 from . import private_online_http_response_delivery as phrd
@@ -525,7 +527,7 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
               byte_ceiling, reader, revision_bindings, runtime,
               selection, snapshot, status_policy, gateway, profile,
               fallback, store_custody, store_roots, answer_store_custody,
-              span_store_custody, page_records=None, scan_profile=None):
+              span_store_custody, page_records=None, peer=None, scan_profile=None):
     # The exact nominal handoff re-admitted before any comparison:
     # the exact accepted input handoff type, the exact admitted
     # envelope with its fixed route enum, and the same exact
@@ -554,19 +556,23 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
             from .private_visual_dispatch import VisualDispatch, _stage_visual_dispatch
 
             if type(scan_profile) is VisualDispatch:
-                return _stage_visual_dispatch(
-                    handoff, request_id, end, visual=scan_profile, stage_image=_stage_image,
-                    native_absent=all(value is None for value in (
-                        originals, derived, selection, snapshot, composition, encoder, generator,
-                        expected_snapshot_id, expected_generation, gateway, profile, fallback,
-                        annotation_owner, address_owner, store_custody, answer_store_custody,
-                        span_store_custody,
-                    )),
-                    slots=slots, reader=reader, store_roots=store_roots, store_root=store_root,
-                    page_records=page_records, revision_bindings=revision_bindings,
-                    restrictions=restrictions, byte_ceiling=byte_ceiling,
-                    body_cap_bytes=body_cap_bytes,
-                )
+                observation = (pdp._observe_peer(request_id, peer)
+                               if route is hpe.HTTPRouteKind.ANSWER else nullcontext())
+                with observation:
+                    return _stage_visual_dispatch(
+                        handoff, request_id, end, visual=scan_profile, stage_image=_stage_image,
+                        native_absent=all(value is None for value in (
+                            originals, derived, selection, snapshot, composition, encoder,
+                            generator,
+                            expected_snapshot_id, expected_generation, gateway, profile, fallback,
+                            annotation_owner, address_owner, store_custody, answer_store_custody,
+                            span_store_custody,
+                        )),
+                        slots=slots, reader=reader, store_roots=store_roots, store_root=store_root,
+                        page_records=page_records, revision_bindings=revision_bindings,
+                        restrictions=restrictions, byte_ceiling=byte_ceiling,
+                        body_cap_bytes=body_cap_bytes,
+                    )
         if (
             (route is hpe.HTTPRouteKind.READINESS
              or route is hpe.HTTPRouteKind.SEARCH
@@ -690,13 +696,14 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
                         end=end, body_ceiling_bytes=body_cap_bytes)
                 if (store_custody is None and answer_store_custody is None
                         and span_store_custody is None):
-                    return stage_profile_answer(
-                        handoff, scan_profile=scan_profile, reader=reader,
-                        request_id=request_id, restrictions=restrictions, end=end,
-                        pool=slots, originals=originals, page_records=page_records,
-                        revision_bindings=revision_bindings, byte_ceiling=byte_ceiling,
-                        body_cap_bytes=body_cap_bytes,
-                    )
+                    with pdp._observe_peer(request_id, peer):
+                        return stage_profile_answer(
+                            handoff, scan_profile=scan_profile, reader=reader,
+                            request_id=request_id, restrictions=restrictions, end=end,
+                            pool=slots, originals=originals, page_records=page_records,
+                            revision_bindings=revision_bindings, byte_ceiling=byte_ceiling,
+                            body_cap_bytes=body_cap_bytes,
+                        )
                 store_roots = _matching_store_roots(store_roots, store_root)
                 if not (
                     originals is None and derived is None and store_roots is not None
@@ -711,13 +718,14 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
                     and span_store_custody._initialized()
                 ):
                     raise pra.OnlineRouteRefused(pra._REFUSED)
-                return stage_owned_profile_answer(
-                    handoff, scan_profile=scan_profile, reader=reader,
-                    request_id=request_id, restrictions=restrictions, end=end,
-                    pool=slots, store_roots=store_roots, store_root=store_root,
-                    page_records=page_records, revision_bindings=revision_bindings,
-                    byte_ceiling=byte_ceiling, body_cap_bytes=body_cap_bytes,
-                )
+                with pdp._observe_peer(request_id, peer):
+                    return stage_owned_profile_answer(
+                        handoff, scan_profile=scan_profile, reader=reader,
+                        request_id=request_id, restrictions=restrictions, end=end,
+                        pool=slots, store_roots=store_roots, store_root=store_root,
+                        page_records=page_records, revision_bindings=revision_bindings,
+                        byte_ceiling=byte_ceiling, body_cap_bytes=body_cap_bytes,
+                    )
             # The owner releases its own slot, and the owner's
             # existing transport-neutral result is framed by the
             # common response stage. Both configured ceilings bind the
@@ -737,24 +745,25 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
                     original_root=getattr(store_roots, "originals", None),
                     derived_root=getattr(store_roots, "derived", None),
                 )
-            result = answer_entry(
-                handoff, pool=slots, store_root=store_root,
-                encoder=encoder, composition=composition,
-                expected_snapshot_id=expected_snapshot_id,
-                expected_generation=expected_generation,
-                owners=owners, grants=grants,
-                restrictions=restrictions,
-                template_id=template_id, policy=policy,
-                policy_observation=psaa._bind_operation_policy_observation(
-                    policy_observation, end),
-                count=count,
-                budget=budget, count_sequence=count_sequence,
-                generator=generator, output_reserve=output_reserve,
-                deadline_seconds=deadline_seconds,
-                support_plan=support_plan,
-                annotation_owner=annotation_owner,
-                address_owner=address_owner, byte_ceiling=byte_ceiling,
-                **answer_stores)
+            with pdp._observe_peer(request_id, peer):
+                result = answer_entry(
+                    handoff, pool=slots, store_root=store_root,
+                    encoder=encoder, composition=composition,
+                    expected_snapshot_id=expected_snapshot_id,
+                    expected_generation=expected_generation,
+                    owners=owners, grants=grants,
+                    restrictions=restrictions,
+                    template_id=template_id, policy=policy,
+                    policy_observation=psaa._bind_operation_policy_observation(
+                        policy_observation, end),
+                    count=count,
+                    budget=budget, count_sequence=count_sequence,
+                    generator=generator, output_reserve=output_reserve,
+                    deadline_seconds=deadline_seconds,
+                    support_plan=support_plan,
+                    annotation_owner=annotation_owner,
+                    address_owner=address_owner, byte_ceiling=byte_ceiling,
+                    **answer_stores)
             return psrv.stage_serving_route_response(
                 request_id, result, end=end,
                 body_ceiling_bytes=body_cap_bytes)
@@ -859,6 +868,7 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
         result = None
         answer_entry = answer_stores = None
         span_entry = span_stores = span_options = None
+        peer = None
         store_custody = store_roots = answer_store_custody = span_store_custody = None
         page_records = scan_profile = None
 
@@ -927,9 +937,11 @@ def serve_online_serving_connection(
     A trusted ``scan_profile`` opts the ready ANSWER arm into supervised
     visual-only staging with borrowed stores or the configured store holders
     and serving pages. The request cannot select this profile. Its stage
-    goes directly to the existing response delivery. An exact visual dispatch
-    in the same slot instead selects the supervised visual-only routes before
-    native dispatch, using the matching reader and owned page bindings.
+    goes directly to the existing response delivery, with no native fallback
+    or listener change. An exact visual dispatch in the same slot instead
+    selects the supervised visual-only routes before native dispatch, using
+    the matching reader and owned page bindings.
+    Answer staging scopes Gateway peer observation to the accepted request.
     """
     if type(stream) is not socket.socket:
         # A foreign stream is never owned by this entry: the fixed
@@ -966,6 +978,11 @@ def serve_online_serving_connection(
                 supported_retrieval_modes=supported_retrieval_modes,
                 supported_response_languages=supported_response_languages,
             )
+            # A terminal peer failure after admitted input withholds the
+            # request before any route work. A write half-close remains valid.
+            if (type(handoff) is psin.ServingInputHandoff
+                    and not pdp._peer_available(stream)):
+                return _withheld(phrd.REASON_STREAM)
             staged = _dispatch(
                 handoff, request_id, end,
                 max_result_count=max_result_count,
@@ -994,6 +1011,7 @@ def serve_online_serving_connection(
                 store_custody=store_custody, store_roots=store_roots,
                 answer_store_custody=answer_store_custody,
                 span_store_custody=span_store_custody, page_records=page_records,
+                peer=stream,
                 **({} if scan_profile is None else {"scan_profile": scan_profile}))
         except (psin.ServingInputRefused, pra.OnlineRouteRefused) \
                 as refusal:
