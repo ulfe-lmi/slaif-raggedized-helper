@@ -492,7 +492,7 @@ def test_public_api_surface():
         proc.REASON_STARTUP, proc.REASON_RUNTIME)
     signature = inspect.signature(proc.serve_private_serving_process)
     params = list(signature.parameters)
-    assert len(params) == 53
+    assert len(params) == 54
     assert params[0] == "host"
     assert params[1] == "port"
     assert params[2] == "backlog"
@@ -506,10 +506,13 @@ def test_public_api_surface():
         assert (signature.parameters[name].kind
                 is inspect.Parameter.KEYWORD_ONLY)
     assert signature.parameters["store_custody"].default is None
-    assert params[-3:] == ["answer_store_custody", "span_store_custody", "page_records"]
+    assert params[-4:] == [
+        "answer_store_custody", "span_store_custody", "page_records", "scan_profile",
+    ]
     assert signature.parameters["answer_store_custody"].default is None
     assert signature.parameters["span_store_custody"].default is None
     assert signature.parameters["page_records"].default is None
+    assert signature.parameters["scan_profile"].default is None
     assert signature.parameters["store_roots"].default is None
     stopped = proc.PrivateServingProcessOutcome(proc.KIND_STOPPED, None)
     refused = proc.PrivateServingProcessOutcome(
