@@ -653,7 +653,11 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
                     prw.make_profile_unavailable_refusal(request_id),
                     end=end, body_ceiling_bytes=body_cap_bytes)
             if scan_profile is not None:
-                from .private_scan_profile import ScanProfile, stage_profile_answer
+                from .private_scan_profile import (
+                    ScanProfile,
+                    stage_owned_profile_answer,
+                    stage_profile_answer,
+                )
 
                 try:
                     route_matches = (
@@ -668,17 +672,37 @@ def _dispatch(handoff, request_id, end, *, max_result_count,
                         request_id,
                         prw.make_profile_unavailable_refusal(request_id),
                         end=end, body_ceiling_bytes=body_cap_bytes)
-                if any(custody is not None for custody in (
-                    store_custody, answer_store_custody, span_store_custody,
-                )):
+                if (store_custody is None and answer_store_custody is None
+                        and span_store_custody is None):
+                    with pdp._observe_peer(request_id, peer):
+                        return stage_profile_answer(
+                            handoff, scan_profile=scan_profile, reader=reader,
+                            request_id=request_id, restrictions=restrictions, end=end,
+                            pool=slots, originals=originals, page_records=page_records,
+                            revision_bindings=revision_bindings, byte_ceiling=byte_ceiling,
+                            body_cap_bytes=body_cap_bytes,
+                        )
+                store_roots = _matching_store_roots(store_roots, store_root)
+                if not (
+                    originals is None and derived is None and store_roots is not None
+                    and type(page_records) is ServingPages
+                    and getattr(page_records, "inventory", None)
+                    is getattr(scan_profile, "inventory", None)
+                    and type(store_custody) is oss.SearchStoreCustody
+                    and store_custody._initialized()
+                    and type(answer_store_custody) is oss.AnswerStoreCustody
+                    and answer_store_custody._initialized()
+                    and type(span_store_custody) is oss.RetainedSpanStoreCustody
+                    and span_store_custody._initialized()
+                ):
                     raise pra.OnlineRouteRefused(pra._REFUSED)
                 with pdp._observe_peer(request_id, peer):
-                    return stage_profile_answer(
+                    return stage_owned_profile_answer(
                         handoff, scan_profile=scan_profile, reader=reader,
                         request_id=request_id, restrictions=restrictions, end=end,
-                        pool=slots, originals=originals, page_records=page_records,
-                        revision_bindings=revision_bindings, byte_ceiling=byte_ceiling,
-                        body_cap_bytes=body_cap_bytes,
+                        pool=slots, store_roots=store_roots, store_root=store_root,
+                        page_records=page_records, revision_bindings=revision_bindings,
+                        byte_ceiling=byte_ceiling, body_cap_bytes=body_cap_bytes,
                     )
             # The owner releases its own slot, and the owner's
             # existing transport-neutral result is framed by the
@@ -889,8 +913,9 @@ def serve_online_serving_connection(
     Borrowed store handles remain available to each route without its
     configured holder. Custody references clear through interruption.
     A trusted ``scan_profile`` opts the ready ANSWER arm into supervised
-    visual-only staging with borrowed stores and page records. The request
-    cannot select this profile. Its stage goes directly to the existing
+    visual-only staging with borrowed stores or the configured store holders
+    and serving pages. The request cannot select this profile. Its stage
+    goes directly to the existing
     response delivery, with no native fallback or listener change.
     Both answer arms scope Gateway peer observation to the accepted request.
     """
