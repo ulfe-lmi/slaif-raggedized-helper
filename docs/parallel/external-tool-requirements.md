@@ -1,14 +1,15 @@
 # External tool requirements
 
 Ordinary native text ingestion needs neither tool below. Poppler has a private
-offline citation-page preparation primitive. Office conversion remains a
-proposed application adapter. Enablement and qualification are separate for
-each capability.
+offline citation-page preparation primitive. The private offline Office helper
+converts approved DOCX, PPTX and XLSX to provisional PDFs for inspection.
+Native Office ingestion and citations are outside this helper's scope.
+Enablement and qualification are separate for each capability.
 
 | Optional capability | System package | Executable and purpose | Read-only version probe |
 | --- | --- | --- | --- |
 | Offline PDF citation-page preparation | Poppler (`poppler-utils`) | The fixed Linux profile uses `/usr/bin/pdftoppm` to render one approved original page at 72 DPI. | `/usr/bin/pdftoppm -v` |
-| Office-to-PDF conversion | LibreOffice (Debian/Ubuntu examples: `libreoffice-writer`, `libreoffice-impress`, `libreoffice-calc`) | `soffice --headless` converts DOCX, PPTX and XLSX to PDF. | `soffice --version` |
+| Office-to-PDF conversion | LibreOffice (Debian/Ubuntu examples: `libreoffice-writer`, `libreoffice-impress`, `libreoffice-calc`) | `soffice --headless` is used for the qualification smoke check. The private helper uses fixed `/usr/lib/libreoffice/program/oosplash`. | `soffice --version` |
 
 See the [ingestion guide](../ingestion.md) for implemented input paths,
 including native PDF text extraction.
@@ -587,7 +588,7 @@ current authorization.
 The Office import profile requires system-wide LibreOffice Writer for DOCX,
 Impress for PPTX, Calc for XLSX, and Poppler for PDF inspection and
 rasterization. Native text-only setup can omit these packages. The profile
-defines system prerequisites for qualification of the proposed adapters.
+defines system prerequisites for qualification of private offline conversion.
 
 On Debian or Ubuntu, use the [Office package list](../../config/office-system-requirements.txt)
 from the repository root. In an approved maintenance window, confirm the
@@ -662,3 +663,135 @@ or incorrect PDF fails qualification even if LibreOffice exits successfully.
 The temporary profile, converted PDF and raster are removed when the check
 exits. Retain the approved version record and check outcomes, and remove
 disposable fixtures after verification.
+
+### Convert approved Office bytes for private inspection
+
+The optional private offline helper `convert_office_bytes` in
+`slaif_raggedized_helper.private_office_process` produces one provisional PDF
+for inspection. Use the example with a reviewed build that includes the helper.
+Before calling it, independently verify the original OOXML package and
+document type, retain the exact approved source bytes, and confirm current
+source-access and conversion permission for this purpose. Supply exact
+immutable bytes within the 2,000,000-byte limit and the matching lowercase
+extension `docx`, `pptx`, or `xlsx`. The ZIP local-file header check covers
+the input envelope. Format verification remains part of operator approval.
+
+Qualify the fixed Linux runtime for each format. In addition to the Office
+components above, the profile uses `/usr/bin/prlimit` and `/usr/bin/bwrap` with
+user and PID namespaces, the installed `dash` and `cat`, and the approved
+LibreOffice libraries, configuration, file filters, loader and fonts in the
+fixed read-only mounts. Verify the complete installed runtime independently
+and keep it stable during conversion. Supply the preapproved bare lowercase
+SHA-256 digests of the exact source bytes and the fixed executable files
+`/usr/lib/libreoffice/program/oosplash` and
+`/usr/lib/libreoffice/program/soffice.bin`. Record the approved package build,
+runtime and filter identity alongside those pins. The two executable hashes
+cover those files. Runtime qualification covers their dependencies.
+
+The helper selects the fixed import filter for the approved extension.
+Writer uses `Office Open XML Text`, Impress uses `Impress MS PowerPoint 2007 XML`,
+and Calc uses `Calc Office Open XML`. It uses one copied read-only input and a
+fresh private LibreOffice profile and a 64 MiB sandbox tmpfs. The sandbox clears the inherited
+environment, isolates networking and processes, drops capabilities, and
+applies fixed limits of 30 CPU seconds, 6 GiB address space, 2,000,000 bytes
+per output file, zero core dump bytes and 256 open file descriptors. Output
+is collected in a capped anonymous regular file. The caller receives
+bytes after cleanup, with converter diagnostics kept private. The absolute
+monotonic end governs the entire call, including cleanup, and must be a finite
+float at most 30 seconds ahead.
+
+#### Convert one reviewed file with the installed command
+
+Use a build with `raggedized office convert` and the qualified Linux tools
+and format-specific LibreOffice components above. The command accepts a
+nonempty regular input file up to 2,000,000 bytes and a reviewed lowercase
+format of `docx`, `pptx`, or `xlsx`. Confirm the input type and purpose,
+current source access and conversion rights, the installed runtime, and
+stable private directories before supplying `--approved`. Keep the source
+and output directories under operator control throughout the run.
+
+Set `OFFICE_SOURCE` to the reviewed original's absolute path and
+`OFFICE_FORMAT` to its reviewed format. Set `OFFICE_SOURCE_SHA256`,
+`OFFICE_LAUNCHER_SHA256`, and `OFFICE_BINARY_SHA256` to the independently
+approved bare lowercase SHA-256 digests described above. Set `OFFICE_PDF`
+to a new PDF path in an existing stable private directory.
+
+```bash
+raggedized office convert \
+  --input "${OFFICE_SOURCE:?set the reviewed original path}" \
+  --format "${OFFICE_FORMAT:?set the reviewed format}" \
+  --source-sha256 "${OFFICE_SOURCE_SHA256:?set the approved source pin}" \
+  --launcher-sha256 "${OFFICE_LAUNCHER_SHA256:?set the approved launcher pin}" \
+  --binary-sha256 "${OFFICE_BINARY_SHA256:?set the approved binary pin}" \
+  --output "${OFFICE_PDF:?set a new PDF path}" \
+  --approved
+```
+
+The command stages the complete PDF in the destination directory and
+publishes the new name atomically without replacing an existing entry.
+On exit zero, standard output contains a JSON object with `status` set to
+`provisional`, the `format`, `source_sha256`, `pdf_sha256`, `pdf_bytes`,
+`launcher_sha256`, and `binary_sha256`. Keep it with the original and
+derivative identity record described below. An ordinary failure exits
+with status 1 and a fixed diagnostic. A failure after publication, such as
+deadline expiry or a receipt write failure, can leave the complete PDF
+at the destination without a successful receipt. Check the destination
+after a failed run and keep any PDF provisional pending review. Use a
+fresh destination for a retry.
+
+Review the PDF against the original before any downstream use. In
+particular, check sheet print areas and page breaks as well as slide order,
+pagination, and placement. Keep the original and derivative identities
+distinct. After separate approval, import the reviewed derivative through
+the [PDF ingestion path](../ingestion.md#supported-formats-and-bounded-subset).
+Conversion and the receipt confer no access or indexing approval, and
+the Office original remains outside native serving.
+
+#### Call the Python helper
+
+```python
+from time import monotonic
+
+from slaif_raggedized_helper.private_office_process import convert_office_bytes
+
+
+def prepare_pdf_for_review(
+    approved_bytes: bytes,
+    approved_extension: str,
+    *,
+    approved_source_sha256: str,
+    approved_launcher_sha256: str,
+    approved_binary_sha256: str,
+) -> bytes:
+    """Return a provisional PDF using an operator-approved source and runtime."""
+    return convert_office_bytes(
+        approved_bytes,
+        approved_extension,
+        original_sha256=approved_source_sha256,
+        launcher_sha256=approved_launcher_sha256,
+        binary_sha256=approved_binary_sha256,
+        end=monotonic() + 15.0,
+    )
+```
+
+A fixed `ValueError` reports ordinary refusal, including a pin mismatch,
+unsupported input, failed isolation or conversion, deadline expiry, invalid or
+oversized output, or incomplete cleanup. Refusal leaves no candidate for
+inspection. The helper requires bounded output with a PDF header and terminal
+`%%EOF`. Independently open and inspect the candidate in a qualified PDF
+environment to verify its structure and compare it with the original. Check
+page order and pagination, slide and image placement, font substitution,
+clipped cells, print areas and hidden sheets. Record omissions and unresolved
+differences. A successful process and valid PDF structure alone establish
+neither fidelity nor release approval.
+
+Keep a separate operator-controlled record associating the original format,
+revision or archival identity and byte digest with the derivative PDF digest,
+approved producer and settings, review outcome, and actual mapping from
+original pages, slides or sheets and ranges to derivative PDF pages. Preserve
+both identities even where a mapping is incomplete. Any later admission
+requires explicit approval of the derivative's own access and retention
+scope through the [PDF ingestion path](../ingestion.md#supported-formats-and-bounded-subset).
+It creates its own PDF revision with PDF page locators. The association
+supports review of the derivative and carries no native OOXML citation or
+release authority.
