@@ -88,10 +88,14 @@ def startup(scan, tmp_path, monkeypatch):  # noqa: F811
     ), transports
 
 
+@pytest.mark.parametrize("record_result", [None, _unexpected])
 @pytest.mark.parametrize(("plan_deadline", "expected"), [(2.0, 2.0), (8.0, 5.0)])
-def test_bind_scan_profile_preserves_startup_authority(startup, plan_deadline, expected):
+def test_bind_scan_profile_preserves_startup_authority(
+    startup, plan_deadline, expected, record_result,
+):
     inputs, transports = startup
     inputs["deadline_seconds"] = plan_deadline
+    inputs["approval"] = replace(inputs["approval"], record_result=record_result)
     profile = bind_scan_profile(**inputs)
     approval = inputs["approval"]
     prepared = inputs["prepared_gateway"]
@@ -102,6 +106,7 @@ def test_bind_scan_profile_preserves_startup_authority(startup, plan_deadline, e
     assert profile.allow_image is approval.allow_image
     assert profile.approve_citation is approval.approve_citation
     assert profile.record_usage is approval.record_usage
+    assert profile.record_result is approval.record_result is record_result
     assert profile.model is approval.model
     assert profile.projector_fingerprint == approval.projector_fingerprint
     assert profile.budget is approval.image_budget.route
@@ -121,7 +126,7 @@ def test_bind_scan_profile_preserves_startup_authority(startup, plan_deadline, e
         "plan", "invalid-pin", "route", "epoch", "runtime", "unready", "end", "expired",
         "inventory", "page", "duplicate-page", "model", "projector", "budget-route",
         "budget-runtime", "budget-capacity", "budget-observer", "reserve", "reserve-capacity",
-        "retries", "vision", "json", "no-text-budget", "caller-transport",
+        "retries", "vision", "json", "no-text-budget", "caller-transport", "bad-record-result",
     ],
 )
 def test_scan_plan_refuses_before_transport(startup, change):
@@ -132,7 +137,9 @@ def test_scan_plan_refuses_before_transport(startup, change):
     image = approval.image_budget
     generator = prepared.generator
     config = generator._config
-    if change == "plan":
+    if change == "bad-record-result":
+        inputs["approval"] = replace(approval, record_result=object())
+    elif change == "plan":
         inputs["plan_sha256"] = _OTHER
     elif change == "invalid-pin":
         inputs["plan_sha256"] = approval.plan_sha256.upper()
@@ -196,3 +203,21 @@ def test_scan_plan_refuses_before_transport(startup, change):
     assert caught.value.__cause__ is caught.value.__context__ is None
     assert transports == []
     assert inputs["page_records"].custody.pair is None
+
+def test_plan_refuses_result_observer_replacement_during_startup(startup, monkeypatch):
+    inputs, transports = startup
+    approval = replace(inputs["approval"], record_result=_unexpected)
+    inputs["approval"] = approval
+    transport = GatewayGenerator._transport_instance
+    swapped = []
+
+    def replace_observer(generator):
+        result = transport(generator)
+        object.__setattr__(approval, "record_result", None)
+        swapped.append(approval.record_result)
+        return result
+
+    monkeypatch.setattr(GatewayGenerator, "_transport_instance", replace_observer)
+    with pytest.raises(ValueError, match="^private scan plan binding refused$"):
+        bind_scan_profile(**inputs)
+    assert len(transports) == 1 and swapped == [None] and approval.record_result is None

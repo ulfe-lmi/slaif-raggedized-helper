@@ -17,6 +17,7 @@ import pytest
 
 from slaif_raggedized_helper import private_online_listener as listener
 from slaif_raggedized_helper import private_online_serving_process as process
+from slaif_raggedized_helper import private_visual_quote as quote_protocol
 from slaif_raggedized_helper.model_clients.gateway import (
     RESPONSES_PATH,
     GatewayRenderedBudgetObservation,
@@ -37,7 +38,7 @@ from slaif_raggedized_helper.private_scan_plan import ScanPlanApproval
 from slaif_raggedized_helper.private_scan_roster import scan_roster_bytes
 from slaif_raggedized_helper.private_scan_selection import ScanSelection
 from slaif_raggedized_helper.private_visual_launch import run_visual_serving
-from slaif_raggedized_helper.schema import UsageMetrics
+from slaif_raggedized_helper.schema import CompletionOutcome, UsageMetrics
 from test_private_online_serving_gateway import _association, _synthetic_current
 from test_private_online_serving_gateway_current_file import _row, _wire, _write
 from test_private_online_serving_input import _answer_head
@@ -111,10 +112,15 @@ def _assert_search_hit(hit, owned, page, end):
     assert lines[0]["excerpt"] == _LINE
 
 
-@pytest.mark.parametrize("case", ["withdrawal", "changed-gateway", "search"])
+@pytest.mark.parametrize("case", [
+    "withdrawal", "changed-gateway", "search", "receipt-answer", "receipt-null",
+    "receipt-malformed", "receipt-late-review", "receipt-predispatch", "receipt-denied",
+])
 def test_visual_launch_journey(launch_owned, tmp_path, monkeypatch, case):
     owned = launch_owned
     change_during_render = case == "changed-gateway"
+    observe_result = case.startswith("receipt-")
+    review_allowed = True
     session = owned.serving
     fixture, end = session.scan, session.end
     pages = (session.chosen, session.other)
@@ -130,7 +136,9 @@ def test_visual_launch_journey(launch_owned, tmp_path, monkeypatch, case):
     pin = _write(roster, scan_roster_bytes(pages, generation=1, end=end))
     selected = ScanSelection(
         path=str(roster), expected_sha256=pin, generation=1,
-        authorize_review=lambda page, cutoff: page in pages and monotonic() < cutoff,
+        authorize_review=lambda page, cutoff: (
+            review_allowed and page in pages and monotonic() < cutoff
+        ),
     )
     association, declared = _association(fixture.config)
     association = replace(
@@ -153,11 +161,22 @@ def test_visual_launch_journey(launch_owned, tmp_path, monkeypatch, case):
         end=end,
     )
     rendered, posts, usage = [], [], []
+    receipts, events = [], []
+    reported_usage = {
+        "input_tokens": 31, "output_tokens": 0 if observe_result else 4,
+    } if case != "receipt-null" else None
+    metrics = UsageMetrics(**reported_usage) if reported_usage is not None else None
+    quote_text = json.dumps({"quote": None if case == "receipt-null" else _LINE})
+    if case == "receipt-malformed":
+        quote_text = '{"quote":"one","quote":"two"}'
 
     def observe(request, payload, render_attempt, cutoff):
+        nonlocal review_allowed
         assert request.images == [pages[0].work.binding.image_ref]
         assert monotonic() < cutoff
-        rendered.append(payload)
+        rendered.append((request.request_id, payload, cutoff))
+        if case == "receipt-predispatch":
+            review_allowed = False
         if change_during_render:
             replacement = directory / "changed.json"
             _write(replacement, _wire(dict(evidence, ready=False)))
@@ -170,16 +189,33 @@ def test_visual_launch_journey(launch_owned, tmp_path, monkeypatch, case):
         )
 
     def post(owner, path, body, *, deadline):
+        nonlocal review_allowed
         assert path == RESPONSES_PATH and monotonic() < deadline
         assert owner.base_url == fixture.config.route.base_url.rstrip("/")
-        posts.append(body)
-        return 200, _provider_response(
-            json.dumps({"quote": _LINE}), {"input_tokens": 31, "output_tokens": 4},
-        )
+        posts.append((body, deadline))
+        events.append("post")
+        if case == "receipt-late-review":
+            review_allowed = False
+        return 200, _provider_response(quote_text, reported_usage)
 
-    def account(request_id, status, metrics, cutoff):
-        usage.append((request_id, status, metrics))
+    def record_result(request_id, outcome, observed, cutoff):
+        receipts.append((request_id, outcome, observed, cutoff))
+        events.append("result")
+        return case != "receipt-denied" and monotonic() < cutoff
+
+    def account(request_id, status, observed, cutoff):
+        usage.append((request_id, status, observed, cutoff))
+        events.append("disposition")
         return monotonic() < cutoff
+
+    if observe_result:
+        parse_quote = quote_protocol.parse_visual_quote
+
+        def parse(text):
+            events.append("parse")
+            return parse_quote(text)
+
+        monkeypatch.setattr(quote_protocol, "parse_visual_quote", parse)
 
     monkeypatch.setattr(GatewayTransport, "post_json", post)
     approval = ScanPlanApproval(
@@ -196,6 +232,7 @@ def test_visual_launch_journey(launch_owned, tmp_path, monkeypatch, case):
             ),
         ),
         record_usage=account,
+        **({"record_result": record_result} if observe_result else {}),
     )
 
     reviews = []
@@ -207,7 +244,15 @@ def test_visual_launch_journey(launch_owned, tmp_path, monkeypatch, case):
 
     search_options = {"authorize_search": authorize_search} if case == "search" else {}
     bound, outcome, stop = Queue(maxsize=1), Future(), Event()
+    pools = []
     bootstrap = listener.bootstrap_private_listener
+    serve_process = process.serve_private_serving_process
+
+    def capture_slots(*args, **kwargs):
+        pools.append(kwargs["slots"])
+        return serve_process(*args, **kwargs)
+
+    monkeypatch.setattr(process, "serve_private_serving_process", capture_slots)
 
     def capture_listener(*args):
         sock = bootstrap(*args)
@@ -261,7 +306,7 @@ def test_visual_launch_journey(launch_owned, tmp_path, monkeypatch, case):
 
         assert get("/readyz") == (200, b"ready")
         assert get("/healthz") == (200, b"alive")
-        assert rendered == posts == usage == []
+        assert rendered == posts == usage == receipts == events == []
         if case == "search":
             search = _search_request(retrieval_mode="reviewed_scan_lexical", limit=1)
             (hit,) = _search_hits(_exchange(address, search))
@@ -290,11 +335,59 @@ def test_visual_launch_journey(launch_owned, tmp_path, monkeypatch, case):
             session.select(2, (session.narrow_scope,))
             refused(_exchange(address, search), 503, "profile-unavailable")
             refused(get(hit["image_path"], protected), 404, "source-unavailable")
-            assert rendered == posts == usage == []
+            assert rendered == posts == usage == receipts == events == []
         else:
             refused(_exchange(address, _search_request()), 503, "profile-unavailable")
             answer_reply = _exchange(address, request)
-            if change_during_render:
+            _assert_settled(page_records)
+            (pool,) = pools
+            assert pool._active == 0
+            if observe_result:
+                status, payload = answer_reply
+                response = json.loads(payload)
+                model_id, rendered_body, cutoff = rendered[0]
+                assert len(rendered) == 1 and type(cutoff) is float
+                assert response["request_id"] == model_id
+                if case == "receipt-predispatch":
+                    assert posts == receipts == usage == events == []
+                else:
+                    assert posts == [(rendered_body, cutoff)]
+                    assert receipts == [(model_id, CompletionOutcome.TERMINAL, metrics, cutoff)]
+                    assert type(receipts[0][1]) is CompletionOutcome
+                    assert type(receipts[0][2]) is type(metrics)
+                    assert type(receipts[0][3]) is float
+
+                if case in {"receipt-answer", "receipt-null"}:
+                    answered = case == "receipt-answer"
+                    citations = [dict(owned.citation, request_id=model_id)] if answered else []
+                    assert status == 200 and response == {
+                        "request_id": model_id, "evidence_kind": "reviewed_scan",
+                        "status": "answered" if answered else "insufficient_evidence",
+                        "answer": _LINE if answered else None,
+                        "citations": citations,
+                    }
+                    assert events == ["post", "result", "parse", "disposition"]
+                    (disposition_id, disposition, disposition_usage, disposition_end), = usage
+                    assert (disposition_id, disposition, disposition_usage) == (
+                        model_id, "answered" if answered else "unsupported", metrics,
+                    )
+                    assert type(disposition_end) is float and cutoff <= disposition_end
+                    if answered:
+                        assert receipts[0][2] is not disposition_usage
+                else:
+                    if case in {"receipt-malformed", "receipt-denied"}:
+                        refused(answer_reply, 500, "route-internal")
+                    else:
+                        refused(answer_reply, 503, "profile-unavailable")
+                    assert set(response) == {"code", "message", "request_id"}
+                    assert usage == []
+                    if case != "receipt-predispatch":
+                        expected = ["post", "result"]
+                        if case != "receipt-denied":
+                            expected.append("parse")
+                        assert events == expected
+                session.select(2, (session.narrow_scope,))
+            elif change_during_render:
                 refused(answer_reply, 503, "profile-unavailable")
                 assert len(rendered) == 1 and posts == []
             else:
@@ -308,9 +401,12 @@ def test_visual_launch_journey(launch_owned, tmp_path, monkeypatch, case):
                     "status": "answered", "answer": _LINE, "citations": [citation],
                 }
                 assert get(citation["image_path"], protected) == (200, _PNG)
-                assert len(posts) == 1 and rendered == posts
-                metrics = UsageMetrics(input_tokens=31, output_tokens=4)
-                assert usage == [(request_id, "answered", metrics)]
+                (model_id, rendered_body, cutoff), = rendered
+                assert model_id == request_id and posts == [(rendered_body, cutoff)]
+                (disposition_id, disposition, observed, disposition_end), = usage
+                assert (disposition_id, disposition, observed) == (request_id, "answered", metrics)
+                assert cutoff <= disposition_end
+                assert receipts == [] and events == ["post", "disposition"]
                 session.select(2, (session.narrow_scope,))
                 refused(get(citation["image_path"], protected), 404, "source-unavailable")
 
@@ -318,11 +414,12 @@ def test_visual_launch_journey(launch_owned, tmp_path, monkeypatch, case):
         assert get("/healthz") == (200, b"alive")
         refused(_exchange(address, request), 503, "profile-unavailable")
         if case == "search":
-            assert rendered == posts == usage == []
+            assert rendered == posts == usage == receipts == events == []
         else:
-            assert len(rendered) == 1 and len(posts) == (0 if change_during_render else 1)
-            if not change_during_render:
-                assert len(usage) == 1
+            dispatched = case not in {"changed-gateway", "receipt-predispatch"}
+            assert len(rendered) == 1 and len(posts) == int(dispatched)
+            assert len(receipts) == int(observe_result and dispatched)
+            assert len(usage) == int(case in {"withdrawal", "receipt-answer", "receipt-null"})
     finally:
         stop.set()
         worker.join(timeout=5.0)

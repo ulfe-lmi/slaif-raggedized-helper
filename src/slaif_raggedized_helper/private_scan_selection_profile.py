@@ -30,6 +30,9 @@ def guard_selected_profile(
         pages = profile.pages
         pinned = replace(selection)
         account = profile.record_usage
+        record_result = profile.record_result
+        if record_result is not None and not callable(record_result):
+            raise ValueError
         if not all(map(callable, (
             profile.authorize, profile.allow_image, profile.approve_citation, account,
         ))):
@@ -39,12 +42,16 @@ def guard_selected_profile(
             raise ValueError
         held_current = _hold_scan_selection(pinned, pages, end=end)
 
+        def observer_matches() -> bool:
+            return (profile.record_result is record_result
+                    and guarded.record_result is record_result)
+
         def current(cutoff: float) -> bool:
             return (
                 _live(cutoff)
-                and guarded.pages is pages
+                and guarded.pages is pages and observer_matches()
                 and held_current(cutoff) is True
-                and guarded.pages is pages
+                and guarded.pages is pages and observer_matches()
                 and _live(cutoff)
             )
 
@@ -73,6 +80,7 @@ def guard_selected_profile(
             allow_image=guard(profile.allow_image),
             approve_citation=guard(profile.approve_citation),
             record_usage=record_usage,
+            record_result=record_result,
         )
         if current(end):
             return guarded

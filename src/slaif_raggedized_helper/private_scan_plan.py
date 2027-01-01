@@ -39,7 +39,7 @@ from .private_page_transcription import _checked_config, _transport_matches
 from .private_page_visual_blocks import _check_revision
 from .private_scan_profile import ScanProfile
 from .private_visual_lookup import ReviewedPage, _page_identity
-from .schema import Capability, ModelIdentity, UsageMetrics
+from .schema import Capability, CompletionOutcome, ModelIdentity, UsageMetrics
 from .source_evidence import _json
 
 _FAILURE = "private scan plan binding refused"
@@ -59,6 +59,9 @@ class ScanPlanApproval:
     projector_fingerprint: str
     image_budget: ServingGatewayBudget
     record_usage: Callable[[str, str, UsageMetrics | None, float], bool]
+    record_result: (
+        Callable[[str, CompletionOutcome, UsageMetrics | None, float], bool] | None
+    ) = None
 
 
 def _check_roster(approval, page_records, nominal, model_name):
@@ -132,6 +135,10 @@ def bind_scan_profile(
         ):
             raise ValueError
 
+        record_result = approval.record_result
+        if record_result is not None and not callable(record_result):
+            raise ValueError
+
         root = ServingStoreRootsConfig._check_path(store_roots.derived)
         generator = prepared_gateway.generator
         if type(generator) is not GatewayGenerator or generator._transport is not None:
@@ -176,7 +183,7 @@ def bind_scan_profile(
             "output_reserve_tokens": output_reserve,
             "deadline_seconds": min(deadline_seconds, config.deadline_seconds),
         })
-        if not monotonic() < end:
+        if approval.record_result is not record_result or not monotonic() < end:
             raise ValueError
         transport = generator._transport_instance()
         endpoint = resolve_endpoint_url(config.route.base_url, RESPONSES_PATH)
@@ -188,8 +195,9 @@ def bind_scan_profile(
             approve_citation=approval.approve_citation, model=approval.model,
             projector_fingerprint=approval.projector_fingerprint, config=config,
             transport=transport, budget=image, record_usage=approval.record_usage,
+            record_result=record_result,
         )
-        if monotonic() < end:
+        if approval.record_result is record_result and monotonic() < end:
             return result
     except Exception:
         pass

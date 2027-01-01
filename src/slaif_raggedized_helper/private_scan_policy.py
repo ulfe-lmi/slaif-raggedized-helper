@@ -17,7 +17,7 @@ from .private_policy_request import _MAX_DEADLINE_MS, PolicyRequestAdmission
 from .private_scan_answer import ScanLineAnswer, ScanLineOutcome, observe_scan_line
 from .private_visual_lookup import ReviewedPage, _page_identity
 from .provenance_records import Grants, Restrictions
-from .schema import ModelIdentity, fingerprint
+from .schema import CompletionOutcome, ModelIdentity, UsageMetrics, fingerprint
 from .supplied_policy_eligibility import _find_rule
 
 _OPERATIONS = ("answer", "sources:read")
@@ -74,6 +74,8 @@ def observe_current_scan_line(
     transport: GatewayTransport,
     budget: GatewayRenderedBudgetRoute,
     end: float,
+    record_result: Callable[[str, CompletionOutcome, UsageMetrics | None, float], bool]
+    | None = None,
 ) -> ScanLineOutcome:
     """Observe the private disposition and available usage under current grants.
 
@@ -87,7 +89,10 @@ def observe_current_scan_line(
     """
     try:
         try:
-            if not callable(authorize) or not callable(allow_image):
+            if (
+                not callable(authorize) or not callable(allow_image)
+                or (record_result is not None and not callable(record_result))
+            ):
                 raise ValueError
             operation = _admit_online_operation_fixed_end(
                 reader, supplied_bytes, end=end, operations=_OPERATIONS,
@@ -155,6 +160,7 @@ def observe_current_scan_line(
             authorize=checked(authorize), inventory=inventory, allow_image=checked(allow_image),
             request_id=request_id, model=model, projector_fingerprint=projector_fingerprint,
             config=config, transport=transport, budget=budget, end=end,
+            **({"record_result": record_result} if record_result is not None else {}),
         )
         if type(outcome) is ScanLineOutcome and current(end):
             return outcome
