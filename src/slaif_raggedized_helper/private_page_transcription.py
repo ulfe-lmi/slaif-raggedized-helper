@@ -1,4 +1,4 @@
-"""Observe one approved full page through the configured, guarded Gateway.
+"""Read one approved full page through the configured, guarded Gateway.
 
 The supervisor approves the original revision, renderer-verified PNG, model,
 projector, route and rendered-input counting role. It owns fresh inference-only
@@ -33,6 +33,7 @@ from .private_page_transcription_request import build_page_transcription_request
 from .schema import CompletionOutcome, GeneratorResult, ModelIdentity, UsageMetrics, fingerprint
 
 _FAILURE = "private page observation refused"
+_QUOTE_FAILURE = "private visual quote refused"
 _SHA256 = re.compile(r"sha256:[0-9a-f]{64}")
 
 
@@ -41,6 +42,20 @@ class PageObservation:
     binding: OriginalPageImageBinding
     request_id: str
     transcription: PageTranscription
+    backend_fingerprint: str
+    model: ModelIdentity
+    projector_fingerprint: str
+    prompt_fingerprint: str
+    usage: UsageMetrics | None
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class PageQuote:
+    """One provisional model-selected line for review against the original page."""
+
+    binding: OriginalPageImageBinding
+    request_id: str
+    quote: str | None
     backend_fingerprint: str
     model: ModelIdentity
     projector_fingerprint: str
@@ -107,6 +122,57 @@ def observe_page(
     end: float,
 ) -> PageObservation:
     """Return one reviewed-shape terminal observation under fresh authority."""
+    return _guarded_page(
+        binding, png, request_id=request_id, model=model,
+        projector_fingerprint=projector_fingerprint, config=config, transport=transport,
+        budget=budget, authorize=authorize, end=end,
+    )
+
+
+def quote_page(
+    binding: OriginalPageImageBinding,
+    png: bytes,
+    *,
+    question: str,
+    request_id: str,
+    model: ModelIdentity,
+    projector_fingerprint: str,
+    config: GeneratorConfig,
+    transport: GatewayTransport,
+    budget: GatewayRenderedBudgetRoute,
+    authorize: Callable[[OriginalPageImageBinding, float], bool],
+    end: float,
+) -> PageQuote:
+    """Request one provisional verbatim line from an approved original page.
+
+    The supervisor separately owns the right to send the exact question. Its
+    cooperative callback must confirm that right and current inference authority
+    for the exact page, question and producer under each supplied cutoff.
+    Human review, binding to reviewed source lines, citation and release belong
+    to the outer operation. A null quote records that the model found no line.
+    """
+    return _guarded_page(
+        binding, png, request_id=request_id, model=model,
+        projector_fingerprint=projector_fingerprint, config=config, transport=transport,
+        budget=budget, authorize=authorize, end=end, quote=True, question=question,
+    )
+
+
+def _guarded_page(
+    binding: OriginalPageImageBinding,
+    png: bytes,
+    *,
+    request_id: str,
+    model: ModelIdentity,
+    projector_fingerprint: str,
+    config: GeneratorConfig,
+    transport: GatewayTransport,
+    budget: GatewayRenderedBudgetRoute,
+    authorize: Callable[[OriginalPageImageBinding, float], bool],
+    end: float,
+    quote: bool = False,
+    question: str | None = None,
+) -> PageObservation | PageQuote:
     try:
         if (
             type(end) is not float or not isfinite(end) or not 0 < end - monotonic() <= 30
@@ -138,10 +204,18 @@ def observe_page(
         now = monotonic()
         duration = min(end - now, config.deadline_seconds)
         cutoff = min(end, now + duration)
-        request = build_page_transcription_request(
-            approved_binding, request_id=request_id, model=model,
-            max_output_tokens=config.output_reserve_tokens, deadline_seconds=duration,
-        )
+        if quote:
+            from .private_visual_quote import build_visual_quote_request, parse_visual_quote
+
+            request = build_visual_quote_request(
+                approved_binding, question=question, request_id=request_id, model=model,
+                max_output_tokens=config.output_reserve_tokens, deadline_seconds=duration,
+            )
+        else:
+            request = build_page_transcription_request(
+                approved_binding, request_id=request_id, model=model,
+                max_output_tokens=config.output_reserve_tokens, deadline_seconds=duration,
+            )
         if (
             request.model.name != route.model
             or request.model.adapter not in (None, "gateway-responses")
@@ -194,18 +268,19 @@ def observe_page(
             or result.error is not None
         ):
             raise ValueError
-        transcription = parse_page_transcription(result.text)
+        parsed = parse_visual_quote(result.text) if quote else parse_page_transcription(result.text)
         usage = result.usage
         if usage is not None:
             if type(usage) is not UsageMetrics:
                 raise ValueError
             usage = UsageMetrics.model_validate(vars(usage), strict=True)
-        observation = PageObservation(
-            approved_binding, request_id, transcription, backend, approved_request.model,
+        result_type = PageQuote if quote else PageObservation
+        observation = result_type(
+            approved_binding, request_id, parsed, backend, approved_request.model,
             projector_fingerprint, prompt, usage,
         )
         if recheck(approved_binding, end) and request == approved_request and monotonic() < cutoff:
             return observation
     except Exception:
         pass
-    raise ValueError(_FAILURE) from None
+    raise ValueError(_QUOTE_FAILURE if quote else _FAILURE) from None
