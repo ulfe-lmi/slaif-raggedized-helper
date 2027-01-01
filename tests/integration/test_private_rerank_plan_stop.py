@@ -60,7 +60,8 @@ def _owned_child(node, tmp_path):
         with (tmp_path / "child.log").open("w+b") as output:
             process = subprocess.Popen(
                 [sys.executable, "-B", "-m", "pytest", "-o", "addopts=", "-p",
-                 "no:cacheprovider", "--basetemp", base + "/p", node],
+                 "no:cacheprovider", "-o", "pythonpath=tests/unit",
+                 "--basetemp", base + "/p", node],
                 pass_fds=(child.fileno(),), cwd=Path(__file__).resolve().parents[2],
                 env=environment, stdin=subprocess.DEVNULL, stdout=output, stderr=output,
             )

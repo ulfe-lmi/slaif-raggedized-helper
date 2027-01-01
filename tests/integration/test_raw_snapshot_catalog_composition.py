@@ -63,11 +63,14 @@ def test_permuted_vectors_and_originals(actual, tmp_path, monkeypatch):  # noqa:
 
 def test_empty(actual, tmp_path, monkeypatch):  # noqa: F811
     originals, derived, _, _, root, _, ident = prepare(actual, tmp_path, True)
-    original_registry = catalog.provenance_records.Registry
-    def checked(*args):
-        assert args[0]
-        return original_registry(*args)
-    monkeypatch.setattr(catalog.provenance_records, 'Registry', checked)
+    registry = catalog.provenance_records.Registry
+    original_init = registry.__init__
+
+    def checked_init(self, revisions, dependencies, blocks):
+        assert revisions
+        original_init(self, revisions, dependencies, blocks)
+
+    monkeypatch.setattr(registry, '__init__', checked_init)
     result = catalog.load_catalog(originals, derived, str(root), ident)
     assert result.rows == result.revisions == result.dependencies == result.blocks == ()
     with pytest.raises(catalog.CatalogError):
