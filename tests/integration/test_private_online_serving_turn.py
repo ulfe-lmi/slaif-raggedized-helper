@@ -44,6 +44,7 @@ from pathlib import Path
 
 import pytest
 
+from slaif_raggedized_helper.private_online_serving_stop import serving_stop_scope
 from slaif_raggedized_helper import config as cfg
 from slaif_raggedized_helper import private_policy_capture as capture
 from slaif_raggedized_helper import private_policy_payload as payload_install
@@ -698,16 +699,17 @@ def test_public_api_surface():
         "REASON_DURATION",
         "REASON_NO_PEER",
         "REASON_ACCEPT_REFUSED",
+        "REASON_STOP_AT_HANDOFF",
         "PrivateServingTurnOutcome",
         "serve_private_serving_turn",
     ]
     assert turn.TURN_OUTCOME_KINDS == (turn.KIND_SERVED, turn.KIND_REFUSED)
     assert turn.TURN_REFUSAL_REASONS == (
         turn.REASON_DURATION, turn.REASON_NO_PEER,
-        turn.REASON_ACCEPT_REFUSED)
+        turn.REASON_ACCEPT_REFUSED, turn.REASON_STOP_AT_HANDOFF)
     signature = inspect.signature(turn.serve_private_serving_turn)
     params = list(signature.parameters)
-    assert len(params) == 51
+    assert len(params) == 52
     assert params[0] == "listener"
     assert (signature.parameters["listener"].kind
             is inspect.Parameter.POSITIONAL_OR_KEYWORD)
@@ -717,9 +719,11 @@ def test_public_api_surface():
         assert (signature.parameters[name].kind
                 is inspect.Parameter.KEYWORD_ONLY)
     assert signature.parameters["store_custody"].default is None
-    assert params[-4:] == [
+    assert params[-5:] == [
         "answer_store_custody", "span_store_custody", "page_records", "scan_profile",
+        "stop_at_handoff",
     ]
+    assert signature.parameters["stop_at_handoff"].default is None
     assert signature.parameters["answer_store_custody"].default is None
     assert signature.parameters["span_store_custody"].default is None
     assert signature.parameters["page_records"].default is None
@@ -814,6 +818,145 @@ class _RecordingAcceptListener(_CountingAcceptListener):
         peer, address = super().accept()
         self.peers.append(peer)
         return peer, address
+
+
+@pytest.mark.parametrize("case", ["missing", "clear", "stopped", "close-error", "interrupted"])
+def test_checked_stop_observes_provisional_peer_before_operation(monkeypatch, case):
+    connections, peers, closes, ids = [], [], [], []
+    _connection_spy(monkeypatch, connections)
+    actual_accept = pol.accept_private_peer
+    actual_close = socket.socket.close
+    actual_uuid = turn.uuid.uuid4
+    interrupt = KeyboardInterrupt("synthetic handoff close interruption")
+
+    def accept(listener, end):
+        result = actual_accept(listener, end)
+        if result.peer is not None:
+            peers.append(result.peer)
+            if case not in ("clear", "missing"):
+                latch.latch(None, None)
+        return result
+
+    def close(socket_owner):
+        if peers and socket_owner is peers[0]:
+            closes.append(socket_owner)
+            actual_close(socket_owner)
+            if case == "close-error":
+                raise OSError("synthetic handoff close fault")
+            if case == "interrupted":
+                raise interrupt
+        else:
+            actual_close(socket_owner)
+
+    def allocate():
+        if case == "clear":
+            latch.latch(None, None)
+        result = actual_uuid()
+        ids.append(result)
+        return result
+
+    with serving_stop_scope() as latch, _loopback_listener() as listener:
+        with socket.create_connection(
+            (pol.EXACT_LOOPBACK_HOST, listener.getsockname()[1]), timeout=5,
+        ) as client:
+            if case in ("missing", "clear"):
+                client.sendall(_health_head())
+            monkeypatch.setattr(pol, "accept_private_peer", accept)
+            monkeypatch.setattr(socket.socket, "close", close)
+            monkeypatch.setattr(turn.uuid, "uuid4", allocate)
+            kwargs = {} if case == "missing" else {"stop_at_handoff": latch}
+            if case == "interrupted":
+                with pytest.raises(KeyboardInterrupt) as caught:
+                    _turn(listener, _end(), 1.0, **kwargs)
+                assert caught.value is interrupt
+            else:
+                result = _turn(listener, _end(), 1.0, **kwargs)
+                if case in ("missing", "clear"):
+                    assert result.kind == turn.KIND_SERVED
+                    assert result.connection.kind == conn.KIND_COMPLETE
+                    assert len(ids) == len(connections) == 1
+                else:
+                    assert (result.kind, result.reason, result.connection) == (
+                        turn.KIND_REFUSED, turn.REASON_STOP_AT_HANDOFF, None,
+                    )
+            if case not in ("missing", "clear"):
+                assert ids == connections == []
+                assert _read_all(client) == b""
+            (peer,) = peers
+            assert closes == [peer] and peer.fileno() == -1
+            assert listener.fileno() >= 0
+
+
+def test_foreign_handoff_callback_is_refused_before_accept(monkeypatch):
+    def unexpected(*args, **kwargs):
+        pytest.fail("the turn reached accept or called a foreign handoff callback")
+
+    monkeypatch.setattr(pol, "accept_private_peer", unexpected)
+    result = _turn(None, _end(), 1.0, stop_at_handoff=unexpected)
+    assert (result.kind, result.reason, result.connection) == (
+        turn.KIND_REFUSED, turn.REASON_ACCEPT_REFUSED, None,
+    )
+
+
+def test_process_stops_after_checked_peer_withdrawal(monkeypatch):
+    from test_private_online_serving_process import _process
+
+    waits, peers = [], []
+    actual_accept = pol.accept_private_peer
+
+    def accept(listener, end):
+        waits.append(end)
+        accepted = actual_accept(listener, end)
+        peers.append(accepted.peer)
+        latch.latch(None, None)
+        return accepted
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("the stopped process handed off the provisional peer")
+
+    with serving_stop_scope() as latch, _loopback_listener() as listener:
+        with socket.create_connection(
+            (pol.EXACT_LOOPBACK_HOST, listener.getsockname()[1]), timeout=5,
+        ) as client:
+            monkeypatch.setattr(pol, "bootstrap_private_listener", lambda *args: listener)
+            monkeypatch.setattr(pol, "accept_private_peer", accept)
+            monkeypatch.setattr(conn, "serve_online_serving_connection", unexpected)
+            result = _process(pol.EXACT_LOOPBACK_HOST, 0, 64, 0.5, 1.0, latch)
+            assert result.kind == "stopped" and result.reason is None
+            assert len(waits) == 1
+            (peer,) = peers
+            assert peer.fileno() == listener.fileno() == -1
+            assert _read_all(client) == b""
+
+
+@pytest.mark.parametrize("checked", [False, True], ids=["custom-callback", "clear-latch"])
+def test_process_refuses_unmatched_handoff_stop_account(monkeypatch, checked):
+    from test_private_online_serving_process import _process, proc
+
+    polls, turns = [], []
+
+    def check_stop():
+        polls.append(None)
+        return False
+
+    def reported_stop(listener, **options):
+        turns.append(options)
+        return turn.PrivateServingTurnOutcome(turn.KIND_REFUSED, turn.REASON_STOP_AT_HANDOFF, None)
+
+    with serving_stop_scope() as latch, _loopback_listener() as listener:
+        monkeypatch.setattr(pol, "bootstrap_private_listener", lambda *args: listener)
+        monkeypatch.setattr(turn, "serve_private_serving_turn", reported_stop)
+        result = _process(
+            pol.EXACT_LOOPBACK_HOST, 0, 64, 0.5, 1.0, latch if checked else check_stop,
+        )
+        assert (result.kind, result.reason) == (proc.KIND_REFUSED, proc.REASON_RUNTIME)
+        (options,) = turns
+        if checked:
+            assert options["stop_at_handoff"] is latch and not latch()
+            assert polls == []
+        else:
+            assert "stop_at_handoff" not in options and polls == [None]
+        assert listener.fileno() == -1
 
 
 # ------------------------------------------------------------------- loopback

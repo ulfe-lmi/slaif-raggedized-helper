@@ -146,7 +146,8 @@ class OnlineSearchRouteResult:
 
 def _terminal_release(admission, staged, byte_ceiling,
                       request_identity, end, bound_operation,
-                      bound_record, bound_route, bound_request):
+                      bound_record, bound_route, bound_request, *,
+                      scope_unavailable=False):
     """The terminal release after the staged bytes are complete,
     immediately before the usable return: the same current admitted
     authority and original end are observed one last time.  The
@@ -180,7 +181,9 @@ def _terminal_release(admission, staged, byte_ceiling,
     effects and latch, and no second terminal observation is
     taken.  The released result carries the correct
     identity, the fixed safe status and the complete staged bytes
-    and nothing beyond the complete document."""
+    and nothing beyond the complete document. An owned scope
+    refusal uses the same terminal observation without search response
+    staging and binds the fixed refusal to the original request identity."""
     # Bound to the exact original deadline before the recheck: the
     # exact bound admission still carries the captured original end
     # and the exact server request identity, the live envelope still
@@ -207,25 +210,30 @@ def _terminal_release(admission, staged, byte_ceiling,
     # ceiling and the matching server request identity, so the
     # released result carries the correct identity and nothing
     # beyond the complete document.
-    if (type(staged) is not psw.SearchWireStaged
-            or type(staged.kind) is not str
-            or staged.kind != psw.KIND_STAGED
-            or type(staged.payload) is not bytes
-            or not 1 <= len(staged.payload) <= byte_ceiling):
-        raise pra.OnlineRouteRefused(_GENERIC_ROUTE)
-    try:
-        document = json.loads(staged.payload)
-    except ValueError:
-        document = None
-    if (type(document) is not dict
-            or type(document.get("request_id")) is not str
-            or document["request_id"] != request_identity):
-        raise pra.OnlineRouteRefused(_GENERIC_ROUTE)
-    result = OnlineSearchRouteResult(
-        request_id=request_identity,
-        status=STATUS_SUCCESS,
-        payload=staged.payload,
-    )
+    if scope_unavailable:
+        if bound_record._invalid is not False:
+            raise pra.OnlineRouteRefused(pra._REFUSED)
+        result = prw.make_scope_unavailable_refusal(request_identity)
+    else:
+        if (type(staged) is not psw.SearchWireStaged
+                or type(staged.kind) is not str
+                or staged.kind != psw.KIND_STAGED
+                or type(staged.payload) is not bytes
+                or not 1 <= len(staged.payload) <= byte_ceiling):
+            raise pra.OnlineRouteRefused(_GENERIC_ROUTE)
+        try:
+            document = json.loads(staged.payload)
+        except ValueError:
+            document = None
+        if (type(document) is not dict
+                or type(document.get("request_id")) is not str
+                or document["request_id"] != request_identity):
+            raise pra.OnlineRouteRefused(_GENERIC_ROUTE)
+        result = OnlineSearchRouteResult(
+            request_id=request_identity,
+            status=STATUS_SUCCESS,
+            payload=staged.payload,
+        )
     # Immediately before the actual terminal observation, after the
     # complete result is staged: the live envelope must still bind
     # the exact captured request, route, operation and record with
@@ -308,8 +316,10 @@ def _release_admitted_online_search(
     to the exact bound input captured at entry, the only work of
     either entry after its own admission: no second application
     admission, no additional policy capture and no extra result
-    stage.  An ambiguous staging refusal raises the existing safe
-    generic route failure, and every ordinary failure of the
+    stage. Exact scope unavailability takes the same terminal
+    authorization path with a fixed refusal and no search projection.
+    An ambiguous staging refusal raises the existing safe generic
+    route failure, and every ordinary failure of the
     owned search or of the terminal release propagates to the
     calling entry's preserved refusal mapping, which projects it
     through the already established refusal mapper.  The bound
@@ -370,6 +380,12 @@ def _release_admitted_online_search(
             if time.monotonic() >= bound_end:
                 raise pra.OnlineRouteRefused(pooa._DEADLINE_EXPIRED) from None
             return prw.make_profile_unavailable_refusal(request_identity)
+        if response is poso._SCOPE_UNAVAILABLE:
+            return _terminal_release(
+                admission, None, byte_ceiling,
+                request_identity, bound_end, bound_operation,
+                bound_record, bound_route, bound_request,
+                scope_unavailable=True)
         # The one existing staging through the strict search wire
         # under the trusted response byte ceiling: no extra
         # result stage after the accepted handoff.

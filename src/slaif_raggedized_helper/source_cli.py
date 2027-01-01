@@ -1,4 +1,8 @@
-"""Private operator-local original import and inspection; no source serving."""
+"""Private operator-local manifest preparation, original import and inspection.
+
+Preparation measures explicitly approved originals and emits private manifest
+metadata. It creates no store and performs no extraction or source serving.
+"""
 
 from __future__ import annotations
 
@@ -7,8 +11,10 @@ import json
 import os
 import stat
 import sys
+import time
 from pathlib import Path
 
+from . import provenance_records, schema
 from .source_admission import AdmissionError, MAX_MANIFEST, OriginalStore, _changed, parse_manifest
 
 
@@ -45,6 +51,36 @@ def _manifest_bytes(path: str) -> bytes:
         os.close(fd)
 
 
+def _rule_json(root: str, revision_id: str) -> str:
+    end = time.monotonic() + 30.0
+    store = OriginalStore._open_existing(root, end=end)
+    interrupted = False
+    try:
+        scope, = provenance_records.catalog((store.inspect(revision_id),))
+        digest = schema.fingerprint(
+            {"kind": "embedding-source-scope-v1", "scope": scope.model_dump(mode="json")}
+        ).removeprefix("sha256:")
+        result = json.dumps({
+            "status": "complete",
+            "document_id": scope.document_id,
+            "revision_id": scope.revision_id,
+            "scope_digest": digest,
+        })
+    except BaseException as error:
+        interrupted = not isinstance(error, Exception)
+        raise
+    finally:
+        try:
+            store.close()
+        except BaseException:
+            # Preserve the first interruption from this operation.
+            if not interrupted:
+                raise
+    if not time.monotonic() < end:
+        raise ValueError
+    return result
+
+
 def _parser() -> Parser:
     parser = Parser(description="Import or inspect local originals in a private operator store.")
     commands = parser.add_subparsers(dest="command", required=True, parser_class=Parser)
@@ -55,6 +91,12 @@ def _parser() -> Parser:
     inspect = commands.add_parser("inspect", help="Inspect a stored revision")
     inspect.add_argument("--store", required=True, help="Private local store directory")
     inspect.add_argument("--revision", required=True, help="Revision fingerprint")
+    rule = commands.add_parser("rule", help="Read a document rule from an existing private store")
+    rule.add_argument("--store", required=True, help="Absolute existing private store directory")
+    rule.add_argument("--revision", required=True, help="Revision fingerprint")
+    prepare = commands.add_parser("prepare", help="Measure the originals in an approved manifest")
+    prepare.add_argument("--root", required=True, help="Operator-approved source directory")
+    prepare.add_argument("--input", required=True, help="Manifest JSON without size or SHA-256")
     return parser
 
 
@@ -78,6 +120,19 @@ def main(argv: list[str] | None = None) -> int:
             for source in manifest.sources:
                 completed.append(store.admit(Path(args.root), source).revision_id)
             print(json.dumps({"status": "complete", "revisions": completed}))
+        elif args.command == "prepare":
+            stage = "prepare"
+            data = _manifest_bytes(args.input)
+            from .private_source_measurement import prepare_manifest
+
+            sys.stdout.buffer.write(prepare_manifest(args.root, data) + b"\n")
+        elif args.command == "rule":
+            stage = "rule"
+            try:
+                result = _rule_json(args.store, args.revision)
+            except Exception:
+                raise ValueError from None
+            print(result)
         else:
             stage = "store"
             store = OriginalStore(Path(args.store))

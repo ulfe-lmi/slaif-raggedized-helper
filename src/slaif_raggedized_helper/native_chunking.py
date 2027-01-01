@@ -113,11 +113,13 @@ def build(registry: p.Registry, blocks: tuple[p.Block, ...], body: native.Defini
                                          lambda t: observe(1, t),
                                          lambda q, t: observe(2, q, t))
             raw = chunking._build(registry, blocks, counters, query, policy, reuse=True)
-            policy_definition = _json({'version': 1, 'kind': 'observed-local-native',
-                                       'policy': asdict(policy), 'definitions': identities,
-                                       'query_input_sha256': _input_digest(query, None),
-                                       'serialization': _SERIALIZATION}).decode()
-            pid = p.policy_id(policy_definition)
+            policy_definition = {'version': 1, 'kind': 'observed-local-native',
+                                 'policy': asdict(policy), 'definitions': identities,
+                                 'query_input_sha256': _input_digest(query, None),
+                                 'serialization': _SERIALIZATION}
+            if all(b.kind == 'visual' and b.origin == 'visual_transcription' for b in blocks):
+                policy_definition['visual_join'] = 'visual-lines-lf-v1'
+            pid = p.policy_id(_json(policy_definition).decode())
             chunks = []
             receipts = []
             for original in raw.chunks:
