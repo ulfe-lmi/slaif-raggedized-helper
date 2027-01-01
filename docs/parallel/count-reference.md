@@ -61,3 +61,67 @@ examples. Keep independent proof of the exact route and runtime scope,
 tokenizer artifact, preprocessing (including special tokens), and deployed
 template identity. The offline check compares declared identities and
 counts without contacting the Gateway.
+
+## Count original excerpts locally
+
+To opt in to a local generator evidence budget, construct the evidence role
+from the approved generator tokenizer artifact and its pinned SHA-256. Pass
+the artifact as an absolute `pathlib.Path`. Supply the qualified model revision
+and a trusted
+[`Runtime`](../../src/slaif_raggedized_helper/native_tokenizers.py) for the
+isolated one-shot `tokenizers` 0.21.4 backend.
+
+```python
+from slaif_raggedized_helper.native_tokenizers import Definition
+from slaif_raggedized_helper.private_generator_evidence import generator_evidence_role
+
+
+def local_evidence_role(artifact, artifact_sha256, model_revision, runtime):
+    return generator_evidence_role(
+        Definition(
+            artifact=artifact,
+            sha256=artifact_sha256,
+            backend_version="0.21.4",
+            role="generator_evidence",
+            model_revision=model_revision,
+            preprocessing="identity",
+        ),
+        runtime,
+    )
+```
+
+Pass the returned role as `evidence` to `check_before_startup` above,
+along with the independently approved Gateway count role and reference
+examples. Qualify the exact generator artifact, preprocessing, and deployment
+scope independently. Both roles must use the same generator tokenizer pin.
+Use the approved generator artifact for this role. A BGE or reranker artifact
+is outside that approval.
+
+The deadline-aware evidence counter uses preprocessing identity `identity`
+and grouped excerpt policy `json-groups-utf8-special-v1`. It preserves group,
+excerpt, and character order by rendering the whole proposed sequence as
+nested JSON arrays. The rendering uses `ensure_ascii=False`, compact comma
+and colon separators, strict UTF-8, and no trailing newline. Each proposal
+gets one tokenizer call with special tokens enabled and with padding and
+truncation disabled. The count covers the whole proposal in that call.
+
+The [evidence pack selector](../../src/slaif_raggedized_helper/evidence_pack_budget.py)
+bounds its input and passes the original absolute monotonic end to the
+counter. The one-shot backend allows up to 100,000 characters in the
+rendered text and up to 200,000 bytes for the escaped worker request.
+It caps the artifact at 32,000,000 bytes and the count at 200,000 tokens.
+Allow at most five seconds or the remaining operation time, whichever is
+shorter. The reference-case limits above also apply when exercising the role
+through `check_before_startup`.
+
+The callback raises `ValueError` with a fixed, content-free diagnostic on
+malformed or oversized input, expired deadlines, artifact mismatches, and
+other ordinary failures. In the reference check, `verify_count_reference`
+returns `REFUSED` for these callback failures. Withhold approval on refusal.
+
+Use the evidence count to admit original excerpts into the evidence pack.
+The approved Gateway role takes the final request bytes and measures their
+corresponding rendered model input. Transport JSON tokens are outside that
+measurement. Serving uses the model input count plus output reserve to
+check context capacity. The local role touches only the grouped excerpts.
+Gateway rendering, quota, and dispatch stay in the existing request flow.
