@@ -950,6 +950,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "source",
         help="import approved local originals into the private operator store "
              "or inspect a stored revision (local operator tool)")
+    subparsers.add_parser("office", help="convert an approved Office original to a provisional PDF")
     subparsers.add_parser("chunk", help="prepare or inspect a private native ingestion bundle")
     subparsers.add_parser("serve", help="inspect a pinned serving plan offline (plan only)")
     doctor = subparsers.add_parser(
@@ -1145,6 +1146,10 @@ def main(
         from .source_cli import main as source_main
 
         return source_main(arguments[1:])
+    if arguments and arguments[0] == "office":
+        from .private_office_cli import main as office_main
+
+        return office_main(arguments[1:])
     parser = _build_parser()
     args = parser.parse_args(arguments)
     if args.command == "doctor":

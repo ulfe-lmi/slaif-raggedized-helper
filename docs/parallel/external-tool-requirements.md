@@ -505,6 +505,55 @@ bytes after cleanup, with converter diagnostics kept private. The absolute
 monotonic end governs the entire call, including cleanup, and must be a finite
 float at most 30 seconds ahead.
 
+#### Convert one reviewed file with the installed command
+
+Use a build with `raggedized office convert` and the qualified Linux tools
+and format-specific LibreOffice components above. The command accepts a
+nonempty regular input file up to 2,000,000 bytes and a reviewed lowercase
+format of `docx`, `pptx`, or `xlsx`. Confirm the input type and purpose,
+current source access and conversion rights, the installed runtime, and
+stable private directories before supplying `--approved`. Keep the source
+and output directories under operator control throughout the run.
+
+Set `OFFICE_SOURCE` to the reviewed original's absolute path and
+`OFFICE_FORMAT` to its reviewed format. Set `OFFICE_SOURCE_SHA256`,
+`OFFICE_LAUNCHER_SHA256`, and `OFFICE_BINARY_SHA256` to the independently
+approved bare lowercase SHA-256 digests described above. Set `OFFICE_PDF`
+to a new PDF path in an existing stable private directory.
+
+```bash
+raggedized office convert \
+  --input "${OFFICE_SOURCE:?set the reviewed original path}" \
+  --format "${OFFICE_FORMAT:?set the reviewed format}" \
+  --source-sha256 "${OFFICE_SOURCE_SHA256:?set the approved source pin}" \
+  --launcher-sha256 "${OFFICE_LAUNCHER_SHA256:?set the approved launcher pin}" \
+  --binary-sha256 "${OFFICE_BINARY_SHA256:?set the approved binary pin}" \
+  --output "${OFFICE_PDF:?set a new PDF path}" \
+  --approved
+```
+
+The command stages the complete PDF in the destination directory and
+publishes the new name atomically without replacing an existing entry.
+On exit zero, standard output contains a JSON object with `status` set to
+`provisional`, the `format`, `source_sha256`, `pdf_sha256`, `pdf_bytes`,
+`launcher_sha256`, and `binary_sha256`. Keep it with the original and
+derivative identity record described below. An ordinary failure exits
+with status 1 and a fixed diagnostic. A failure after publication, such as
+deadline expiry or a receipt write failure, can leave the complete PDF
+at the destination without a successful receipt. Check the destination
+after a failed run and keep any PDF provisional pending review. Use a
+fresh destination for a retry.
+
+Review the PDF against the original before any downstream use. In
+particular, check sheet print areas and page breaks as well as slide order,
+pagination, and placement. Keep the original and derivative identities
+distinct. After separate approval, import the reviewed derivative through
+the [PDF ingestion path](../ingestion.md#supported-formats-and-bounded-subset).
+Conversion and the receipt confer no access or indexing approval, and
+the Office original remains outside native serving.
+
+#### Call the Python helper
+
 ```python
 from time import monotonic
 
