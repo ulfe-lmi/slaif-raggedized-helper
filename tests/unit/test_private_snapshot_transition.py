@@ -11,6 +11,7 @@ import pytest
 
 from slaif_raggedized_helper import private_snapshot_transition as transition
 from slaif_raggedized_helper import raw_snapshot_directory as directory
+from slaif_raggedized_helper import raw_snapshot_membership as membership
 from slaif_raggedized_helper import raw_snapshot_selection as selection
 
 _SNAPSHOT = "sha256:" + "a" * 64
@@ -21,13 +22,23 @@ _OLD = "sha256:" + "b" * 64
 def case(tmp_path, monkeypatch):
     (tmp_path / "snapshots").mkdir(mode=0o700)
     calls = []
+    memberships = []
+    validated = []
+    empty_entry = membership.Entry(
+        "revision", "extraction", "bundle", "metadata", "chunk-policy",
+        "scope", "partition", b"synthetic scope", (),
+    )
 
     def synthetic_load(owner, originals, derived, root, snapshot_id, parse, validate):
         calls.append(owner)
-        return SimpleNamespace(snapshot_id=snapshot_id, core_bytes=b"synthetic")
+        record = membership.EnrichedMembership(
+            b"synthetic membership", "membership", "row-map", 0, (empty_entry,), (), (),
+        )
+        memberships.append(record)
+        return SimpleNamespace(snapshot_id=snapshot_id, core_bytes=b"synthetic", membership=record)
 
     monkeypatch.setattr(directory, "_load", synthetic_load)
-    monkeypatch.setattr(selection, "_final_enriched_core", lambda core: None)
+    monkeypatch.setattr(selection, "_final_enriched_core", validated.append)
     args = dict(
         candidate_snapshot_id=_SNAPSHOT,
         expected_generation=1,
@@ -43,6 +54,7 @@ def case(tmp_path, monkeypatch):
     )
     return SimpleNamespace(
         root=tmp_path, pointer=tmp_path / "current.json", args=args, calls=calls,
+        memberships=memberships, validated=validated,
         run=lambda item, **updates: item.select(
             object(), object(), str(tmp_path), **(args | updates)
         ),
@@ -347,3 +359,132 @@ def test_selector_unknown_close_stays_pending_without_retrying_number(case, monk
     selection._pending.remove(op)
     directory._pending.remove(op.owner)
     assert case.pointer.read_bytes() == selection._encode_enriched(1, _SNAPSHOT)
+
+
+def test_eligibility_receives_each_validated_destination_on_replacement(case):
+    old = selection._encode_enriched(1, _OLD)
+    case.pointer.write_bytes(old)
+    case.pointer.chmod(0o400)
+    new = selection._encode_enriched(2, _SNAPSHOT)
+    decisions = []
+    item = fresh()
+
+    def eligible(value):
+        assert len(case.validated) == len(decisions) + 1
+        assert type(value) is membership.EnrichedMembership
+        assert value is case.memberships[len(decisions)]
+        assert value.entries[0].ordinals == ()
+        assert case.pointer.read_bytes() == (new if decisions else old)
+        decisions.append(value)
+        return True
+
+    assert case.run(
+        item, expected_generation=2, expected_pointer_bytes=old, eligible=eligible,
+    ) is True
+    assert len(decisions) == len(case.calls) == 2
+    assert decisions[0] is not decisions[1]
+    assert item.attempted and not item.cleanup_pending
+
+
+def test_noncallable_eligibility_refuses_before_admission(case):
+    item = fresh()
+    assert case.run(
+        item, eligible=True, approved=lambda: pytest.fail("unexpected admission"),
+    ) is False
+    assert not case.calls and not item.attempted
+
+
+def test_eligibility_follows_final_core_validation(case, monkeypatch):
+    def refuse(core):
+        raise ValueError("synthetic core refusal")
+
+    monkeypatch.setattr(selection, "_final_enriched_core", refuse)
+    item = fresh()
+    assert case.run(item, eligible=lambda value: pytest.fail("unexpected observation")) is False
+    assert len(case.calls) == 1
+    assert not item.attempted and not case.pointer.exists()
+
+
+@pytest.mark.parametrize("decision", [False, 1, None])
+@pytest.mark.parametrize("after_replace", [False, True])
+def test_eligibility_requires_exact_true_on_both_loads(case, decision, after_replace):
+    item = fresh()
+
+    def eligible(value):
+        return True if after_replace and len(case.calls) == 1 else decision
+
+    assert case.run(item, eligible=eligible) is False
+    assert len(case.calls) == (2 if after_replace else 1)
+    assert item.attempted is after_replace
+    assert case.pointer.exists() is after_replace
+    assert not item.cleanup_pending
+    assert not list(case.root.glob(".selection-*"))
+
+
+@pytest.mark.parametrize("after_replace", [False, True])
+@pytest.mark.parametrize("fault", ["interrupt", "expiry", "drift"])
+def test_eligibility_interruption_and_end_checks(case, monkeypatch, after_replace, fault):
+    end = time.monotonic() + 10.0
+    item = transition.EnrichedTransition(end)
+    interrupt = KeyboardInterrupt()
+
+    def eligible(value):
+        if not after_replace or len(case.calls) == 2:
+            if fault == "interrupt":
+                raise interrupt
+            if fault == "expiry":
+                monkeypatch.setattr(time, "monotonic", lambda: end)
+            else:
+                item._end = end + 1.0
+        return True
+
+    if fault == "interrupt":
+        with pytest.raises(KeyboardInterrupt) as caught:
+            case.run(item, eligible=eligible)
+        assert caught.value is interrupt
+    else:
+        assert case.run(item, eligible=eligible) is False
+    assert item.attempted is after_replace
+    assert case.pointer.exists() is after_replace
+    assert not item.cleanup_pending
+
+
+@pytest.mark.parametrize("pending", [False, True])
+def test_eligibility_scope_is_released_with_or_without_pending_stage(case, monkeypatch, pending):
+    item = fresh()
+
+    class Witness:
+        def __call__(self, value):
+            return True
+
+    witness = Witness()
+    reference = weakref.ref(witness)
+
+    def refuse_unlink(name, *, dir_fd=None):
+        raise OSError("synthetic stage unlink refusal")
+
+    if pending:
+        with monkeypatch.context() as patch:
+            patch.setattr(selection.os, "unlink", refuse_unlink)
+            assert case.run(item, eligible=witness, approved=lambda: not case.calls) is False
+    else:
+        assert case.run(item, eligible=witness) is True
+    del witness
+    gc.collect()
+    assert reference() is None
+    assert item._operation.directory is None
+    assert item.cleanup_pending is pending
+    assert item.retry_cleanup() is True
+
+
+def test_expiry_after_validation_withholds_eligibility_call(case, monkeypatch):
+    end = time.monotonic() + 10.0
+    item = transition.EnrichedTransition(end)
+
+    def expire(core):
+        monkeypatch.setattr(time, "monotonic", lambda: end)
+
+    monkeypatch.setattr(selection, "_final_enriched_core", expire)
+    assert case.run(item, eligible=lambda value: pytest.fail("unexpected observation")) is False
+    assert len(case.calls) == 1
+    assert not item.attempted and not case.pointer.exists()
