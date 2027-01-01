@@ -2,6 +2,7 @@
 
 The installed `raggedized chunk` command accepts private original and derived store paths,
 revision, adapter (`structured_text` or `pdf_extraction`), explicit profile, and optional query.
+`structured_text` accepts plain text and Markdown.
 For example, with an already admitted revision and a private derived directory:
 
 ```sh
@@ -43,3 +44,43 @@ example in the linked reference lists every required policy field. Admission of 
 precedes these commands; paths and backend artifacts must be provisioned privately by the operator.
 A coherently re-published container bound to another revision is refused by semantic validation,
 which tests more than a changed manifest hash alone.
+
+## List chunk targets in a verified bundle
+
+Use a build with `raggedized chunk targets`. Set `ORIGINAL_STORE` and
+`DERIVED_STORE` to the absolute paths of the existing private stores and
+`BUNDLE_ID` to the bare lowercase 64-digit hexadecimal bundle ID reported
+by preparation or inspection.
+
+```sh
+raggedized chunk targets --original-store "$ORIGINAL_STORE" \
+  --derived-store "$DERIVED_STORE" --bundle "$BUNDLE_ID" --offset 0 --limit 16
+```
+
+Each call verifies the selected bundle against its retained original.
+Exit 0 prints one JSON object with `bundle_id`, `revision_id`, `adapter`,
+`status`, `total`, `offset`, `chunk_ids` and `next_offset`.
+The adapter and status come from the verified bundle. IDs are unique and
+listed in stored order. A bundle ID identifies the container. A chunk ID
+identifies one chunk inside it and retains its `sha256:` prefix.
+
+Offsets are zero-based and default to `0`. The limit defaults to `128`
+and accepts `1` through `128`. Use canonical decimal integers without
+signs or leading zeros. An out-of-range offset is refused. Offset `0`
+is valid for an empty bundle and returns an empty list. When
+`next_offset` is non-null, set `NEXT_OFFSET` to that value and continue
+with the same bundle. A null value marks the end.
+
+```sh
+raggedized chunk targets --original-store "$ORIGINAL_STORE" \
+  --derived-store "$DERIVED_STORE" --bundle "$BUNDLE_ID" \
+  --offset "$NEXT_OFFSET" --limit 16
+```
+
+Invalid input exits 2 with `invalid_input`. Store or verification failure
+exits 1 with `ingestion_failed`. Failures omit caller content. Keep store
+paths, IDs and the output private. Listing performs no indexing, policy
+evaluation or model work and grants no serving access. A partial PDF
+can have verified chunk IDs without qualifying for native serving. See
+[select a chunk for a private job](parallel/document-preparation.md#select-a-chunk-for-a-private-job)
+for the approval and native PDF pin requirements.
