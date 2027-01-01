@@ -17,7 +17,7 @@ from .private_online_page_image import (
 from .private_online_page_read import OriginalPageReadRecord
 from .private_policy_request import _MAX_DEADLINE_MS
 from .provenance_records import catalog
-from .source_admission import Revision, Source
+from .source_admission import OriginalStore, Revision, Source
 from .source_evidence import _json
 
 _FAILURE = "private page inventory unavailable"
@@ -120,6 +120,23 @@ def _snapshot_page(record: OriginalPageReadRecord) -> OriginalPageReadRecord:
     )
 
 
+def _limits_ok(count: int, max_pages: int, max_bytes: int, end: float) -> bool:
+    return (
+        type(max_pages) is int
+        and max_pages > 0
+        and count <= max_pages
+        and type(max_bytes) is int
+        and max_bytes > 0
+        and type(end) is float
+        and math.isfinite(end)
+        and 0.0 < end - monotonic() <= _MAX_DEADLINE_MS / 1000.0
+    )
+
+
+def _png_fits(png: bytes, remaining: int) -> bool:
+    return type(png) is bytes and 33 <= len(png) <= min(remaining, _MAX_PNG_BYTES)
+
+
 def prepare_page_inventory(
     records: tuple[OriginalPageReadRecord, ...], *, max_pages: int, max_bytes: int, end: float
 ) -> PageInventory:
@@ -134,17 +151,7 @@ def prepare_page_inventory(
     Ordinary failures raise one content-free ValueError.
     """
     try:
-        if (
-            type(records) is not tuple
-            or type(max_pages) is not int
-            or max_pages <= 0
-            or len(records) > max_pages
-            or type(max_bytes) is not int
-            or max_bytes <= 0
-            or type(end) is not float
-            or not math.isfinite(end)
-            or not 0.0 < end - monotonic() <= _MAX_DEADLINE_MS / 1000.0
-        ):
+        if type(records) is not tuple or not _limits_ok(len(records), max_pages, max_bytes, end):
             raise ValueError
 
         remaining = max_bytes
@@ -152,8 +159,7 @@ def prepare_page_inventory(
             if (
                 monotonic() >= end
                 or type(record) is not OriginalPageReadRecord
-                or type(record.png) is not bytes
-                or not 33 <= len(record.png) <= min(remaining, _MAX_PNG_BYTES)
+                or not _png_fits(record.png, remaining)
             ):
                 raise ValueError
             remaining -= len(record.png)
@@ -182,6 +188,101 @@ def prepare_page_inventory(
         object.__setattr__(inventory, "_span_pages", MappingProxyType(span_pages))
         if monotonic() < end:
             return inventory
+    except Exception:
+        pass
+    raise ValueError(_FAILURE)
+
+
+def _stored_records(
+    store: OriginalStore, pages: tuple[tuple[OriginalPageImageBinding, bytes], ...], end: float
+) -> tuple[OriginalPageReadRecord, ...]:
+    revisions = {}
+    records = []
+    for binding, png in pages:
+        if monotonic() >= end:
+            raise ValueError
+        revision_id = binding.source_revision
+        if revision_id not in revisions:
+            revision = store.inspect(revision_id)
+            if (
+                monotonic() >= end
+                or revision.source.media_type != "application/pdf"
+                or not revision.source.processing_approved
+                or revision.source.redistribution_rights != "allowed"
+            ):
+                raise ValueError
+            (scope,) = catalog((revision,))
+            revisions[revision_id] = (
+                revision, scope.document_id, _json(scope.model_dump(mode="json"))
+            )
+        revision, document_id, scope_bytes = revisions[revision_id]
+        records.append(OriginalPageReadRecord(revision, document_id, scope_bytes, binding, png))
+    return tuple(records)
+
+
+def prepare_stored_page_inventory(
+    root: str,
+    pages: tuple[tuple[OriginalPageImageBinding, bytes], ...],
+    *,
+    max_pages: int,
+    max_bytes: int,
+    end: float,
+) -> PageInventory:
+    """Prepare a private inventory from an existing approved original store.
+
+    The trusted operator supplies complete, valid, immutable full-page PNGs
+    and bindings from a qualified renderer and approves their provenance.
+    Preparation verifies stored PDF revisions and allowed redistribution,
+    derives canonical scopes, and applies the page and aggregate byte caps.
+    The same absolute monotonic deadline governs the whole operation, including
+    close. This inventory confers no authority. A fresh authorized original
+    read and current scope checks are still required before page release.
+    """
+    try:
+        if (
+            type(root) is not str
+            or not 1 <= len(root) <= 4096
+            or type(pages) is not tuple
+            or not pages
+            or not _limits_ok(len(pages), max_pages, max_bytes, end)
+        ):
+            raise ValueError
+        remaining = max_bytes
+        checked = []
+        for pair in pages:
+            if (
+                monotonic() >= end
+                or type(pair) is not tuple
+                or len(pair) != 2
+                or type(pair[0]) is not OriginalPageImageBinding
+                or not _png_fits(pair[1], remaining)
+            ):
+                raise ValueError
+            binding, png = pair
+            checked.append((replace(binding), png))
+            remaining -= len(png)
+
+        store = OriginalStore._open_existing(root, end=end)
+        failure = None
+        try:
+            records = _stored_records(store, tuple(checked), end)
+            result = prepare_page_inventory(
+                records, max_pages=max_pages, max_bytes=max_bytes, end=end
+            )
+        except BaseException as exc:
+            failure = exc
+        try:
+            store.close()
+        except BaseException as exc:
+            # The first interruption survives cleanup, even if close fails.
+            if failure is None or (
+                isinstance(failure, Exception) and not isinstance(exc, Exception)
+            ):
+                failure = exc
+        if failure is not None:
+            raise failure
+        if monotonic() < end:
+            return result
     except Exception:
         pass
     raise ValueError(_FAILURE)

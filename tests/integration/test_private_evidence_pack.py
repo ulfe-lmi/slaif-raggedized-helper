@@ -924,8 +924,9 @@ def test_malformed_inputs_refuse_before_any_retained_read(retained, tmp_path):  
                             dict(warning=object())):
             cases.append((bad_support, nep.REASON_SUPPORT))
         cases.append((dict(owner=None), nep.REASON_OWNER))
+        # The monotonic clock has an arbitrary origin.
         for bad_end in (time.monotonic() + 200.0, time.monotonic(),
-                        1000.0):
+                        time.monotonic() - 1.0):
             cases.append((dict(end=bad_end), nep.REASON_END))
         for overrides, expected in cases:
             kwargs = dict(base, count=1,
