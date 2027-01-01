@@ -119,46 +119,38 @@ def _assert_geometry_calls(current, legacy):
     legacy_inputs, legacy_deadline, legacy_geometry = legacy
     assert current_inputs == legacy_inputs
     for field in fields(legacy_geometry):
-        if field.name != "invocation_id":
-            assert getattr(current_geometry, field.name) == getattr(
-                legacy_geometry, field.name
-            ), field.name
+        assert getattr(current_geometry, field.name) == getattr(
+            legacy_geometry, field.name
+        ), f"geometry {field.name}"
 
-    # Each invocation hashes its own deadline. Independent runs can have
-    # identical geometry while the current call has less of its budget left.
-    if current_deadline == legacy_deadline:
-        assert current_geometry.invocation_id == legacy_geometry.invocation_id
-    else:
+    # Successful geometry identifies the supplied relations. The deadline
+    # still bounds each diagnosis, including the independent replay.
+    if current_deadline != legacy_deadline:
         replay = declared_stage_geometry.diagnose(
             *legacy_inputs, deadline_ms=current_deadline
         )
-        assert current_geometry.invocation_id == replay.invocation_id, "geometry invocation_id"
-        assert current_geometry.invocation_id != legacy_geometry.invocation_id
+        assert replay == current_geometry
 
 
 def _assert_stage_calls(item, current, legacy):
     current_diag, current_geometry, current_input = current
     legacy_diag, legacy_geometry, legacy_input = legacy
-    assert item["binder_invocation_id"] == current_diag.invocation_id
-    assert item["geometry_invocation_id"] == current_diag.geometry.invocation_id
-    for field in fields(legacy_diag):
-        if field.name not in ("invocation_id", "geometry"):
-            assert getattr(current_diag, field.name) == getattr(
-                legacy_diag, field.name
-            ), field.name
     _assert_geometry_calls(current_geometry, legacy_geometry)
-
-    assert legacy_input["geometry"] == legacy_diag.geometry.invocation_id
-    assert current_input == legacy_input | {"geometry": current_diag.geometry.invocation_id}
+    assert current_diag.geometry is current_geometry[2]
+    assert legacy_diag.geometry is legacy_geometry[2]
+    for field in fields(legacy_diag):
+        assert getattr(current_diag, field.name) == getattr(
+            legacy_diag, field.name
+        ), field.name
+    assert item["binder_invocation_id"] == current_diag.invocation_id == legacy_diag.invocation_id
+    assert item["geometry_invocation_id"] == current_diag.geometry.invocation_id
+    assert current_input == legacy_input
     for diagnosis, value in ((current_diag, current_input), (legacy_diag, legacy_input)):
+        assert value["geometry"] == diagnosis.geometry.invocation_id
         digest = stage_loss._canonical_hash(
             value, _BINDER_DOMAIN, stage_loss._Meter(), lambda: None
         )
         assert diagnosis.invocation_id == "sha256:" + digest
-    if current_geometry[1] == legacy_geometry[1]:
-        assert current_diag.invocation_id == legacy_diag.invocation_id
-    else:
-        assert current_diag.invocation_id != legacy_diag.invocation_id
 
 
 def test_stage_geometry_identity_with_different_deadlines():
@@ -172,9 +164,11 @@ def test_stage_geometry_identity_with_different_deadlines():
 
     with pytest.raises(AssertionError, match="stages"):
         _assert_geometry_calls((inputs, 8000, replace(current, stages=())), legacy_call)
+    other_id = "sha256:" + hashlib.sha256(b"unrelated geometry").hexdigest()
+    assert other_id != current.invocation_id
     with pytest.raises(AssertionError, match="geometry invocation_id"):
         _assert_geometry_calls(
-            (inputs, 8000, replace(current, invocation_id=legacy.invocation_id)),
+            (inputs, 8000, replace(current, invocation_id=other_id)),
             legacy_call,
         )
 
