@@ -13,6 +13,8 @@ import pytest
 from slaif_raggedized_helper import config as cfg
 from slaif_raggedized_helper import private_online_serving_operator_supply as supply
 from slaif_raggedized_helper.model_clients.gateway import GatewayGenerator
+from slaif_raggedized_helper.private_policy_request import PolicyRequestAdmission
+from slaif_raggedized_helper.query_embedding import ResidentQueryEncoder
 
 import test_private_online_serving_gateway_current_file as gateway_file
 import test_private_online_serving_launch as checked
@@ -192,12 +194,35 @@ def test_approved_current_files_launch_ready_scoped_search(
             return observed
 
         monkeypatch.setattr(client, "_readiness_fixed_end", observe_ready)
+        encodes, rechecks = [], []
+        real_encode = ResidentQueryEncoder._encode_expected_identity_admitted
+        real_recheck = PolicyRequestAdmission.recheck
+
+        def observe_recheck(admission, *, deadline_ms):
+            allowed = real_recheck(admission, deadline_ms=deadline_ms)
+            rechecks.append((admission, allowed))
+            return allowed
+
+        def observe_encode(encoder, text, expected, admission):
+            before = len(rechecks)
+            encoded = real_encode(encoder, text, expected, admission)
+            encodes.append((encoder, text, admission, before, len(rechecks)))
+            return encoded
+
+        monkeypatch.setattr(PolicyRequestAdmission, "recheck", observe_recheck)
+        monkeypatch.setattr(ResidentQueryEncoder, "encode_query", _unexpected)
+        monkeypatch.setattr(
+            ResidentQueryEncoder, "_encode_expected_identity_admitted", observe_encode,
+        )
         launch_calls = []
         real_launch = launch.run_private_serving_launch
 
         def observe_launch(prepared, **arguments):
             assert prepared is result.prepared
-            expected = {field.name for field in fields(result)} - {"prepared"}
+            page_fields = {"page_inventory", "page_store_custody"}
+            assert result.page_inventory is result.page_store_custody is None
+            assert page_fields.isdisjoint(arguments)
+            expected = {field.name for field in fields(result)} - {"prepared"} - page_fields
             assert set(arguments) == expected
             for name in expected:
                 assert arguments[name] is getattr(result, name)
@@ -250,6 +275,15 @@ def test_approved_current_files_launch_ready_scoped_search(
         assert leaf["store_roots"] is bundle.prepared.roots
         assert leaf["store_custody"] is holders["search_store_custody"]
         assert search_pair.end is leaf["end"] is request_end and request_end is not end
+        (encoder, question, admission, before_encode, after_encode), = encodes
+        assert encoder is bundle.startup_resources.resources.resident.encoder
+        assert question == handoff.route_admission.request.question
+        assert admission is handoff.route_admission.operation.admission
+        assert admission._end is request_end
+        assert before_encode > 0 and len(rechecks) > after_encode
+        # The admitted tokenizer request and CPU forward each recheck before writing.
+        assert rechecks[before_encode:after_encode] == [(admission, True)] * 2
+        assert all(record is admission and allowed is True for record, allowed in rechecks)
 
         read_wire = checked.search_fixture._read_wire
         head_bytes = checked.entry_fixture._head_bytes
