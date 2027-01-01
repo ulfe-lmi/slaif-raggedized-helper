@@ -255,8 +255,41 @@ operators.
 ### Provision approved citation pages
 
 The [checked plan entry](parallel/serving-plan-run.md) accepts an optional
-`page_inventory` from trusted Python code in the serving process. Build it
-with `prepare_page_inventory` from an exact tuple of `OriginalPageReadRecord`
+`page_inventory` from trusted Python code in the serving process. Before
+preparation, the operator approves complete, valid, immutable full-page
+PNGs and verifies their
+[full-page provenance](../src/slaif_raggedized_helper/private_online_page_image.py)
+from a qualified renderer. Follow the
+[external tool qualification checks](parallel/external-tool-requirements.md#qualification-before-use)
+and [plan input approval checks](parallel/serving-plan-run.md#approve-the-inputs)
+as separate steps.
+
+For an existing original store, use `prepare_stored_page_inventory` with
+its absolute path as a string and a nonempty tuple of approved in-memory
+`(OriginalPageImageBinding, bytes)` pairs. It derives the document ID and
+canonical scope from each verified stored revision. Supply independently
+approved positive integer page and aggregate PNG byte caps. Every pair
+counts toward both caps, even when pairs share PNG bytes. Pass one finite
+absolute monotonic deadline with at most 30 seconds remaining. It covers
+validation, assembly and store close. Ordinary refusals raise `ValueError`.
+
+```python
+from time import monotonic
+
+from slaif_raggedized_helper.private_online_page_inventory import (
+    prepare_stored_page_inventory,
+)
+
+
+def build_page_inventory(store_path, approved_pages, *, max_pages, max_bytes):
+    end = monotonic() + 25.0
+    return prepare_stored_page_inventory(
+        store_path, approved_pages, max_pages=max_pages, max_bytes=max_bytes, end=end,
+    )
+```
+
+When trusted code already holds verified, authoritative metadata, use
+`prepare_page_inventory` with an exact tuple of `OriginalPageReadRecord`
 values. Each record carries the immutable original PDF `Revision`, its
 document ID and canonical serialized scope bytes, an
 `OriginalPageImageBinding`, and the approved full-page PNG as immutable bytes.
@@ -264,17 +297,18 @@ The binding covers the exact revision and original SHA-256, one-based page
 number, pixel dimensions, qualified renderer fingerprint, and PNG SHA-256.
 Use its `image_ref.image_id` for the exact page request in an approved probe.
 
-The operator supplies already validated PNGs and verifies their full-page
-provenance from a qualified renderer. Inventory preparation checks the PDF
-revision, document and canonical scope, explicit `allowed` redistribution,
-and matching PNG header, dimensions and digest. Supply positive aggregate
-`max_pages` and `max_bytes` caps. Every record counts toward both caps, even
-when records share PNG bytes. Preparation uses a finite absolute monotonic
-`end` with at most 30 seconds remaining at entry, checks it through assembly,
-and raises `ValueError` on an ordinary refusal.
+Both paths apply the same cap and deadline rules and check the PDF revision,
+document and canonical scope, processing
+approval, explicit `allowed` redistribution, and matching PNG header,
+dimensions and digest. Duplicate image IDs are refused. Distinct approved
+renderings for the same revision and page make the span-to-page link
+ambiguous, so automatic discovery omits it. Exact image lookup still
+requires an independently authorized fresh read.
 
-With already authorized records, caps, plan and counter inputs, invoke the
-checked entry on the main thread in the supervised serving process.
+With an inventory and approved plan and counter inputs, invoke the checked
+entry on the main thread in the supervised serving process. The example
+below shows the direct-record preparation path. If you used the store
+helper, pass its returned inventory to the same entry.
 
 ```python
 from time import monotonic
