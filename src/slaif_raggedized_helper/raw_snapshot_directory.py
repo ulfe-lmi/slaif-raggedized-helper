@@ -56,7 +56,8 @@ def _signature(st):
 
 
 class _Owner:
-    def __init__(self):
+    def __init__(self, end=None):
+        self.end = end
         self.pid = os.getpid()
         self.fds = set()
         self.unknown = set()
@@ -206,6 +207,8 @@ def _relative_parent(owner, target, path):
 
 def _load(owner, originals, derived, store_root, snapshot_id, core_parse, file_validator):
     end = time.monotonic() + 60
+    if owner.end is not None:
+        end = min(end, owner.end)
 
     def deadline():
         _check(time.monotonic() < end)
@@ -219,6 +222,7 @@ def _load(owner, originals, derived, store_root, snapshot_id, core_parse, file_v
         and all(p not in ("", ".", "..") for p in store_root[1:].split("/"))
     )
     _check(type(snapshot_id) is str and re.fullmatch(r"sha256:[0-9a-f]{64}", snapshot_id))
+    deadline()
     root = _root(owner, store_root)
     snapshots = owner.open("snapshots", _DIR, parent=root)
     _private(os.fstat(snapshots), 0o700, True)
@@ -334,7 +338,18 @@ def load_enriched_directory(
     """Read and validate a detached enriched snapshot directory against
     the explicit trusted in-process owner declarations on the fixed
     existing-COMPLETE route."""
+    return _load_enriched_owned(
+        _Owner(), originals, derived, store_root, snapshot_id,
+        owners=owners, grants=grants, restrictions=restrictions,
+        template_id=template_id, policy=policy, runtime=runtime,
+        policy_observation=policy_observation,
+    )
 
+
+def _load_enriched_owned(
+    owner, originals, derived, store_root, snapshot_id, *,
+    owners, grants, restrictions, template_id, policy, runtime, policy_observation,
+):
     def evidence(origins, derived_store, core, data):
         return raw_snapshot_files.validate_enriched_files(
             origins,
@@ -351,7 +366,7 @@ def load_enriched_directory(
         )
 
     return _gated_load(
-        _Owner(),
+        owner,
         originals,
         derived,
         store_root,
