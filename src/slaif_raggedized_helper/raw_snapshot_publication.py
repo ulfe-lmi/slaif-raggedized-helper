@@ -27,6 +27,7 @@ import errno
 import fcntl
 import hashlib
 import json
+import math
 import os
 import secrets
 import stat
@@ -113,6 +114,7 @@ def _identity(st):
 class _Operation:
     def __init__(self):
         self.owner = reader._Owner()
+        self.end: float | None = None
         self.pid = os.getpid()
         self.root = None
         self.parent = None
@@ -123,6 +125,10 @@ class _Operation:
         self.published = False
         self.guard = threading.Lock()
         self.guard.acquire()
+
+    def observe_end(self):
+        if self.end is not None:
+            reader._check(time.monotonic() < self.end)
 
     def linked(self, parent, name, fd):
         reader._check(
@@ -201,6 +207,7 @@ class _Operation:
 
 
 def _stage(op, core, files):
+    op.observe_end()
     parent = op.parent
     name = ".tmp-" + secrets.token_hex(24)
     os.mkdir(name, 0o700, dir_fd=parent)
@@ -209,6 +216,7 @@ def _stage(op, core, files):
     op.linked(parent, name, op.target)
     dirs = {"": op.target}
     for path, data in ((".core.json", core), *files):
+        op.observe_end()
         parts = path.split("/")
         for i in range(1, len(parts)):
             prefix = "/".join(parts[:i])
@@ -229,6 +237,7 @@ def _stage(op, core, files):
         reader._check(stat.S_ISREG(os.fstat(fd).st_mode) and os.fstat(fd).st_nlink == 1)
         view = memoryview(data)
         while view:
+            op.observe_end()
             n = os.write(fd, view[:1048576])
             reader._check(n > 0)
             view = view[n:]
@@ -238,6 +247,7 @@ def _stage(op, core, files):
         reader._check(os.fstat(fd).st_size == len(data))
         op.linked(up, parts[-1], fd)
     for fd in reversed(tuple(dirs.values())):
+        op.observe_end()
         os.fchmod(fd, 0o500)
         os.fsync(fd)
     return dirs
@@ -313,7 +323,9 @@ def _publish(
     reopen,
 ):
     # The actual original-backed validation precedes any filesystem mutation.
+    op.observe_end()
     expected = validate(originals, derived, core_bytes, files)
+    op.observe_end()
     publish_core, snapshot_id = finalize(core_bytes)
     manifest = parse_core(publish_core)
     paths = {d.path for d in manifest.files} | {".core.json"}
@@ -321,6 +333,7 @@ def _publish(
     reader._check(len(paths) == len(files) + 1 and not paths & dirs and len(paths | dirs) <= 1033)
     _path_check(store_root)
     op.root = reader._root(op.owner, store_root)
+    op.observe_end()
     try:
         os.mkdir("snapshots", 0o700, dir_fd=op.root)
     except FileExistsError:
@@ -333,18 +346,26 @@ def _publish(
     # Serialize cooperating writers so their private staging does not invalidate the
     # reader's namespace-stability proof. Non-cooperating changes still refuse.
     deadline = time.monotonic() + 30
+    if op.end is not None:
+        deadline = min(deadline, op.end)
     while True:
+        if op.end is not None:
+            reader._check(time.monotonic() < deadline)
         try:
             fcntl.flock(op.parent, fcntl.LOCK_EX | fcntl.LOCK_NB)
             break
         except BlockingIOError:
-            reader._check(time.monotonic() < deadline)
-            time.sleep(0.01)
+            now = time.monotonic()
+            reader._check(now < deadline)
+            time.sleep(0.01 if op.end is None else min(0.01, deadline - now))
+    op.observe_end()
     op.linked(op.root, "snapshots", op.parent)
     os.fsync(op.root)
     _stage(op, publish_core, files)
-    before = reader._walk(op.owner, op.target, paths, dirs, lambda: None)
+    op.observe_end()
+    before = reader._walk(op.owner, op.target, paths, dirs, op.observe_end)
     for path, expected_bytes in ((".core.json", publish_core), *files):
+        op.observe_end()
         parent, name = reader._relative_parent(op.owner, op.target, path)
         try:
             blob, signature = reader._read(
@@ -354,12 +375,14 @@ def _publish(
         finally:
             if parent != op.target:
                 op.owner.close(parent)
-    reader._check(reader._walk(op.owner, op.target, paths, dirs, lambda: None) == before)
+    op.observe_end()
+    reader._check(reader._walk(op.owner, op.target, paths, dirs, op.observe_end) == before)
     op.linked(op.parent, op.temp, op.target)
     op.linked(op.root, "snapshots", op.parent)
     fresh = reader._root(op.owner, store_root)
     reader._check(_identity(os.fstat(fresh)) == _identity(os.fstat(op.root)))
     op.owner.close(fresh)
+    op.observe_end()
     op.rename_attempted = True
     try:
         _rename_noreplace(op.parent, op.temp, snapshot_id[7:])
@@ -404,8 +427,10 @@ def _transact(
     parse_core,
     reopen,
     candidate,
+    end=None,
 ):
     op = _Operation()
+    op.end = end
     result = None
     error = None
     try:
@@ -432,6 +457,12 @@ def _transact(
         error is None or isinstance(error, Exception) and not isinstance(cleanup, Exception)
     ):
         error = cleanup
+    if error is None:
+        try:
+            # Finish post-rename sync, fresh validation and cleanup before reporting lateness.
+            op.observe_end()
+        except Exception as exc:
+            error = exc
     if error is not None:
         if isinstance(error, Exception):
             raise PublicationError(candidate(core_bytes), op.rename_attempted) from None
@@ -469,9 +500,16 @@ def publish_enriched_directory(
     policy,
     runtime=None,
     policy_observation=None,
+    end=None,
 ):
     """Validate the staged enriched candidate, publish the final core once, and
-    freshly re-read the exact final directory against live COMPLETE owners."""
+    freshly re-read the exact final directory against live COMPLETE owners.
+
+    An optional finite float absolute monotonic end is observed cooperatively. A late
+    observation following the rename attempt retains publication uncertainty.
+    """
+    if end is not None and (type(end) is not float or not math.isfinite(end)):
+        raise PublicationError()
 
     def evidence(origins, derived_store, staged, payloads):
         # The staged-core shape and state gate is the first step of the
@@ -517,4 +555,5 @@ def publish_enriched_directory(
         parse_core=raw_snapshot_manifest._parse_enriched,
         reopen=reopen,
         candidate=_enriched_candidate,
+        end=end,
     )

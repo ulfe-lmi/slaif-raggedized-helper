@@ -408,6 +408,7 @@ def build_publish_enriched_data(
                 policy=policy,
                 runtime=runtime,
                 policy_observation=policy_observation,
+                end=end,
             )
         except publication.PublicationError as err:
             # The real candidate publication-may-exist outcome: a

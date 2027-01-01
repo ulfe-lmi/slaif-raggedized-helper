@@ -428,3 +428,51 @@ def test_refusal_keeps_no_partial_object_usable():
         assert not hasattr(value, "head")
         assert not hasattr(value, "body")
     assert supplied == CANARY
+
+
+_PAGE_PNG = b"\x89PNG\r\n\x1a\nsynthetic"
+
+
+def test_page_png_exact_cap_and_body_identity():
+    staged = hpr.stage_page_png(
+        _PAGE_PNG, end=_end(), body_cap_bytes=len(_PAGE_PNG))
+    assert type(staged) is hpr.HTTPResponseStaged
+    assert staged.kind == hpr.KIND_STAGED
+    assert staged.status == 200
+    assert staged.body is _PAGE_PNG
+    _refused(200, "image/png", _PAGE_PNG, hpr.REASON_KIND)
+
+
+@pytest.mark.parametrize(("png", "cap", "reason"), [
+    pytest.param(_PAGE_PNG, len(_PAGE_PNG) - 1, hpr.REASON_CAP, id="over-cap"),
+    pytest.param(_PAGE_PNG, True, hpr.REASON_CAP, id="bool-cap"),
+    pytest.param(_PAGE_PNG, 0, hpr.REASON_CAP, id="zero-cap"),
+    pytest.param(b"", 64, hpr.REASON_BODY, id="empty-body"),
+    pytest.param(bytearray(_PAGE_PNG), 64, hpr.REASON_BODY, id="mutable-body"),
+    pytest.param(b"synthetic", 64, hpr.REASON_BODY, id="bad-signature"),
+])
+def test_page_png_refuses_invalid_shape_or_cap(png, cap, reason):
+    assert hpr.stage_page_png(png, end=_end(), body_cap_bytes=cap) == (
+        hpr.HTTPResponseStagingRefused(hpr.KIND_REFUSED, reason))
+
+
+def test_page_png_refuses_expired_end():
+    assert hpr.stage_page_png(_PAGE_PNG, end=_end(-1), body_cap_bytes=64) == (
+        hpr.HTTPResponseStagingRefused(hpr.KIND_REFUSED, pooa._DEADLINE_EXPIRED))
+
+
+def test_page_png_completion_at_original_end_withholds_stage(monkeypatch):
+    end = 110.0
+    now = 100.0
+    actual = hpr.HTTPResponseStaged
+
+    def observed_creation(*args):
+        nonlocal now
+        result = actual(*args)
+        now = end
+        return result
+
+    monkeypatch.setattr(hpr, "time", SimpleNamespace(monotonic=lambda: now))
+    monkeypatch.setattr(hpr, "HTTPResponseStaged", observed_creation)
+    assert hpr.stage_page_png(_PAGE_PNG, end=end, body_cap_bytes=64) == (
+        hpr.HTTPResponseStagingRefused(hpr.KIND_REFUSED, pooa._DEADLINE_EXPIRED))

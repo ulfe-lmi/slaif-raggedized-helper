@@ -1,6 +1,9 @@
 """Private in-memory approval for cooperative serving-plan counters."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from .context_command_input import _check_end
 from .evidence_pack_budget import EvidenceSequenceCounterWithEnd
@@ -12,8 +15,12 @@ from .private_online_serving_gateway_budget import (
 )
 from .private_online_serving_plan import _valid_pin
 from .private_online_serving_plan_run import ServingPlanRunOwner, ServingSupplyLifetimeOutcome
+from .private_online_serving_plan_supply import _page_inventory_kwargs
 from .private_online_serving_status import _scope
 from .private_policy_capture import _root_path_ok
+
+if TYPE_CHECKING:
+    from .private_online_page_inventory import PageInventory
 
 __all__ = (
     "EvidenceCountRole",
@@ -97,6 +104,7 @@ def run_serving_plan_with_approved_counts(
     approval: ServingPlanCountApproval,
     evidence: EvidenceCountRole,
     gateway: GatewayCountRole,
+    page_inventory: PageInventory | None = None,
 ) -> ServingSupplyLifetimeOutcome:
     """On the main thread, check the declarations and delegate to the caller's owner.
 
@@ -105,6 +113,8 @@ def run_serving_plan_with_approved_counts(
     The separate callbacks count grouped excerpts and rendered wire bytes,
     respectively. The operator qualifies the association of each callback
     with its declared identity and establishes deployed renderer parity.
+    The caller may supply a prepared page inventory approved for this setup.
+    Each later page read still requires authorization and a revision check.
     The caller retains the owner for any later cleanup reconciliation.
     """
     refused = ServingSupplyLifetimeOutcome.REFUSED
@@ -134,11 +144,12 @@ def run_serving_plan_with_approved_counts(
             _scope(identity, "private serving count approval refused", _MAX_IDENTITY_CHARS)
         if not _matches(approval, evidence, gateway):
             return refused
+        page_input = _page_inventory_kwargs(page_inventory)
         _check_end(startup_end)
     except (AttributeError, ValueError):
         return refused
 
     return owner.run(
         path, expected_sha256, startup_end=startup_end,
-        gateway_count=gateway.declaration, count_sequence=evidence.counter,
+        gateway_count=gateway.declaration, count_sequence=evidence.counter, **page_input,
     )

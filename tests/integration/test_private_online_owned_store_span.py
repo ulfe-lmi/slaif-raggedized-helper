@@ -495,7 +495,7 @@ def test_module_origin_and_public_surface():
             "handoff", "address_owner", "store_pair", "original_root",
             "derived_root", "store_root", "reader", "request_id",
             "byte_ceiling", "end", "owners", "grants", "restrictions",
-            "template_id", "policy", "runtime", "policy_observation", "store_custody",
+            "template_id", "policy", "runtime", "policy_observation", "store_custody", "page_links",
         ]
     assert list(inspect.signature(
         psor.read_historical_source_route_owned_pair).parameters) == [
@@ -503,8 +503,16 @@ def test_module_origin_and_public_surface():
             "original_root", "derived_root", "store_root", "reader",
             "supplied", "request_id", "byte_ceiling", "end", "owners",
             "grants", "restrictions", "template_id", "policy", "runtime",
-            "policy_observation", "store_custody",
+            "policy_observation", "store_custody", "page_links",
         ]
+
+    for entry in (
+        ssin.read_online_serving_source_span_owned_pair,
+        psor.read_historical_source_route_owned_pair,
+    ):
+        parameter = inspect.signature(entry).parameters["page_links"]
+        assert parameter.kind is inspect.Parameter.KEYWORD_ONLY
+        assert parameter.default is None
 
 
 # -- the owned synthetic late-start witness ----------------------------------

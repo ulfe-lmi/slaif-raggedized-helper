@@ -714,14 +714,18 @@ def _late_close(monkeypatch, closes, end):
 
 
 def _counted_encode(encoder, encodes, monkeypatch):
-    real_encode = encoder.encode_query
+    real_encode = encoder._encode_expected_identity_admitted
 
-    def counted_encode(text):
-        value = real_encode(text)
+    def counted_encode(text, expected, admission):
+        value = real_encode(text, expected, admission)
         encodes.append(text)
         return value
 
-    monkeypatch.setattr(encoder, "encode_query", counted_encode)
+    def unexpected_plain_encode(_text):
+        pytest.fail("admitted query reached the plain encoder")
+
+    monkeypatch.setattr(encoder, "encode_query", unexpected_plain_encode)
+    monkeypatch.setattr(encoder, "_encode_expected_identity_admitted", counted_encode)
 
 
 def _recorded_dispatch(client, dispatch_ends):
@@ -960,10 +964,11 @@ def test_search_owner_releases_the_truthful_authorized_hits(
         # The genuine current policy is reobserved at every guarded
         # boundary: the route cycle, the one guarded pin start
         # (three genuine reobservations), the six kernel boundaries
-        # (two genuine rereads each), the released two-source
+        # (two genuine rereads each), the tokenizer and CPU forward
+        # pre-write observations (one each), the released two-source
         # evidence sequence (two genuine rereads per provider call)
         # and the one terminal release recheck.
-        assert counts["read_selection"] == 1 + 3 + 12 + \
+        assert counts["read_selection"] == 1 + 3 + 12 + 1 + 1 + \
             2 * len(evidence_calls) + 1
         assert counts["capture"] == 1
         assert counts["admit"] == 1
@@ -1151,8 +1156,9 @@ def test_result_limits_narrow_the_released_stage(
             assert dispatch_ends == [end]
             assert len(collaborator.starts) == 1
             assert preps == [None]
+            # The tokenizer and CPU forward each add one pre-write read.
             assert counts["read_selection"] == \
-                after_admission["read_selection"] + 3 + 12 + \
+                after_admission["read_selection"] + 3 + 12 + 1 + 1 + \
                 2 * len(evidence_calls) + 1
             assert len(loads) == 2 + 9 + (
                 1 + 2 + 7 * len(exposes) + len(response.hits) + 1)
@@ -1259,8 +1265,9 @@ def test_ordinary_empty_request_releases_no_original_read(
         assert evidence_calls == []
         assert exposes == []
         assert len(loads) == 10
+        # The tokenizer and CPU forward each add one pre-write read.
         assert counts["read_selection"] == \
-            after_admission["read_selection"] + 14
+            after_admission["read_selection"] + 14 + 1 + 1
         assert record._invalid is False
         assert closes == ["ACTIVE"]
         assert not fx["reached"]
@@ -1366,8 +1373,9 @@ def test_configured_rrf_only_fallback_keeps_the_labeled_output(
             + [("before_return", key_c)])
         assert len(evidence_calls) == 17
         assert len(exposes) == 5
+        # The tokenizer and CPU forward each add one pre-write read.
         assert counts["read_selection"] == \
-            after_admission["read_selection"] + 50
+            after_admission["read_selection"] + 50 + 1 + 1
         assert len(loads) == 2 + 9 + (
             1 + 2 + 7 * len(exposes) + len(response.hits) + 1)
         assert record._invalid is False
@@ -1461,8 +1469,9 @@ def test_withdrawn_release_refuses_with_the_exchange_retained(
         # The guarded pin start, the five served kernel boundaries
         # and the failed release reread account for the selection
         # reads; the genuine guarded full loads stop at the kernel.
+        # The tokenizer and CPU forward each add one pre-write read.
         assert counts["read_selection"] == \
-            after_admission["read_selection"] + 14
+            after_admission["read_selection"] + 14 + 1 + 1
         assert len(loads) == 11
         # The failed release observation latches the record
         # invalid permanently, the owned pin is closed exactly
@@ -1546,8 +1555,9 @@ def test_late_owned_closure_refuses_before_the_terminal_release(
         assert preps == [None]
         assert len(evidence_calls) == 34
         assert len(exposes) == 10
+        # The tokenizer and CPU forward each add one pre-write read.
         assert counts["read_selection"] == \
-            after_admission["read_selection"] + 83
+            after_admission["read_selection"] + 83 + 1 + 1
         assert len(loads) == 87
         # The refusal is the crossed original deadline after the
         # owned closure: the route authority is not latched, and
@@ -1778,8 +1788,9 @@ def test_changed_record_end_at_close_refuses_the_terminal_release(
         # them: the bound-end mismatch refused before the real
         # terminal recheck, whose own read the successful empty run
         # still performs, so it never ran.
+        # The tokenizer and CPU forward each add one pre-write read.
         assert counts["read_selection"] == \
-            after_admission["read_selection"] + 13
+            after_admission["read_selection"] + 13 + 1 + 1
         assert not fx["reached"]
     finally:
         client.close()

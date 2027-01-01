@@ -212,7 +212,7 @@ def serve_private_serving_process(
     runtime=None, selection=None, snapshot=None, status_policy=None,
     gateway=None, profile=None, fallback=None,
     store_custody=None, store_roots=None, answer_store_custody=None,
-    span_store_custody=None,
+    span_store_custody=None, page_records=None,
 ) -> PrivateServingProcessOutcome:
     """Serve serial private listener turns until the trusted stop.
 
@@ -249,6 +249,7 @@ def serve_private_serving_process(
                          operation_duration_seconds, stop_requested)
     if fault is not None:
         store_custody = store_roots = answer_store_custody = span_store_custody = None
+        page_records = None
         return PrivateServingProcessOutcome(KIND_REFUSED, fault)
     try:
         listener = pol.bootstrap_private_listener(host, port, backlog)
@@ -261,12 +262,14 @@ def serve_private_serving_process(
         # The new custody references clear from this frame on
         # this failure exit.
         store_custody = store_roots = answer_store_custody = span_store_custody = None
+        page_records = None
         return PrivateServingProcessOutcome(KIND_REFUSED, REASON_STARTUP)
     except BaseException:
         # The non-Exception interruption of the bootstrap keeps
         # its identity across this span: the new custody
         # references clear from this frame on that exit too.
         store_custody = store_roots = answer_store_custody = span_store_custody = None
+        page_records = None
         raise
     failed_turn = False
     try:
@@ -307,7 +310,9 @@ def serve_private_serving_process(
                 gateway=gateway, profile=profile, fallback=fallback,
                 store_custody=store_custody, store_roots=store_roots,
                 answer_store_custody=answer_store_custody,
-                span_store_custody=span_store_custody)
+                span_store_custody=span_store_custody,
+                **({"page_records": page_records} if page_records is not None else {}),
+            )
             if type(result) is not turn.PrivateServingTurnOutcome \
                     or (result.kind == turn.KIND_REFUSED
                         and result.reason != turn.REASON_NO_PEER):
@@ -338,6 +343,7 @@ def serve_private_serving_process(
         # the in-flight non-Exception interruption all exit
         # through this one owned span.
         store_custody = store_roots = answer_store_custody = span_store_custody = None
+        page_records = None
     _close_listener_once(listener, None)
     if failed_turn:
         return PrivateServingProcessOutcome(KIND_REFUSED, REASON_RUNTIME)

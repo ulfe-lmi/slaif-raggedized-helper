@@ -80,7 +80,7 @@ def _observe_models(fixture, supply, state, monkeypatch):
     models = SimpleNamespace(
         events=[], encodes=[], reranks=[], calls=[], observations=[], checks=[], posts=[],
     )
-    real_encode = ResidentQueryEncoder.encode_query
+    real_encode = ResidentQueryEncoder._encode_expected_identity_admitted
     real_rerank = RerankLocalClient.rerank
     real_generate = GatewayGenerator.generate_guarded
     real_generate_ordinary = GatewayGenerator.generate
@@ -88,12 +88,12 @@ def _observe_models(fixture, supply, state, monkeypatch):
     real_build_guard = release.build_release_guard
     real_post = GatewayTransport.post_json
 
-    def encode(encoder, text):
+    def encode(encoder, text, expected, admission):
         resident = fixture.bundle.startup_resources.resources.resident
         assert encoder is resident.encoder
         models.events.append("encode")
         models.encodes.append(text)
-        return real_encode(encoder, text)
+        return real_encode(encoder, text, expected, admission)
 
     def rerank(client, request, operation_end=None):
         _, request_id, end = state.connections[-1]
@@ -159,7 +159,11 @@ def _observe_models(fixture, supply, state, monkeypatch):
         models.posts.append((path, body, deadline, result[0]))
         return result
 
-    monkeypatch.setattr(ResidentQueryEncoder, "encode_query", encode)
+    def unexpected_plain_encode(_encoder, _text):
+        pytest.fail("admitted query reached the plain encoder")
+
+    monkeypatch.setattr(ResidentQueryEncoder, "encode_query", unexpected_plain_encode)
+    monkeypatch.setattr(ResidentQueryEncoder, "_encode_expected_identity_admitted", encode)
     monkeypatch.setattr(RerankLocalClient, "rerank", rerank)
     monkeypatch.setattr(GatewayGenerator, "generate_guarded", generate)
     monkeypatch.setattr(GatewayGenerator, "generate", generate_ordinary)

@@ -27,6 +27,8 @@ wire status keeps its JSON document, so the explicit 503 carries
 only the exact owned profile-unavailable JSON document and every
 other foreign combination is refused.
 
+The separate private page PNG stage is documented by ``stage_page_png``.
+
 Safety structure:
 
 1. the trusted configured body cap is an ``int`` of at least one,
@@ -93,6 +95,7 @@ __all__ = (
     "OWNED_RESPONSE_STATUSES",
     "RESPONSE_STAGING_REASONS",
     "stage_http_response",
+    "stage_page_png",
 )
 
 KIND_STAGED = "STAGED"
@@ -103,6 +106,8 @@ KIND_REFUSED = "REFUSED"
 CONTENT_JSON = "application/json"
 CONTENT_STATUS = "text/plain"
 OWNED_CONTENT_KINDS = frozenset({CONTENT_JSON, CONTENT_STATUS})
+
+_PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 _STATUS_OK = 200
 _STATUS_SERVICE_UNAVAILABLE = 503
@@ -285,6 +290,42 @@ def stage_http_response(status, content_kind, body, *, end, body_cap_bytes):
     # The one final clock observation after the complete staged
     # value is constructed, immediately before release, crossing the
     # same original end withholds the staged value.
+    if time.monotonic() >= end:
+        return _refused(_DEADLINE_EXPIRED)
+    return staged
+
+
+def _page_png_head(length):
+    return (b"HTTP/1.1 200 OK\r\n"
+            b"Content-Type: image/png\r\n"
+            + f"Content-Length: {length}\r\n".encode("ascii")
+            + b"Cache-Control: private, no-store\r\n"
+            b"X-Content-Type-Options: nosniff\r\n"
+            b"Connection: close\r\n\r\n")
+
+
+def stage_page_png(png, *, end, body_cap_bytes):
+    """Stage an already authorized, trusted full PNG as a private HTTP response.
+
+    The caller owns admission and PNG validity. The signature is a shape
+    guard. The complete exact bytes are retained by identity within the
+    positive integer byte cap. Pass the same original monotonic end to
+    delivery. Expiry before admission or at final handoff returns a
+    content-free refusal.
+    """
+    if type(body_cap_bytes) is not int or body_cap_bytes < 1:
+        return _refused(REASON_CAP)
+    end_refusal = _admit_end(end)
+    if end_refusal is not None:
+        return _refused(end_refusal)
+    if type(png) is not bytes or not png:
+        return _refused(REASON_BODY)
+    if len(png) > body_cap_bytes:
+        return _refused(REASON_CAP)
+    if not png.startswith(_PNG_SIGNATURE):
+        return _refused(REASON_BODY)
+    staged = HTTPResponseStaged(
+        KIND_STAGED, _STATUS_OK, _page_png_head(len(png)), png)
     if time.monotonic() >= end:
         return _refused(_DEADLINE_EXPIRED)
     return staged

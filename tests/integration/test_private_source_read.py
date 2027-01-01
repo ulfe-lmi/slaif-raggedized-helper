@@ -41,6 +41,7 @@ PRINCIPAL_ID = "src-1"
 VERIFIER = hashlib.sha256(SUPPLIED).digest()
 OPERATIONS_SRC = ("sources:read",)
 OPERATIONS_HELD = ("search", "sources:read")
+OPERATIONS_BROAD = ("answer", "search", "sources:read")
 CORPORA = ("corpus-a",)
 VERSIONS = ("v1",)
 LABELS = ("label-a",)
@@ -283,6 +284,7 @@ def test_source_read_admission_source_only_permission_and_bindings(tmp_path, mon
     # end, with the bound document/revision/scope-digest triple.
     assert authorization.principal_id == PRINCIPAL_ID
     assert authorization.operations == OPERATIONS_SRC
+    assert authorization.matched_operations == OPERATIONS_SRC
     assert type(authorization.grants) is provenance.Grants
     assert authorization.grants.corpora == CORPORA
     assert authorization.grants.versions == VERSIONS
@@ -430,6 +432,18 @@ def test_source_read_refusal_reader_denied_and_rule_denied(tmp_path, monkeypatch
     )
 
 
+def test_source_read_refusal_broad_grant_wrong_corpus(tmp_path, monkeypatch):
+    _refuse_source_read(
+        tmp_path,
+        monkeypatch,
+        "broad-grant-wrong-corpus",
+        (PRINCIPAL_ID, VERIFIER, OPERATIONS_BROAD, ("corpus-b",), VERSIONS, LABELS),
+        [(DOC_ID, [(REVISION_ID, SCOPE_DIGEST)])],
+        revision=REVISION_ID,
+        scope_bytes=SCOPE_BYTES,
+    )
+
+
 def test_source_read_admitted_newer_pair_old_pair_absent(tmp_path, monkeypatch):
     principal = (PRINCIPAL_ID, VERIFIER, OPERATIONS_SRC, CORPORA, VERSIONS, LABELS)
     documents = [(DOC_ID, [(NEW_REVISION_ID, NEW_SCOPE_DIGEST)])]
@@ -473,8 +487,44 @@ def test_source_read_admitted_newer_pair_old_pair_absent(tmp_path, monkeypatch):
     assert authorization._invalid is False
 
 
+def test_source_read_refusal_when_match_lacks_source_grant(tmp_path, monkeypatch):
+    principal = (PRINCIPAL_ID, VERIFIER, ("search",), CORPORA, VERSIONS, LABELS)
+    root, payload = _install_policy(
+        tmp_path, "no-source-grant", [principal], [(DOC_ID, [(REVISION_ID, SCOPE_DIGEST)])]
+    )
+    _publish_selection(root, 1, payload)
+    reader = _reader(root)
+    counts = _counts()
+    _install_counting(monkeypatch, reader, counts)
+    with pytest.raises(ppr.PolicyRequestError) as excinfo:
+        psr._authorize_source_read_fixed_end(
+            reader,
+            SUPPLIED,
+            end=time.monotonic() + 20.0,
+            document=DOC_ID,
+            revision=REVISION_ID,
+            scope_bytes=SCOPE_BYTES,
+        )
+    _fixed_refusal(excinfo)
+    assert counts == {
+        "capture": 1,
+        "read_selection": 0,
+        "admit": 1,
+        "match": 1,
+        "match_operations": [OPERATIONS_SRC],
+    }
+
+
 def test_source_read_recheck_changed_selection_and_elapsed_end(tmp_path, monkeypatch):
-    principal = (PRINCIPAL_ID, VERIFIER, OPERATIONS_SRC, CORPORA, VERSIONS, LABELS)
+    _check_changed_selection_and_elapsed_end(tmp_path, monkeypatch, OPERATIONS_SRC)
+
+
+def test_source_read_recheck_broad_grant_changed_selection_and_elapsed_end(tmp_path, monkeypatch):
+    _check_changed_selection_and_elapsed_end(tmp_path, monkeypatch, OPERATIONS_BROAD)
+
+
+def _check_changed_selection_and_elapsed_end(tmp_path, monkeypatch, operations):
+    principal = (PRINCIPAL_ID, VERIFIER, operations, CORPORA, VERSIONS, LABELS)
     documents = [(DOC_ID, [(REVISION_ID, SCOPE_DIGEST)])]
     root, payload, reader, counts, end, authorization = _admit_source_read(
         tmp_path,
@@ -485,6 +535,9 @@ def test_source_read_recheck_changed_selection_and_elapsed_end(tmp_path, monkeyp
         revision=REVISION_ID,
         scope_bytes=SCOPE_BYTES,
     )
+    assert counts["match_operations"] == [OPERATIONS_SRC]
+    assert authorization.operations == OPERATIONS_SRC
+    assert authorization.matched_operations == operations
     # A real stable reread under the original budget still passes.
     assert authorization.recheck(deadline_ms=30000) is True
     assert counts["read_selection"] == 2

@@ -204,12 +204,13 @@ HIT_KEYS = ("chunk_id", "document_id", "document_revision", "title",
 # The measured genuine recheck counts over the same selected
 # publication, asserted by phase: the complete owned work of the
 # normal run - the one guarded pin start (three genuine
-# reobservations of the exact legacy record), the six kernel
+# reobservations of the exact legacy record), one pre-write recheck
+# each for the admitted tokenizer and CPU forward, the six kernel
 # boundaries (two genuine rereads each) and the released
 # two-source evidence sequence (two genuine rereads per provider
 # call) plus the owner's one terminal release recheck - and the
 # route's one final recheck after the staged bytes are complete.
-RECHECKS_OWNER_FULL = 3 + 12 + 2 * 34 + 1
+RECHECKS_OWNER_FULL = 3 + 1 + 1 + 12 + 2 * 34 + 1
 RECHECKS_ROUTE_FULL = RECHECKS_OWNER_FULL + 1
 
 
@@ -495,7 +496,8 @@ def test_route_releases_the_complete_bytes_and_authorized_order(
         assert len(exposes) == n_a + n_c
         # One genuine live policy cycle: the route's own admission,
         # the one guarded pin start (three genuine reobservations),
-        # the six kernel boundaries (two genuine rereads each), the
+        # the tokenizer and CPU forward pre-write reads, the six
+        # kernel boundaries (two genuine rereads each), the
         # released two-source evidence sequence (two genuine
         # rereads per provider call), the owner's one terminal
         # release recheck and the route's own final recheck after
@@ -503,7 +505,7 @@ def test_route_releases_the_complete_bytes_and_authorized_order(
         # admission's recheck still matching the captured selected
         # publication, with no new capture, admit or match.
         assert counts["read_selection"] == \
-            1 + 3 + 12 + 2 * len(evidence_calls) + 2
+            1 + 3 + 1 + 1 + 12 + 2 * len(evidence_calls) + 2
         assert counts["capture"] == 1
         assert counts["admit"] == 1
         assert counts["match"] == 1
@@ -665,10 +667,10 @@ def test_route_empty_request_keeps_the_empty_stage(
         assert len(loads) == 10
         # The route's own terminal recheck runs over the same
         # admitted authority: the admission, the guarded pin
-        # start's observations, the distinct empty exchange's
-        # boundary and release observations, the owner's terminal
-        # recheck and the route's final recheck.
-        assert counts["read_selection"] == 1 + 3 + 10 + 1 + 1
+        # start's observations, the tokenizer and CPU forward pre-write
+        # reads, the distinct empty exchange's boundary and release
+        # observations, and the owner and route terminal rechecks.
+        assert counts["read_selection"] == 1 + 3 + 1 + 1 + 10 + 1 + 1
         assert counts["capture"] == 1
         assert counts["admit"] == 1
         assert counts["match"] == 1
@@ -784,9 +786,9 @@ def test_route_rrf_only_fallback_keeps_the_labeled_stage(
             + [("before_return", key_c)])
         assert len(evidence_calls) == 17
         assert len(exposes) == 5
-        # The owner's terminal recheck plus the route's final
-        # recheck over the same admitted authority.
-        assert counts["read_selection"] == 1 + 3 + 12 + \
+        # The admitted encode includes both pre-write reads. The owner's
+        # terminal recheck and route's final recheck share that authority.
+        assert counts["read_selection"] == 1 + 3 + 1 + 1 + 12 + \
             2 * len(evidence_calls) + 2
         assert counts["capture"] == 1
         assert counts["admit"] == 1
@@ -1079,7 +1081,10 @@ def test_route_attributes_only_local_connect_unavailability(
     }.get(fault, [])
     assert closes == [("ACTIVE", "CLOSED")]
     assert boundaries == BOUNDARIES[:-1]
-    assert counts["capture"] == 1 and counts["read_selection"] == 1 + 3 + 2 * len(boundaries)
+    # The admitted tokenizer and CPU forward each recheck before the
+    # dispatch fault. The release boundary is absent.
+    assert counts["capture"] == 1
+    assert counts["read_selection"] == 1 + 3 + 1 + 1 + 2 * len(boundaries)
     assert not preps and not evidence_calls and not collaborator.starts
     assert not fx["reached"]
 
@@ -1195,7 +1200,7 @@ def test_route_terminal_expiry_refuses_with_504(
                    in recheck_calls)
         assert 1 <= recheck_calls[-1][1] <= 30000
         assert counts["read_selection"] == \
-            1 + 3 + 12 + 2 * len(evidence_calls) + 1
+            1 + 3 + 1 + 1 + 12 + 2 * len(evidence_calls) + 1
         assert counts["capture"] == 1
         assert counts["admit"] == 1
         assert counts["match"] == 1
@@ -1326,11 +1331,11 @@ def test_route_withdrawn_selection_at_terminal_refuses_generically(
         assert record.recheck(deadline_ms=30000) is False
         assert counts == after_refusal
         # The full genuine policy cycle with the route's own
-        # terminal recheck: the admission, the pin start, the six
-        # kernel boundaries, the released evidence sequence and
-        # the two terminal rechecks.
+        # terminal recheck: the admission, the pin start, both encode
+        # pre-write reads, the six kernel boundaries, the released
+        # evidence sequence and the two terminal rechecks.
         assert counts["read_selection"] == \
-            1 + 3 + 12 + 2 * len(evidence_calls) + 2
+            1 + 3 + 1 + 1 + 12 + 2 * len(evidence_calls) + 2
         assert counts["capture"] == 1
         assert counts["admit"] == 1
         assert counts["match"] == 1
@@ -1442,7 +1447,7 @@ def test_route_staging_refusal_refuses_before_the_terminal(
         assert all(not staged for _record, _deadline, staged
                    in recheck_calls)
         assert counts["read_selection"] == \
-            1 + 3 + 12 + 2 * len(evidence_calls) + 1
+            1 + 3 + 1 + 1 + 12 + 2 * len(evidence_calls) + 1
         assert counts["capture"] == 1
         assert counts["admit"] == 1
         assert counts["match"] == 1
@@ -1654,7 +1659,7 @@ def test_route_crossing_during_result_construction_refuses_with_504(
         record = routed_record["record"]
         assert record._invalid is False
         assert counts["read_selection"] == \
-            1 + 3 + 12 + 2 * len(evidence_calls) + 1
+            1 + 3 + 1 + 1 + 12 + 2 * len(evidence_calls) + 1
         assert counts["capture"] == 1
         assert counts["admit"] == 1
         assert counts["match"] == 1
@@ -1800,11 +1805,11 @@ def test_route_withdrawn_selection_during_construction_refuses_generically(
         assert record.recheck(deadline_ms=30000) is False
         assert counts == after_refusal
         # The full genuine policy cycle with the route's own
-        # terminal recheck: the admission, the pin start, the six
-        # kernel boundaries, the released evidence sequence and the
-        # two terminal rechecks.
+        # terminal recheck: the admission, the pin start, both encode
+        # pre-write reads, the six kernel boundaries, the released
+        # evidence sequence and the two terminal rechecks.
         assert counts["read_selection"] == \
-            1 + 3 + 12 + 2 * len(evidence_calls) + 2
+            1 + 3 + 1 + 1 + 12 + 2 * len(evidence_calls) + 2
         assert counts["capture"] == 1
         assert counts["admit"] == 1
         assert counts["match"] == 1
@@ -1934,7 +1939,7 @@ def test_route_replaced_bound_end_refuses_before_the_terminal(
         record = captured["admission"].operation.admission
         assert record._invalid is False
         assert counts["read_selection"] == \
-            1 + 3 + 12 + 2 * len(evidence_calls) + 1
+            1 + 3 + 1 + 1 + 12 + 2 * len(evidence_calls) + 1
         assert counts["capture"] == 1
         assert counts["admit"] == 1
         assert counts["match"] == 1
@@ -2081,7 +2086,7 @@ def test_route_post_staging_expiry_refuses_with_504_without_the_terminal_read(
         record = routed_record["record"]
         assert record._invalid is False
         assert counts["read_selection"] == \
-            1 + 3 + 12 + 2 * len(evidence_calls) + 1
+            1 + 3 + 1 + 1 + 12 + 2 * len(evidence_calls) + 1
         assert counts["capture"] == 1
         assert counts["admit"] == 1
         assert counts["match"] == 1
@@ -2235,7 +2240,7 @@ def test_route_positive_submillisecond_remaining_refuses_generically(
         record = routed_record["record"]
         assert record._invalid is False
         assert counts["read_selection"] == \
-            1 + 3 + 12 + 2 * len(evidence_calls) + 1
+            1 + 3 + 1 + 1 + 12 + 2 * len(evidence_calls) + 1
         assert counts["capture"] == 1
         assert counts["admit"] == 1
         assert counts["match"] == 1
@@ -2473,7 +2478,7 @@ def test_admitted_route_releases_the_exact_staged_output(
         assert sum(staged for _record, _deadline, staged
                    in recheck_calls) == 1
         assert counts["read_selection"] == \
-            1 + 3 + 12 + 2 * len(evidence_calls) + 2
+            1 + 3 + 1 + 1 + 12 + 2 * len(evidence_calls) + 2
         assert counts["capture"] == 1
         assert counts["admit"] == 1
         assert counts["match"] == 1
@@ -2818,7 +2823,7 @@ def test_admitted_route_changed_live_binding_after_staging_refuses_fixed(
         post_stage = [call for call in recheck_calls if call[2]]
         assert len(post_stage) == 0
         assert counts["read_selection"] == \
-            1 + 3 + 12 + 2 * len(evidence_calls) + 1
+            1 + 3 + 1 + 1 + 12 + 2 * len(evidence_calls) + 1
         assert counts["capture"] == 1
         assert counts["admit"] == 1
         assert counts["match"] == 1

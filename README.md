@@ -1,5 +1,7 @@
 # slaif-raggedized-helper
 
+For Office import qualification, see the [system setup and verification guide](docs/parallel/external-tool-requirements.md#office-import-profile). XLSX conversion requires system-wide LibreOffice Calc.
+
 A local documentation assistant using contextual retrieval, authorized source evidence,
 and Qwen through SLAIF API Gateway (English/Slovenian). This checkout contains the
 architecture, a tested concentrated OAP scaffold, the foundation package

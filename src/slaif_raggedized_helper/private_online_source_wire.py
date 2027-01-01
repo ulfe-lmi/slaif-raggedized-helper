@@ -63,6 +63,10 @@ __all__ = ("SourceSpanWireStaged", "stage_source_span_wire")
 KIND_STAGED = "STAGED"
 
 _CANONICAL_ID_RE = re.compile(r"sha256:[0-9a-f]{64}")
+_IMAGE_ID_RE = re.compile(r"[0-9a-f]{64}")
+_JSON_ENCODER = json.JSONEncoder(
+    ensure_ascii=False, separators=(",", ":"), allow_nan=False,
+)
 
 _TOP_KEYS = ("request_id", "snapshot_id", "document_id", "revision_id",
              "excerpt", "source_span")
@@ -202,7 +206,7 @@ def _preflight(span, request_id, byte_ceiling):
     return size <= byte_ceiling
 
 
-def stage_source_span_wire(span, request_id, byte_ceiling):
+def stage_source_span_wire(span, request_id, byte_ceiling, *, image_id=None):
     """Stage the outward JSON document of the released original span
     within the trusted positive transport byte ceiling, or return
     the one existing fixed content-free refusal with no staged
@@ -223,8 +227,19 @@ def stage_source_span_wire(span, request_id, byte_ceiling):
     invalid request identity, a non-decodable or over-count excerpt,
     an encoding failure or a document that cannot stay within the
     ceiling, all before any span bytes are released.
+
+    A trusted caller may supply a plain lowercase hexadecimal
+    ``image_id`` after verifying the page association and current
+    read rights. A valid ID adds the top-level ``image_path`` when it
+    fits the ceiling. An absent ID or a link that does not fit
+    leaves the original span bytes unchanged. A malformed ID
+    returns the fixed refusal.
     """
     if type(byte_ceiling) is not int or byte_ceiling < 1:
+        return _refused()
+    if image_id is not None and (
+        type(image_id) is not str or _IMAGE_ID_RE.fullmatch(image_id) is None
+    ):
         return _refused()
     if not _admit(span, request_id):
         return _refused()
@@ -252,12 +267,18 @@ def stage_source_span_wire(span, request_id, byte_ceiling):
         },
     }
     try:
-        encoded = json.dumps(
-            payload, ensure_ascii=False, separators=(",", ":"),
-            allow_nan=False,
-        ).encode("utf-8")
+        # Measure the exact UTF-8 bytes before joining, so the optional
+        # field can be added without assembling a second full payload.
+        parts = [part.encode("utf-8") for part in _JSON_ENCODER.iterencode(payload)]
     except (TypeError, ValueError):
         return _refused()
-    if len(encoded) > byte_ceiling:
+    size = sum(map(len, parts))
+    if size > byte_ceiling:
         return _refused()
-    return SourceSpanWireStaged(KIND_STAGED, encoded)
+    if image_id is not None:
+        field = f',"image_path":"/v1/images/{image_id}"'.encode("ascii")
+        if size + len(field) <= byte_ceiling:
+            # Slice out the final brace without copying the last fragment.
+            tail = memoryview(parts.pop())
+            parts.extend((tail[:-1], field, b"}"))
+    return SourceSpanWireStaged(KIND_STAGED, b"".join(parts))

@@ -269,12 +269,14 @@ HIT_KEYS = ("chunk_id", "document_id", "document_revision", "title",
 # publication, asserted by phase: the complete owned work of the
 # normal run - the one guarded pin start (three genuine
 # reobservations of the exact legacy record), the six kernel
-# boundaries (two genuine rereads each) and the released
+# boundaries (two genuine rereads each), one pre-write recheck
+# each at the admitted tokenizer and CPU forward, and the released
 # two-source evidence sequence (two genuine rereads per provider
 # call) plus the owner's one terminal release recheck - the route's
 # one final recheck after the staged bytes are complete, and the
 # slot cut's one recheck before the owned work.
-RECHECKS_OWNER_FULL = 3 + 12 + 2 * 34 + 1
+RECHECKS_ENCODE_PRE_WRITE = 2
+RECHECKS_OWNER_FULL = 3 + 12 + RECHECKS_ENCODE_PRE_WRITE + 2 * 34 + 1
 RECHECKS_ROUTE_FULL = RECHECKS_OWNER_FULL + 1
 RECHECKS_OPERATION_FULL = RECHECKS_ROUTE_FULL + 1
 
@@ -916,7 +918,7 @@ def test_serving_search_operation_consumes_the_input_owner_handoff(
         assert pool._principals == {}
         assert releases == [1]
         assert counts["read_selection"] == \
-            1 + 1 + 3 + 12 + 2 * len(evidence_calls) + 2
+            1 + 1 + 3 + 12 + RECHECKS_ENCODE_PRE_WRITE + 2 * len(evidence_calls) + 2
         assert counts["capture"] == 1
         assert counts["admit"] == 1
         assert counts["match"] == 1
@@ -1232,7 +1234,7 @@ def test_serving_search_operation_releases_the_exact_staged_output(
         assert pool._principals == {}
         assert releases == [1]
         assert counts["read_selection"] == \
-            1 + 1 + 3 + 12 + 2 * len(evidence_calls) + 2
+            1 + 1 + 3 + 12 + RECHECKS_ENCODE_PRE_WRITE + 2 * len(evidence_calls) + 2
         assert counts["capture"] == 1
         assert counts["admit"] == 1
         assert counts["match"] == 1

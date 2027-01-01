@@ -1,4 +1,4 @@
-"""Existing-only custody for one operation-scoped original and derived store pair.
+"""Existing-only custody for operation-scoped private serving stores.
 
 The private configured serving entry borrows two already-created private
 stores for one bounded operation without owning their finite lifetimes.
@@ -10,7 +10,9 @@ owners' existing-only typed opens, and preserves the end across
 acquisition and every later read.  The same owner can be used as a bounded
 startup observation lease or as a fresh lease for an already admitted
 route in later scopes, while the pinned query and source authorization
-owners keep their own responsibilities.
+owners keep their own responsibilities. For private citation image work,
+the original-only entry uses that same owner and exact end with only
+the approved original root.
 
 The trusted end is admitted within the existing shared 30-second ceiling
 before either typed open, and the same end is checked after each actual
@@ -116,7 +118,9 @@ class ExistingStorePair:
     absolute operation end, which the owner holds as its single-use
     boundary.  ``acquire`` attaches each genuine handle to this exact
     owner as it is acquired and returns the exact owner only after both
-    typed opens and the final end validation succeed.  ``release`` closes
+    typed opens and the final end validation succeed. ``acquire_original``
+    is an alternative on the same single-use owner, leaving the derived
+    slot empty. ``release`` closes
     the derived store first and then the original store, each attempt
     independent.
     """
@@ -143,12 +147,22 @@ class ExistingStorePair:
         attached for a supported release retry, and the first actual
         interruption keeps its identity.
         """
-        if self._claimed:
-            raise StorePairError(_REFUSAL)
-        self._claimed = True
-        fault = _admit_end(self.end)
+        end = self.end
+        fault = self._claim_original(original_root, end)
         if fault is None:
-            fault = self._acquire_stores(original_root, derived_root, self.end)
+            fault = self._acquire_derived(derived_root, end)
+        if fault is None:
+            return self
+        _outward(fault)
+
+    def acquire_original(self, original_root: str) -> "ExistingStorePair":
+        """Acquire only the existing original for private citation image work.
+
+        The exact finite end and single-use claim apply to both entries.
+        A late original is held before rollback. The caller retains the
+        owner for release and for any pending cleanup retry.
+        """
+        fault = self._claim_original(original_root, self.end)
         if fault is None:
             return self
         _outward(fault)
@@ -182,13 +196,22 @@ class ExistingStorePair:
                     first = exc
         return first
 
-    def _acquire_stores(self, original_root, derived_root, end):
+    def _claim_original(self, original_root, end):
+        if self._claimed:
+            raise StorePairError(_REFUSAL)
+        self._claimed = True
+        fault = _admit_end(end)
+        if fault is not None:
+            return fault
         try:
             self.original = _OriginalStore._open_existing(original_root, end=end)
         except BaseException as exc:
             return exc
         if not _end_held(end):
             return _first_fault(StorePairError(_REFUSAL), self._release_fault())
+        return None
+
+    def _acquire_derived(self, derived_root, end):
         try:
             self.derived = _DerivedStore._open_existing(derived_root, end=end)
         except BaseException as exc:
@@ -337,6 +360,18 @@ class RetainedSpanStoreCustody(_StorePairCustody):
 
 class AnswerStoreCustody(_StorePairCustody):
     """Caller-retained pair custody for the admitted answer route."""
+
+    def settle(self) -> bool:
+        return self._settle()
+
+
+class PageStoreCustody(_StorePairCustody):
+    """Retain the private citation image lease and its pending cleanup.
+
+    The caller reserves and attaches a fresh owner before original-only
+    acquisition. After release, settlement confirms cleanup or retains
+    that exact owner for an explicit retry after quiescence.
+    """
 
     def settle(self) -> bool:
         return self._settle()

@@ -8,7 +8,7 @@ from slaif_raggedized_helper import private_online_serving_plan_run as plan_run
 from slaif_raggedized_helper.config import RouteConfig
 from slaif_raggedized_helper.evidence_pack_budget import EvidenceSequenceCounterWithEnd
 from slaif_raggedized_helper.model_clients.gateway import (
-    RESPONSES_PATH,
+    RESPONSES_PATH, GatewayGenerator,
     gateway_backend_fingerprint,
 )
 from slaif_raggedized_helper.private_online_serving_gateway_budget import GatewayTextCounterWithEnd
@@ -41,6 +41,7 @@ def test_approved_counts_refuse_mismatch_then_serve_on_same_owner(
     owner = plan_run.ServingPlanRunOwner()
     outcome = plan_run.ServingSupplyLifetimeOutcome
     evidence_calls, gateway_calls, owner_calls = [], [], []
+    generation_starts = []
 
     def count_evidence(sequence, end):
         evidence_calls.append((sequence, end, time.monotonic()))
@@ -82,6 +83,27 @@ def test_approved_counts_refuse_mismatch_then_serve_on_same_owner(
     release = Mock(wraps=plan_run.lifetime.release_serving_operator_supply)
     real_owner_run = plan_run.ServingPlanRunOwner.run
     real_serve = plan_run.lifetime.run_serving_operator_supply
+    real_generate = GatewayGenerator.generate_guarded
+
+    def observe_generation(generator, request, *, operation_end, **options):
+        clock = generator._clock
+        samples = []
+
+        def observed_clock():
+            now = clock()
+            samples.append(now)
+            return now
+
+        with monkeypatch.context() as observation:
+            observation.setattr(generator, "_clock", observed_clock)
+            result = real_generate(generator, request, operation_end=operation_end, **options)
+        generation_starts.append(
+            (
+                operation_end, samples[0], request.deadline_seconds,
+                generator._config.deadline_seconds,
+            ),
+        )
+        return result
 
     def observe_owner(caller, path, pin, **kwargs):
         owner_calls.append(caller)
@@ -102,6 +124,7 @@ def test_approved_counts_refuse_mismatch_then_serve_on_same_owner(
         )
         return real_serve(supply)
 
+    monkeypatch.setattr(GatewayGenerator, "generate_guarded", observe_generation)
     monkeypatch.setattr(plan_run.ServingPlanRunOwner, "run", observe_owner)
     monkeypatch.setattr(plan_run.plan_supply.plan_file, "read_approved_serving_plan", read_plan)
     monkeypatch.setattr(plan_run.lifetime, "run_serving_operator_supply", observe_serving)
@@ -139,9 +162,14 @@ def test_approved_counts_refuse_mismatch_then_serve_on_same_owner(
     (sequence, evidence_end, evidence_at), = evidence_calls
     (payload, dispatch_end, gateway_at), = gateway_calls
     assert sequence == ((block.text,),) and evidence_end is operation_end
-    assert evidence_at <= gateway_at < dispatch_end < operation_end
-    plan_duration = fixture.row["deadline_ms"] / 1_000
-    assert evidence_at + plan_duration <= dispatch_end <= gateway_at + plan_duration
+    (generation_end, started_at, request_duration, configured_duration), = generation_starts
+    assert generation_end is operation_end
+    assert request_duration == fixture.row["deadline_ms"] / 1_000
+    assert request_duration < configured_duration
+    expected_end = min(
+        operation_end, started_at + min(request_duration, configured_duration),
+    )
+    assert evidence_at <= started_at <= gateway_at < dispatch_end == expected_end
     request, = server.requests
     assert type(payload) is bytes and (request.path, request.body) == (RESPONSES_PATH, payload)
     assert support._rendered_evidence(server) == f'Evidence:\n[E1] version "1" {block.text}'

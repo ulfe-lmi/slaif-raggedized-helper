@@ -14,9 +14,11 @@ from . import private_online_serving_process as process
 from . import private_online_serving_stop as stop
 from . import private_online_serving_stores as stores
 from .config import ServingStoreRootsConfig
+from .private_online_page_inventory import PageInventory
 from .private_online_search_result import MODE_RERANKED
 from .private_online_serving_operator_input import OperatorInput, PreparedOperatorInput
 from .private_online_serving_owner_inventory import ServingOwnerInventory
+from .private_online_serving_pages import ServingPages
 from .provenance_records import Grants, Restrictions
 
 __all__ = ("PreparedPrivateServingLaunch", "prepare_private_serving_launch",
@@ -145,12 +147,16 @@ def run_private_serving_launch(
     answer_store_custody: stores.AnswerStoreCustody,
     span_store_custody: stores.RetainedSpanStoreCustody,
     count, budget, count_sequence, output_reserve, deadline_seconds,
+    page_inventory: PageInventory | None = None,
+    page_store_custody: stores.PageStoreCustody | None = None,
 ) -> process.PrivateServingProcessOutcome | entry.PrivateServingEntryOutcome:
     """Run the prepared entry with caller-held runtime inputs and cooperative stop.
 
     The caller retains the prepared bundle, worker client and three route
     holders. Pending releases use the exact corresponding owner after the
-    operation is quiescent.
+    operation is quiescent. For private in-process citation page reads, supply
+    a prepared page inventory together with dedicated page store custody.
+    The caller retains that custody for any pending release after quiescence.
     """
     arguments = outcome = None
     entered = False
@@ -170,6 +176,13 @@ def run_private_serving_launch(
             return _configuration_refused()
         # The checked launcher serves the configured reranked mode.
         arguments["supported_retrieval_modes"] = frozenset({MODE_RERANKED})
+        if page_inventory is not None or page_store_custody is not None:
+            if (
+                type(page_inventory) is not PageInventory
+                or type(page_store_custody) is not stores.PageStoreCustody
+            ):
+                return _configuration_refused()
+            arguments["page_records"] = ServingPages(page_inventory, page_store_custody)
         with stop.serving_stop_scope() as stop_requested:
             entered = True
             outcome = entry.serve_private_serving_entry(
@@ -196,4 +209,5 @@ def run_private_serving_launch(
     finally:
         prepared = arguments = declared_modes = outcome = stop_requested = None
         startup_gateway = startup_rerank = count_sequence = None
+        page_inventory = page_store_custody = None
         search_store_custody = answer_store_custody = span_store_custody = None

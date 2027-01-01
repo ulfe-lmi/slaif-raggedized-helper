@@ -883,7 +883,7 @@ def test_public_api_surface():
     assert conn.CONNECTION_REASONS[0] == conn.REASON_OUTCOME
     signature = inspect.signature(conn.serve_online_serving_connection)
     params = list(signature.parameters)
-    assert len(params) == 49
+    assert len(params) == 50
     assert params[0] == "stream"
     assert (signature.parameters["stream"].kind
             is inspect.Parameter.POSITIONAL_OR_KEYWORD)
@@ -891,7 +891,10 @@ def test_public_api_surface():
         assert (signature.parameters[name].kind
                 is inspect.Parameter.KEYWORD_ONLY)
     assert signature.parameters["store_custody"].default is None
-    assert list(signature.parameters)[-2:] == ["answer_store_custody", "span_store_custody"]
+    assert params[-3:] == [
+        "answer_store_custody", "span_store_custody", "page_records",
+    ]
+    assert signature.parameters["page_records"].default is None
     assert signature.parameters["answer_store_custody"].default is None
     assert signature.parameters["span_store_custody"].default is None
     assert signature.parameters["store_roots"].default is None

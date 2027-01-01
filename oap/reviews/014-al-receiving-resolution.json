@@ -1,0 +1,62 @@
+{
+  "at": "2026-12-31T02:17:44.454763+00:00",
+  "identifier": "014-al",
+  "pr": 16,
+  "base": "5e2d3cd002635bc2974a71fefbda2f0142b6e5af",
+  "main": "1c7b2e9befa17a2fb8aee8997f46dddc03910139",
+  "report_commit": "a58188de92481e88772a8e4cf07332a221475f5a",
+  "implementation": "029f56fb600350466d31fd6e8c90d6a70b25e44f",
+  "product_tree": "4c98442dccfa06b9bd3cb8fa150932bb56e45930",
+  "decision": "CLOSED_EXACT_014_AL_HOSTED_SUCCESS_FOR_CONTINUATION",
+  "gate": "PASSED",
+  "exact_report_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-al-canonical-report-identity.json",
+    "bytes": 2662,
+    "sha256": "71c0542e19ad480e50bba93ad956f9c7ed10042ca6d756e516ec1cd7276c8d65"
+  },
+  "independent_local_proof": {
+    "path": "audit/contextualization-order-preparation/Root-014-al-independent-exact-implementation-tests.json",
+    "bytes": 27270,
+    "sha256": "cd7d70f3e2fd08d2db0cef7175dd6d1c8979307b14dfd4996fee8aabf0dcbf18"
+  },
+  "hosted_run": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52872258120-attempt-1/run.json",
+    "bytes": 15382,
+    "sha256": "58cf5a8efb6e1bafc0ecce2cdebdd76b118e8dcfe1959de74dc6608759eecd05"
+  },
+  "hosted_proof": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52872258120-attempt-1/exact-required-proof.json",
+    "bytes": 1339,
+    "sha256": "285c6c81aefac3659fa6ca20eaefe5cc664e5249145decf054646f234b74e915"
+  },
+  "exact_unit_proof": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52872258120-attempt-1/exact-unit-proof.json",
+    "bytes": 3461,
+    "sha256": "ee6014230e7c852eb60877a2d6db3ae2ae7d346337aabde640ddb28b1fcccad7"
+  },
+  "hosted_checkout_and_integration": {
+    "path": "audit/contextualization-order-preparation/014-hosted-52872258120-attempt-1/checkout-and-integration-reconciliation.json",
+    "bytes": 3930,
+    "sha256": "22dfb158c09346a42d7a3a6e0d1b8cd931d10994b580ab5d5e05b5d9d58f6174"
+  },
+  "previous_resolution": {
+    "path": "workorders/014-ak-receiving-resolution.json",
+    "bytes": 3068,
+    "sha256": "b0cd988b0e9416626a8f468cdda90e48b25a8d56fe890dcfb13746720a35c7ac"
+  },
+  "reviewed_product_tree": "4c98442dccfa06b9bd3cb8fa150932bb56e45930",
+  "donor_preview": "4c98442dccfa06b9bd3cb8fa150932bb56e45930",
+  "job_limit": {
+    "path": ".github/workflows/oap.yml",
+    "mode": "100644",
+    "blob": "7b11545dcaa9c75e4860ede9b835729fe522da20",
+    "sha256": "4cde1f3568ebe8f6159fe210b3d6241d890f323fa821f7dbff33a204fb9492d6",
+    "bytes": 14236
+  },
+  "strongest_remaining_reason": "Synthetic annotation, document batch and startup coverage does not establish a complete serving path for real documents. The mixed-citation regression has a separate local correction awaiting transfer. Quiet integration output establishes totals only.",
+  "rationale": "The annotation, batch and startup changes have scoped independent evidence and exact hosted inventory checks. This resolves the transfer only. PR 16 remains open for objective review.",
+  "qualification": "SOFTWARE_FIXTURES_ONLY",
+  "baseline": "NOT_RUN",
+  "DHA": "NONE",
+  "next_round": "014-am"
+}

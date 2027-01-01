@@ -85,6 +85,7 @@ def no_cold_path(monkeypatch):
     monkeypatch.setattr(ResidentQueryEncoder, "_init_fixed_end", _unexpected)
     monkeypatch.setattr(ResidentQueryEncoder, "__enter__", _unexpected)
     monkeypatch.setattr(ResidentQueryEncoder, "encode_query", _unexpected)
+    monkeypatch.setattr(ResidentQueryEncoder, "_encode_expected_identity_admitted", _unexpected)
 
 
 def test_handoff_acquires_once_and_releases_the_attached_encoder(

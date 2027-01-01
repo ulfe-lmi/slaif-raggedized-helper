@@ -202,7 +202,7 @@ def serve_private_serving_turn(
     runtime=None, selection=None, snapshot=None, status_policy=None,
     gateway=None, profile=None, fallback=None,
     store_custody=None, store_roots=None, answer_store_custody=None,
-    span_store_custody=None,
+    span_store_custody=None, page_records=None,
 ) -> PrivateServingTurnOutcome:
     """Serve one private listener turn under one trusted accept end.
 
@@ -244,6 +244,7 @@ def serve_private_serving_turn(
     fault = _admit_duration(operation_duration_seconds)
     if fault is not None:
         store_custody = store_roots = answer_store_custody = span_store_custody = None
+        page_records = None
         return PrivateServingTurnOutcome(KIND_REFUSED, fault, None)
     try:
         accept = pol.accept_private_peer(listener, accept_end)
@@ -256,12 +257,14 @@ def serve_private_serving_turn(
         # The new custody references clear from this frame on this
         # failure exit.
         store_custody = store_roots = answer_store_custody = span_store_custody = None
+        page_records = None
         return PrivateServingTurnOutcome(KIND_REFUSED, REASON_ACCEPT_REFUSED, None)
     except BaseException:
         # The non-Exception interruption of the accept keeps its
         # identity across this span: the new custody references
         # clear from this frame on that exit too.
         store_custody = store_roots = answer_store_custody = span_store_custody = None
+        page_records = None
         raise
     if accept.outcome == pol.PEER_ACCEPT_TIMEOUT:
         # The fixed timeout result, admitted by value with no
@@ -289,6 +292,7 @@ def serve_private_serving_turn(
         # The new custody references clear from this frame on this
         # failure exit.
         store_custody = store_roots = answer_store_custody = span_store_custody = None
+        page_records = None
         _rollback_peer_once(peer, failure)
         return PrivateServingTurnOutcome(
             KIND_REFUSED, REASON_ACCEPT_REFUSED, None)
@@ -298,6 +302,7 @@ def serve_private_serving_turn(
         # the in-flight interruption identity, and the new custody
         # references clear from this frame on that exit too.
         store_custody = store_roots = answer_store_custody = span_store_custody = None
+        page_records = None
         _rollback_peer_once(peer, failure)
         raise
     interrupted = False
@@ -331,7 +336,9 @@ def serve_private_serving_turn(
             fallback=fallback,
             store_custody=store_custody, store_roots=store_roots,
             answer_store_custody=answer_store_custody,
-            span_store_custody=span_store_custody)
+            span_store_custody=span_store_custody,
+            **({"page_records": page_records} if page_records is not None else {}),
+        )
     except BaseException as failure:
         interrupted = not isinstance(failure, Exception)
         raise
@@ -341,6 +348,7 @@ def serve_private_serving_turn(
         # return, the ordinary phase fault and the in-flight
         # interruption that keeps its identity.
         store_custody = store_roots = answer_store_custody = span_store_custody = None
+        page_records = None
         try:
             activation.close()
         except BaseException:

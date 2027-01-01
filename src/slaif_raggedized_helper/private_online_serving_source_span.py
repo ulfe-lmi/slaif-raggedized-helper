@@ -315,7 +315,7 @@ def read_online_serving_source_span_owned_pair(
     store_root, reader,
     *, request_id, byte_ceiling, end, owners, grants, restrictions,
     template_id, policy, runtime=None, policy_observation=None,
-    store_custody=None,
+    store_custody=None, page_links=None,
 ):
     """Connect one genuine body-free retained-span serving input
     to the private owned-pair composition of the existing
@@ -339,7 +339,9 @@ def read_online_serving_source_span_owned_pair(
     float established before any work, and ``owners``,
     ``grants``, ``restrictions``, ``template_id``, ``policy``,
     ``runtime`` and ``policy_observation`` the same approved
-    stores and profile of the fixed enriched route.
+    stores and profile of the fixed enriched route. The optional
+    trusted page discovery context is forwarded unchanged to the
+    owned route under the same end.
 
     The input boundary precedes any source work: the shared
     exact accepted input form, the canonical retained-span route
@@ -395,6 +397,7 @@ def read_online_serving_source_span_owned_pair(
             restrictions=restrictions, template_id=template_id,
             policy=policy, runtime=runtime,
             policy_observation=policy_observation, store_custody=store_custody,
+            page_links=page_links,
         )
         return result
     finally:
@@ -409,5 +412,5 @@ def read_online_serving_source_span_owned_pair(
         revision_id = None
         span_id = None
         supplied = None
-        result = None
+        result = page_links = None
         store_pair = store_custody = original_root = derived_root = store_root = None

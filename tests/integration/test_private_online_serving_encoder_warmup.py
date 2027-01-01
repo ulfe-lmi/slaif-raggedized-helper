@@ -82,6 +82,7 @@ def test_standalone_warmup_transfers_once_and_destination_releases(prepared, mon
     monkeypatch.setattr(ResidentQueryEncoder, "__enter__", enter_witness)
     monkeypatch.setattr(ResidentQueryEncoder, "_init_fixed_end", unexpected)
     monkeypatch.setattr(ResidentQueryEncoder, "encode_query", unexpected)
+    monkeypatch.setattr(ResidentQueryEncoder, "_encode_expected_identity_admitted", unexpected)
 
     owner.warm(reference, read_end=read_end)
     monkeypatch.setattr(warmup.encoder_input, "time", SimpleNamespace(monotonic=clock))

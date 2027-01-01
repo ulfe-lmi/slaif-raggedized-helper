@@ -298,3 +298,69 @@ private Python interface and the tests use synthetic inputs.
 [Supply release](../../src/slaif_raggedized_helper/private_online_serving_supply_release.py) ·
 [Lifecycle tests](../../tests/integration/test_private_online_serving_plan_run.py) ·
 [Plan journey tests](../../tests/integration/test_private_online_serving_plan_journey.py)
+
+## Rehearse one supervised run
+
+1. Gather the approved inputs and complete the runtime checks above. Use the
+   [approved counter example](../../tests/integration/test_private_online_serving_plan_approved_counts.py#L32)
+   for the exact `approval`, `evidence` and `gateway` wiring, with independently
+   approved values and counters for the run. The example's synthetic counters
+   establish wiring. Use the [warm owner setup](#choose-cold-startup-or-prepare-the-encoder)
+   as written, including its fresh `startup_end`, main-thread call and
+   `finally` cleanup. Keep model access and usage accounting with the
+   configured Gateway.
+2. Run the owner in a dedicated local process. A separate supervising caller
+   retains its exact child-process handle and uses the approved
+   `serving_listener` address, `127.0.0.1` and the selected port. Use one
+   connection per probe with the [private HTTP framing](../api.md#framing-and-refusals).
+   A body-free, unauthenticated `GET /readyz` must return HTTP 200 and the
+   exact text `ready` before the query checks proceed. `GET /healthz` gives
+   HTTP 200 and `alive` for liveness only. If readiness returns HTTP 503
+   with `unavailable`, or no complete response arrives within the caller's
+   wait, withhold queries and check the approved inputs and current runtime
+   observations. If readiness cannot be confirmed, settle the run.
+3. With the approved application bearer, send the same approved question to
+   `POST /v1/search` and `POST /v1/answer` as fixed-length UTF-8 JSON, for
+   example `{"question":"<approved rehearsal question>"}` with the question
+   placeholder replaced. Choose a question with an expected original hit and
+   answer. Check search for HTTP 200, `status: "success"`, the selected
+   `snapshot_id`, a matching original hit in `hits`, and
+   `retrieval_mode: "contextual_hybrid_reranked"` with `degraded: false`.
+   Check answer for HTTP 200,
+   `status: "answered"`, the same snapshot and a citation for the expected
+   original. A later `503 profile-unavailable` means readiness failed at
+   query time. Withhold further queries and investigate as for the readiness
+   probe. An incomplete answer response leaves completion unconfirmed.
+   Check the run and Gateway observations before considering another request.
+4. Reopen the citation with a body-free authenticated GET to the returned
+   `citations[].source_path`, shaped as
+   `/v1/sources/{revision}/spans/{span_id}`. Check HTTP 200, the selected
+   `snapshot_id`, matching `document_id` and `revision_id`, and the literal
+   original `excerpt` and `source_span` including its anchor. The span's
+   `block_id`, `start` and `end` must match the cited coordinates. The
+   [checked answer fixture](../../tests/integration/test_private_online_serving_plan_answer.py#L246)
+   observes the same path with a separate, authenticated test principal
+   lacking access to the original. Its response is HTTP 404 with
+   `code: "source-unavailable"`, `message: "resource unavailable"` and
+   a server-assigned `request_id`. Use a preapproved denied control for that
+   observation.
+5. Once the checked listener is serving and the stop scope is armed, the
+   supervisor requests a cooperative stop with SIGTERM to that exact child.
+   The owner returns after the serving loop observes the stop. Use
+   [the owner cleanup procedure above](#keep-the-run-owner-through-cleanup)
+   on return or interruption. For interrupted or unconfirmed cleanup, keep
+   the same owner in the child and call `reconcile()` after unwind and
+   quiescence with exclusive control. A false result leaves the run pending
+   for another explicit reconciliation. After confirmed supply release,
+   have the dedicated child exit and record exit by joining or waiting on
+   its original process handle. The
+   [listener close-fault fixture](../../tests/integration/test_private_online_serving_process.py#L1068)
+   observes a stopped outcome with the descriptor open. Keep retirement
+   unconfirmed until the exact process exit is observed, even after
+   `CLEAN_STOP` or successful reconciliation.
+6. Record external worker settlement and device release separately. The
+   worker operator retains its lifecycle and live lease through any pending
+   reconciliation and verifies the physical release conditions before
+   closing the lease. The supervisor observes that worker's exact exit
+   separately. Device handoff waits for those confirmations under the
+   [worker stop procedure](rerank-plan.md#cooperative-stop-in-the-separate-worker-process).

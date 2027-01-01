@@ -11,7 +11,7 @@ exact required operations ``("sources:read",)`` only.
 
 The existing held-search entry is unchanged and still requires both
 ``"search"`` and ``"sources:read"``; a principal admitted here proves
-source-only permission for this operation.  The caller's actual
+permission for this source-read operation.  The caller's actual
 original scope bytes are bound through the existing provenance
 validation (``admit_record("Scope", ...)``), whose strict byte
 parsing, duplicate-key and constant refusal and bounds are the only
@@ -36,9 +36,10 @@ absent.  A genuine narrower restriction alone refuses while the grants
 and the document rule still permit the pair; the admitted restrictions
 identity is retained on the record for the dependent release owner.
 
-The yielded authorization binds the fresh matching principal
-(identity, grants, full allowed operations, policy identity and the
-fixed ``SUPPLIED_POLICY_MATCH_ONLY`` label) and the current selected
+The yielded authorization carries only the exact source-read operation
+for downstream admission and retains the full matched operations for
+audit. It binds the fresh matching principal (identity, grants, policy
+identity and the fixed ``SUPPLIED_POLICY_MATCH_ONLY`` label) and the current selected
 publication to the trusted reader that produced them, under the same
 one absolute end stored without any relative reset; the later source
 owner consumes the bounded ``recheck`` before release, which reuses the
@@ -115,6 +116,7 @@ class SourceReadAuthorization:
     principal_id: str
     grants: Grants
     operations: tuple[str, ...]
+    matched_operations: tuple[str, ...]
     policy_id: str
     authorization_status: str
     selection: PolicySelection
@@ -224,7 +226,8 @@ def _source_read_builder(document, revision, scope_bytes, restrictions):
         authorization = object.__new__(SourceReadAuthorization)
         object.__setattr__(authorization, "principal_id", match.principal_id)
         object.__setattr__(authorization, "grants", match.grants)
-        object.__setattr__(authorization, "operations", match.operations)
+        object.__setattr__(authorization, "operations", _SOURCE_READ_OPERATIONS)
+        object.__setattr__(authorization, "matched_operations", match.operations)
         object.__setattr__(authorization, "policy_id", match.policy_id)
         object.__setattr__(authorization, "authorization_status", match.authorization_status)
         object.__setattr__(authorization, "selection", captured.selection)
