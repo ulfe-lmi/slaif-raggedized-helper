@@ -257,11 +257,64 @@ nor indexes the result and does not release it through a service.
 
 #### Retain, inspect and project a reviewed page
 
+##### Prepare or reopen one page
+
+For repeated offline preparation, use `private_page_preparation.prepare_page`
+in a build that includes it. Start with one independently approved original
+PDF revision and page, verified renderer and runtime pins, and the exact PNG
+from that renderer. Use the existing configured Gateway transport and
+deadline-aware rendered budget described above. Keep the approved original
+store, private Derived Store and attempt directory as separate roles. The
+attempt root must be an absolute path to a pre-existing, stable local
+directory owned by the process's effective user with mode `0700`. Every
+ancestor must be owned by root or that effective user, with group and other
+write bits clear. A root-owned sticky directory is the exception to the write
+restriction. Every path component must be a directory reached without
+following symbolic links. A group-writable project ancestor without that
+exception causes refusal even if the final directory has mode `0700`.
+Keep the accepted directory and its durable state across invocations and
+restarts.
+
+Supply an operator-issued request ID of 32 lowercase hexadecimal digits and
+an absolute monotonic `end` with at most 30 seconds remaining. The wrapper
+below reuses `prepare_work` to bind the exact page and producer. Each
+supervisor check must verify the current original, scope, selection and actual
+producer under the supplied cutoff. Require explicit permission to retain
+the exact work, send it for inference, or reopen the retained result as
+appropriate to the phase. The checks are cooperative and must return exact
+`True` for approval.
+
+A first successful call returns a `PreparedPage` with status `retained`.
+An authorized reopen returns status `reused` and uses the original attempt.
+Both return `work_key`, the original `request_id`, the Derived Store
+`manifest_id`, and the original nullable `usage`. Known zero stays zero.
+The Derived Store is authoritative for the retained bytes. The receipt is
+provisional pending independent inspection and fidelity review.
+
+An unresolved attempt stays reserved and the operation reports an error.
+There is one durable attempt per work key, with no automatic replay or
+fallback. The legacy Derived Store publication timeout still applies.
+If dispatch or publication has an uncertain outcome, keep the same attempt
+directory and reservation, and reconcile the existing attempt with available
+Gateway receipt evidence and exact stored artifacts through the supervisor.
+Do not rotate state or change the request ID to try the work again.
+
+##### Inspect, project or retain manually
+
 `observe_page` returns one provisional observation in memory. An operator
 can separately approve private retention and inspect the reopened lines
 against the exact original page image. Where the private visual-block
 projection helper is included, a further approval can project one retained
 page into provenance records for offline use.
+
+For manual accounting in a build with the optional receipt hook, pass
+`record_result` to `observe_page`. For an admitted and attributed one-attempt
+result, it receives the request ID, exact completion outcome, a copy of the
+nullable usage, and the clipped absolute cutoff. It runs once before parsing
+and final authorization. It must return exact `True` within the cutoff for the
+observation to continue. A recorded result can still be followed by a
+refusal. A missing receipt leaves the attempt unresolved and cannot establish
+zero usage. Keep the existing attempt for reconciliation.
 
 Prepare the work key from the verified original PDF, page binding and
 canonical source scope before dispatch. Independently approve the backend,
@@ -271,7 +324,7 @@ and decoding policy. The work key also binds the renderer, original and PNG
 digests, page, fixed prompt and parser contract. Request, job and chunk IDs
 do not affect it.
 
-Use this example in trusted Python with an approved original store, a
+Use the example below in trusted Python with an approved original store, a
 private Derived Store root and operator-held inputs. `check_current` verifies
 the current original bytes, exact derivative access, retention rights and
 actual producer for the supplied work and manifest. `review_approves` checks
@@ -281,6 +334,8 @@ finish within the supplied absolute monotonic end and return exact `True`.
 Keep their policy inputs and the trusted manifest ID outside the store.
 
 ```python
+from contextlib import closing
+
 from slaif_raggedized_helper.derived_store import Store
 from slaif_raggedized_helper.private_page_observation_record import PageWork, page_work_key
 from slaif_raggedized_helper.private_page_observation_store import (
@@ -289,6 +344,7 @@ from slaif_raggedized_helper.private_page_observation_store import (
 )
 from slaif_raggedized_helper.provenance_records import catalog
 from slaif_raggedized_helper.schema import fingerprint
+from slaif_raggedized_helper.source_admission import OriginalStore
 
 
 def prepare_work(
@@ -316,6 +372,43 @@ def prepare_work(
         producer_fingerprint=producer_fingerprint, scope_fingerprint=scope_fingerprint,
     )
     return revision, work, page_work_key(work)
+
+
+def prepare_for_review(
+    originals_root, derived_root, attempt_root, binding, png, *, request_id,
+    model, backend_fingerprint, projector_fingerprint, producer_fingerprint,
+    max_original_bytes, config, transport, budget,
+    approve_retention, approve_inference, approve_reopen, end,
+):
+    from slaif_raggedized_helper.private_page_preparation import prepare_page
+
+    with closing(OriginalStore._open_existing(originals_root, end=end)) as originals:
+        revision, work, _ = prepare_work(
+            originals, binding, model=model, backend_fingerprint=backend_fingerprint,
+            projector_fingerprint=projector_fingerprint,
+            producer_fingerprint=producer_fingerprint,
+            max_original_bytes=max_original_bytes,
+        )
+
+    approvals = {
+        "retain": approve_retention,
+        "infer": approve_inference,
+        "reopen": approve_reopen,
+    }
+
+    def authorize(candidate, phase, cutoff):
+        check = approvals.get(phase)
+        return (
+            candidate == work and check is not None
+            and check(originals_root, derived_root, candidate, cutoff) is True
+        )
+
+    receipt = prepare_page(
+        work, png, attempt_root=attempt_root, derived_root=derived_root,
+        request_id=request_id, config=config, transport=transport,
+        budget=budget, authorize=authorize, end=end,
+    )
+    return revision, work, receipt
 
 
 def retain_for_review(root, work, observation):
@@ -353,7 +446,8 @@ def project_after_review(
     )
 ```
 
-Use the work key to serialize dispatch externally. The store keeps immutable
+When using the low-level helpers manually, use the work key to serialize
+dispatch externally. The store keeps immutable
 manifests and has no current-record alias, dispatch lock or replay mechanism.
 Reopen an approved retained result before considering a new observation.
 Keep provider attempts with unknown completion unresolved until an operator
@@ -364,8 +458,9 @@ operator's retention policy to the manifest and original. Changed source or
 producer pins require a new work key and review. Permission withdrawal prevents
 reuse even when all stored pins still match.
 
-Retain only with explicit approval. Keep the returned manifest ID as a trusted
-locator and check current authority on each reopen. Inspect the literal lines
+Retain only with explicit approval. Pass the receipt's manifest ID and the
+same work to `inspect_for_review`, or use the manually retained manifest ID.
+Keep that ID as a trusted locator and check current authority on each reopen. Inspect the literal lines
 and unreadable markers privately against the original. Establish an independent
 review record before calling the projection function. Start each reopen or
 projection with its own finite absolute monotonic end, at most 30 seconds ahead.
