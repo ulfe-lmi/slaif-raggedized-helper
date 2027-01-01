@@ -111,6 +111,7 @@ from . import raw_snapshot_query as query
 from . import source_admission
 
 _ERROR_MESSAGE = "private online search owner refused"
+_SCOPE_UNAVAILABLE = object()
 
 
 class OnlineSearchOwnerError(ValueError):
@@ -178,7 +179,9 @@ def _execute_admitted_online_search_owner(
     admitted authority, the actual ranked original groups are released
     under the same held snapshot and original end, and the existing
     search response projector stages the complete projected response
-    over the trusted request ID.  The guarded pin start and the owned
+    over the trusted request ID. Exact query scope unavailability
+    yields a dedicated outcome after confirmed pin closure and proceeds
+    to the route's terminal authorization check.  The guarded pin start and the owned
     work run under the pin's own context, which closes the pin
     exactly once on every exit with the existing context-managed
     interrupt semantics, the idempotent close being a no-op after the
@@ -191,9 +194,9 @@ def _execute_admitted_online_search_owner(
     and the original deadline.  Other ordinary failures use the fixed
     content-free refusal carrying no caught cause or context and no
     released partial public value; a non-Exception BaseException
-    propagates by identity.  The result is the private search result
-    DTO. An attributable local worker connect refusal can leave this
-    owner only after its pin closes successfully.
+    propagates by identity. A successful search returns the private
+    search result DTO. The scope unavailable outcome and an attributable
+    local worker connect refusal require confirmed pin closure.
     """
     result = None
     refusal = None
@@ -376,6 +379,7 @@ def _execute(
     owner = pin.PinOwner()
     staged = None
     worker_unavailable = False
+    scope_unavailable = False
     with owner:
         owner._acquire_admitted_online_route(
             route_admission,
@@ -407,6 +411,11 @@ def _execute(
         except query._RetainedRerankWorkerUnavailable:
             # Normal context exit lets a close failure keep the generic outcome.
             worker_unavailable = True
+        except query.ScopeUnavailableError as exc:
+            if type(exc) is not query.ScopeUnavailableError:
+                raise
+            # A normal exit confirms pin closure before the route can observe this outcome.
+            scope_unavailable = True
         else:
             # The search-only current evidence provider and the actual
             # ranked original groups under the exact held snapshot and
@@ -443,6 +452,9 @@ def _execute(
             )
     if worker_unavailable:
         raise _OnlineSearchWorkerUnavailable()
+    if scope_unavailable:
+        # The shared route performs the terminal binding, policy and deadline checks.
+        return _SCOPE_UNAVAILABLE
     # Release only after the owned closure: the exact bound admission
     # still carries the original end captured before the acquisition
     # - checked before the real terminal recheck and again at the

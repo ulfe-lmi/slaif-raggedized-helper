@@ -70,10 +70,13 @@ fields, limits and failure responses.
 ## Project status
 
 **In development.** The private HTTP interface runs on loopback through a
-checked Python launcher. The installed `raggedized serve` command only
-inspects a plan offline. The demos simulate the Gateway, encoder and
-reranker. Native PDF examples cover text extraction. Page access requires
-explicit provisioning and demonstrates neither OCR nor visual answers.
+checked Python launcher. The shell can inspect a plan offline. A run
+through `serve --run-plan` requires a trusted Python supervisor.
+The demos simulate the Gateway, encoder and reranker. The native PDF
+examples cover text extraction, and citation page access requires explicit
+provisioning. A private visual listener supports reviewed scan answers and
+opt-in lexical search over reviewed pages. Approved Office conversion
+produces a provisional PDF for review.
 
 The hardware target pairs CPU query embedding and search with Qwen Q6
 at 32,768 tokens and an FP16 reranker sharing a V100. Long-context
@@ -86,8 +89,9 @@ and deployment approval remain separate [readiness gates](docs/READINESS.md).
 | If you want to… | Start here |
 | --- | --- |
 | Trace an answer to a manual | [Text and PDF demos](docs/parallel/text-demo.md) · [Evidence contract](docs/evidence-contract.md) |
-| Prepare a corpus | [Source import](docs/parallel/source-cli-api.md) · [Document preparation](docs/parallel/document-preparation.md) · [Office prerequisites](docs/parallel/external-tool-requirements.md#office-import-profile) |
+| Prepare a corpus | [Source import](docs/parallel/source-cli-api.md) · [Document preparation](docs/parallel/document-preparation.md) · [Office prerequisites](docs/parallel/external-tool-requirements.md#office-import-profile) · [Convert Office files](docs/parallel/external-tool-requirements.md#convert-one-reviewed-file-with-the-installed-command) |
 | Integrate a private client | [HTTP API](docs/api.md) · [Serving plan](docs/parallel/serving-plan-run.md) |
+| Work with reviewed scans | [Review a scan answer](docs/parallel/reviewed-scan-answers.md) · [Serve a visual roster](docs/parallel/visual-serving.md) |
 | Assess retrieval or model behavior | [Evaluation](docs/evaluation.md) · [Qualification protocol](docs/benchmarks/qualification-protocol.md) |
 | Review the design and progress | [Architecture](ARCHITECTURE.md) · [Project status](STATUS.md) |
 | Find a command or component | [Documentation index](docs/README.md) |

@@ -83,6 +83,7 @@ from dataclasses import dataclass
 
 from . import private_online_listener as pol
 from . import private_online_serving_turn as turn
+from .private_online_serving_stop import _ServingStopLatch
 
 __all__ = (
     "PROCESS_OUTCOME_KINDS",
@@ -212,9 +213,12 @@ def serve_private_serving_process(
     runtime=None, selection=None, snapshot=None, status_policy=None,
     gateway=None, profile=None, fallback=None,
     store_custody=None, store_roots=None, answer_store_custody=None,
-    span_store_custody=None, page_records=None,
+    span_store_custody=None, page_records=None, scan_profile=None,
 ) -> PrivateServingProcessOutcome:
     """Serve serial private listener turns until the trusted stop.
+
+    The checked stop latch also gates the provisional peer handoff.
+    Other trusted callbacks are polled before each accept wait.
 
     ``host``, ``port`` and ``backlog`` are the exact private
     listener configuration fields the process re-admits before any
@@ -244,107 +248,124 @@ def serve_private_serving_process(
     The independent search, answer and span holders and their typed
     serving-store roots forward unchanged. Their references clear from
     this frame through failure and interruption.
+    The supervisor owns the borrowed scan profile and its resources
+    through each accepted operation end. The optional profile forwards
+    unchanged to the turn owner.
     """
-    fault = _admit_setup(host, port, backlog, accept_wait_seconds,
-                         operation_duration_seconds, stop_requested)
-    if fault is not None:
-        store_custody = store_roots = answer_store_custody = span_store_custody = None
-        page_records = None
-        return PrivateServingProcessOutcome(KIND_REFUSED, fault)
     try:
-        listener = pol.bootstrap_private_listener(host, port, backlog)
-    except pol.ListenerBootstrapError:
-        # The reviewed bootstrap owner's fixed typed fault,
-        # admitted around the bootstrap only: its own partial
-        # setup cleanup is retained by that owner, so the process
-        # keeps one fixed content-free startup refusal with no
-        # live listener to close and no wait opened.
-        # The new custody references clear from this frame on
-        # this failure exit.
-        store_custody = store_roots = answer_store_custody = span_store_custody = None
-        page_records = None
-        return PrivateServingProcessOutcome(KIND_REFUSED, REASON_STARTUP)
-    except BaseException:
-        # The non-Exception interruption of the bootstrap keeps
-        # its identity across this span: the new custody
-        # references clear from this frame on that exit too.
-        store_custody = store_roots = answer_store_custody = span_store_custody = None
-        page_records = None
-        raise
-    failed_turn = False
-    try:
-        while True:
-            if stop_requested():
-                break
-            accept_end = time.monotonic() + accept_wait_seconds
-            result = turn.serve_private_serving_turn(
-                listener, accept_end=accept_end,
-                operation_duration_seconds=operation_duration_seconds,
-                head_bound_bytes=head_bound_bytes,
-                read_bound_bytes=read_bound_bytes,
-                body_ceiling_bytes=body_ceiling_bytes,
-                body_cap_bytes=body_cap_bytes,
-                send_chunk_bytes=send_chunk_bytes,
-                max_result_count=max_result_count,
-                supported_retrieval_modes=supported_retrieval_modes,
-                supported_response_languages=supported_response_languages,
-                slots=slots, originals=originals, derived=derived,
-                store_root=store_root, encoder=encoder,
-                composition=composition,
-                expected_snapshot_id=expected_snapshot_id,
-                expected_generation=expected_generation,
-                owners=owners, grants=grants, restrictions=restrictions,
-                template_id=template_id, policy=policy,
-                policy_observation=policy_observation,
-                default_result_count=default_result_count,
-                count=count, budget=budget,
-                count_sequence=count_sequence,
-                generator=generator, output_reserve=output_reserve,
-                deadline_seconds=deadline_seconds,
-                support_plan=support_plan,
-                annotation_owner=annotation_owner,
-                address_owner=address_owner, byte_ceiling=byte_ceiling,
-                revision_bindings=revision_bindings, reader=reader,
-                runtime=runtime, selection=selection,
-                snapshot=snapshot, status_policy=status_policy,
-                gateway=gateway, profile=profile, fallback=fallback,
-                store_custody=store_custody, store_roots=store_roots,
-                answer_store_custody=answer_store_custody,
-                span_store_custody=span_store_custody,
-                **({"page_records": page_records} if page_records is not None else {}),
+        fault = _admit_setup(host, port, backlog, accept_wait_seconds,
+                             operation_duration_seconds, stop_requested)
+        if fault is not None:
+            store_custody = store_roots = answer_store_custody = span_store_custody = None
+            page_records = None
+            return PrivateServingProcessOutcome(KIND_REFUSED, fault)
+        try:
+            listener = pol.bootstrap_private_listener(host, port, backlog)
+        except pol.ListenerBootstrapError:
+            # The reviewed bootstrap owner's fixed typed fault,
+            # admitted around the bootstrap only: its own partial
+            # setup cleanup is retained by that owner, so the process
+            # keeps one fixed content-free startup refusal with no
+            # live listener to close and no wait opened.
+            # The new custody references clear from this frame on
+            # this failure exit.
+            store_custody = store_roots = answer_store_custody = span_store_custody = None
+            page_records = None
+            return PrivateServingProcessOutcome(KIND_REFUSED, REASON_STARTUP)
+        except BaseException:
+            # The non-Exception interruption of the bootstrap keeps
+            # its identity across this span: the new custody
+            # references clear from this frame on that exit too.
+            store_custody = store_roots = answer_store_custody = span_store_custody = None
+            page_records = None
+            raise
+        failed_turn = False
+        try:
+            handoff_stop = (
+                {"stop_at_handoff": stop_requested}
+                if type(stop_requested) is _ServingStopLatch else {}
             )
-            if type(result) is not turn.PrivateServingTurnOutcome \
-                    or (result.kind == turn.KIND_REFUSED
-                        and result.reason != turn.REASON_NO_PEER):
-                # The turn's foreign account, or the turn's
-                # ordinary failed accept refusal: the process ends
-                # without another attempt, leaving the account
-                # behind without inspecting any foreign field and
-                # owing the one owned listener close.
-                failed_turn = True
-                break
-    except Exception:
-        # An ordinary fault after the listener is live, including
-        # the bootstrap owner's typed fault raised after startup:
-        # the one owned close keeps the fixed content-free refusal
-        # with no field, value or fault context, and the peer
-        # cleanup stays with its existing connected owner.
+            while True:
+                if stop_requested():
+                    break
+                accept_end = time.monotonic() + accept_wait_seconds
+                result = turn.serve_private_serving_turn(
+                    listener, accept_end=accept_end,
+                    operation_duration_seconds=operation_duration_seconds,
+                    head_bound_bytes=head_bound_bytes,
+                    read_bound_bytes=read_bound_bytes,
+                    body_ceiling_bytes=body_ceiling_bytes,
+                    body_cap_bytes=body_cap_bytes,
+                    send_chunk_bytes=send_chunk_bytes,
+                    max_result_count=max_result_count,
+                    supported_retrieval_modes=supported_retrieval_modes,
+                    supported_response_languages=supported_response_languages,
+                    slots=slots, originals=originals, derived=derived,
+                    store_root=store_root, encoder=encoder,
+                    composition=composition,
+                    expected_snapshot_id=expected_snapshot_id,
+                    expected_generation=expected_generation,
+                    owners=owners, grants=grants, restrictions=restrictions,
+                    template_id=template_id, policy=policy,
+                    policy_observation=policy_observation,
+                    default_result_count=default_result_count,
+                    count=count, budget=budget,
+                    count_sequence=count_sequence,
+                    generator=generator, output_reserve=output_reserve,
+                    deadline_seconds=deadline_seconds,
+                    support_plan=support_plan,
+                    annotation_owner=annotation_owner,
+                    address_owner=address_owner, byte_ceiling=byte_ceiling,
+                    revision_bindings=revision_bindings, reader=reader,
+                    runtime=runtime, selection=selection,
+                    snapshot=snapshot, status_policy=status_policy,
+                    gateway=gateway, profile=profile, fallback=fallback,
+                    store_custody=store_custody, store_roots=store_roots,
+                    answer_store_custody=answer_store_custody,
+                    span_store_custody=span_store_custody,
+                    **({"page_records": page_records} if page_records is not None else {}),
+                    **({"scan_profile": scan_profile} if scan_profile is not None else {}),
+                    **handoff_stop,
+                )
+                if (type(result) is turn.PrivateServingTurnOutcome
+                        and result.kind == turn.KIND_REFUSED
+                        and result.reason == turn.REASON_STOP_AT_HANDOFF
+                        and handoff_stop and stop_requested()):
+                    break
+                if type(result) is not turn.PrivateServingTurnOutcome \
+                        or (result.kind == turn.KIND_REFUSED
+                            and result.reason != turn.REASON_NO_PEER):
+                    # The turn's foreign account, or the turn's
+                    # ordinary failed accept refusal: the process ends
+                    # without another attempt, leaving the account
+                    # behind without inspecting any foreign field and
+                    # owing the one owned listener close.
+                    failed_turn = True
+                    break
+        except Exception:
+            # An ordinary fault after the listener is live, including
+            # the bootstrap owner's typed fault raised after startup:
+            # the one owned close keeps the fixed content-free refusal
+            # with no field, value or fault context, and the peer
+            # cleanup stays with its existing connected owner.
+            _close_listener_once(listener, None)
+            return PrivateServingProcessOutcome(KIND_REFUSED, REASON_RUNTIME)
+        except BaseException as failure:
+            # The one owned close keeps the in-flight interruption
+            # identity.
+            _close_listener_once(listener, failure)
+            raise
+        finally:
+            # The new custody references clear from this frame
+            # through failure and interruption: the ordinary runtime
+            # fault, the failed turn account, the trusted stop and
+            # the in-flight non-Exception interruption all exit
+            # through this one owned span.
+            store_custody = store_roots = answer_store_custody = span_store_custody = None
+            page_records = None
         _close_listener_once(listener, None)
-        return PrivateServingProcessOutcome(KIND_REFUSED, REASON_RUNTIME)
-    except BaseException as failure:
-        # The one owned close keeps the in-flight interruption
-        # identity.
-        _close_listener_once(listener, failure)
-        raise
+        if failed_turn:
+            return PrivateServingProcessOutcome(KIND_REFUSED, REASON_RUNTIME)
+        return PrivateServingProcessOutcome(KIND_STOPPED, None)
     finally:
-        # The new custody references clear from this frame
-        # through failure and interruption: the ordinary runtime
-        # fault, the failed turn account, the trusted stop and
-        # the in-flight non-Exception interruption all exit
-        # through this one owned span.
-        store_custody = store_roots = answer_store_custody = span_store_custody = None
-        page_records = None
-    _close_listener_once(listener, None)
-    if failed_turn:
-        return PrivateServingProcessOutcome(KIND_REFUSED, REASON_RUNTIME)
-    return PrivateServingProcessOutcome(KIND_STOPPED, None)
+        scan_profile = None
