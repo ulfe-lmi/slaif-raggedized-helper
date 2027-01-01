@@ -642,6 +642,8 @@ def project_normal_evidence_pack(
         if not spans or not hit_group:
             return NormalEvidenceInsufficient(KIND_INSUFFICIENT,
                                               INSUFF_SPAN)
+        if spans != tuple((record.block_id, record.start, record.end) for record in hit_group):
+            return _refused(REASON_BINDING)
         if index == 0 and support_plan is not None:
             # The primary's one bounded coherent unit over the same
             # stored provenance and current authority: the support

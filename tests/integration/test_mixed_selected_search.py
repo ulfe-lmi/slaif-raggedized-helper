@@ -32,6 +32,39 @@ from test_private_online_serving_native_page import cpu_query_activity, declarat
 QUESTION = "hello"
 
 
+def _literal_spans(doc):
+    blocks = {block.block_id: block for block in doc.bundle.blocks}
+    spans = tuple(
+        (fragment, blocks[fragment.block_id],
+         blocks[fragment.block_id].text[fragment.start:fragment.end])
+        for fragment in doc.target.fragments if isinstance(fragment, SourceFragment)
+    )
+    if doc.pin is not None:
+        return spans
+
+    # This fixture has two whole prose blocks separated by exactly one source LF.
+    assert doc.bundle.adapter == "structured_text"
+    first, layout, last = spans
+    assert tuple(fragment for fragment, _, _ in spans) == doc.target.fragments
+    assert tuple(block for _, block, _ in spans) == doc.bundle.blocks
+    line = 1
+    for order, (fragment, block, text) in enumerate(spans):
+        assert (block.order, block.anchor, block.kind, block.origin) == (
+            order, f"section:0/line:{line}", "text", "native",
+        )
+        assert (block.revision_id, block.extraction_id) == (
+            doc.target.revision_id, doc.target.extraction_id,
+        )
+        assert (fragment.start, fragment.end, fragment.copied_text) == (0, len(block.text), text)
+        line += text.count("\n")
+    assert layout[2] == "\n"
+    assert all(text.endswith("\n") and text.strip() for _, _, text in (first, last))
+    assert b"".join(fragment.copied_text.encode("utf-8") for fragment, _, _ in spans) == (
+        doc.target.text.encode("utf-8")
+    ) == doc.raw
+    return first, last
+
+
 def _packet(tmp_path, doc, end, directory=None):
     if directory is None:
         directory = tmp_path / f"job-{doc.bundle.scope.corpus}"
@@ -324,17 +357,12 @@ def _assert_checked_mixed_search(plan, tmp_path, monkeypatch, *, generation, exc
         assert (hit["chunk_id"], hit["document_id"], hit["document_revision"]) == (
             doc.target.chunk_id, doc.bundle.scope.document_id, doc.bundle.revision.revision_id,
         )
-        blocks = {block.block_id: block for block in doc.bundle.blocks}
-        fragments = [
-            fragment for fragment in doc.target.fragments if isinstance(fragment, SourceFragment)
-        ]
-        assert hit["excerpt"] == "".join(
-            blocks[fragment.block_id].text[fragment.start:fragment.end] for fragment in fragments
-        )
+        spans = _literal_spans(doc)
+        assert hit["excerpt"] == "".join(text for _, _, text in spans)
         assert hit["source_spans"] == [
             dict(block_id=fragment.block_id, start=fragment.start, end=fragment.end,
-                 anchor=blocks[fragment.block_id].anchor)
-            for fragment in fragments
+                 anchor=block.anchor)
+            for fragment, block, _ in spans
         ]
         assert work.request.request_id == work.wire.request_id == request_id
         assert dispatch_ends[request_id] is end

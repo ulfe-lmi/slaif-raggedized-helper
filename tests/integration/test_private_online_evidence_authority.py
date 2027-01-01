@@ -1541,21 +1541,9 @@ def _covered_by_unit(f, block_id, start, stop):
     return False
 
 
-def _b0_spans(f):
-    blocks = _blocks_by_id(f)
-    chunk = f["world"]["chunk_b0"]
-    fragments = [part for part in chunk.fragments if type(part) is p.SourceFragment]
-    assert all(
-        blocks[part.block_id].revision_id == chunk.revision_id for part in fragments
-    )
-    return tuple(
-        (part.block_id, part.start, part.end)
-        for part in fragments
-        if blocks[part.block_id].origin == "native" and blocks[part.block_id].kind != "visual"
-    )
-
-
 def _expected_ordered(f):
+    from test_private_evidence_answer import _b0_spans
+
     d = f["world"]
     b0_spans = _b0_spans(f)
     states = [_covered_by_unit(f, b, s, e) for (b, s, e) in b0_spans]
