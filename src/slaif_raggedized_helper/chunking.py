@@ -5,7 +5,7 @@ import hashlib
 import json
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from typing import Callable
 
 from . import provenance_records as p
@@ -33,10 +33,44 @@ class Policy:
         caps = (768, 768, 1024, 10000000, 10000000, 4096, 1000000, 4096,
                 20000, 20000000, 15000)
         if any(type(v) is not int or not 1 <= v <= cap
-               for v, cap in zip(self.__dict__.values(), caps)):
+               for v, cap in zip((getattr(self, name) for name in _POLICY_FIELDS), caps)):
             raise ChunkingError('invalid policy')
         if self.target > self.soft_max or self.query_reserve >= self.pair_max:
             raise ChunkingError('invalid policy')
+
+
+_POLICY_FIELDS = tuple(field.name for field in fields(Policy))
+
+
+@dataclass(frozen=True, kw_only=True)
+class FragmentPolicy(Policy):
+    max_source_fragments: int
+
+    def __post_init__(self):
+        super().__post_init__()
+        if type(self.max_source_fragments) is not int or not 1 <= self.max_source_fragments <= 16:
+            raise ChunkingError('invalid policy')
+
+
+def policy_from_mapping(value: object) -> Policy:
+    """Reconstruct a complete canonical policy declaration."""
+    if type(value) is not dict or any(type(key) is not str for key in value):
+        raise ChunkingError('invalid policy')
+    if value.keys() == set(_POLICY_FIELDS):
+        return Policy(**value)
+    if value.keys() == {*_POLICY_FIELDS, 'max_source_fragments'}:
+        return FragmentPolicy(**value)
+    raise ChunkingError('invalid policy')
+
+
+def policy_snapshot(policy: object) -> Policy:
+    """Revalidate an exact policy without accepting a forged or crossed shape."""
+    if type(policy) not in (Policy, FragmentPolicy):
+        raise ChunkingError('invalid policy')
+    snapshot = policy_from_mapping(dict(vars(policy)))
+    if type(snapshot) is not type(policy):
+        raise ChunkingError('invalid policy')
+    return snapshot
 
 
 @dataclass(frozen=True)
@@ -76,9 +110,8 @@ def _build(registry, blocks, counters, query, policy, reuse=False):
     if type(counters) is not Counters or type(query) is not str or len(query) > 10000:
         raise ValueError
     query.encode('utf-8')
-    if policy is not None and type(policy) is not Policy:
-        raise ValueError
-    policy = Policy() if policy is None else Policy(**policy.__dict__)
+    policy = Policy() if policy is None else policy_snapshot(policy)
+    source_cap = policy.max_source_fragments if type(policy) is FragmentPolicy else None
     if type(counters.provenance) is not str or counters.provenance != 'SUPPLIED_UNVERIFIED':
         raise ValueError
     identities = (counters.body_identity, counters.representation_identity, counters.pair_identity)
@@ -132,7 +165,14 @@ def _build(registry, blocks, counters, query, policy, reuse=False):
         seen[k] = value
         return value
 
+    def source_fits(fragments):
+        return source_cap is None or sum(
+            isinstance(f, p.SourceFragment) for f in fragments
+        ) <= source_cap
+
     def measure(fragments, headings):
+        if not source_fits(fragments):
+            raise ValueError
         text = ''.join(f.copied_text if isinstance(f, p.SourceFragment) else f.text
                        for f in fragments)
         representation = ''.join(headings) + text
@@ -170,6 +210,8 @@ def _build(registry, blocks, counters, query, policy, reuse=False):
         nonlocal pending, pending_result
         if not pending:
             return
+        if not source_fits(pending):
+            raise ValueError
         text, counts, fits = pending_result if reuse else measure(pending, pending_headings)
         if not fits or len(pending) > 256 or len(output) >= policy.max_chunks:
             raise ValueError
@@ -188,7 +230,10 @@ def _build(registry, blocks, counters, query, policy, reuse=False):
 
     def append_unit(unit, path, unit_result=None):
         nonlocal pending, pending_headings, pending_result
-        if pending and pending_headings != path:
+        if not source_fits(unit):
+            raise ValueError
+        if pending and (pending_headings != path
+                        or (source_cap is not None and not source_fits(pending + unit))):
             flush()
         candidate = None
         addition = unit
@@ -273,6 +318,7 @@ def _build(registry, blocks, counters, query, policy, reuse=False):
             end_index = grouped.get(index, pairs.get(index))
             group = [fragment(b, 0, len(b.text)) for b in blocks[index:end_index + 1]
                      if b.text]
+            # The source cap refuses the intact run before the legacy token fallback.
             group_result = measure(group, path)
             group_fits = group_result[2]
             if not group_fits and index in pairs and pairs[index] != end_index:
@@ -290,8 +336,11 @@ def _build(registry, blocks, counters, query, policy, reuse=False):
                 pending_result = group_result
                 skip_until = end_index
                 continue
-        if block.kind == 'table_row' and not pending and table_header is not None:
-            unit.insert(0, table_header)
+        if block.kind == 'table_row':
+            if source_cap is not None and pending and not source_fits(pending + unit):
+                flush()
+            if not pending and table_header is not None:
+                unit.insert(0, table_header)
         unit_result = measure(unit, path)
         if unit_result[2]:
             if block.kind == 'table_row' and pending:
@@ -320,12 +369,13 @@ def _build(registry, blocks, counters, query, policy, reuse=False):
                 continue
             current = fragment(block, start, end)
             if pending:
-                candidate = measure(pending + [current], path)
-                if not candidate[2] or candidate[1][0] > policy.target:
+                combined = pending + [current]
+                candidate = measure(combined, path) if source_fits(combined) else None
+                if candidate is None or not candidate[2] or candidate[1][0] > policy.target:
                     flush()
                     # Repeat only the immediately preceding sentence within the
                     # same split paragraph, if the actual body counter permits.
-                    if previous is not None:
+                    if previous is not None and source_fits([previous, current]):
                         # Try longest word-boundary suffix first. Offsets remain
                         # original source offsets, even when only a suffix fits.
                         offsets = [previous.start] + [
