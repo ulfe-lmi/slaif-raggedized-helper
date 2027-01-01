@@ -117,6 +117,25 @@ def test_or_alternative_and_requirement_loss_and_13_actual_calls():
     assert "case1" not in repr(result)
 
 
+def test_successful_invocation_id_retains_default_identity_with_tighter_budget():
+    args = (data(), "case1", rows(), stages((0, 1, 2, 3, 4)))
+    score = subject.declared_span_support.score_case
+    with (
+        patch.object(subject.time, "monotonic", return_value=0.0),
+        patch.object(subject.declared_span_support, "score_case", wraps=score) as calls,
+    ):
+        default = subject.diagnose(*args)
+        tighter = subject.diagnose(*args, deadline_ms=2500)
+    # This fixture's ID is captured from the pre-change default-budget computation.
+    assert default.invocation_id == (
+        "sha256:292ce18c7e5256cd859bc3938458fd26e75290770fbc9a5810465340cb093355"
+    )
+    assert tighter == default
+    assert [call.kwargs["deadline_ms"] for call in calls.call_args_list] == (
+        [10000] * 13 + [2500] * 13
+    )
+
+
 def test_flat_full_denominator_and_rank_21():
     base = rows()
     irrelevant = tuple(row(10 + i, 20 + i, "irrelevant", 0, 1) for i in range(18))
@@ -573,6 +592,8 @@ def test_final_construction_after_deadline_refused():
         patch.object(subject.time, "monotonic", side_effect=lambda: clock[0]),
         patch.object(subject, "Diagnosis", side_effect=late),
     ):
+        assert type(subject.diagnose(data(), "case1", (), stages(()))) is real
+        clock[0] = 0.0
         with pytest.raises(subject.GeometryError, match="^declared stage geometry refused$"):
             subject.diagnose(data(), "case1", (), stages(()), deadline_ms=1000)
 
