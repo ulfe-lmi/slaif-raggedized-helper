@@ -10,7 +10,10 @@ import pytest
 
 from slaif_raggedized_helper import native_tokenizers
 from slaif_raggedized_helper import private_online_serving_connection as connection
+from slaif_raggedized_helper import private_online_serving_current_recheck as current
+from slaif_raggedized_helper import private_online_serving_gateway as serving_gateway
 from slaif_raggedized_helper import private_online_serving_plan_supply as plan_supply
+from slaif_raggedized_helper import rerank_local_transport as transport
 from slaif_raggedized_helper.model_clients.gateway import GatewayGenerator
 
 import test_gateway_rendered_budget_witness as wire
@@ -31,6 +34,7 @@ from test_private_online_serving_supply_journey import _approved_files
 supply = plan_supply.supply
 launch = plan_supply.launch
 authority = plan_supply.annotation_authority
+_READ_WORKER_FIXED_END = transport.RerankLocalClient._readiness_fixed_end
 _STAGES = (
     ("plan", plan_supply.plan_file, "read_approved_serving_plan"),
     ("annotation", authority, "read_approved_serving_annotation_authority"),
@@ -220,16 +224,69 @@ def test_checked_plan_forwards_exact_supply_and_operation_binding(
                    result.span_store_custody):
         assert holder.pair is None and not holder._reservation.locked()
 
+    selection = approved.fixture.selected
+    snapshot = supply.status.SnapshotObservation(
+        approved.fixture.snapshot_id, selection.policy_epoch, True,
+    )
+    config = prepared.resources.prepared.config
+    startup_gateway = result.startup_gateway
+    gateway = serving_gateway.prepare_serving_gateway(
+        config.generator, selection, approved.fixture.route, end=startup_end,
+        budget=startup_gateway.budget, current=startup_gateway.current,
+        api_key=startup_gateway.api_key,
+    ).observation
+    attachment = result.startup_rerank
+    warmed = _wire({
+        "status": "warmed",
+        "model_fingerprint": "sha256:" + attachment.worker.model_artifact_sha256,
+        "tokenizer_fingerprint": attachment.worker.observed_tokenizer_definition_fingerprint,
+    })
+    worker_ends, exchange_ends = [], []
+
+    def observe_worker_end(end):
+        worker_ends.append(end)
+        return _READ_WORKER_FIXED_END(attachment.client, end)
+
+    def observe_worker(method, path, body, limit, end):
+        assert (method, path, body) == ("GET", "/internal/v1/readiness", b"")
+        assert len(warmed) <= limit
+        exchange_ends.append(end)
+        return 200, warmed
+
+    monkeypatch.setattr(attachment.client, "_socket_exchange", observe_worker)
+    monkeypatch.setattr(attachment.client, "_readiness_fixed_end", observe_worker_end)
+    composition = current.query._prepare_retained_rerank_runtime(
+        attachment.client, config, attachment.manifest, attachment.worker,
+        end=startup_end, expected_epoch=selection.policy_epoch,
+        gate_evidence=attachment.gate_evidence, serving_scope=attachment.serving_scope,
+        definition=attachment.definition, runtime=attachment.runtime, limit=attachment.limit,
+        rerank_profile=selection.rerank_profile.name, query_profile=selection.query_profile.name,
+    )
+    profile = supply.status.ProfileObservation(composition.profile, selection.policy_epoch)
+    assert len(worker_ends) == 1 and worker_ends[0] is startup_end
+    assert len(exchange_ends) == 1 and exchange_ends[0] <= startup_end
+
     operation_end = time.monotonic() + 10.0
-    handoff = connected._admitted_answer_handoff(tmp_path, operation_end)
+    handoff = connected._admitted_answer_handoff(tmp_path, operation_end, selection.policy_epoch)
     dispatched = []
     observer_reads = []
-    read = authority.read_approved_serving_annotation_authority
+    current_reads = []
+    deps = launch._entry_arguments(prepared)
 
-    def observe(path, pin, end):
-        observer_reads.append(end)
-        assert path == row["annotation"]["path"] and pin == row["annotation"]["sha256"]
-        return read(path, pin, end)
+    def observe_current(label, args, kwargs):
+        if label == "snapshot":
+            assert args == (operation_end, approved.fixture.snapshot_id,
+                            deps["expected_generation"], deps["store_root"])
+            assert args[0] is operation_end
+        else:
+            path, pin, end = args
+            assert (path, pin) == (row[label]["path"], row[label]["sha256"])
+            if label == "annotation":
+                observer_reads.append(end)
+            else:
+                assert end is operation_end
+
+    response_body = b'{"answers":[]}'
 
     def answer(admitted, **kwargs):
         dispatched.append(kwargs)
@@ -238,40 +295,72 @@ def test_checked_plan_forwards_exact_supply_and_operation_binding(
         assert bound is not prepared.policy_observation
         assert bound() == prepared.policy
         return connected.par.OnlineAnswerRouteResult(
-            connected.REQUEST_ID, connected.par.STATUS_SUCCESS, b'{"answers":[]}',
+            connected.REQUEST_ID, connected.par.STATUS_SUCCESS, response_body,
         )
 
-    monkeypatch.setattr(authority, "read_approved_serving_annotation_authority", observe)
+    _track(monkeypatch, (
+        ("annotation", authority, "read_approved_serving_annotation_authority"),
+        ("gateway_current", current.gateway, "read_approved_serving_gateway_current"),
+        ("rerank_current", current.rerank, "read_approved_serving_rerank_current"),
+        ("snapshot", current.selection, "_confirm_selected_enriched_startup_pointer"),
+    ), current_reads, before=observe_current)
     monkeypatch.setattr(connection.psoa, "execute_online_serving_answer", answer)
-    deps = launch._entry_arguments(prepared)
-    connection._dispatch(
-        handoff, connected.REQUEST_ID, operation_end,
-        max_result_count=60, body_cap_bytes=1024, byte_ceiling=4096,
-        slots=deps["slots"], originals=None, derived=None, store_root=deps["store_root"],
-        encoder=None, composition=None, expected_snapshot_id=connected.SNAPSHOT_ID,
-        expected_generation=deps["expected_generation"], owners=deps["owners"],
-        grants=deps["grants"], restrictions=deps["restrictions"], template_id=deps["template_id"],
-        policy=deps["policy"], policy_observation=deps["policy_observation"],
-        default_result_count=2, count=result.count, budget=result.budget,
-        count_sequence=result.count_sequence, generator=None, output_reserve=result.output_reserve,
-        deadline_seconds=result.deadline_seconds, support_plan=deps["support_plan"],
-        annotation_owner=None, address_owner=None, reader=deps["reader"],
-        revision_bindings=None, runtime=deps["runtime"], selection=connected._selection(),
-        snapshot=connected._snapshot_observation(), status_policy=None,
-        gateway=connected._ready_gateway(), profile=connected._ready_profile(), fallback=None,
-        store_custody=None, store_roots=None, answer_store_custody=None, span_store_custody=None,
+
+    def dispatch(runtime):
+        return connection._dispatch(
+            handoff, connected.REQUEST_ID, operation_end,
+            max_result_count=60, body_cap_bytes=1024, byte_ceiling=4096,
+            slots=deps["slots"], originals=None, derived=None, store_root=deps["store_root"],
+            encoder=None, composition=runtime, expected_snapshot_id=deps["expected_snapshot_id"],
+            expected_generation=deps["expected_generation"], owners=deps["owners"],
+            grants=deps["grants"], restrictions=deps["restrictions"],
+            template_id=deps["template_id"], policy=deps["policy"],
+            policy_observation=deps["policy_observation"],
+            default_result_count=2, count=result.count, budget=result.budget,
+            count_sequence=result.count_sequence, generator=None,
+            output_reserve=result.output_reserve, deadline_seconds=result.deadline_seconds,
+            support_plan=deps["support_plan"], annotation_owner=None, address_owner=None,
+            reader=deps["reader"], revision_bindings=None, runtime=deps["runtime"],
+            selection=selection, snapshot=snapshot, status_policy=None, gateway=gateway,
+            profile=profile, fallback=None, store_custody=None, store_roots=None,
+            answer_store_custody=None, span_store_custody=None,
+        )
+
+    refused = dispatch(None)
+    refusal_body = connected._refusal_document(
+        503, "profile-unavailable", "serving profile unavailable",
+    )
+    assert refused.body == refusal_body
+    assert refused.head == connected._head_bytes(503, connected.hpr.CONTENT_JSON, len(refusal_body))
+    assert dispatched == current_reads == observer_reads == []
+    assert len(worker_ends) == 1
+
+    staged = dispatch(composition)
+    assert staged.body == response_body
+    assert staged.head == connected._head_bytes(
+        200, connected.hpr.CONTENT_JSON, len(response_body),
     )
     assert len(dispatched) == 1
     sent = dispatched[0]
+    assert sent["composition"] is composition
+    assert sent["expected_snapshot_id"] == prepared.inventory.snapshot_id
+    assert sent["expected_generation"] == prepared.inventory.generation
+    assert sent["owners"] is prepared.inventory.owners
+    assert sent["support_plan"] is prepared.inventory
     assert sent["grants"] is prepared.grants and sent["restrictions"] is prepared.restrictions
     assert (sent["count"], sent["budget"], sent["output_reserve"], sent["deadline_seconds"]) == (
         2, 496, 16, 23.125,
     )
     assert sent["count_sequence"] is arguments["count_sequence"]
     assert sent["byte_ceiling"] == 1024
-    assert len(observer_reads) == 1 and observer_reads[0] is operation_end
+    assert current_reads == [
+        "annotation", "gateway_current", "rerank_current", "snapshot", "annotation",
+    ]
+    assert len(worker_ends) == 2 and worker_ends[1] is operation_end
+    assert len(exchange_ends) == 2 and exchange_ends[1] <= operation_end
+    assert len(observer_reads) == 2 and all(end is operation_end for end in observer_reads)
     assert prepared.policy_observation() == prepared.policy
-    assert len(observer_reads) == 2 and observer_reads[1] is startup_end
+    assert len(observer_reads) == 3 and observer_reads[2] is startup_end
     assert approved.counted == []
 
     route = result.startup_gateway.budget.route
