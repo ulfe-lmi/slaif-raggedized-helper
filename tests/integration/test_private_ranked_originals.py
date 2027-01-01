@@ -49,10 +49,10 @@ pin, one current authority boundary and one existing absolute end:
   authorized document at one specifically targeted stage refuses the
   exposure with no released partial group.
 
-The fixture is the actual retained rerank result and original store
-over the exact dual world with the original source titles the
-excerpt seam requires (every other admitted byte identical to the
-reviewed dual world), reusing the shared native resident encoder
+The fixtures build the actual retained rerank result and original store.
+Short list items occupy the former blank positions in the long and
+short group controls. The ordinary prose witness uses the original
+documents byte for byte. All reuse the shared native resident encoder
 session, the bound enriched builder helpers, the pinned native
 fixture and the fixed trusted transport setup unchanged from the
 reviewed projection, pair request and normal composition suites,
@@ -61,7 +61,7 @@ scratch; the actual pin and encoder are closed on every exit path
 of each focused test.  All synthetic and offline: no
 representative measurement, deployed service, GPU, precision or
 installed-service qualification is established.  Bounded pytest in
-owned scratch: wall 120s, CPU 60s, address space 1 GiB, one
+owned scratch: wall 220s, CPU 150s, address space 1 GiB, one
 thread.  Baseline NOT_RUN. DHA NONE.
 """
 from dataclasses import replace
@@ -90,8 +90,8 @@ from test_enriched_snapshot_source_rows_composition import (  # noqa: E402
 )
 from test_owned_enriched_dual_partition_composition import (  # noqa: E402
     DEFINITION_FINGERPRINT,
-    DOC_A,
-    DOC_C,
+    DOC_A as ORDINARY_A,
+    DOC_C as ORDINARY_C,
     EXECUTION_FINGERPRINT,
     SPACE_ID,
 )
@@ -165,6 +165,11 @@ DOC = pair_test.DOC
 DEADLINE_MS = 60000
 END_LEASE = 60.0
 
+# Keep each original paragraph and search term, with one literal list
+# record in each former standalone blank position.
+DOC_A = ORDINARY_A.replace("\n\n", "\n- item\n")
+DOC_C = ORDINARY_C.replace("\n\n", "\n- note\n")
+
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
@@ -182,7 +187,7 @@ def canonical_map(header, rows, kind=rrs._ENRICHED_KIND):
                       separators=(",", ":")).encode("ascii")
 
 
-def _store_two_titled(tmp_path, doc_a=DOC_A, doc_c=DOC_C):
+def _store_two_titled(tmp_path, doc_a, doc_c):
     """Two documents with the same corpus/version/labels partition key
     and different exact document/revision scopes."""
     root = tmp_path / "root"
@@ -220,9 +225,7 @@ def _store_two_titled(tmp_path, doc_a=DOC_A, doc_c=DOC_C):
 
 
 def _titled_dual_world(tmp_path, server, doc_a=DOC_A, doc_c=DOC_C):
-    """The accepted dual world with the original source titles the
-    original excerpt seam requires: every other admitted byte is
-    identical to the reviewed dual world."""
+    """The retained dual world with independently titled originals."""
     paths, runtime, make = make_native(tmp_path)
     store, (rev_a, rev_c) = _store_two_titled(tmp_path, doc_a, doc_c)
     derived_root = v2._store_root(tmp_path, "derived")
@@ -408,7 +411,15 @@ SHORT_C = ("# Section\n\n"
 
 @pytest.fixture
 def short_titled_dual(tmp_path, server):
-    yield from _titled_dual_world(tmp_path, server, SHORT_A, SHORT_C)
+    yield from _titled_dual_world(
+        tmp_path, server,
+        SHORT_A.replace("\n\n", "\n- note\n"), SHORT_C.replace("\n\n", "\n- note\n"),
+    )
+
+
+@pytest.fixture
+def ordinary_titled_dual(tmp_path, server):
+    yield from _titled_dual_world(tmp_path, server, ORDINARY_A, ORDINARY_C)
 
 
 def _retained_close(setup):
@@ -436,6 +447,15 @@ def short_retained(short_titled_dual, tmp_path, monkeypatch):
     """The same held generation-1 publication over the bounded
     lower-span two-source witness."""
     setup = projection_test._setup(short_titled_dual, tmp_path, monkeypatch)
+    try:
+        yield setup
+    finally:
+        _retained_close(setup)
+
+
+@pytest.fixture
+def ordinary_retained(ordinary_titled_dual, tmp_path, monkeypatch):
+    setup = projection_test._setup(ordinary_titled_dual, tmp_path, monkeypatch)
     try:
         yield setup
     finally:
@@ -759,6 +779,11 @@ def test_group_above_the_citation_ceiling_is_a_typed_insufficiency(retained, tmp
             pair_cap=2, composition=composition)
         kernel_hits = result.query.hybrid.fusion.hits
         assert len(kernel_hits) == 2
+        for hit in kernel_hits:
+            chunk = p.admit_record("Chunk", hit.original_chunk_bytes)
+            assert len(chunk.fragments) == 12
+            assert all(type(f) is p.SourceFragment and f.copied_text.strip()
+                       for f in chunk.fragments)
         ep = _excerpt_provider({})
         projected = projo.project_ranked_originals(
             result, d["store"], d["derived"], str(root), owner, ep,
@@ -773,6 +798,83 @@ def test_group_above_the_citation_ceiling_is_a_typed_insufficiency(retained, tmp
         assert projected.kind == projo.KIND_INSUFFICIENT
         assert projected.reason == projo.INSUFF_CEILING
         assert ep.calls == []
+        assert owner.check() == held
+        assert not reached
+
+
+def test_ordinary_blank_layout_keeps_exact_storage_but_releases_six_spans_per_hit(
+    ordinary_retained, tmp_path,
+):
+    with _transport(ordinary_retained, tmp_path) as (
+            d, root, encoder, identity, final1, first, owner, held,
+            reached, collaborator, transport, client, composition):
+        provider = projection_test._provider([projection_test._authority()])
+        result = q.search_retained_rerank_data(
+            d["store"], d["derived"], str(root), owner, encoder, DOC,
+            provider, dense_k=1, lexical_k=1, deadline_ms=DEADLINE_MS,
+            pair_cap=2, composition=composition,
+        )
+        held_rows = projection_test._held_by_ordinal(held)
+        expected_hits = tuple(row.hit for row in result.stage.hits)
+        assert tuple(hit.ordinal for hit in expected_hits) == (1, 0)
+        keys = []
+        states = {}
+        for hit in expected_hits:
+            auth = _excerpt_authority(held_rows[hit.ordinal])
+            key = (auth.document_id, auth.revision_id, auth.scope_sha256)
+            keys.append(key)
+            states[key] = auth
+        assert tuple(key[0] for key in keys) == ("c", "a")
+        ep = _excerpt_provider(states)
+        projected = projo.project_ranked_originals(
+            result, d["store"], d["derived"], str(root), owner, ep,
+            count=2, end=time.monotonic() + END_LEASE,
+        )
+        assert type(projected) is projo.RankedOriginalGroup
+        assert projected.stage_kind == ordering.KIND_RERANKED and projected.reason is None
+        assert len(projected.hits) == len(projected.groups) == 2
+        assert tuple(map(len, projected.groups)) == (6, 6)
+        assert sum(map(len, projected.groups)) <= cr.MAX_SELECTORS == 16
+
+        for hit, expected_hit, group, name, original in zip(
+            projected.hits, expected_hits, projected.groups, ("c", "a"), (ORDINARY_C, ORDINARY_A),
+            strict=True,
+        ):
+            assert hit is expected_hit
+            journey = d["journeys"][name]
+            assert d["store"].read_original(hit.revision_id) == original.encode("utf-8")
+            chunk = p.admit_record("Chunk", hit.original_chunk_bytes)
+            assert chunk == d["targets"][name]
+            lines = original.splitlines(keepends=True)[:12]
+            blocks = journey["blocks"][:12]
+            assert len(chunk.fragments) == len(lines) == len(blocks) == 12
+            assert chunk.text == "".join(lines)
+            assert lines[1::2] == ["\n"] * 6
+            for index, (fragment, block, literal) in enumerate(
+                zip(chunk.fragments, blocks, lines, strict=True),
+            ):
+                assert type(fragment) is p.SourceFragment
+                assert (block.order, block.origin, block.text) == (index, "native", literal)
+                assert block.anchor == f"section:1/line:{index + 1}"
+                assert (fragment.block_id, fragment.start, fragment.end, fragment.copied_text) == (
+                    block.block_id, 0, len(literal), literal,
+                )
+            for excerpt, block, literal in zip(group, blocks[::2], lines[::2], strict=True):
+                assert (excerpt.block_id, excerpt.start, excerpt.end, excerpt.anchor) == (
+                    block.block_id, 0, len(literal), block.anchor,
+                )
+                assert excerpt.excerpt_bytes == literal.encode("utf-8")
+                assert excerpt.chunk_id == hit.chunk_id and excerpt.revision_id == hit.revision_id
+                assert excerpt.snapshot_id == final1 and excerpt.document_id == name
+
+        expected_calls = []
+        for key in keys:
+            expected_calls.append(("before_read", key))
+            expected_calls.extend(
+                [("before_read", key), ("before_read", key), ("before_return", key)] * 6
+            )
+        expected_calls.extend(("before_return", key) for key in keys)
+        assert ep.calls == expected_calls
         assert owner.check() == held
         assert not reached
 
@@ -977,6 +1079,8 @@ def test_two_source_group_binds_the_callback_to_each_source(short_retained, tmp_
                    p.admit_record("Chunk", kernel_hits[0].original_chunk_bytes)
                    .fragments if type(f) is p.SourceFragment]
         assert len(spans_c) == len(spans_a) < 12
+        assert len(spans_c) == len(spans_a) == 5
+        assert all(fragment.copied_text.strip() for fragment in (*spans_c, *spans_a))
         assert 2 * len(spans_c) <= cr.MAX_SELECTORS
         n = len(spans_c)
         # The trusted authority collaborator: the per-source state
