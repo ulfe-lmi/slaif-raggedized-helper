@@ -953,6 +953,7 @@ def _build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser("office", help="convert an approved Office original to a provisional PDF")
     subparsers.add_parser("chunk", help="prepare or inspect a private native ingestion bundle")
     subparsers.add_parser("serve", help="inspect a pinned serving plan offline (plan only)")
+    subparsers.add_parser("document", help="review pinned private document jobs offline")
     doctor = subparsers.add_parser(
         "doctor",
         help="validate configuration and inspect model manifests offline "
@@ -1137,6 +1138,10 @@ def main(
         from .qualification.parity_cli import main as parity_main
 
         return parity_main(arguments[1:])
+    if arguments and arguments[0] == "document":
+        from .private_document_review_cli import main as document_main
+
+        return document_main(arguments[1:])
     if arguments and arguments[0] == "chunk":
         from .chunk_cli import main as chunk_main
 
