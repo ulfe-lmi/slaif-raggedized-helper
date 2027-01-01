@@ -774,14 +774,12 @@ def _provider(state, reads=None):
 
 
 def _read_trace(store, monkeypatch):
-    """One wrapper over the trusted store's verified-read seam that
-    records every call as (revision_id, max_bytes): the seam's
-    explicit verified reads are the only protected reads."""
     original_read = store.read_verified
     reads = []
 
     def wrapper(revision_id, *, max_bytes):
-        reads.append((revision_id, max_bytes))
+        # The adjacent recheck and explicit support read can use the same cap.
+        reads.append((revision_id, max_bytes, sys._getframe(1).f_code))
         return original_read(revision_id, max_bytes=max_bytes)
 
     monkeypatch.setattr(store, "read_verified", wrapper)
@@ -789,10 +787,15 @@ def _read_trace(store, monkeypatch):
 
 
 def _exact_read_index(reads, start, size):
-    for i in range(start, len(reads)):
-        if reads[i][1] == size:
-            return i
-    return None
+    support = se.verify_original_read.__code__
+    adjacent = ingestion_store._load.__code__
+    indices = []
+    for i, (_, cap, caller) in enumerate(reads[start:], start):
+        if caller is not adjacent and (caller is support or cap == size):
+            assert caller is support and cap == size
+            indices.append(i)
+    assert len(indices) <= 1
+    return indices[0] if indices else None
 
 
 def _plan(d, support, neighbors=(), links=(), reason=REASON_EXPANSION):
@@ -888,10 +891,10 @@ def test_support_expansion_releases_literal_original_bytes(
     # after the second before_read observation and before the release
     # observation.
     size = len(d["raw_b"])
-    assert [
-        (rid, mb) for rid, mb in reads if mb == size
-    ] == [(d["rev_b"].revision_id, size)]
-    assert provider.marks[1] <= _exact_read_index(reads, 0, size) < provider.marks[2]
+    read_index = _exact_read_index(reads, 0, size)
+    assert provider.marks[1] <= read_index < provider.marks[2]
+    assert reads[read_index][:2] == (d["rev_b"].revision_id, size)
+    assert (d["rev_b"].revision_id, size, ingestion_store._load.__code__) in reads[:read_index]
     # The unit starts with the literal selected interval of the hit
     # block only - the unselected prefix and suffix are absent - plus
     # the authorized addition, the verified native source fragments
@@ -1084,10 +1087,9 @@ def test_support_warning_partial_overlap_merges_per_block(
 
     assert provider.boundaries == ["before_read", "before_read", "before_return"]
     size = len(d["raw_b"])
-    assert [
-        (rid, mb) for rid, mb in reads if mb == size
-    ] == [(d["rev_b"].revision_id, size)]
-    assert provider.marks[1] <= _exact_read_index(reads, 0, size) < provider.marks[2]
+    read_index = _exact_read_index(reads, 0, size)
+    assert provider.marks[1] <= read_index < provider.marks[2]
+    assert reads[read_index][:2] == (d["rev_b"].revision_id, size)
     # The deliberately added warning span extends the selected
     # interval; the per-block merge of the partially overlapping
     # ranges keeps one retained copy.
@@ -1513,7 +1515,9 @@ def test_warning_unit_complete_coherent(support_world, monkeypatch):  # noqa: F8
     )
     assert provider.boundaries == ["before_read", "before_read", "before_return"]
     size = len(d["raw_b"])
-    assert provider.marks[1] <= _exact_read_index(reads, 0, size) < provider.marks[2]
+    read_index = _exact_read_index(reads, 0, size)
+    assert provider.marks[1] <= read_index < provider.marks[2]
+    assert reads[read_index][:2] == (d["rev_b"].revision_id, size)
     assert [
         (s.block_id, s.start, s.end) for s in unit.spans
     ] == [
@@ -1595,10 +1599,9 @@ def test_support_distant_referent_releases_interval_only(
 
     assert provider.boundaries == ["before_read", "before_read", "before_return"]
     size = len(d["raw_b"])
-    assert [
-        (rid, mb) for rid, mb in reads if mb == size
-    ] == [(d["rev_b"].revision_id, size)]
-    assert provider.marks[1] <= _exact_read_index(reads, 0, size) < provider.marks[2]
+    read_index = _exact_read_index(reads, 0, size)
+    assert provider.marks[1] <= read_index < provider.marks[2]
+    assert reads[read_index][:2] == (d["rev_b"].revision_id, size)
     # The released unit is the literal selected interval only: the
     # bound neighbor contributes nothing its accepted support
     # reference does not admit, and the distant referent's admitted

@@ -48,26 +48,35 @@ def _restore(attempted, installed, handler):
         attempted = handler = previous = None
 
 
+class _ServingStopLatch:
+    """One scope's callable stop state, shared with the provisional turn."""
+
+    __slots__ = ("_stopped",)
+
+    def __init__(self):
+        self._stopped = False
+
+    def latch(self, _signum, _frame):
+        self._stopped = True
+
+    def __call__(self):
+        return self._stopped
+
+
 @contextmanager
 def serving_stop_scope():
     """Yield the existing serving loop's zero-argument stop callback.
 
     The main thread owns the SIGINT and SIGTERM dispositions for the
     duration of the scope. The handler sets just the local latch. The
-    configured process observes it at its next existing stop check and
-    owns listener and accepted-turn cleanup. Every scope starts clear.
+    configured process observes it before waiting and the turn observes
+    it before admitting a provisional peer. Every scope starts clear.
     """
     if threading.current_thread() is not threading.main_thread():
         raise ServingStopError()
 
-    stopped = False
-
-    def latch(_signum, _frame):
-        nonlocal stopped
-        stopped = True
-
-    def stop_requested():
-        return stopped
+    stop_requested = _ServingStopLatch()
+    latch = stop_requested.latch
 
     attempted = []
     installed = 0

@@ -62,8 +62,10 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 import time
 from dataclasses import dataclass
+from itertools import groupby, pairwise
 
 from . import citation_registry as cr
 from . import derived_store
@@ -75,6 +77,7 @@ from . import raw_snapshot_pin as pin
 from . import raw_snapshot_query as q
 from . import raw_snapshot_selection as selection
 from . import source_evidence as se
+from .schema import fingerprint
 from .source_admission import OriginalStore
 
 # Fixed result labels and reasons: a fixed content-safe vocabulary, so
@@ -286,26 +289,92 @@ def _bind_hit(hit, source):
     return scope, hashlib.sha256(hit.scope_bytes).hexdigest()
 
 
+def _structured_block(block):
+    """Recognize the exact ID issued by the structured-text extractor."""
+    if (block.uncertainty is not None or block.page_ref is not None
+            or block.crop_ref is not None or block.geometry is not None):
+        return False
+    digest = hashlib.sha256(block.text.encode("utf-8")).hexdigest()
+    return digest == block.text_sha256 and block.block_id == fingerprint({
+        "kind": "structured-native-block", "version": 1,
+        "revision_id": block.revision_id, "extraction_id": block.extraction_id,
+        "order": block.order, "anchor": block.anchor, "block_kind": block.kind,
+        "text_sha256": digest,
+    })
+
+
+def _standalone_layout(fragment, block):
+    return (
+        block.kind == "text"
+        and fragment.start == 0 and fragment.end == len(block.text)
+        and fragment.copied_text == block.text
+        and not block.text.strip(" \t\r\n")
+        and ("\r" in block.text or "\n" in block.text)
+        and _structured_block(block)
+    )
+
+
+def _prose_boundary(fragment, block):
+    # The chunker recognizes these terms for warning/procedure groups.
+    # Indented lines may carry structure even in a text-kind block.
+    return (
+        block.kind in ("text", "heading")
+        and bool(fragment.copied_text.strip())
+        and fragment.start == 0 and fragment.end == len(block.text)
+        and fragment.copied_text == block.text
+        and not re.search(
+            r"(?i)\b(warning|caution|danger|prerequisite|prerequisites)\b", block.text,
+        )
+        and not any(re.match(r"^(?: {0,3}\t| {4})", line) for line in block.text.splitlines())
+        and _structured_block(block)
+    )
+
+
 def _native_spans(chunk, blocks_by_id):
-    """The native span selectors of the bound chunk in original
-    fragment order: the source fragments of native non-visual blocks
-    of the bound revision.  Synthetic separators and visual
-    transcriptions are excluded from literal original-text exposure.
-    Raises ValueError content-free when a source fragment's block is
-    missing from the retained provenance or bound to another
-    revision."""
-    spans = []
-    for fragment in chunk.fragments:
+    """Select exact native spans, omitting only proven standalone prose layout."""
+    native = []
+    for index, fragment in enumerate(chunk.fragments):
         if type(fragment) is not p.SourceFragment:
             continue
         block = blocks_by_id.get(fragment.block_id)
-        if block is None or block.revision_id != chunk.revision_id:
+        if (block is None or block.block_id != fragment.block_id
+                or block.revision_id != chunk.revision_id
+                or block.extraction_id != chunk.extraction_id):
             raise ValueError
         if block.origin != "native" or block.kind == "visual":
             continue
         if not 0 <= fragment.start < fragment.end:
             raise ValueError
-        spans.append((fragment.block_id, fragment.start, fragment.end))
+        native.append((index, fragment, block))
+
+    spans = []
+    offset = 0
+    for layout, items in groupby(native, lambda entry: _standalone_layout(*entry[1:])):
+        run = tuple(items)
+        start = offset
+        offset += len(run)
+        if layout:
+            if len(run) == len(native):
+                break
+            if start:
+                previous = native[start - 1]
+                following = native[offset:offset + 1]
+                adjacent = (previous, *run, *following)
+                # Retain layout when another original block or an excluded
+                # fragment stood between any of the released neighbors.
+                consecutive = all(
+                    right[0] == left[0] + 1 and right[2].order == left[2].order + 1
+                    for left, right in pairwise(adjacent)
+                )
+                if (
+                    consecutive
+                    and previous[1].copied_text.endswith(("\r", "\n"))
+                    and _prose_boundary(*previous[1:])
+                    and (_prose_boundary(*following[0][1:]) if following
+                         else run[-1][0] == len(chunk.fragments) - 1)
+                ):
+                    continue
+        spans.extend((fragment.block_id, fragment.start, fragment.end) for _, fragment, _ in run)
     return tuple(spans)
 
 
