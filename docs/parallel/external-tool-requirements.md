@@ -1,16 +1,17 @@
 # External tool requirements
 
-Ordinary native text ingestion needs neither tool below. These are proposed,
-optional system tools for the application as a whole. Each would be a prerequisite
-for its corresponding feature if enabled and qualified.
+Ordinary native text ingestion needs neither tool below. Poppler has a private
+offline citation-page preparation primitive. Office conversion remains a
+proposed application adapter. Enablement and qualification are separate for
+each capability.
 
-| Proposed feature | System package | Executable and purpose | Read-only version probe |
+| Optional capability | System package | Executable and purpose | Read-only version probe |
 | --- | --- | --- | --- |
-| PDF page rasterization | Poppler (`poppler-utils`) | `pdftoppm -f N -l N -singlefile -png INPUT OUTPUT_PREFIX` renders one page to PNG. Use a validated positive page number for `N`, an approved input and a private output prefix. | `pdftoppm -v` |
+| Offline PDF citation-page preparation | Poppler (`poppler-utils`) | The fixed Linux profile uses `/usr/bin/pdftoppm` to render one approved original page at 72 DPI. | `/usr/bin/pdftoppm -v` |
 | Office-to-PDF conversion | LibreOffice (Debian/Ubuntu examples: `libreoffice-writer`, `libreoffice-impress`, `libreoffice-calc`) | `soffice --headless` converts DOCX, PPTX and XLSX to PDF. | `soffice --version` |
 
-This inventory describes proposed adapters. See the [ingestion guide](../ingestion.md)
-for implemented input paths, including native PDF text extraction.
+See the [ingestion guide](../ingestion.md) for implemented input paths,
+including native PDF text extraction.
 
 ## License and distribution review
 
@@ -49,6 +50,59 @@ or platform exception.
   before any model exposure. The
   [visual provenance and authorization requirements](../../ARCHITECTURE.md#18-visual-documents-and-visual-answers)
   apply to later use.
+
+## Offline citation-page preparation
+
+The [private render process](../../src/slaif_raggedized_helper/private_page_render_process.py)
+and [PNG validator](../../src/slaif_raggedized_helper/private_page_render_png.py)
+are building blocks for preparing one full, uncropped citation page. The
+application requires separate enablement, operator approval and integration
+for any use. [Provision approved citation pages](../api.md#provision-approved-citation-pages)
+describes the checked inventory handoff and independent authorization at read
+time.
+
+The fixed profile requires Linux x86_64 with working user, PID, network, IPC
+and UTS namespaces, `/usr/bin/prlimit`, `/usr/bin/bwrap` and an installed
+regular executable at `/usr/bin/pdftoppm`. The process verifies the executable
+before launch and mounts its private copy and the supplied PDF read-only.
+Its read-only runtime mounts are `/usr/lib/x86_64-linux-gnu`, `/usr/lib64`,
+`/etc/fonts`, `/usr/share/fonts`, `/usr/share/fontconfig` and
+`/usr/share/poppler`. The sandbox clears the inherited environment, drops
+capabilities, and disables nested user namespaces. It uses a private
+temporary workspace, with `LANG=C`, `HOME=/tmp` and `XDG_CACHE_HOME=/tmp`
+inside the sandbox.
+
+| Boundary | Fixed profile |
+| --- | --- |
+| Input | Immutable PDF bytes, 1–2,000,000 bytes. One integer page number, 1–32 inclusive. The executable is capped at 8 MiB and checked against an independently approved lowercase 64-digit SHA-256 digest. |
+| Render | One complete page at 72 DPI. The same index sets the first and last page. Single-file PNG output goes to stdout, with no output prefix. |
+| Time | One finite absolute monotonic deadline, at most 30 seconds ahead at entry. Verification, execution, cleanup and PNG validation share the original cutoff. An expired operation cannot return success. |
+| Process | 5 CPU seconds, 256 MiB address space, 32 open file descriptors, a real-user process limit of 1,024 and a 16 MiB sandbox temporary filesystem. Core dumps are disabled. The process limit also counts tasks already running for the real user. |
+| PNG material | 33–3,145,710 bytes, inclusive. The upper bound also applies to per-file output. Each dimension is 1–8,192 pixels and the image is at most 16,777,216 pixels. |
+| PNG structure | Non-interlaced 8-bit RGB. The validator checks chunk CRCs, one complete compressed row stream with exactly (height × (1 + 3 × width)) filtered bytes, and filter values 0–4. The only optional metadata chunk is `pHYs` before image data, with equal axes at 2,834 or 2,835 pixels per metre. The stream ends at `IEND` with no trailing bytes. |
+
+Before any use, the operator checks the following.
+
+1. Independently record and approve the installed binary's exact SHA-256,
+   package origin and version. Retain the approved values separately from the
+   render inputs. A version probe establishes availability and reported
+   version only.
+2. Record a runtime manifest for the exact isolation tools, dynamic loader,
+   libraries, fonts, font configuration and Poppler data builds. Review their
+   pins, origins, namespace support and applicable license terms. The renderer
+   hash covers the executable copy only.
+3. In the approved isolated runtime, verify a known synthetic fixture against
+   its expected page, dimensions and PNG digest. Check complete PNG validity
+   and full-page provenance, including orientation, geometry and fidelity.
+   Repeat qualification for changed runtime inputs.
+4. Approve the verified original revision, its processing and use rights, and
+   the exact page and resulting PNG before inventory handoff. Preserve the
+   original and renderer provenance. Current access and explicit redistribution
+   permission still apply at release.
+
+The operator owns binary and runtime installation, the above approvals and
+binding the resulting PNG to trusted original evidence. These private
+primitives supply no model, route, service, production or distribution approval.
 
 ## Office import profile
 

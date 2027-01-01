@@ -643,13 +643,18 @@ def test_nonempty_dispatch_refuses_a_missing_typed_response(dual, tmp_path, monk
 
 
 def test_absolute_query_end_clips_the_request_budget(dual, tmp_path, monkeypatch):  # noqa: F811
+    import math
+
     (d, root, owner, encoder, held, reached, outcome) = _fixture(
         dual, tmp_path, monkeypatch)
     try:
         runtime, definition = pair_test.native_fixture(tmp_path)
         proj = outcome.projection
         # A finite later absolute end bounds the supplied 3600s budget.
-        t0 = time.monotonic()
+        # Near a binary exponent change, independent additions can round
+        # differently before subtraction. An integral origin keeps the scripted
+        # offsets exact while staying comparable to the native monotonic clock.
+        t0 = float(math.ceil(time.monotonic()))
         with monkeypatch.context() as ctx:
             ctx.setattr(rpr, "_monotonic",
                         pair_test.scripted_clock([t0, t0, t0 + 1, t0 + 1]))
@@ -659,7 +664,7 @@ def test_absolute_query_end_clips_the_request_budget(dual, tmp_path, monkeypatch
         assert type(result) is rpr.SourceOwnedPairRequest
         assert result.request.deadline_seconds == 4.0
         # The shorter stage budget can only reduce the absolute end.
-        t1 = time.monotonic()
+        t1 = float(math.ceil(time.monotonic()))
         with monkeypatch.context() as ctx:
             ctx.setattr(rpr, "_monotonic",
                         pair_test.scripted_clock([t1, t1, t1 + 0.25,

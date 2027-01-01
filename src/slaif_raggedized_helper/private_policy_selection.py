@@ -4,8 +4,8 @@ Operator-side current-policy view update (ARCH 13.3-13.4, provenance E/I):
 select already-installed genuinely admitted wire bytes as the current
 policy under one existing cooperating root lock.  The existing payload
 installer, publisher, capture reader and selection parser stay
-byte-exact; this module owns only the selection transaction.  One
-trusted entry takes the exact wire bytes, the trusted private
+byte-exact; this module owns only the selection transaction.  The update
+entry takes the exact wire bytes, the trusted private
 directory and one bounded monotonic admission deadline; it rejects
 invalid inputs before any protected namespace work, admits the entire
 candidate through the production ``admit_policy_bytes`` with the
@@ -56,6 +56,11 @@ publisher's descriptor cleanup closes only definitely-owned
 descriptors and never unlinks names; it is not claimed to.  Actual
 first non-Exception interruption identity, bounded creator-process
 descriptor custody and truthful incomplete custody are preserved.
+First selection is separate and private. It requires a trusted, never-used
+offline root and a preinstalled empty policy. It publishes only generation
+1 through the shared unnamed no-overwrite store. Missing current state
+never authorizes recovery or fallback from the update entry.
+
 All use is synthetic and operator-owned; no actual current
 authorization invocation happens here.
 """
@@ -91,10 +96,12 @@ from .private_report_publication import (
     _namespace,
     _release,
     _reserve,
+    _store,
     _tick,
     _verify,
     _walk,
     Cleanup,
+    Outcome,
     Publication,
     PublicationError,
 )
@@ -381,7 +388,7 @@ def _resolve_stage(slot):
     return _observe_stage(slot)
 
 
-def _transact_select(parts, final, wire_bytes, wire_digest, end):
+def _transact_select(parts, final, wire_bytes, wire_digest, end, *, initialize=False):
     # One bounded transaction and one lock hold: pool reservation,
     # no-follow namespace walk, directory-inode writer lock, namespace
     # stability, the current-record read and generation allocation,
@@ -416,15 +423,17 @@ def _transact_select(parts, final, wire_bytes, wire_digest, end):
         # itself does not.
         root_verified = True
         observed = _read_current(slot, end)
-        if observed is None:
-            # Absent current record: no selector exists and nothing
-            # was touched; generation-1 initialization is separate.
-            raise _Failure()
-        current, prior_signature = observed
-        generation = current.generation + 1
-        if generation > _MAX_GENERATION:
-            # Exhausted generation space: refuse, selector intact.
-            raise _Failure()
+        if initialize:
+            if observed is not None:
+                raise _Conflict()
+            generation = 1
+        else:
+            if observed is None:
+                raise _Failure()
+            current, prior_signature = observed
+            generation = current.generation + 1
+            if generation > _MAX_GENERATION:
+                raise _Failure()
         record = _render_record(generation, len(wire_bytes), wire_digest)
         parse_policy_selection(record)
         # Verify the already installed digest-named payload against
@@ -439,56 +448,79 @@ def _transact_select(parts, final, wire_bytes, wire_digest, end):
         os.fsync(slot.root)
         _tick(end)
         _stage_absent(slot, end)
-        _open_stage(slot, record, end)
-        # Verify the staged name itself before the attempt: exact
-        # canonical bytes and the held staging identity, not just the
-        # later selector readback.
-        if not _verify(
-            slot, _STAGE_NAME, record, end, expected_identity=slot.stage_identity
-        ):
-            raise _Failure()
-        # Final namespace and prior-selection rechecks after the
-        # complete staged-name verify, immediately before the one
-        # replace: a prior-selection change observed after that read
-        # is still caught.  The prior selector keeps its one full read
-        # from the initial read under the lock and no second lock.
-        try:
-            _namespace(slot, parts, end)
-        except BaseException:
-            # The locked root is no longer verified as the requested
-            # path: no reported stage state may claim that root.
+        if initialize:
+            # From this cut, the shared store owns only an unnamed stage.
+            # A store failure may also mean loss of namespace association.
             root_verified = False
-            raise
-        _prior_unchanged(slot, end, prior_signature)
-        _tick(end)
-        slot.state = Publication.POSSIBLY_PUBLISHED
-        attempted = True
-        os.replace(_STAGE_NAME, _SELECTION_NAME, src_dir_fd=slot.root, dst_dir_fd=slot.root)
-        _tick(end)
-        if not _verify(
-            slot, _SELECTION_NAME, record, end, expected_identity=slot.stage_identity
-        ):
-            raise _Failure()
-        _tick(end)
-        os.fsync(slot.root)
-        _tick(end)
-        try:
-            _namespace(slot, parts, end)
-        except BaseException:
-            # The locked root is no longer verified as the requested
-            # path: no reported stage state may claim that root.
+            outcome = _store(slot, _SELECTION_NAME, record, parts, end)
+            root_verified = True
+            # A collision reported after the link attempt does not establish
+            # whether the attempted link took effect.
+            slot.state = Publication.POSSIBLY_PUBLISHED
+            if outcome is not Outcome.PUBLISHED:
+                raise _Failure()
+            if not _verify(
+                slot, _SELECTION_NAME, record, end, expected_identity=slot.stage_identity
+            ):
+                raise _Failure()
             root_verified = False
-            raise
-        # Final readback: byte-equal with the staging identity
-        # signature after the verified directory flush and the
-        # namespace recheck; only this proves durable.
-        if not _verify(
-            slot, _SELECTION_NAME, record, end, expected_identity=slot.stage_identity
-        ):
-            raise _Failure()
-        slot.state = Publication.DURABLE
-        stage_state = Stage.ABSENT
-        _tick(end)
+            _namespace(slot, parts, end)
+            root_verified = True
+            _stage_absent(slot, end)
+            slot.state = Publication.DURABLE
+            stage_state = Stage.ABSENT
+            _tick(end)
+        else:
+            _open_stage(slot, record, end)
+            # Verify the staged name itself before the attempt: exact
+            # canonical bytes and the held staging identity, not just the
+            # later selector readback.
+            if not _verify(
+                slot, _STAGE_NAME, record, end, expected_identity=slot.stage_identity
+            ):
+                raise _Failure()
+            # Final namespace and prior-selection rechecks after the
+            # complete staged-name verify, immediately before the one
+            # replace: a prior-selection change observed after that read
+            # is still caught.  The prior selector keeps its one full read
+            # from the initial read under the lock and no second lock.
+            try:
+                _namespace(slot, parts, end)
+            except BaseException:
+                # The locked root is no longer verified as the requested
+                # path: no reported stage state may claim that root.
+                root_verified = False
+                raise
+            _prior_unchanged(slot, end, prior_signature)
+            _tick(end)
+            slot.state = Publication.POSSIBLY_PUBLISHED
+            attempted = True
+            os.replace(_STAGE_NAME, _SELECTION_NAME, src_dir_fd=slot.root, dst_dir_fd=slot.root)
+            _tick(end)
+            if not _verify(
+                slot, _SELECTION_NAME, record, end, expected_identity=slot.stage_identity
+            ):
+                raise _Failure()
+            _tick(end)
+            os.fsync(slot.root)
+            _tick(end)
+            try:
+                _namespace(slot, parts, end)
+            except BaseException:
+                # The locked root is no longer verified as the requested
+                # path: no reported stage state may claim that root.
+                root_verified = False
+                raise
+            # Final readback: byte-equal with the staging identity
+            # signature after the verified directory flush and the
+            # namespace recheck; only this proves durable.
+            if not _verify(
+                slot, _SELECTION_NAME, record, end, expected_identity=slot.stage_identity
+            ):
+                raise _Failure()
+            slot.state = Publication.DURABLE
+            stage_state = Stage.ABSENT
+            _tick(end)
     except BaseException as exc:
         failure = exc
         # CONFLICT is assigned only to pre-attempt namespace
@@ -505,7 +537,7 @@ def _transact_select(parts, final, wire_bytes, wire_digest, end):
                 # requested path is still verified.
                 if root_verified:
                     stage_state = _observe_stage(slot)
-            elif slot.stage is not None:
+            elif not initialize and slot.stage is not None:
                 # Pre-attempt custody of the positively owned staging
                 # inode in the previously associated held root:
                 # identity-verified resolution and the one
@@ -626,6 +658,19 @@ def select_installed_policy(wire_bytes, *, directory, deadline_ms=30000):
     record bytes; a fixed content-free refusal reports the selection,
     descriptor-cleanup and reserved-stage states and nothing else.
     """
+    return _select_policy(wire_bytes, directory, deadline_ms, initialize=False)
+
+
+def _initialize_empty_policy(wire_bytes, *, directory, deadline_ms=30000):
+    """Select a preinstalled empty policy on a trusted, never-used offline root.
+
+    The operator must independently know the root is fresh. Selector absence
+    does not establish freshness or authorize recovery.
+    """
+    return _select_policy(wire_bytes, directory, deadline_ms, initialize=True)
+
+
+def _select_policy(wire_bytes, directory, deadline_ms, *, initialize):
     # Invalid inputs are rejected before any protected namespace work.
     if type(deadline_ms) is not int or not 1 <= deadline_ms <= 30000:
         _refuse()
@@ -648,7 +693,9 @@ def select_installed_policy(wire_bytes, *, directory, deadline_ms=30000):
         # Production admission of the entire candidate, established
         # wire envelope; structural and domain admission stays in the
         # typed wire decoder.
-        admit_policy_bytes(wire_bytes)
+        admitted = admit_policy_bytes(wire_bytes)
+        if initialize and (admitted.principals or admitted.documents):
+            raise _Failure()
         _tick(end)
         # Derive the canonical digest of the exact bytes in bounded
         # chunks.
@@ -667,7 +714,9 @@ def select_installed_policy(wire_bytes, *, directory, deadline_ms=30000):
     wire_digest = digest.hexdigest()
     final = wire_digest + ".bin"
     parts = directory[1:].split("/")
-    generation, record = _transact_select(parts, final, wire_bytes, wire_digest, end)
+    generation, record = _transact_select(
+        parts, final, wire_bytes, wire_digest, end, initialize=initialize
+    )
     # Final checkpoint before the receipt can return: no successful
     # result after a cooperative expiry.  The transaction returns only
     # after verified durability, so the truthful late state is
