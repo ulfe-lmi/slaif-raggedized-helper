@@ -1,6 +1,6 @@
 """Explicit operator-selected, declaration-only native ingestion profile."""
 
-from dataclasses import dataclass, fields
+from dataclasses import dataclass
 import os
 from pathlib import Path
 import re
@@ -87,9 +87,7 @@ def _parse(raw, deadline):
     if pdf is not None:
         _fields(pdf, ('runtime_dir', 'packages_dir'))
         pdf = PdfRuntime(_path(pdf['runtime_dir']), _path(pdf['packages_dir']))
-    policy = value['chunk_policy']
-    _fields(policy, (f.name for f in fields(chunking.Policy)))
-    policy = chunking.Policy(**policy)
+    policy = chunking.policy_from_mapping(value['chunk_policy'])
     result = Profile(runtime, body, representation, pair, pdf, policy)
     _check(deadline)
     return result

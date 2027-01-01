@@ -631,7 +631,7 @@ def _execute_owned_answer_owner(
     caller-owned pending state. A clean handoff passes both closes and
     settlement before it can return. The success path retains its strict
     post-release clock check. The shared route tail checks the captured
-    bindings and original end together for the required-worker outcome.
+    bindings and original end together for attributable query refusals.
     These cuts occur before strict staging or registry work. The
     retained owning local references are cleared from this frame
     on every exit, so no escaping interruption traceback frame
@@ -778,10 +778,10 @@ def _execute_owned_answer_owner(
     # with no staging or address work.
     if cleanup_fault is not None or confirmed is not True:
         raise pra.OnlineRouteRefused(_GENERIC_ROUTE)
-    # The shared tail checks the required-worker outcome's binding and
+    # The shared tail checks an attributable query refusal's binding and
     # original end together after cleanup. Other handoffs retain this
     # post-release deadline check before staging or registry work.
-    if (type(handoff) is not pao._AnswerRerankWorkerUnavailable
+    if (type(handoff) not in (pao._AnswerRerankWorkerUnavailable, pao._AnswerScopeUnavailable)
             and not time.monotonic() < bound_end):
         raise pra.OnlineRouteRefused(pooa._DEADLINE_EXPIRED)
     return handoff
@@ -825,7 +825,8 @@ def _release_admitted_online_answer(
     through the already established refusal mapper: the existing
     attributable route refusals keep their exact causes, the
     definite observed expiry keeps the existing 504, the
-    established typed provider failure keeps its fixed 502, and an
+    established typed provider failure keeps its fixed 502, exact current
+    query scope unavailability yields its fixed 503, and an
     ambiguous policy, owner, staging or registry refusal uses the
     existing safe generic route failure without inferring an
     authentication, scope or backend cause.  The bound envelope
@@ -923,17 +924,40 @@ def _release_admitted_online_answer(
                 annotation_owner=annotation_owner,
                 store_custody=store_custody,
             )
-        if type(handoff) is pao._AnswerRerankWorkerUnavailable:
-            if (type(admission.request_id) is not str
-                    or type(admission.end) is not float
-                    or type(bound_record._end) is not float
-                    or not sots._live_binding_held(
+        if type(handoff) in (pao._AnswerRerankWorkerUnavailable, pao._AnswerScopeUnavailable):
+            def binding_held():
+                return (
+                    type(admission.request_id) is str
+                    and type(admission.end) is float
+                    and type(bound_record._end) is float
+                    and (type(handoff) is pao._AnswerRerankWorkerUnavailable
+                         or sots._envelope_admitted(admission))
+                    and sots._live_binding_held(
                         admission, bound_route, bound_request, bound_operation,
-                        bound_record, request_identity, bound_end)):
+                        bound_record, request_identity, bound_end,
+                    )
+                )
+
+            if not binding_held():
                 raise pra.OnlineRouteRefused(_GENERIC_ROUTE)
+            now = time.monotonic()
+            if now >= bound_end:
+                raise pra.OnlineRouteRefused(pooa._DEADLINE_EXPIRED)
+            if type(handoff) is pao._AnswerRerankWorkerUnavailable:
+                return prw.make_profile_unavailable_refusal(request_identity)
+            # Scope unavailability describes the selected publication. Recheck
+            # that publication after any owned store release, before exposing
+            # the fixed refusal under the originally admitted request ID.
+            remaining_ms = int((bound_end - now) * 1000)
+            if (type(handoff.request_id) is not str or handoff.request_id != request_identity
+                    or not 1 <= remaining_ms <= _MAX_DEADLINE_MS):
+                raise pra.OnlineRouteRefused(_GENERIC_ROUTE)
+            rechecked = bound_record.recheck(deadline_ms=remaining_ms) is True
             if time.monotonic() >= bound_end:
                 raise pra.OnlineRouteRefused(pooa._DEADLINE_EXPIRED)
-            return prw.make_profile_unavailable_refusal(request_identity)
+            if not rechecked or not binding_held():
+                raise pra.OnlineRouteRefused(_GENERIC_ROUTE)
+            return prw.make_scope_unavailable_refusal(request_identity)
         if type(handoff) is pao.AnswerOwnerHandoff:
             # Stage the complete verified response bytes through
             # the existing strict answer wire under the trusted

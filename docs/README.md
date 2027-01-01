@@ -15,6 +15,10 @@ for the current software boundary before interpreting earlier reports.
   clarification, insufficient evidence and missing usage.
 - [Evidence contract](evidence-contract.md) and [approved page links](api.md#follow-a-citation-to-an-approved-page)
   — check citations against the original revision.
+- [Reviewed scan answers](parallel/reviewed-scan-answers.md) explains how
+  to inspect the reviewed line and its citation.
+- [Visual serving](parallel/visual-serving.md) covers the supervised
+  loopback listener and [opt-in lexical search](parallel/visual-serving.md#reviewed-visual-search-contract).
 
 ## Corpus operators
 
@@ -34,18 +38,28 @@ Use `uv run raggedized --help` or `uv run raggedized --version` from the
 checkout. Replace uppercase placeholders with approved values. The table
 shows required arguments. Use each command’s `--help` for options. The
 [CLI entry point](../src/slaif_raggedized_helper/cli.py) delegates source,
-chunk, parity and serving inspection to separate parsers.
+chunk, Office conversion, parity and serving to separate parsers.
+The standard shell entry supports offline serving inspection and refuses
+a run. For a supervised run, a trusted Python caller replaces
+`--check-plan` with `--run-plan` and supplies an approved
+`ServingLaunchContext` through `cli.main(..., serve_context=...)`.
 
 | After `raggedized` | Scope |
 | --- | --- |
 | `doctor --config FILE` | [Configuration and manifests](foundation.md), JSON output, exit 0 for OK, 1 for issues or 2 for usage. No inference, downloads or network. |
 | `source import --root ROOT --store STORE --manifest FILE` | [Admit local originals](parallel/source-admission-api.md). |
 | `source inspect --store STORE --revision REVISION` | Verify a stored revision. |
+| `source prepare --root ROOT --input FILE` | [Prepare an approved manifest](parallel/source-cli-api.md#prepare-an-approved-source-manifest) by measuring size and SHA-256 for the named files. |
+| `source rule --store STORE --revision REVISION` | [Read a document rule](parallel/source-cli-api.md#read-a-document-rule) for a verified revision in an existing private store at an absolute path. |
 | `chunk --original-store ORIGINAL --derived-store DERIVED --revision REVISION --adapter ADAPTER --profile FILE` | Prepare a private bundle using `structured_text` or `pdf_extraction`. |
 | `chunk inspect --original-store ORIGINAL --derived-store DERIVED --bundle ID` | Inspect a published bundle. |
+| `chunk targets --original-store ORIGINAL --derived-store DERIVED --bundle ID` | [List chunk IDs](ingestion-operator.md#list-chunk-targets-in-a-verified-bundle) from a verified bundle. |
+| `chunk verify-pdf --original-store ORIGINAL --derived-store DERIVED --bundle ID --profile FILE` | [Verify a native PDF bundle](ingestion-operator.md#verify-a-native-pdf-bundle) using the reviewed ingestion profile. |
+| `office convert --input FILE --format FORMAT --source-sha256 HEX --launcher-sha256 HEX --binary-sha256 HEX --output PDF --approved` | [Convert an approved DOCX, PPTX or XLSX file](parallel/external-tool-requirements.md#convert-one-reviewed-file-with-the-installed-command) to a provisional PDF at a new path for review. |
 | `contextualize --resume --declaration FILE --job ID --deadline-seconds SECONDS` | Reconcile one declared job. The default is `whole_parent`. Select the alternative with `--construction section_plus_references`. |
 | `evaluate --declaration FILE --plan ID --snapshot DIGEST` | Run one named [evaluation](evaluation.md) against the expected snapshot. |
 | `serve --check-plan --plan PATH --plan-sha256 HEX` | Inspect only the pinned plan file. |
+| `serve --run-plan --plan PATH --plan-sha256 HEX` | [Run an approved plan under supervision](parallel/serving-plan-run.md#run-through-the-supervised-cli-entry) with the absolute plan path, its pin and the approved in-memory launch context. |
 | `parity embedding --input FILE --output RESULT` | [Analyze supplied vectors](parallel/parity-cli-and-gates.md) offline. |
 | `parity rerank --input FILE --output RESULT` | Analyze supplied reranker scores offline. |
 | `resource diagnose` | Opt into bounded own-process observations. |
