@@ -16,6 +16,8 @@ from .schema import MAX_INPUT_CHARS
 __all__ = ("OperatorInput", "OperatorInputRefused", "PreparedOperatorInput", "admit", "prepare")
 
 _MESSAGE = "private serving operator input refused"
+# The unit test tracks the route's authoritative cap without loading serving dependencies here.
+_MAX_OPERATION_DURATION_SECONDS = 30.0
 _MAX_RAW_BYTES = 16_384
 _MAX_LIST_ITEMS = 64
 _MAX_GENERATION = 2**63 - 1
@@ -218,7 +220,12 @@ def _startup_held(end: float) -> bool:
 
 
 def prepare(raw: bytes, config_path: str, *, startup_end: float) -> PreparedOperatorInput:
-    """Prepare with the separate approved app path and caller's original end."""
+    """Prepare with the separate approved app path and caller's original end.
+
+    Ordinary config accepts finite positive timings. Checked serving also
+    requires the operation duration to fit the route and policy deadline
+    ceiling before profile selection. The listener accept wait is independent.
+    """
     declaration = admit(raw)
     try:
         cfg.ServingStoreRootsConfig._check_path(config_path)
@@ -233,6 +240,7 @@ def prepare(raw: bytes, config_path: str, *, startup_end: float) -> PreparedOper
             and type(config.serving_listener) is cfg.PrivateListenerConfig
             and type(config.serving_process) is cfg.ServingProcessConfig
             and type(config.serving_store_roots) is cfg.ServingStoreRootsConfig
+            and config.serving_process.operation_duration_seconds <= _MAX_OPERATION_DURATION_SECONDS
             and select_profiles(
                 config, declaration.rerank_profile, declaration.query_profile
             ).status == SELECTION_SELECTED

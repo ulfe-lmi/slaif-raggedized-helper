@@ -151,15 +151,17 @@ EVIDENCE_INSTRUCTIONS = (
     " The first character must be { and the last character must be }."
 )
 
-# The fixed admitted follow-up instructions: the original trusted
-# bytes as an exact strict prefix plus the one bounded
-# clarification disclosure, sent only when an admitted
-# conversational history is present, so the ordinary no-history
-# request keeps its original trusted instruction bytes.
+# The fixed follow-up instructions preserve the ordinary bytes, add
+# the bounded clarification disclosure and limit history to resolving
+# the subject and version. Only requests with admitted history use them.
 EVIDENCE_INSTRUCTIONS_FOLLOWUP = EVIDENCE_INSTRUCTIONS + (
     " A follow-up question with an unresolved referent discloses the "
     "fixed clarification-required result: {\"status\": "
     "\"clarification-required\", \"citations\": []}."
+    " Use conversation history only to identify the subject and version when the question"
+    " leaves them implicit. Only the final Evidence item supplies facts and citation IDs."
+    " Disregard measurements and citation labels in history. If the requested fact is"
+    " missing from Evidence, return insufficient-evidence."
 )
 
 MAX_HISTORY_ITEMS = 32
@@ -543,6 +545,7 @@ def generate_evidence_answer(
     deadline_seconds,
     response_language=None,
     clock=None,
+    require_dispatch_check=False,
 ) -> EvidenceAnswer | EvidenceInsufficient | EvidenceClarification \
         | EvidenceProviderFailure:
     """The private guarded gateway consumer for one approved,
@@ -561,10 +564,17 @@ def generate_evidence_answer(
     when present it is one request item between the history and the
     evidence and cannot change the fixed instructions; absent it, the
     question-language default applies.
+
+    The trusted owner must enable ``require_dispatch_check`` once its
+    live release guard is bound for serving. With it enabled, the guard
+    also handles ``before_dispatch`` on the same pack and must observe
+    current policy within the adapter's clipped ``dispatch_end`` on each
+    attempt. An exact True permits the adapter to continue its checks.
+    Standalone callers default to the two-stage release guard.
     """
     if clock is None:
         clock = time.monotonic
-    if not callable(clock):
+    if not callable(clock) or type(require_dispatch_check) is not bool:
         raise EvidenceGenerationRefused("request")
 
     # Fixed trusted input admission: every check is content-free and
@@ -624,9 +634,25 @@ def generate_evidence_answer(
         )
     except Exception:
         raise EvidenceGenerationRefused("request") from None
+
+    dispatch_refused = False
+
+    def dispatch_check(clipped_end: float) -> bool:
+        nonlocal dispatch_refused
+        try:
+            admitted = release_guard("before_dispatch", pack, dispatch_end=clipped_end)
+        except Exception:
+            admitted = False
+        dispatch_refused = admitted is not True
+        return not dispatch_refused
+
+    dispatch_options = {"dispatch_check": dispatch_check} if require_dispatch_check else {}
     generation_start_ns = monotonic_ns()
-    result = generator.generate_guarded(request, operation_end=operation_end)
+    result = generator.generate_guarded(
+        request, operation_end=operation_end, **dispatch_options)
     generation_end_ns = monotonic_ns()
+    if dispatch_refused:
+        raise EvidenceGenerationRefused("guard")
 
     # The trusted release guard checks again after completion, before
     # any caller-visible content: a refusal releases nothing.

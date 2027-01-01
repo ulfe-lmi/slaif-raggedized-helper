@@ -106,6 +106,7 @@ from slaif_raggedized_helper.config import (
 from slaif_raggedized_helper.model_clients.gateway import (
     GatewayGenerator,
     GatewayRenderedBudgetObservation,
+    GatewayRenderedBudgetObserverWithEnd,
     GatewayRenderedBudgetRoute,
     RESPONSES_PATH,
     build_responses_envelope,
@@ -1178,3 +1179,43 @@ def test_unconfigured_route_preserves_existing_behavior(server):
     assert result.attempts == 1
     assert srv.count(RESPONSES_PATH) == 1
     assert srv.requests[0].body == expected
+
+
+@pytest.mark.parametrize("case", ["missing", "malformed", "failed"])
+def test_end_aware_observer_refusal_and_ordinary_wire(server, case):
+    srv = loopback_scenario(server)
+    config = make_config(srv.url)
+    request = make_request()
+    payload = expected_payload(request, config)
+    end = owner_end(5.0)
+    calls = []
+
+    def observe(observed_request, body, attempt, dispatch_end):
+        calls.append((observed_request, body, attempt, dispatch_end))
+        if case == "failed":
+            raise OSError("synthetic non-authoritative observer detail")
+        return object() if case == "malformed" else None
+
+    route = GatewayRenderedBudgetRoute(
+        512, POLICY, SYNTHETIC_BUILD, GatewayRenderedBudgetObserverWithEnd(observe),
+    )
+    generator = GatewayGenerator(
+        config, transport=_real_transport(srv), rendered_budget=route,
+    )
+    result = generator.generate_guarded(request, operation_end=end)
+    assert result.outcome is CompletionOutcome.FAILED and result.attempts == 1
+    assert result.error == {
+        "missing": "rendered budget refused: rendered-payload observation missing",
+        "malformed": "rendered budget refused: malformed observation",
+        "failed": "rendered budget refused: observer failure",
+    }[case]
+    [(observed_request, body, attempt, dispatch_end)] = calls
+    assert observed_request is request and body == payload
+    assert type(attempt) is str and attempt and dispatch_end is end
+    assert srv.requests == []
+
+    ordinary = generator.generate(request)
+    assert ordinary.outcome is CompletionOutcome.TERMINAL and ordinary.attempts == 1
+    assert ordinary.usage.input_tokens == 5 and ordinary.usage.output_tokens == 1
+    assert len(calls) == 1
+    assert srv.count(RESPONSES_PATH) == 1 and srv.requests[0].body == payload

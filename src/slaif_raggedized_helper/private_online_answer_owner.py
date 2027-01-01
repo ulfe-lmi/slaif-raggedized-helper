@@ -512,6 +512,7 @@ def _execute(
                 template_id=template_id,
                 policy=policy,
                 policy_observation=policy_observation,
+                require_dispatch_check=True,
             )
             # The complete private candidate is staged and validated
             # before the terminal observation, under the original end:

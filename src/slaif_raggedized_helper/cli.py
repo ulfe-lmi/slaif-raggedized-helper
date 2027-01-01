@@ -947,6 +947,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help="import approved local originals into the private operator store "
              "or inspect a stored revision (local operator tool)")
     subparsers.add_parser("chunk", help="prepare or inspect a private native ingestion bundle")
+    subparsers.add_parser("serve", help="inspect a pinned serving plan offline (plan only)")
     doctor = subparsers.add_parser(
         "doctor",
         help="validate configuration and inspect model manifests offline "
@@ -1129,6 +1130,10 @@ def main(argv: list[str] | None = None) -> int:
         from .source_cli import main as source_main
 
         return source_main(arguments[1:])
+    if arguments and arguments[0] == "serve":
+        from .private_online_serve_cli import main as serve_main
+
+        return serve_main(arguments[1:])
     parser = _build_parser()
     args = parser.parse_args(arguments)
     if args.command == "doctor":

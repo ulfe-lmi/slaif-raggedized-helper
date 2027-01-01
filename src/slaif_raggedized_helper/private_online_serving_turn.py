@@ -61,13 +61,20 @@ Safety structure:
 """
 from __future__ import annotations
 
+import logging
 import math
+import re
 import time
 import uuid
+from contextlib import ExitStack
 from dataclasses import dataclass
 
 from . import private_online_listener as pol
 from . import private_online_serving_connection as conn
+from .model_clients.guarded_completion import _GuardedCompletionScope, _UnknownCompletion
+from .schema import CompletionOutcome
+
+_LOGGER = logging.getLogger(__name__)
 
 __all__ = (
     "TURN_OUTCOME_KINDS",
@@ -164,6 +171,22 @@ def _rollback_peer_once(peer, failure):
         raise cleanup_fault
 
 
+def _report_unknown_completion(scope, request_id, *, interrupted):
+    try:
+        observation = scope.observation
+        if (type(observation) is _UnknownCompletion
+                and observation.outcome is CompletionOutcome.UNKNOWN_COMPLETION
+                and observation.request_id == request_id
+                and re.fullmatch(r"[0-9a-f]{32}", request_id)):
+            _LOGGER.warning("guarded generation completion unknown request_id=%s", request_id)
+    except Exception:
+        # Operational logging is best effort after the connected owner finishes.
+        pass
+    except BaseException:
+        if not interrupted:
+            raise
+
+
 def serve_private_serving_turn(
     listener, *, accept_end, operation_duration_seconds,
     head_bound_bytes, read_bound_bytes, body_ceiling_bytes,
@@ -208,6 +231,15 @@ def serve_private_serving_turn(
     The independent search, answer and span holders and their typed
     serving-store roots forward unchanged. Their references clear from
     this frame through failure and interruption.
+
+    The private operational logger attempts one WARNING after the
+    synchronous connection unwinds when its one-use guarded answer scope
+    recorded matching unknown completion. The warning carries only the
+    fixed disposition and the server-generated lowercase 32-hex request ID.
+    Generation and charging remain possible. The warning cannot settle
+    billing or justify replay, and collection depends on the existing
+    logging setup. Ordinary logging faults leave delivery and the redacted
+    account intact. A primary interruption retains its identity.
     """
     fault = _admit_duration(operation_duration_seconds)
     if fault is not None:
@@ -246,6 +278,9 @@ def serve_private_serving_turn(
         # request identity is determined for the same operation.
         operation_end = time.monotonic() + operation_duration_seconds
         request_id = uuid.uuid4().hex
+        scope = _GuardedCompletionScope(request_id)
+        activation = ExitStack()
+        activation.enter_context(scope.activate())
     except Exception as failure:
         # An ordinary trusted setup fault under the provisional
         # peer: the turn closes it exactly once and keeps the one
@@ -265,6 +300,7 @@ def serve_private_serving_turn(
         store_custody = store_roots = answer_store_custody = span_store_custody = None
         _rollback_peer_once(peer, failure)
         raise
+    interrupted = False
     try:
         connection = conn.serve_online_serving_connection(
             peer, end=operation_end, request_id=request_id,
@@ -296,10 +332,21 @@ def serve_private_serving_turn(
             store_custody=store_custody, store_roots=store_roots,
             answer_store_custody=answer_store_custody,
             span_store_custody=span_store_custody)
+    except BaseException as failure:
+        interrupted = not isinstance(failure, Exception)
+        raise
     finally:
         # The new custody references clear from this frame on
         # every exit of the connected owner span: the served
         # return, the ordinary phase fault and the in-flight
         # interruption that keeps its identity.
         store_custody = store_roots = answer_store_custody = span_store_custody = None
+        try:
+            activation.close()
+        except BaseException:
+            if not interrupted:
+                interrupted = True
+                raise
+        finally:
+            _report_unknown_completion(scope, request_id, interrupted=interrupted)
     return PrivateServingTurnOutcome(KIND_SERVED, None, connection)

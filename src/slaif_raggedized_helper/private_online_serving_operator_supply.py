@@ -18,6 +18,7 @@ from . import private_online_serving_stores as stores
 from . import rerank_profile_readiness as readiness
 from .config import SecretRef
 from .context_command_input import CommandInputError, _check_end
+from .evidence_pack_budget import EvidenceSequenceCounterWithEnd
 from .private_online_serving_gateway import ServingGatewayEvidence
 from .probes import SecretResolution, _header_value_unsafe_reason, resolve_secret_reference
 from .provenance_records import Grants, Restrictions
@@ -58,7 +59,7 @@ class PreparedServingOperatorSupply:
     span_store_custody: stores.RetainedSpanStoreCustody
     count: int
     budget: int
-    count_sequence: Callable[[tuple[tuple[str, ...], ...]], int]
+    count_sequence: Callable[[tuple[tuple[str, ...], ...]], int] | EvidenceSequenceCounterWithEnd
     output_reserve: int
     deadline_seconds: float
 
@@ -86,7 +87,7 @@ def prepare_serving_operator_supply(
     rerank: RerankAttachmentInputs,
     count: int,
     budget: int,
-    count_sequence: Callable[[tuple[tuple[str, ...], ...]], int],
+    count_sequence: Callable[[tuple[tuple[str, ...], ...]], int] | EvidenceSequenceCounterWithEnd,
     output_reserve: int,
     deadline_seconds: float,
     runtime: str | None = None,
@@ -100,9 +101,16 @@ def prepare_serving_operator_supply(
 ) -> PreparedServingOperatorSupply | entry.PrivateServingEntryOutcome:
     """Prepare checked files and attach supplied runtime declarations.
 
-    Both count callbacks remain dormant. The configured entry owns current
-    readiness and the warm observation. The caller retains the prepared
-    launch, attachment and independent holders for their existing lifetimes.
+    Both counters remain dormant during preparation. During serving, an
+    ``EvidenceSequenceCounterWithEnd`` receives ordered original excerpts and
+    the accepted operation's original absolute monotonic end. A
+    ``GatewayTextCounterWithEnd`` in the Gateway declaration receives the exact
+    rendered bytes and the adapter's clipped absolute monotonic dispatch end.
+    Each cooperative callback is responsible for bounding its own work by its
+    end. Legacy counters still receive only their respective inputs.
+    The configured entry owns current readiness and the warm observation.
+    The caller retains the prepared launch, attachment and independent
+    holders for their existing lifetimes.
     Pass the complete result to `run_serving_operator_supply` for serving.
     Current Gateway evidence can be supplied directly or read from an
     approved path with a separately supplied expected SHA-256. The file is

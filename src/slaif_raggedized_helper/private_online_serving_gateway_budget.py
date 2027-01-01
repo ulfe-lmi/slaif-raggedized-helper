@@ -1,5 +1,7 @@
 """Bind an approved text counter to the private Gateway budget provider."""
 
+from __future__ import annotations
+
 from collections.abc import Callable
 from dataclasses import dataclass
 import math
@@ -7,17 +9,40 @@ from time import monotonic
 
 from . import private_online_serving_status as status
 from .config import GeneratorConfig
-from .model_clients.gateway import GatewayRenderedBudgetObservation, GatewayRenderedBudgetRoute
+from .model_clients.gateway import (
+    GatewayRenderedBudgetObservation,
+    GatewayRenderedBudgetObserverWithEnd,
+    GatewayRenderedBudgetRoute,
+)
 from .private_online_serving_gateway import ServingGatewayBudget
 from .schema import MAX_INPUT_CHARS, MAX_INPUT_ITEMS, GeneratorPurpose, GeneratorRequest, TextItem
 
-__all__ = ["GatewayTextCountDeclaration", "ServingGatewayBudgetError",
+__all__ = ["GatewayTextCountDeclaration", "GatewayTextCounterWithEnd", "ServingGatewayBudgetError",
            "prepare_serving_gateway_budget"]
 
 _MAX_PAYLOAD_BYTES = 1_048_576
 _MAX_PROMPT_TOKENS = 2_147_483_647
 _MAX_IDENTITY_CHARS = 256
 _REFUSED = "private serving Gateway budget refused"
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class GatewayTextCounterWithEnd:
+    """An explicit counter over exact wire bytes and the guarded dispatch end.
+
+    The callback receives the payload and an absolute monotonic end in seconds.
+    A synchronous counter must itself bound its active work by that end. The
+    adapter checks the deadline before dispatch, after the callback returns.
+    """
+
+    callback: Callable[[bytes, float], int | None]
+
+    def __post_init__(self) -> None:
+        if not callable(self.callback):
+            raise ValueError("counter callback must be callable")
+
+    def __call__(self, payload: bytes, dispatch_end: float) -> int | None:
+        return self.callback(payload, dispatch_end)
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -30,7 +55,7 @@ class GatewayTextCountDeclaration:
     template_build_id: str
     context_capacity: int
     payload_cap_bytes: int
-    count_bytes: Callable[[bytes], int | None]
+    count_bytes: Callable[[bytes], int | None] | GatewayTextCounterWithEnd
 
 
 class ServingGatewayBudgetError(ValueError):
@@ -67,8 +92,10 @@ def prepare_serving_gateway_budget(
     """Build the existing budget form without counting or opening resources.
 
     The already approved deterministic counter measures input under its named
-    policy over the guarded adapter's exact final bytes. The adapter owns the
-    separately requested output reserve, total decision and dispatch deadline.
+    policy over the guarded adapter's exact final bytes. A
+    ``GatewayTextCounterWithEnd`` receives the live dispatch end from the
+    adapter for every permitted attempt. The adapter owns the separately
+    requested output reserve, total decision and dispatch deadline.
     """
     try:
         if (type(end) is not float or not math.isfinite(end) or not end > monotonic()
@@ -105,13 +132,24 @@ def prepare_serving_gateway_budget(
 
 
 def _observation_route(declaration: GatewayTextCountDeclaration) -> GatewayRenderedBudgetRoute:
-    def observe(request, payload, render_attempt):
+    counter = declaration.count_bytes
+
+    def observe(
+        request: GeneratorRequest, payload: bytes, render_attempt: str,
+        dispatch_end: float | None = None,
+    ) -> GatewayRenderedBudgetObservation | None:
         if (type(payload) is not bytes or not 0 < len(payload) <= declaration.payload_cap_bytes
                 or type(render_attempt) is not str
                 or not 0 < len(render_attempt) <= _MAX_IDENTITY_CHARS
                 or not _text_request(request)):
             return None
-        count = declaration.count_bytes(payload)
+        if type(counter) is GatewayTextCounterWithEnd:
+            if (type(dispatch_end) is not float or not math.isfinite(dispatch_end)
+                    or dispatch_end <= 0 or dispatch_end <= monotonic()):
+                return None
+            count = counter(payload, dispatch_end)
+        else:
+            count = counter(payload)
         if type(count) is not int or not 0 <= count <= _MAX_PROMPT_TOKENS:
             return None
         return GatewayRenderedBudgetObservation(
@@ -129,5 +167,6 @@ def _observation_route(declaration: GatewayTextCountDeclaration) -> GatewayRende
         context_capacity=declaration.context_capacity,
         tokenizer_policy=declaration.tokenizer_policy,
         template_build_id=declaration.template_build_id,
-        observe=observe,
+        observe=(GatewayRenderedBudgetObserverWithEnd(observe)
+                 if type(counter) is GatewayTextCounterWithEnd else observe),
     )

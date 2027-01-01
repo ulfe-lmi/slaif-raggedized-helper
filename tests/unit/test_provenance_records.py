@@ -416,3 +416,144 @@ def test_neighbor_cross_revision_and_conflicting_reciprocal():
     )
     with pytest.raises(p.ProvenanceError):
         registry.bind_neighbors((first, second, third), (left, conflicting))
+
+
+def neighbor_fixture(first):
+    second = second_chunk(first)
+    left = p.Neighbors(
+        schema_version=1,
+        chunk_id=first.chunk_id,
+        previous_chunk_id=None,
+        next_chunk_id=second.chunk_id,
+    )
+    right = p.Neighbors(
+        schema_version=1,
+        chunk_id=second.chunk_id,
+        previous_chunk_id=first.chunk_id,
+        next_chunk_id=None,
+    )
+    return (first, second), (right, left)
+
+
+def test_neighbor_binding_takes_one_fresh_deep_snapshot_per_chunk(monkeypatch):
+    rev, _, _, registry, first = fixture()
+    chunks, links = neighbor_fixture(first)
+    scope = p.Scope(
+        schema_version=1,
+        document_id="doc",
+        revision_id=rev.revision_id,
+        corpus="c",
+        version="v1",
+        labels=("private",),
+        processing_approved=True,
+        redistribution_rights="prohibited",
+    )
+    for chunk in chunks:
+        assert chunk.chunk_id == p.chunk_id(chunk) == old_chunk_id(chunk)
+    original_snapshot = p._snapshot
+    snapshots = []
+
+    def observe_snapshot(raw, cls):
+        checked = original_snapshot(raw, cls)
+        if cls is p.Chunk:
+            snapshots.append((raw, checked))
+        return checked
+
+    monkeypatch.setattr(p, "_snapshot", observe_snapshot)
+    for _ in range(2):
+        assert registry.bind_chunk(first) == scope
+        assert registry.bind_neighbors(chunks, links) == links
+
+    expected_inputs = (first, *chunks) * 2
+    assert len(snapshots) == len(expected_inputs)
+    for (raw, checked), expected in zip(snapshots, expected_inputs, strict=True):
+        assert raw is expected
+        assert checked == raw
+    values = (*chunks, *(checked for _, checked in snapshots))
+    assert len({id(value) for value in values}) == len(values)
+    assert len({id(value.fragments[0]) for value in values}) == len(values)
+    # The fixture's original chunks share a count. Each binding snapshots it afresh.
+    counts = (first.counts[0], *(checked.counts[0] for _, checked in snapshots))
+    assert len({id(count) for count in counts}) == len(counts)
+
+
+def test_public_bindings_refuse_malformed_nested_chunks_after_success():
+    _, _, _, registry, first = fixture()
+    chunks, links = neighbor_fixture(first)
+    registry.bind_chunk(first)
+    assert registry.bind_neighbors(chunks, links) == links
+    source, separator, last = first.fragments
+    for changes in (
+        {"fragments": (source.model_copy(update={"start": True}), separator, last)},
+        {"fragments": (source, separator.model_copy(update={"text": ""}), last)},
+        {"counts": (first.counts[0].model_copy(update={"count": 0}),)},
+    ):
+        changed = first.model_copy(update=changes)
+        assert_chunk_refusal(registry.bind_chunk, changed, "invalid chunk binding")
+        assert_chunk_refusal(
+            lambda value: registry.bind_neighbors((value, chunks[1]), links),
+            changed,
+            "invalid neighbor binding",
+        )
+
+
+def test_public_bindings_refuse_changed_chunk_values_after_success():
+    _, _, _, registry, first = fixture()
+    chunks, links = neighbor_fixture(first)
+    registry.bind_chunk(first)
+    assert registry.bind_neighbors(chunks, links) == links
+    source, separator, last = first.fragments
+    copied = source.model_copy(update={"copied_text": "synthetic"})
+    copied_text = copied.copied_text + separator.text + last.copied_text
+    for changes in (
+        {"revision_id": "sha256:" + "0" * 64},
+        {"extraction_id": p.extraction_id("other")},
+        {"policy_id": "synthetic policy"},
+        {
+            "fragments": (copied, separator, last),
+            "text": copied_text,
+            "text_sha256": digest(copied_text),
+        },
+        {"text": first.text + "!", "text_sha256": digest(first.text + "!")},
+        {"text_sha256": "0" * 64},
+        {"chunk_id": "sha256:" + "0" * 64},
+    ):
+        changed = first.model_copy(update=changes)
+        if "chunk_id" not in changes:
+            changed = changed.model_copy(update={"chunk_id": old_chunk_id(changed)})
+        # Matching link IDs leave chunk binding itself responsible for the refusal.
+        right, left = links
+        changed_links = (
+            right.model_copy(update={"previous_chunk_id": changed.chunk_id}),
+            left.model_copy(update={"chunk_id": changed.chunk_id}),
+        )
+        assert_chunk_refusal(registry.bind_chunk, changed, "invalid chunk binding")
+        assert_chunk_refusal(
+            lambda value: registry.bind_neighbors((value, chunks[1]), changed_links),
+            changed,
+            "invalid neighbor binding",
+        )
+
+
+def test_neighbor_binding_honors_public_bind_override(monkeypatch):
+    rev, dep, block, _, first = fixture()
+    chunks, links = neighbor_fixture(first)
+    calls = []
+
+    class ObservedRegistry(p.Registry):
+        def bind_chunk(self, raw):
+            calls.append(raw)
+            return super().bind_chunk(raw)
+
+    registry = ObservedRegistry((rev,), (dep,), (block,))
+    assert registry.bind_neighbors(chunks, links) == links
+    assert tuple(calls) == chunks
+    assert all(checked is not raw for checked, raw in zip(calls, chunks, strict=True))
+
+    def refuse_override(raw):
+        assert raw == first and raw is not first
+        raise ValueError("synthetic override refusal")
+
+    monkeypatch.setattr(registry, "bind_chunk", refuse_override)
+    with pytest.raises(p.ProvenanceError, match="^invalid neighbor binding$"):
+        registry.bind_neighbors(chunks, links)

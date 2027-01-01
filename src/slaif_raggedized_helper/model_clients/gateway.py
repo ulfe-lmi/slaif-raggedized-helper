@@ -53,6 +53,7 @@ from ..schema import (
     UsageMetrics,
     fingerprint,
 )
+from .guarded_completion import _take_guarded_completion_scope
 from .transport import (
     GatewayTransport,
     SSEFrame,
@@ -399,6 +400,22 @@ class GatewayRenderedBudgetObservation:
             raise ValueError(error[len("rendered budget refused: "):])
 
 
+@dataclass(frozen=True, slots=True)
+class GatewayRenderedBudgetObserverWithEnd:
+    """Opt in to the guarded dispatch end as a fourth observer argument."""
+
+    callback: Callable[[GeneratorRequest, bytes, str, float | None],
+                       GatewayRenderedBudgetObservation | None]
+
+    def __post_init__(self) -> None:
+        if not callable(self.callback):
+            raise ValueError("observer callback must be callable")
+
+    def __call__(self, request: GeneratorRequest, payload: bytes, render_attempt: str,
+                 dispatch_end: float | None = None) -> GatewayRenderedBudgetObservation | None:
+        return self.callback(request, payload, render_attempt, dispatch_end)
+
+
 @dataclass(frozen=True)
 class GatewayRenderedBudgetRoute:
     """Explicit bounded rendered-budget route declaration for the guarded
@@ -417,16 +434,18 @@ class GatewayRenderedBudgetRoute:
     the exact sent payload bytes and must return the fresh observation
     for that render — together with the adapter-generated call-local
     render-attempt correlation value that the observation must bind (or
-    None for a missing observation). The installed model tokenizer, the
-    real gateway template/build and the installed visual accounting
-    remain separate, unproven evidence.
+    None for a missing observation). A
+    :class:`GatewayRenderedBudgetObserverWithEnd` also receives the clipped
+    absolute monotonic dispatch end, shared by every attempt. The installed
+    model tokenizer, the real gateway template/build and the installed visual
+    accounting remain separate, unproven evidence.
     """
 
     context_capacity: int
     tokenizer_policy: str
     template_build_id: str
-    observe: Callable[[GeneratorRequest, bytes, str],
-                     GatewayRenderedBudgetObservation | None]
+    observe: (Callable[[GeneratorRequest, bytes, str], GatewayRenderedBudgetObservation | None]
+              | GatewayRenderedBudgetObserverWithEnd)
 
     def __post_init__(self) -> None:
         if (isinstance(self.context_capacity, bool)
@@ -1227,7 +1246,7 @@ class GatewayGenerator:
         return envelope, materials
 
     def _admit_rendered_budget(self, request: GeneratorRequest,
-                               payload: bytes) -> str | None:
+                               payload: bytes, deadline: float) -> str | None:
         """Rendered-budget admission between the payload render and dispatch.
 
         Runs only on the explicit guarded evidence-owner entry (a
@@ -1262,7 +1281,13 @@ class GatewayGenerator:
         # dispatch or further transport attempt; non-ordinary
         # interruptions (KeyboardInterrupt/SystemExit) are preserved.
         try:
-            observation = route.observe(request, payload, render_attempt)
+            observe = route.observe
+            if type(observe) is GatewayRenderedBudgetObserverWithEnd:
+                if self._clock() >= deadline:
+                    return "deadline exhausted before dispatch"
+                observation = observe(request, payload, render_attempt, deadline)
+            else:
+                observation = observe(request, payload, render_attempt)
         except Exception:
             return "rendered budget refused: observer failure"
         if observation is None:
@@ -1329,7 +1354,8 @@ class GatewayGenerator:
                                       backend_fingerprint, guarded=False)
 
     def generate_guarded(self, request: GeneratorRequest, *,
-                         operation_end: float) -> GeneratorResult:
+                         operation_end: float,
+                         dispatch_check: Callable[[float], bool] | None = None) -> GeneratorResult:
         """Guarded evidence-owner entry (013): the private owner's one
         FIXED absolute monotonic operation end, established before the
         call, spans the permitted materialization (the image resolution
@@ -1344,10 +1370,16 @@ class GatewayGenerator:
         and configured deadlines) and that ONE end is preserved across
         materialization, observation, dispatch and retry: each attempt
         re-checks the same absolute end, the end is never reset per
-        attempt, and every dispatch call carries it. The ordinary
-        :meth:`generate` signature and behavior are intact and untouched
-        by this entry.
+        attempt, and every dispatch call carries it.
+
+        If supplied, dispatch_check receives the clipped absolute end
+        after rendered admission on each attempt. Dispatch requires an
+        exact True and a still-live end after the check. This adapter
+        observation point is the first step of the current-policy fix.
+        Binding the check to the private answer's evidence and current
+        policy is a separate required step.
         """
+        completion_scope = _take_guarded_completion_scope()
         route = self._config.route
         backend_fingerprint = gateway_backend_fingerprint(route) if route is not None else None
         if self._rendered_budget is None:
@@ -1382,19 +1414,23 @@ class GatewayGenerator:
         except TransportConfigError as exc:
             return _terminal_result(request, CompletionOutcome.FAILED,
                                     backend_fingerprint=backend_fingerprint, error=str(exc))
-        return self._dispatch_bounded(request, envelope, transport, deadline,
-                                      backend_fingerprint, guarded=True)
+        result = self._dispatch_bounded(request, envelope, transport, deadline,
+                                        backend_fingerprint, guarded=True,
+                                        dispatch_check=dispatch_check)
+        if completion_scope is not None:
+            completion_scope._observe(request, result)
+        return result
 
     def _dispatch_bounded(self, request: GeneratorRequest, envelope: dict,
                           transport: GatewayTransport, deadline: float,
                           backend_fingerprint: str | None,
-                          *, guarded: bool) -> GeneratorResult:
+                          *, guarded: bool,
+                          dispatch_check: Callable[[float], bool] | None = None) -> GeneratorResult:
         """The ONE bounded dispatch loop shared by the ordinary
         :meth:`generate` and the guarded evidence-owner entry: identical
         wire bytes, retry rules, error taxonomy and completion handling,
-        with the rendered-budget admission and the post-observation end
-        check applied only on the guarded entry (the ordinary entry
-        keeps its existing behavior byte-for-byte)."""
+        with rendered-budget admission, its end check and the optional
+        dispatch check applied only on the guarded entry."""
         stream = Capability.STREAMING in request.required_capabilities
         payload = json.dumps(envelope, sort_keys=True, separators=(",", ":"),
                              ensure_ascii=True).encode("utf-8")
@@ -1418,7 +1454,7 @@ class GatewayGenerator:
                     # output reserve. A missing, stale, incompatible or
                     # over-budget observation refuses here, before any
                     # dispatch call.
-                    refused = self._admit_rendered_budget(request, payload)
+                    refused = self._admit_rendered_budget(request, payload, deadline)
                     if refused is not None:
                         return _terminal_result(request, CompletionOutcome.FAILED,
                                                 backend_fingerprint=backend_fingerprint,
@@ -1432,6 +1468,19 @@ class GatewayGenerator:
                                                 backend_fingerprint=backend_fingerprint,
                                                 error="deadline exhausted before dispatch",
                                                 attempts=attempts)
+                    if dispatch_check is not None:
+                        # Check failures belong to admission, even when
+                        # the exception has a transport failure type.
+                        try:
+                            allowed = (callable(dispatch_check)
+                                       and dispatch_check(deadline) is True)
+                        except Exception:
+                            allowed = False
+                        if not allowed or self._clock() >= deadline:
+                            return _terminal_result(request, CompletionOutcome.FAILED,
+                                                    backend_fingerprint=backend_fingerprint,
+                                                    error="dispatch check refused",
+                                                    attempts=attempts)
                 if stream:
                     result = self._run_stream(transport, request, payload, deadline,
                                               backend_fingerprint)

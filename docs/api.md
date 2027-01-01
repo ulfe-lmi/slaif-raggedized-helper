@@ -189,21 +189,45 @@ revision. A path alone grants no access.
 
 ## Operator prerequisites and runtime limits
 
-The private Python entry pair is `prepare_private_serving_launch` and
-`run_private_serving_launch`. Supply approved application configuration
-with explicit `serving_listener`, `serving_process`, and
+The installed `raggedized doctor --config` checks configuration offline.
+`raggedized serve --check-plan --plan PATH --plan-sha256 HEX` verifies one
+plan file offline. Use the approved absolute path and an independently
+approved 64-character lowercase SHA-256 digest of the exact plan bytes.
+Inspection verifies the digest and validates the plan format. It checks
+references as fields and opens only the plan file. The check writes one
+fixed JSON line to standard output with `schema: 1` and `scope: "plan_only"`.
+Success reports `plan_checked` and exits 0. A refused check reports
+`plan_check_failed` and exits 2. `raggedized serve --help` prints usage and
+exits 0.
+[Offline plan inspection](parallel/serve-plan-inspection.md)
+
+The [checked plan run guide](parallel/serving-plan-run.md) describes the
+private Python entry `ServingPlanRunOwner.run`. The trusted caller supplies
+the approved absolute plan path and SHA-256 pin, the original `startup_end`,
+an approved Gateway count declaration, and an approved evidence sequence
+counter. The counters stay dormant during startup and need qualification
+against the exact serving tokenizer and rendering. The caller retains the
+same owner through cleanup and any reconciliation. The serving process owns
+its resident CPU encoder and local stores. The Gateway model and the separate
+reranker worker and GPU remain under their respective operators.
+
+The lower-level private Python pair is `prepare_private_serving_launch` and
+`run_private_serving_launch`. Preparation takes approved application
+configuration with explicit `serving_listener`, `serving_process`, and
 `serving_store_roots`, a checked operator declaration, and an approved job
-batch bound to its expected SHA-256. The listener binds IPv4 loopback only.
-Provide the expected snapshot ID and generation, selected CPU query encoder
-and reranker profiles, the approved policy root with its
-`current-policy.json` selection, and the caller-owned Gateway, reranker,
-store holders and evidence budgets. Readiness requires matching trusted
-observations and applicable qualification evidence for the configured
-Gateway Responses route and warm reranker. The checked online selection
-requires Gateway generation and excludes a configured fallback. The
-installed `raggedized doctor --config` checks configuration offline. Serving
-uses the private Python entry and has no installed `serve` command.
-[Launcher](../src/slaif_raggedized_helper/private_online_serving_launch.py) ·
+batch bound to its expected SHA-256. The caller retains the prepared bundle,
+worker client, and store holders through cleanup. The caller supplies the
+Gateway and reranker startup inputs, evidence budgets, and counting inputs
+directly.
+[Launcher](../src/slaif_raggedized_helper/private_online_serving_launch.py)
+
+The listener binds IPv4 loopback only. Provide the expected snapshot ID and
+generation, selected CPU query encoder and reranker profiles, and the
+approved policy root with its `current-policy.json` selection. Readiness
+requires matching trusted observations and applicable qualification evidence
+for the configured Gateway Responses route and warm reranker. The checked
+online selection requires Gateway generation and excludes a configured
+fallback.
 [Listener configuration](parallel/private-serving-listener-api.md) ·
 [Policy selection](../src/slaif_raggedized_helper/private_policy_capture.py)
 
@@ -221,11 +245,17 @@ The declaration sets `head_bound_bytes`, `read_bound_bytes`,
 `body_cap_bytes` for HTTP response bodies, and `send_chunk_bytes` for
 delivery writes. It also sets `total_slots`, `per_principal_slots`, and
 `address_capacity` as counts. These settings are separate from the fixed
-request and history maxima and from token budgets. The configured
-`accept_wait_seconds` is separate from `operation_duration_seconds`. Each
-accepted operation uses one original monotonic end for input, work, release,
-and delivery. Query admission requires no more than 30 seconds remaining at
-its check. The Gateway uses the shortest of the trusted request
+request and history maxima and from token budgets.
+
+For a checked plan run, `startup_end` is a finite absolute monotonic time
+with positive time remaining and at most 30 seconds remaining on entry. It
+bounds startup and is separate from the accepted-operation deadline.
+Checked operator preparation requires `operation_duration_seconds` to be
+finite, positive, and at most 30 seconds. Set `accept_wait_seconds`
+separately for the listener's wait for a connection. Each accepted
+operation uses one original monotonic end for input, work, release, and
+delivery. Query admission requires positive time remaining of at most 30
+seconds at its check. The Gateway uses the shortest of the trusted request
 `deadline_seconds`, its configured duration, and the remaining operation
 time. Clients have no deadline or budget field.
 [Declaration](../src/slaif_raggedized_helper/private_online_serving_operator_input.py) ·

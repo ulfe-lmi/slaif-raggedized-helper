@@ -26,15 +26,18 @@ the bounded coherent isolated snapshot of the retained selected policy
 verified against the exact semantic identity bound by the original
 admission, the verified selected principal's exact admitted grant and
 operation bindings, the bounded DTO admission, and the genuine
-``recheck`` under the same remaining original end.  No deadline
-argument, caller callback, selector, view bytes, required operations,
+``recheck`` under the remaining stage end. No
+caller callback, selector, view bytes, required operations,
 grants or match DTO is accepted, the absolute request end is never
 reset or extended, and zero new policy admission cycles run.  The one
 absolute request end is bound at preparation as the original finite
-absolute end: every invoked stage observes and releases under that
-captured end, and a mismatched retained end refuses before work or at
-the final cut.  The accepted narrowing is anchored at preparation as
-an independently normalized snapshot that is never placed in an
+absolute end. Before dispatch, the answer route requires a keyword-only
+``dispatch_end``, independently admitted as an exact finite positive
+float at or before that captured end. Both policy rereads, the held and
+scope checks, and the authority cutoff use the stage end. Other stages
+use the captured end. A mismatched retained original end refuses before
+work or at the final cut. The accepted narrowing is anchored at
+preparation as an independently normalized snapshot never placed in an
 ExcerptAuthority: the stable outward Restrictions must agree with that
 anchor before protected work and again before placement in the
 result, so a changed previously returned restriction value never
@@ -42,7 +45,7 @@ affects later authority.  Every current-policy freshness observation
 is the admission's genuine ``recheck``, reobserved before any pin data
 is used and again immediately before releasing each stage's
 ExcerptAuthority, so a changed, malformed, absent or latched selection
-releases no authority.  The original cutoff is checked after staging
+releases no authority. The stage cutoff is checked after staging
 each stage's ExcerptAuthority and before returning it.
 
 The preparation binds the verified selected principal to the owning
@@ -54,8 +57,8 @@ owner, refusing at preparation without a usable provider.  The two
 supported exact trusted route tuples each bind the provider's exact
 permitted protected stages - the search-plus-source route admits the
 excerpt seam's read and return stages only, and the answer-plus-source
-route those plus the release guard's two guarded-answer lifecycle
-stages - so an unsupported tuple refuses at preparation before any
+route those plus the release guard's exposure, completion and dispatch
+stages. An unsupported tuple refuses at preparation before any
 observation or held work, and a disallowed stage (or a selected
 principal's broader admitted capabilities) releases no authority.
 The grants come only from the admitted principal: the admission's
@@ -76,7 +79,7 @@ snapshot/core ``source_evidence.ExcerptAdmission`` in the excerpt seam's
 fixed operation and the explicit document/revision/scope-checksum group
 carried by the actual protected stage within the route's exact
 permitted stages - the excerpt seam's read and return stages and the
-release guard's two lifecycle stages form the closed literal
+release guard's three stages form the closed literal
 vocabulary, and a fabricated or disallowed stage releases no authority
 before any observation or held work.  The raw canonical scope checksum
 is bound to the exact approved membership
@@ -138,6 +141,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import hashlib
+import math
 import re
 
 from . import (
@@ -172,23 +176,25 @@ __all__ = [
 ]
 
 _ERROR_MESSAGE = "private online evidence authority refused"
+_NO_DISPATCH_END = object()
 
 # The closed literal protected-stage vocabulary the normal evidence
 # owner's actual consumers invoke: the excerpt seam's read and return
-# stages and the release guard's two lifecycle stages.
+# stages and the release guard's three stages.
 _PROTECTED_STAGES = (
     "before_exposure",
     "after_completion",
     "before_read",
     "before_return",
+    "before_dispatch",
 )
 
 # The two supported exact required-operations tuples of the trusted
 # route policy (the supplied-policy operation vocabulary), each bound
 # to its exact permitted protected stages: the search-plus-source
 # route admits the excerpt seam's read and return stages only, and the
-# answer-plus-source route admits those plus the release guard's two
-# guarded-answer lifecycle stages.  A selected principal's broader
+# answer-plus-source route admits those plus the release guard's stages.
+# A selected principal's broader
 # admitted capabilities never widen the stages of the route prepared:
 # the stage vocabulary is the route's, and an unsupported tuple or a
 # disallowed stage refuses before any observation or held work.
@@ -202,6 +208,7 @@ _OPERATION_STAGE_ADMISSION = {
         "before_return",
         "before_exposure",
         "after_completion",
+        "before_dispatch",
     ),
 }
 
@@ -273,9 +280,10 @@ def _admitted_stage_scope(
 def _stage_observation(
     admission, owner, stage, excerpt_admission, key, restrictions,
     authority_grants, permitted_stages, original_end, restrictions_anchor,
+    *, dispatch_end,
 ):
     # One invoked protected stage: reobserve the current selection under
-    # the remaining original end, establish the exact held
+    # the remaining stage end, establish the exact held
     # snapshot/core binding of the stage's ExcerptAdmission and the
     # admission of its explicit document/revision/scope-checksum group
     # from the checked canonical retained membership bytes, reobserve
@@ -292,6 +300,18 @@ def _stage_observation(
     # before any observation or held work.
     if type(stage) is not str or stage not in permitted_stages:
         raise _Refused()
+    if stage == "before_dispatch":
+        if (
+            type(dispatch_end) is not float
+            or not math.isfinite(dispatch_end)
+            or not 0 < dispatch_end <= original_end
+        ):
+            raise _Refused()
+        end = dispatch_end
+    else:
+        if dispatch_end is not _NO_DISPATCH_END:
+            raise _Refused()
+        end = original_end
     if type(excerpt_admission) is not ExcerptAdmission:
         raise _Refused()
     if type(key) is not tuple or len(key) != 3:
@@ -307,7 +327,6 @@ def _stage_observation(
         raise _Refused()
     if restrictions != restrictions_anchor:
         raise _Refused()
-    end = original_end
     _still_within(end)
     # One bounded coherent in-memory isolated snapshot of the retained
     # selected policy, verified against the exact semantic identity
@@ -388,12 +407,13 @@ def _stage_observation(
             authority_grants, restrictions, document_id, revision_id,
             scope_sha256,
         )
-        # The original cutoff is checked after staging the authority
-        # and before returning it.
+        # Check the cutoff after staging the authority.
         _still_within(end)
-        return authority
     finally:
         owner.guard.release()
+    if stage == "before_dispatch":
+        _still_within(end)
+    return authority
 
 
 @dataclass(frozen=True, slots=True)
@@ -563,14 +583,14 @@ def _prepare_bound_authority(operation, owner, *, restrictions=None):
     usable provider.  The exact borrowed ``owner`` carries the already
     created in-memory enriched pin capture (the joined guarded answer
     witness uses answer plus sources:read); and the optional nominal
-    ``restrictions`` only narrow.  The provider takes no deadline,
-    caller callback, selector, view bytes, match DTO or grants: it
+    ``restrictions`` only narrow. The provider takes no
+    caller callback, selector, view bytes, match DTO or grants. It
     reuses the exact admission end, creator and selected policy, the
     absolute request end is never reset or extended, and zero new
     policy admission cycles run.  The one absolute request end is
-    bound at preparation as the original finite absolute end and
-    every invoked stage observes and releases under that captured
-    end, and the accepted narrowing is anchored as an independently
+    bound at preparation as the original finite absolute end.
+    ``before_dispatch`` alone uses a supplied cutoff bounded by that
+    end. The accepted narrowing is anchored as an independently
     normalized snapshot never placed in any ExcerptAuthority, so a
     mismatched retained end or a changed narrowing refuses before
     work or at the final cut.  On preparation the factory-only entry
@@ -589,8 +609,8 @@ def _prepare_bound_authority(operation, owner, *, restrictions=None):
     exact trusted route tuples each bind the provider's exact
     permitted protected stages - the search-plus-source route admits
     the excerpt seam's read and return stages only, the
-    answer-plus-source route those plus the release guard's two
-    guarded-answer lifecycle stages, and an unsupported tuple refuses
+    answer-plus-source route those plus the release guard's exposure,
+    completion and dispatch stages. An unsupported tuple refuses
     before any observation or held work - and the admission's detached
     nominal authority value bound to the verified snapshot's
     exact admitted principal grant: that bound value is the one stable
@@ -604,11 +624,11 @@ def _prepare_bound_authority(operation, owner, *, restrictions=None):
     own nonblocking creator guard, refusing a malformed or inactive
     owner before any stage.  At every invoked protected stage within
     the route's exact permitted stages (the excerpt seam's read and
-    return stages and the release guard's two lifecycle stages form
+    return stages and the release guard's three stages form
     the closed literal vocabulary, and a fabricated or disallowed
     stage refuses before any observation or held work) the provider
     reobserves the current selection through the genuine ``recheck``
-    under the remaining original end before using any pin data and
+    under the remaining stage end before using any pin data and
     again immediately before releasing the stage's ExcerptAuthority,
     re-verifies the active in-memory enriched capture, admits the
     stage's existing held snapshot/core ExcerptAdmission and explicit
@@ -619,7 +639,7 @@ def _prepare_bound_authority(operation, owner, *, restrictions=None):
     and the existing reader allowance under the same current narrowed
     Grants and Restrictions - and re-verifies the stable checked
     authority value against the stage's independent selected-principal
-    grant anchor at the final cut, the original cutoff checked
+    grant anchor at the final cut, the stage cutoff checked
     after staging the ExcerptAuthority and before returning it.
     It returns the existing
     ``source_evidence.ExcerptAuthority`` with the stable checked
@@ -646,9 +666,9 @@ def _prepare_bound_authority(operation, owner, *, restrictions=None):
             if type(admission) is not PolicyRequestAdmission:
                 raise _Refused()
             # The original finite absolute end bound before the
-            # provider is returned: every stage observes and releases
-            # under this captured end, and a mismatched retained end
-            # refuses before work or at the final cut.
+            # provider is returned: dispatch may only tighten it.
+            # A mismatched retained end refuses before work or at
+            # the final cut.
             original_end = admission._end
             # The route tuple derived exclusively from the operation's
             # exact required operations: the same bounded admission the
@@ -718,7 +738,9 @@ def _prepare_bound_authority(operation, owner, *, restrictions=None):
                 owner.guard.release()
             _still_within(original_end)
 
-            def provider(stage, excerpt_admission, key):
+            def provider(
+                stage, excerpt_admission, key, *, dispatch_end=_NO_DISPATCH_END,
+            ):
                 error = None
                 try:
                     return _stage_observation(
@@ -732,6 +754,7 @@ def _prepare_bound_authority(operation, owner, *, restrictions=None):
                         permitted_stages,
                         original_end,
                         restrictions_anchor,
+                        dispatch_end=dispatch_end,
                     )
                 except Exception:
                     error = OnlineEvidenceAuthorityError()
@@ -763,11 +786,12 @@ def prepare_online_evidence_authority(operation, owner, *, restrictions=None):
 
     The provider-only entry of the shared bounded preparation: it
     returns only the existing stage provider callable, and it
-    accepts no deadline, caller callback, selector, view bytes, match
+    accepts no caller callback, selector, view bytes, match
     DTO, grants or caller-supplied output slot - the checked
     references the preparation actually binds are handed off through
     the answer-only preparation only, after its route and end
-    checks.  Every ordinary failure is one fixed input-free
+    checks. Only the answer route's ``before_dispatch`` stage requires the
+    keyword-only ``dispatch_end``. Every ordinary failure is one fixed input-free
     :class:`OnlineEvidenceAuthorityError` carrying no caught cause or
     context; a non-Exception BaseException propagates by identity.
     Baseline NOT_RUN.  DHA NONE.
