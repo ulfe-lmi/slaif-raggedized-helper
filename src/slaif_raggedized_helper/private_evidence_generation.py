@@ -97,6 +97,7 @@ from . import citation_registry as cr
 from .evidence_citation_pack import EvidenceCitationPack
 from .model_clients.gateway import GatewayGenerator
 from .pdf_extraction import PdfPolicy
+from .private_dispatch_peer import _peer_allows_dispatch
 from .schema import (
     MAX_INPUT_CHARS,
     MAX_INPUT_ITEMS,
@@ -659,7 +660,7 @@ def generate_evidence_answer(
             admitted = release_guard("before_dispatch", pack, dispatch_end=clipped_end)
         except Exception:
             admitted = False
-        dispatch_refused = admitted is not True
+        dispatch_refused = admitted is not True or not _peer_allows_dispatch(request_id)
         return not dispatch_refused
 
     dispatch_options = {"dispatch_check": dispatch_check} if require_dispatch_check else {}

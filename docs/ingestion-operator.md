@@ -18,6 +18,20 @@ CPython installation, and its separately supplied native package directory must 
 backend; PDF extraction also requires its explicitly configured isolated runtime and PDF backend.
 Declarations are not evidence that artifacts or dependencies exist or that their hashes match.
 
+At chunk time, `--query` supplies an optional probe for reranker pair
+token counts. The chunk policy identity includes a digest of the exact
+probe input. A later search takes its own query. For document groups
+that will share one enriched snapshot, use compatible chunking policies
+and tokenizer definitions with identical probe bytes. Omit `--query`
+consistently for the shared empty default, or use the same reviewed
+probe throughout.
+
+If a bundle used a mismatched probe or policy, rebuild it from the
+approved original with the common settings. Regenerate its dependent
+annotation and embedding artifacts for the new bundle and chunk IDs
+before [publishing the corpus](parallel/document-preparation.md#3-produce-and-publish-an-enriched-candidate).
+Keep the existing immutable evidence intact.
+
 The operator reports bounded JSON without source text or query. `inspect` verifies a published
 bundle against the retained original and does not load a profile or run tokenizers or PDF parsing.
 An empty native result returns status `no_native_chunks`, a `source_status` explaining whether

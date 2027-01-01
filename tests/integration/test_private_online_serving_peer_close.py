@@ -5,24 +5,32 @@ POST, full client close, Gateway reply loss, and the first serving send
 fault are distinct observations. The test controls the short-send count and
 the fault on the real accepted socket. This covers local delivery and
 unknown-completion accounting. Upstream cancellation, charging, event
-streams, and maintenance drain are outside the test.
+streams, and maintenance drain are outside the test. The retry pair
+compares a known local peer error with the same pre-send transport failure
+on a peer that remains available.
 """
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
+from contextvars import copy_context
 import json
 import logging
 import re
+import select
 import signal
 import socket
+import struct
 from threading import Event
 import time
 from types import SimpleNamespace
 
 import pytest
 
+from slaif_raggedized_helper import private_dispatch_peer as dispatch_peer
 from slaif_raggedized_helper import private_online_serving_slots as slots
 from slaif_raggedized_helper import private_online_serving_turn as turn
 from slaif_raggedized_helper.model_clients.gateway import GatewayGenerator
+from slaif_raggedized_helper.model_clients.transport import GatewayTransport, TransportConnectError
 from slaif_raggedized_helper.schema import CompletionOutcome
 
 import test_private_online_serving_completion as completion
@@ -62,18 +70,22 @@ def gated_server(server, reply_gate):
     return start
 
 
-@pytest.mark.parametrize("case", [
-    pytest.param("success", id="write-half-close"),
-    pytest.param("lost", id="close-during-gateway-post"),
+@pytest.mark.parametrize(("case", "retry_mode"), [
+    pytest.param("success", None, id="write-half-close"),
+    pytest.param("lost", None, id="close-during-gateway-post"),
+    pytest.param("success", "available", id="pre-send-fault-peer-available"),
+    pytest.param("success", "peer-error", id="pre-send-fault-peer-error"),
 ])
 def test_checked_nonstream_answer_peer_close(
-    completion_plan, reply_gate, monkeypatch, caplog, case,  # noqa: F811
+    completion_plan, reply_gate, monkeypatch, caplog, case, retry_mode,  # noqa: F811
 ):
     fixture, supply = completion_plan
     checked = completion.checked
     connection = turn.conn
     delivery = connection.phrd
     lost = case == "lost"
+    peer_error = retry_mode == "peer-error"
+    retry_case = retry_mode is not None
     if lost:
         reply_gate.gateway_port = fixture.gateway_server.port
     caplog.set_level(logging.WARNING, logger=turn.__name__)
@@ -89,6 +101,7 @@ def test_checked_nonstream_answer_peer_close(
     real_send = socket.socket.send
     real_read = connection.psin.read_online_serving_input
     real_generate = GatewayGenerator.generate_guarded
+    real_post = GatewayTransport.post_json
     real_release = slots.ServingOperationSlot.release
     real_warning = turn._LOGGER.warning
     state = checked._observe_checked_answer_launch(fixture, monkeypatch, single_request=request)
@@ -99,6 +112,7 @@ def test_checked_nonstream_answer_peer_close(
     results, releases, deliveries, sends, closes = [], [], [], [], []
     times = {}
     turn_errors = []
+    attempt_ends = []
 
     def observe_accept(listener):
         peer, address = real_accept(listener)
@@ -129,6 +143,22 @@ def test_checked_nonstream_answer_peer_close(
         results.append((request, kwargs["operation_end"], result, slot))
         times["gateway accounted"] = time.monotonic()
         return result
+
+    def observe_post(transport, path, body, *, deadline):
+        attempt_ends.append(deadline)
+        if retry_case and len(attempt_ends) == 1:
+            if peer_error:
+                (client,) = state.peers
+                (peer, _), = accepted
+                # The loopback fault fixture reports an observed socket
+                # error before the synthetic pre-send failure returns.
+                poller = select.poll()
+                poller.register(peer, 0)
+                client.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+                client.close()
+                assert any(events & select.POLLERR for _, events in poller.poll(_WAIT * 1000))
+            raise TransportConnectError("synthetic pre-send failure")
+        return real_post(transport, path, body, deadline=deadline)
 
     def observe_release(slot):
         if slot._pool is fixture.slots:
@@ -193,8 +223,9 @@ def test_checked_nonstream_answer_peer_close(
                 outcome = real_turn(listener, **kwargs)
                 client_observed_slot = closed_client.result(timeout=_WAIT)
         else:
-            client.shutdown(socket.SHUT_WR)
-            times["write half-close"] = time.monotonic()
+            if not retry_case:
+                client.shutdown(socket.SHUT_WR)
+                times["write half-close"] = time.monotonic()
             outcome = real_turn(listener, **kwargs)
             client_observed_slot = None
         turns.append((outcome, kwargs["operation_duration_seconds"], client_address,
@@ -217,6 +248,7 @@ def test_checked_nonstream_answer_peer_close(
     monkeypatch.setattr(socket.socket, "send", observe_send)
     monkeypatch.setattr(connection.psin, "read_online_serving_input", observe_input)
     monkeypatch.setattr(GatewayGenerator, "generate_guarded", observe_generation)
+    monkeypatch.setattr(GatewayTransport, "post_json", observe_post)
     monkeypatch.setattr(slots.ServingOperationSlot, "release", observe_release)
     monkeypatch.setattr(delivery, "deliver_staged_http_response", observe_delivery)
     monkeypatch.setattr(connection, "serve_online_serving_connection", observe_connected)
@@ -242,11 +274,18 @@ def test_checked_nonstream_answer_peer_close(
     assert handoff.route_admission.end is end
     (generation, generation_end, result, held_slot), = results
     assert generation.request_id == result.request_id == request_id and generation_end is end
-    assert result.attempts == 1
-    post, = fixture.gateway_server.requests
-    (rendered, _), = fixture.rendered
-    assert post.path == completion.checked_plan.answer_fixture.RESPONSES_PATH
-    assert post.body == rendered
+    # Gateway counts admission to its retry loop. Transport calls show
+    # how many attempts actually crossed the per-attempt dispatch check.
+    assert result.attempts == (2 if retry_case else 1)
+    assert len(attempt_ends) == (2 if retry_mode == "available" else 1)
+    assert all(deadline == attempt_ends[0] <= end for deadline in attempt_ends)
+    if peer_error:
+        assert fixture.gateway_server.requests == []
+    else:
+        post, = fixture.gateway_server.requests
+        assert post.path == completion.checked_plan.answer_fixture.RESPONSES_PATH
+        assert all(post.body == rendered for rendered, _ in fixture.rendered)
+        assert len(fixture.rendered) == result.attempts
 
     (staged, delivery_peer, delivery_end, chunk_bytes, delivered), = deliveries
     assert delivery_peer is peer and delivery_end is end
@@ -284,8 +323,26 @@ def test_checked_nonstream_answer_peer_close(
         assert warning.msg == completion._WARNING and warning.args == (request_id,)
         assert warning.exc_info is warning.stack_info is None
         assert state.registry.remaining == state.registry.capacity
+    elif peer_error:
+        assert result.outcome is CompletionOutcome.FAILED
+        assert result.error == "dispatch check refused"
+        assert staged.head.startswith(b"HTTP/1.1 500 ")
+        assert json.loads(staged.body) == {
+            "code": "route-internal", "message": "internal route failure", "request_id": request_id,
+        }
+        assert state.registry.remaining == state.registry.capacity
+        assert records == []
+        assert not sends
+        assert delivered == delivery.HTTPResponseDeliveryRefused(
+            delivery.KIND_REFUSED, delivery.REASON_STREAM,
+        )
+        expected = connection.OnlineServingConnectionOutcome(
+            connection.KIND_WITHHELD, delivery.REASON_STREAM,
+        )
     else:
-        assert times["write half-close"] < times["input complete"] < post.received_at
+        if not retry_case:
+            assert times["write half-close"] < times["input complete"]
+        assert times["input complete"] < post.received_at
         assert result.outcome is CompletionOutcome.TERMINAL
         assert records == [] and "warning" not in times
         assert delivered == delivery.HTTPResponseDeliveryComplete(delivery.KIND_COMPLETE)
@@ -321,3 +378,27 @@ def test_checked_nonstream_answer_peer_close(
                for holder in fixture.holders.values())
     assert startup.resident.encoder._state == "closed"
     assert fixture.retained["transport"].live_operations() == ()
+
+
+@pytest.mark.parametrize("interrupt", [False, True], ids=["normal", "interrupted"])
+def test_dispatch_peer_scope_clears_copied_observation(interrupt):
+    class Interruption(BaseException):
+        pass
+
+    peer = socket.socket()
+    peer.close()
+    with socket.socket() as outer_peer:
+        with dispatch_peer._observe_peer("outer", outer_peer):
+            with (pytest.raises(Interruption) if interrupt else nullcontext()):
+                with dispatch_peer._observe_peer("answer", peer):
+                    copied = copy_context()
+                    observation = dispatch_peer._current.get()
+                    assert not dispatch_peer._peer_allows_dispatch("answer")
+                    assert dispatch_peer._peer_allows_dispatch("other")
+                    if interrupt:
+                        raise Interruption
+            assert dispatch_peer._current.get().peer is outer_peer
+            assert observation.peer is observation.request_id is None
+            assert copied.run(dispatch_peer._peer_allows_dispatch, "answer")
+    assert dispatch_peer._current.get() is None
+    assert dispatch_peer._peer_allows_dispatch("answer")
