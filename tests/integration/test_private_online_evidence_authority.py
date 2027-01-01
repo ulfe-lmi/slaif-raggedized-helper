@@ -1868,8 +1868,7 @@ def test_authority_real_retained_projection_pack_guard(
     # object-identity gate keeps the same checked reference.
     after_end = time.monotonic() + 30.0
 
-    def invoke_after(authorizer, budget, support):
-        peer = loopback_scenario(server, answer_text=response)
+    def invoke_after(authorizer, budget, support, *, peer):
         config = make_config(peer.url)
         exact_payload = expected_payload(expected_request, config)
         capacity = count_units(exact_payload) + RESERVE
@@ -1939,12 +1938,17 @@ def test_authority_real_retained_projection_pack_guard(
         return after_scope.provider(boundary, adm, identity)
 
     observations.clear()
+    after_peer = loopback_scenario(server, answer_text=response)
     with pytest.raises(generation.EvidenceGenerationRefused) as exc:
         invoke_after(
-            authorize_revoke_after_ac, source_budget, after_support_kwargs
+            authorize_revoke_after_ac, source_budget, after_support_kwargs, peer=after_peer
         )
     assert exc.value.reason == "release"
     assert [stage for stage, _identity in observations[-1:]] == ["after_completion"]
+    assert observations[-2:] == [("before_exposure", key), ("after_completion", key)]
+    assert after_peer.count(RESPONSES_PATH) == 1
+    assert after_peer.paths == [RESPONSES_PATH]
+    assert time.monotonic() < after_end
 
     # -------------------------------------------------------------
     # The prepared answer support scope: the bounded private
