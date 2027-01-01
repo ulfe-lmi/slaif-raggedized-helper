@@ -20,8 +20,8 @@ provider fallback, mirrored billing, or additional services.
 | --- | --- | --- |
 | `GET /healthz` | Body-free. Omit authorization for status probes. | `200` with `alive` as `text/plain`. Indicates process liveness only. |
 | `GET /readyz` | Body-free. Uses the current trusted policy observation and the server's selected snapshot, Gateway, and profile observations. | `200` with `ready`, or `503` with `unavailable`, both `text/plain`. Detailed reasons stay private. Polls do no inference. |
-| `POST /v1/search` | Fixed-length JSON with a bearer for `search` and `sources:read`. The current principal and held snapshot bound the scope. Body filters only narrow it. | `200` with bounded search hits, including an empty success. `503 profile-unavailable` when the selected serving profile is unavailable. Shared query refusals below also apply. |
-| `POST /v1/answer` | Fixed-length JSON with a bearer for `answer` and `sources:read`. Uses the same server-owned scope and narrowing, with optional history and response language. | `200` with one terminal answer outcome. `503 profile-unavailable` for unavailable readiness, or `502 provider-failure` for an attributable downstream failure. Shared query refusals also apply. |
+| `POST /v1/search` | Fixed-length JSON with a bearer for `search` and `sources:read`. The current principal and held snapshot bound the scope. Body filters only narrow it. | `200` with bounded search hits, including an empty success. `503 profile-unavailable` when the selected serving profile is unavailable. The shared `503 scope-unavailable` response is described below. Other shared query refusals below also apply. |
+| `POST /v1/answer` | Fixed-length JSON with a bearer for `answer` and `sources:read`. Uses the same server-owned scope and narrowing, with optional history and response language. | `200` with one terminal answer outcome. `503 profile-unavailable` for unavailable readiness, or `502 provider-failure` for an attributable downstream failure. The shared `503 scope-unavailable` response is described below. Other shared query refusals also apply. |
 | `GET /v1/sources/{revision}` | Body-free, with a bearer for current `sources:read` on a server-known immutable revision. | `200` JSON with `request_id`, `document_id`, `revision_id`, and `media_type`. The body contains metadata only. An unavailable or unauthorized revision gives the same `404 source-unavailable`. |
 | `GET /v1/sources/{revision}/spans/{span_id}` | Body-free, with a bearer for current `sources:read` on the exact retained source. Use the server-issued citation path. | `200` JSON with `request_id`, `snapshot_id`, `document_id`, `revision_id`, `excerpt`, and `source_span` (`block_id`, `start`, `end`, `anchor`). An owned excerpt can include an optional top-level `image_path` string. An unavailable or unauthorized span gives the same `404 source-unavailable`. |
 | `GET /v1/images/{image_id}` | Body-free, with a bearer for current `sources:read` on the exact citation revision. | Explicit private page provisioning can return `200 image/png` with `Cache-Control: private, no-store` and `X-Content-Type-Options: nosniff`. Unavailable pages and denied reads share `404 source-unavailable`. |
@@ -101,12 +101,28 @@ field. Messages and codes use fixed safe values.
 | `500` | Fixed internal or configuration refusal. |
 | `502 provider-failure` | Attributable answer Gateway failure. |
 | `503 profile-unavailable` | Query readiness gate refused the selected serving profile. Readiness probes use the plain `unavailable` body described above. |
+| `503 scope-unavailable` | Fixed JSON refusal for an unavailable scope from an admitted search or answer query. It gives the request ID and the message `query scope unavailable`. Operators can use the request ID to correlate the refusal with authorized diagnostics. The body omits scope identifiers. |
 | `504 deadline-exceeded` | A projected deadline outcome. The same cutoff governs delivery, so an expired or interrupted transfer can end with an incomplete response or no usable bytes. |
+
+For search and answer, the authorized scope and the requested corpus and
+version filters determine the effective query scope. These filters can
+only narrow it. If the effective scope needs a blocked partition, an
+otherwise eligible neighboring document in that partition also remains
+unavailable. The scope refusal leaves the affected partition private.
 
 [Refusal wire](../src/slaif_raggedized_helper/private_online_refusal_wire.py) ·
 [Response stage](../src/slaif_raggedized_helper/private_online_serving_response.py)
 
 ## Search and answer requests
+
+The request and result fields below describe native search and answer. See
+the [reviewed visual search contract](parallel/visual-serving.md#reviewed-visual-search-contract)
+for opt-in search on the supervised visual-only listener. The launcher
+requires a trusted `authorize_search` callback. Admitted search without it
+returns `503 profile-unavailable`. The opted-in profile returns
+`422 request-product` for a supplied product and `422 request-retrieval-mode`
+for unsupported modes. Stale profile evidence or a search owner refusal
+returns `503 profile-unavailable`.
 
 Both POSTs require a nonblank `question` of at most 8,192 Unicode code points
 and 32,768 UTF-8 bytes. Optional `corpus_ids`, `product`, and
@@ -255,8 +271,48 @@ operators.
 ### Provision approved citation pages
 
 The [checked plan entry](parallel/serving-plan-run.md) accepts an optional
-`page_inventory` from trusted Python code in the serving process. Build it
-with `prepare_page_inventory` from an exact tuple of `OriginalPageReadRecord`
+`page_inventory` from trusted Python code in the serving process. For pages
+prepared externally, the operator approves complete, valid, immutable
+full-page PNGs and verifies their
+[full-page provenance](../src/slaif_raggedized_helper/private_online_page_image.py)
+from a qualified renderer. Follow the
+[external tool qualification checks](parallel/external-tool-requirements.md#qualification-before-use)
+and [plan input approval checks](parallel/serving-plan-run.md#approve-the-inputs)
+as separate steps.
+
+For explicitly selected stored PDF revisions and page numbers, see
+[preparing an inventory from approved stored PDF pages](parallel/external-tool-requirements.md#prepare-an-inventory-from-approved-stored-pdf-pages).
+In builds with `prepare_rendered_page_inventory`, the batch helper uses one
+preparation deadline, independent count and byte caps, and approved renderer
+and runtime pins. Review the resulting inventory before handoff. Current
+authorization and original revision checks still apply to each page read.
+
+For an existing original store, use `prepare_stored_page_inventory` with
+its absolute path as a string and a nonempty tuple of approved in-memory
+`(OriginalPageImageBinding, bytes)` pairs. It derives the document ID and
+canonical scope from each verified stored revision. Supply independently
+approved positive integer page and aggregate PNG byte caps. Every pair
+counts toward both caps, even when pairs share PNG bytes. Pass one finite
+absolute monotonic deadline with at most 30 seconds remaining. It covers
+validation, assembly and store close. Ordinary refusals raise `ValueError`.
+
+```python
+from time import monotonic
+
+from slaif_raggedized_helper.private_online_page_inventory import (
+    prepare_stored_page_inventory,
+)
+
+
+def build_page_inventory(store_path, approved_pages, *, max_pages, max_bytes):
+    end = monotonic() + 25.0
+    return prepare_stored_page_inventory(
+        store_path, approved_pages, max_pages=max_pages, max_bytes=max_bytes, end=end,
+    )
+```
+
+When trusted code already holds verified, authoritative metadata, use
+`prepare_page_inventory` with an exact tuple of `OriginalPageReadRecord`
 values. Each record carries the immutable original PDF `Revision`, its
 document ID and canonical serialized scope bytes, an
 `OriginalPageImageBinding`, and the approved full-page PNG as immutable bytes.
@@ -264,17 +320,19 @@ The binding covers the exact revision and original SHA-256, one-based page
 number, pixel dimensions, qualified renderer fingerprint, and PNG SHA-256.
 Use its `image_ref.image_id` for the exact page request in an approved probe.
 
-The operator supplies already validated PNGs and verifies their full-page
-provenance from a qualified renderer. Inventory preparation checks the PDF
-revision, document and canonical scope, explicit `allowed` redistribution,
-and matching PNG header, dimensions and digest. Supply positive aggregate
-`max_pages` and `max_bytes` caps. Every record counts toward both caps, even
-when records share PNG bytes. Preparation uses a finite absolute monotonic
-`end` with at most 30 seconds remaining at entry, checks it through assembly,
-and raises `ValueError` on an ordinary refusal.
+Both paths apply the same cap and deadline rules and check the PDF revision,
+document and canonical scope, processing
+approval, explicit `allowed` redistribution, and matching PNG header,
+dimensions and digest. Duplicate image IDs are refused. Distinct approved
+renderings for the same revision and page make the span-to-page link
+ambiguous, so automatic discovery omits it. Exact image lookup still
+requires an independently authorized fresh read.
 
-With already authorized records, caps, plan and counter inputs, invoke the
-checked entry on the main thread in the supervised serving process.
+With an inventory and approved plan and counter inputs, invoke the checked
+entry on the main thread in the supervised serving process. The example
+below shows the direct-record preparation path. If you prepared the
+inventory from stored pages, pass that returned inventory to the same
+entry.
 
 ```python
 from time import monotonic

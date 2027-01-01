@@ -401,27 +401,85 @@ def _assert_selected_native_readback(
     return reopened, batch
 
 
-def _assert_preparation_refusal(args, request, monkeypatch):
+def _assert_preparation_refusal(args, bundle, changed_request, tmp_path, monkeypatch):
     _guard_transport(monkeypatch)
+    setup, reservation = _prepared_fixture(tmp_path, monkeypatch)
+    launch_inputs = gpu_embedding_producer.LaunchInputs(*(setup[key] for key in _LAUNCH_KEYS))
+    loaded, completed, forwarded = [], [], []
+    actual_load = ingestion_store.load
+    actual_verify = production._verify_complete
+    marker = object()
 
     def unexpected(*args, **kwargs):
         pytest.fail("the binding refusal test reached the producer or authorization")
 
-    monkeypatch.setattr(gpu_embedding_producer, "_produce_enriched", unexpected)
-    with pytest.raises(
-        production.PreparationRefused, match="^enriched batch production preparation refused$",
+    def load(originals, derived, bundle_id):
+        result = actual_load(originals, derived, bundle_id)
+        loaded.append((originals, derived, bundle_id, result))
+        return result
+
+    def verify_complete(request, chunk, scope):
+        actual_verify(request, chunk, scope)
+        completed.append((request, chunk, scope))
+
+    def observe_producer(
+        originals, metadata, members, chunk_ids, manifest, artifact_root, embedding_definition,
+        tokenizer_definition, expected_inventory_id, native_runtime, launch, *_owned, requests,
     ):
-        production.produce_enriched_batch(
-            **(args | {"requests": (request,)}), authorization_provider=unexpected,
-            manifest_bytes=None, artifact_root=None, embedding_definition=None,
-            tokenizer_definition=None, expected_inventory_id=None, native_runtime=None,
-            launch_inputs=None, reservation=None, journal_root=None,
-        )
+        forwarded.append((originals, metadata, members, chunk_ids, launch, requests))
+        return marker
+
+    def assert_loaded_bundle():
+        (originals, derived, bundle_id, stored), = loaded
+        assert originals is args["originals"] and derived is args["derived"]
+        assert bundle_id == args["bundle_id"] and stored == bundle
+
+    monkeypatch.setattr(ingestion_store, "load", load)
+    monkeypatch.setattr(production, "_verify_complete", verify_complete)
+    options = dict(
+        authorization_provider=unexpected, manifest_bytes=setup["manifest"],
+        artifact_root=setup["artifact_root"], embedding_definition=setup["definition"],
+        tokenizer_definition=setup["tokenizer"], expected_inventory_id=setup["inventory_id"],
+        native_runtime=None, launch_inputs=launch_inputs, reservation=reservation,
+        journal_root=None,
+    )
+    with closing(reservation):
+        with monkeypatch.context() as positive:
+            positive.setattr(gpu_embedding_producer, "_produce_enriched", observe_producer)
+            produced, (owner,) = production.produce_enriched_batch(**args, **options)
+        assert produced is marker
+        assert_loaded_bundle()
+        (request,) = args["requests"]
+        (verified, target, scope), = completed
+        assert verified is request and target == request.target and scope == bundle.scope
+        assert owner.builder is request.builder and owner.plan_bytes == request.plan_bytes
+        (originals, metadata, members, chunk_ids, launch, requests), = forwarded
+        assert originals is args["originals"]
+        assert (metadata, members) == (bundle.metadata_json, bundle.members)
+        assert chunk_ids is args["chunk_ids"] and requests is args["requests"]
+        assert launch is launch_inputs
+
+        loaded.clear()
+        completed.clear()
+        forwarded.clear()
+        monkeypatch.setattr(gpu_embedding_producer, "_produce_enriched", unexpected)
+        with pytest.raises(
+            production.PreparationRefused, match="^enriched batch production preparation refused$",
+        ) as caught:
+            production.produce_enriched_batch(
+                **(args | {"requests": (changed_request,)}), **options,
+            )
+        assert type(caught.value) is production.PreparationRefused
+        assert_loaded_bundle()
+        assert completed == forwarded == []
+        reservation.assert_owned()
 
 
 @pytest.mark.parametrize("binding_change", ["missing", "incorrect_pin"])
-def test_native_binding_refuses_before_producer(completed_native, binding_change, monkeypatch):
-    args, _, _, _ = completed_native
+def test_native_binding_refuses_before_producer(
+    completed_native, binding_change, tmp_path, monkeypatch,
+):
+    args, bundle, _, _ = completed_native
     (request,) = args["requests"]
     builder = copy(request.builder)
     pin = builder._native_page.native_page_sha256
@@ -430,11 +488,13 @@ def test_native_binding_refuses_before_producer(completed_native, binding_change
         None if binding_change == "missing"
         else replace(builder._native_page, native_page_sha256=incorrect_pin)
     )
-    _assert_preparation_refusal(args, replace(request, builder=builder), monkeypatch)
+    _assert_preparation_refusal(
+        args, bundle, replace(request, builder=builder), tmp_path, monkeypatch,
+    )
 
 
 def test_independently_pinned_alternate_bundle_refuses_before_producer(
-    alternate_bundle, completed_native, monkeypatch,
+    alternate_bundle, completed_native, tmp_path, monkeypatch,
 ):
     args, bundle, _, _ = completed_native
     (request,) = args["requests"]
@@ -444,4 +504,6 @@ def test_independently_pinned_alternate_bundle_refuses_before_producer(
         builder._native_page, bundle_id=alternate_args[2], native_page_sha256=pin,
     )
     assert builder._matches_native_page(bundle.revision, bundle.blocks, request.target)
-    _assert_preparation_refusal(args, replace(request, builder=builder), monkeypatch)
+    _assert_preparation_refusal(
+        args, bundle, replace(request, builder=builder), tmp_path, monkeypatch,
+    )

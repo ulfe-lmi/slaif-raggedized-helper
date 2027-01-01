@@ -1541,21 +1541,9 @@ def _covered_by_unit(f, block_id, start, stop):
     return False
 
 
-def _b0_spans(f):
-    blocks = _blocks_by_id(f)
-    chunk = f["world"]["chunk_b0"]
-    fragments = [part for part in chunk.fragments if type(part) is p.SourceFragment]
-    assert all(
-        blocks[part.block_id].revision_id == chunk.revision_id for part in fragments
-    )
-    return tuple(
-        (part.block_id, part.start, part.end)
-        for part in fragments
-        if blocks[part.block_id].origin == "native" and blocks[part.block_id].kind != "visual"
-    )
-
-
 def _expected_ordered(f):
+    from test_private_evidence_answer import _b0_spans
+
     d = f["world"]
     b0_spans = _b0_spans(f)
     states = [_covered_by_unit(f, b, s, e) for (b, s, e) in b0_spans]
@@ -1868,8 +1856,7 @@ def test_authority_real_retained_projection_pack_guard(
     # object-identity gate keeps the same checked reference.
     after_end = time.monotonic() + 30.0
 
-    def invoke_after(authorizer, budget, support):
-        peer = loopback_scenario(server, answer_text=response)
+    def invoke_after(authorizer, budget, support, *, peer):
         config = make_config(peer.url)
         exact_payload = expected_payload(expected_request, config)
         capacity = count_units(exact_payload) + RESERVE
@@ -1939,12 +1926,17 @@ def test_authority_real_retained_projection_pack_guard(
         return after_scope.provider(boundary, adm, identity)
 
     observations.clear()
+    after_peer = loopback_scenario(server, answer_text=response)
     with pytest.raises(generation.EvidenceGenerationRefused) as exc:
         invoke_after(
-            authorize_revoke_after_ac, source_budget, after_support_kwargs
+            authorize_revoke_after_ac, source_budget, after_support_kwargs, peer=after_peer
         )
     assert exc.value.reason == "release"
     assert [stage for stage, _identity in observations[-1:]] == ["after_completion"]
+    assert observations[-2:] == [("before_exposure", key), ("after_completion", key)]
+    assert after_peer.count(RESPONSES_PATH) == 1
+    assert after_peer.paths == [RESPONSES_PATH]
+    assert time.monotonic() < after_end
 
     # -------------------------------------------------------------
     # The prepared answer support scope: the bounded private
