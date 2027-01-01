@@ -34,6 +34,7 @@ from slaif_raggedized_helper import (
     enriched_embedding_batch_plan,
     enriched_snapshot_partitions,
     gpu_embedding_producer as producer,
+    gpu_worker_protocol as wire,
     ingestion_store,
     isolated_gpu_embedding,
     jobs,
@@ -498,6 +499,53 @@ def test_preparation_refusals_precede_production(batch_inputs, tmp_path, monkeyp
                     production.produce_enriched_batch(**(args | changed))
                 assert str(refused.value) == "enriched batch production preparation refused"
     assert not reached and not batch_inputs.scope.boundaries
+
+
+def test_row_preflight_uses_exact_wire_policy_before_bundle_work(batch_inputs, monkeypatch):
+    args = batch_inputs.args
+    launch = args["launch_inputs"]
+    ids = args["chunk_ids"]
+    assert len(ids) == len(args["requests"]) == 2
+    nine = dict(
+        chunk_ids=ids + tuple(f"sha256:{index:064x}" for index in range(7)),
+        requests=args["requests"] + (args["requests"][0],) * 7,
+    )
+    bundle_reads = []
+    load = ingestion_store.load
+
+    def observe_load(originals, derived, bundle_id):
+        bundle_reads.append((originals, derived, bundle_id))
+        return load(originals, derived, bundle_id)
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("the row preflight test reached COMPLETE or producer work")
+
+    monkeypatch.setattr(ingestion_store, "load", observe_load)
+    monkeypatch.setattr(production, "_verify_complete", unexpected)
+    monkeypatch.setattr(producer, "_produce_enriched", unexpected)
+
+    def assert_refused(**changes):
+        with pytest.raises(
+            production.PreparationRefused, match="^enriched batch production preparation refused$",
+        ):
+            production.produce_enriched_batch(**(args | changes))
+
+    default = wire.Policy()
+    assert default.max_rows == 8
+    assert_refused(**nine, launch_inputs=replace(launch, wire_policy=default))
+    assert_refused(launch_inputs=replace(launch, wire_policy=wire.Policy(max_rows=1)))
+    assert_refused(launch_inputs=SimpleNamespace(wire_policy=default))
+    assert_refused(launch_inputs=replace(launch, wire_policy=SimpleNamespace(max_rows=8)))
+    for invalid in (True, 8.0, "8", 0, 129):
+        malformed = wire.Policy()
+        object.__setattr__(malformed, "max_rows", invalid)
+        assert_refused(launch_inputs=replace(launch, wire_policy=malformed))
+    assert bundle_reads == []
+
+    # Nine passes this gate. The synthetic extra targets still fail real
+    # bundle/request admission before any COMPLETE or producer work.
+    assert_refused(**nine, launch_inputs=replace(launch, wire_policy=wire.Policy(max_rows=9)))
+    assert bundle_reads == [(args["originals"], args["derived"], args["bundle_id"])]
 
 
 def test_stale_policy_and_missing_complete_refuse_before_launch(

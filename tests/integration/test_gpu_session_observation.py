@@ -25,6 +25,8 @@ def test_fresh_observations_and_equal_plan(owned_parent):
         launch.PreparedLaunch.revalidate.__code__: "preparation",
         kind.__init__.__code__: "startup",
         kind.encode.__code__: "native",
+        bridge.GPUTextEmbeddingSession._exchange_group.__code__: "group",
+        bridge.GPUTextEmbeddingSession._receipt.__code__: "receipt",
         parent.GPUEmbeddingWorker.forward_cls.__code__: "forward",
         embedding_vectors.normalize_rows.__code__: "normalize",
     }
@@ -41,7 +43,13 @@ def test_fresh_observations_and_equal_plan(owned_parent):
                 if boundary in ("observe", "prepared token", "forward"):
                     return
                 caller = caller.f_back
-        if label is not None:
+        if label == "group":
+            events.append((label, tuple(frame.f_locals["texts"])))
+        elif label == "native":
+            events.append((label, frame.f_locals["text"]))
+        elif label == "receipt":
+            events.append((label, frame.f_locals["text"], frame.f_locals["receipt"].ids))
+        elif label is not None:
             events.append(label)
 
     prior = sys.getprofile()
@@ -54,9 +62,9 @@ def test_fresh_observations_and_equal_plan(owned_parent):
             first = session.encode(["hello café 世界", "hello"])
             assert events == [
                 "observe",
-                "native",
-                "observe",
-                "native",
+                ("group", ("hello café 世界", "hello")),
+                ("receipt", "hello café 世界", (1, 3, 4, 5, 2)),
+                ("receipt", "hello", (1, 3, 2)),
                 "observe",
                 "forward",
                 "observe",
@@ -72,7 +80,8 @@ def test_fresh_observations_and_equal_plan(owned_parent):
                 "observe",
                 "startup",
                 "observe",
-                "native",
+                ("native", "hello"),
+                ("receipt", "hello", (1, 3, 2)),
                 "observe",
                 "forward",
                 "observe",
