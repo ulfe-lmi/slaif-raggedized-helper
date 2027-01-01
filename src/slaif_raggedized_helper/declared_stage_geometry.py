@@ -73,6 +73,7 @@ _NAMES = (
     "fusion.input",
     "fusion.returned",
 )
+_MAX_DEADLINE_MS = 10000
 _ID = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _CASE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\Z")
 
@@ -82,7 +83,7 @@ def _fail():
 
 
 def _diagnose(data, case_id, rows, stages, deadline_ms, start):
-    if type(deadline_ms) is not int or not 1 <= deadline_ms <= 10000:
+    if type(deadline_ms) is not int or not 1 <= deadline_ms <= _MAX_DEADLINE_MS:
         _fail()
     deadline = start + deadline_ms / 1000
 
@@ -404,7 +405,7 @@ def _diagnose(data, case_id, rows, stages, deadline_ms, start):
             [x.fingerprint for x in prefixes],
             work,
             budget,
-            deadline_ms,
+            _MAX_DEADLINE_MS,
             "NO_EXPLICIT_CHUNK_RELEVANCE_MAPPING",
         ),
         b"slaif-declared-stage-invocation-v1\n",
@@ -414,7 +415,7 @@ def _diagnose(data, case_id, rows, stages, deadline_ms, start):
     return result
 
 
-def diagnose(dataset_bytes, case_id, rows, stages, *, deadline_ms=10000):
+def diagnose(dataset_bytes, case_id, rows, stages, *, deadline_ms=_MAX_DEADLINE_MS):
     """Diagnose declared coverage; source identity and eligibility are not verified."""
     try:
         start = time.monotonic()

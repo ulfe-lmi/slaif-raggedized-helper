@@ -176,9 +176,17 @@ def _argv(runtime, artifact, request):
         raise TokenizerPrerequisiteError('tokenizer isolation unavailable') from None
 
 
+def _request_bytes(text, pair, nonce, version):
+    return json.dumps({'text': text, 'pair': pair, 'nonce': nonce, 'version': version},
+                      ensure_ascii=True, separators=(',', ':')).encode('utf-8')
+
+
 def count(definition: Definition, runtime: Runtime, text: str, pair: str | None = None,
-          policy: Policy | None = None) -> Count:
-    """Count exact already-preprocessed strings. Pair is mandatory for reranker role."""
+          policy: Policy | None = None, *, end: float | None = None) -> Count:
+    """Count exact preprocessed strings, with a pair for the reranker role.
+
+    The private generator evidence role can carry an absolute caller deadline.
+    """
     try:
         if type(definition) is not Definition or type(runtime) is not Runtime:
             raise ValueError
@@ -188,13 +196,25 @@ def count(definition: Definition, runtime: Runtime, text: str, pair: str | None 
         if (type(definition.sha256) is not str or
                 not re.fullmatch(r'[0-9a-f]{64}', definition.sha256) or
                 definition.backend_version != '0.21.4' or
-                definition.role not in ('bge_body', 'bge_representation', 'reranker_pair') or
+                definition.role not in (
+                    'bge_body', 'bge_representation', 'reranker_pair', 'generator_evidence',
+                ) or
+                (definition.role == 'generator_evidence' and
+                 definition.preprocessing != 'identity') or
                 any(type(x) is not str or not 1 <= len(x) <= 256 for x in
                     (definition.model_revision, definition.preprocessing)) or
                 type(text) is not str or (pair is not None and type(pair) is not str) or
                 (definition.role == 'reranker_pair') != (pair is not None)):
             raise ValueError
-        deadline = time.monotonic() + policy.wall_seconds
+        now = time.monotonic()
+        deadline = now + policy.wall_seconds
+        if end is not None:
+            if (
+                definition.role != 'generator_evidence' or type(end) is not float
+                or not math.isfinite(end) or not now < end
+            ):
+                raise ValueError
+            deadline = min(deadline, end)
         raw = _read_artifact(definition.artifact, policy.max_artifact_bytes)
         digest = hashlib.sha256(raw).hexdigest()
         if digest != definition.sha256:
@@ -206,9 +226,7 @@ def count(definition: Definition, runtime: Runtime, text: str, pair: str | None 
             raise ValueError
         input_digest = hashlib.sha256(inputs).hexdigest()
         nonce = uuid.uuid4().hex
-        request = json.dumps({'text': text, 'pair': pair, 'nonce': nonce,
-                              'version': definition.backend_version}, ensure_ascii=True,
-                             separators=(',', ':')).encode('utf-8')
+        request = _request_bytes(text, pair, nonce, definition.backend_version)
         if len(request) > policy.max_request_bytes:
             raise ValueError
         with tempfile.TemporaryDirectory(prefix='tokenizer-worker-') as directory:
@@ -216,7 +234,10 @@ def count(definition: Definition, runtime: Runtime, text: str, pair: str | None 
             req = Path(directory) / 'request.json'
             artifact.write_bytes(raw)
             req.write_bytes(request)
-            output = _run(_argv(runtime, artifact, req), policy.max_output, deadline)
+            argv = _argv(runtime, artifact, req)
+            if end is not None and time.monotonic() >= deadline:
+                raise ValueError
+            output = _run(argv, policy.max_output, deadline)
         def unique(pairs):
             result = {}
             for key, value in pairs:
