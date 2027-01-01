@@ -1,8 +1,11 @@
 """Private current-policy entry for a supervised single-line scan answer."""
 
+from __future__ import annotations
+
 from collections.abc import Callable
 from math import isfinite
 from time import monotonic
+from typing import TYPE_CHECKING
 
 from .config import GeneratorConfig
 from .model_clients.gateway import GatewayRenderedBudgetRoute
@@ -19,6 +22,9 @@ from .private_visual_lookup import ReviewedPage, _page_identity
 from .provenance_records import Grants, Restrictions
 from .schema import CompletionOutcome, ModelIdentity, UsageMetrics, fingerprint
 from .supplied_policy_eligibility import _find_rule
+
+if TYPE_CHECKING:
+    from .private_layout_choices import LayoutChoice
 
 _OPERATIONS = ("answer", "sources:read")
 _FAILURE = "private current scan answer refused"
@@ -76,6 +82,8 @@ def observe_current_scan_line(
     end: float,
     record_result: Callable[[str, CompletionOutcome, UsageMetrics | None, float], bool]
     | None = None,
+    approve_choices: Callable[[ReviewedPage, str, tuple[LayoutChoice, ...], float], bool]
+    | None = None,
 ) -> ScanLineOutcome:
     """Observe the private disposition and available usage under current grants.
 
@@ -85,13 +93,15 @@ def observe_current_scan_line(
     the admitted grants. The policy must bind the exact revision and canonical
     source scope before it can enter lookup. A terminal reread also guards
     misses and completed quotes with no usable line. The outcome carries no
-    release authority.
+    release authority. Optional layout approval is bracketed by the same
+    policy selection and uses the exact question, choices and cutoff.
     """
     try:
         try:
             if (
                 not callable(authorize) or not callable(allow_image)
                 or (record_result is not None and not callable(record_result))
+                or (approve_choices is not None and not callable(approve_choices))
             ):
                 raise ValueError
             operation = _admit_online_operation_fixed_end(
@@ -151,6 +161,14 @@ def observe_current_scan_line(
 
             return approve
 
+        def checked_choices(page, candidate_question, choices, cutoff):
+            if candidate_question is not question or not current(cutoff):
+                raise ValueError
+            allowed = approve_choices(page, candidate_question, choices, cutoff) is True
+            if not current(cutoff):
+                raise ValueError
+            return allowed
+
         if not current(end):
             raise ValueError
         if not eligible:
@@ -160,6 +178,7 @@ def observe_current_scan_line(
             authorize=checked(authorize), inventory=inventory, allow_image=checked(allow_image),
             request_id=request_id, model=model, projector_fingerprint=projector_fingerprint,
             config=config, transport=transport, budget=budget, end=end,
+            **({"approve_choices": checked_choices} if approve_choices is not None else {}),
             **({"record_result": record_result} if record_result is not None else {}),
         )
         if type(outcome) is ScanLineOutcome and current(end):
