@@ -68,8 +68,11 @@ regular executable at `/usr/bin/pdftoppm`. The process verifies the executable
 before launch and mounts its private copy and the supplied PDF read-only.
 Its read-only runtime mounts are `/usr/lib/x86_64-linux-gnu`, `/usr/lib64`,
 `/etc/fonts`, `/usr/share/fonts`, `/usr/share/fontconfig` and
-`/usr/share/poppler`. The sandbox clears the inherited environment, drops
-capabilities, and disables nested user namespaces. It uses a private
+`/usr/share/poppler`. After those runtime mounts, the sandbox adds a
+read-only bind of the single fixed file with
+`--ro-bind /usr/bin/prlimit /prlimit`.
+The sandbox clears the inherited environment, drops capabilities, and
+disables nested user namespaces. It uses a private
 temporary workspace, with `LANG=C`, `HOME=/tmp` and `XDG_CACHE_HOME=/tmp`
 inside the sandbox.
 
@@ -78,9 +81,26 @@ inside the sandbox.
 | Input | Immutable PDF bytes, 1–2,000,000 bytes. One integer page number, 1–32 inclusive. The executable is capped at 8 MiB and checked against an independently approved lowercase 64-digit SHA-256 digest. |
 | Render | One complete page at 72 DPI. The same index sets the first and last page. Single-file PNG output goes to stdout, with no output prefix. |
 | Time | One finite absolute monotonic deadline, at most 30 seconds ahead at entry. Verification, execution, cleanup and PNG validation share the original cutoff. An expired operation cannot return success. |
-| Process | 5 CPU seconds, 256 MiB address space, 32 open file descriptors, a real-user process limit of 1,024 and a 16 MiB sandbox temporary filesystem. Core dumps are disabled. The process limit also counts tasks already running for the real user. |
+| Trusted setup and inherited limits | Outer `/usr/bin/prlimit` applies 5 CPU seconds, 256 MiB address space, 32 open file descriptors, the per-file output cap and disabled core dumps before it runs `/usr/bin/bwrap`. The sandbox temporary filesystem is 16 MiB. The setup command adds no real-user process-count limit. |
+| Renderer process limit | In the same sandbox, `/prlimit --nproc=1 --` sets both soft and hard `RLIMIT_NPROC` to one immediately before executing the renderer. |
 | PNG material | 33–3,145,710 bytes, inclusive. The upper bound also applies to per-file output. Each dimension is 1–8,192 pixels and the image is at most 16,777,216 pixels. |
 | PNG structure | Non-interlaced 8-bit RGB. The validator checks chunk CRCs, one complete compressed row stream with exactly (height × (1 + 3 × width)) filtered bytes, and filter values 0–4. The only optional metadata chunk is `pHYs` before image data, with equal axes at 2,834 or 2,835 pixels per metre. The stream ends at `IEND` with no trailing bytes. |
+
+Inside the sandbox, the fixed argument sequence is shown below. Both
+instances of `PAGE` stand for the same validated page number. The runner
+passes an argument vector directly without a shell or caller-supplied paths.
+
+```text
+/prlimit --nproc=1 -- /pdftoppm -png -r 72 -f PAGE -l PAGE -singlefile /input.pdf
+```
+
+On Linux, `RLIMIT_NPROC` limits creation of tasks, including threads, using
+the kernel's accounting for the caller's real user ID. It is not a private
+PID namespace quota. Applying it at the renderer boundary avoids rejecting
+sandbox setup solely because the original real user already has 1,024 tasks.
+Concurrent tasks and host limits can still affect launch. An ordinary
+setup or render failure returns the same content-free refusal without a
+retry or fallback.
 
 Before any use, the operator checks the following.
 
@@ -88,10 +108,12 @@ Before any use, the operator checks the following.
    package origin and version. Retain the approved values separately from the
    render inputs. A version probe establishes availability and reported
    version only.
-2. Record a runtime manifest for the exact isolation tools, dynamic loader,
+2. Record a runtime manifest for the exact isolation command, mounts and
+   trusted builds of `prlimit` and `bwrap`, along with the dynamic loader,
    libraries, fonts, font configuration and Poppler data builds. Review their
    pins, origins, namespace support and applicable license terms. The renderer
-   hash covers the executable copy only.
+   hash covers the executable copy only. Reapprove the runtime manifest for
+   this command change before use.
 3. In the approved isolated runtime, verify a known synthetic fixture against
    its expected page, dimensions and PNG digest. Check complete PNG validity
    and full-page provenance, including orientation, geometry and fidelity.
@@ -126,8 +148,9 @@ It uses the verified stored original, with the same 2,000,000-byte original
 read cap and fixed 72 DPI profile described above. Supply two independently
 approved lowercase 64-digit SHA-256 pins. The process verifies the Poppler
 executable against `tool_sha256`. The `runtime_sha256` records the approval
-of the exact runtime, including libraries, fonts and font configuration.
-The operator verifies that runtime separately.
+of the exact runtime, including the isolation command, trusted helper
+builds, libraries, fonts and font configuration. The operator verifies and
+approves that runtime separately.
 
 ```python
 from time import monotonic
