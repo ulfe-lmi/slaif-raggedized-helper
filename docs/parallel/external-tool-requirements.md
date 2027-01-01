@@ -221,7 +221,84 @@ provenance storage or indexing. The result is a model observation for human
 review, never verified native text or authorization. Partial or unreadable
 results remain review-only.
 
+#### Prepare and inspect one approved stored page
+
+In a build that includes `private_page_inspection`, use one supervised
+call to prepare or reopen a provisional observation and read it back
+privately. Supply the trusted stored revision ID, one-based page number,
+separate approved original, derived and attempt roots, and independently
+approved renderer and runtime pins. The private attempt directory still
+has the custody requirements below.
+
+Supply an `ApprovedScanProducer` with the approved model, backend, projector
+and producer fingerprints, and explicitly set `observation_format` to
+`literal-v1` or `layout-v1`. Use the approved Gateway config, exact transport
+and deadline-aware rendered budget. The request ID is an operator-issued
+32-digit lowercase hexadecimal value. Pass the original finite absolute
+monotonic end with at most 30 seconds remaining. All phases share that
+deadline and use tighter cutoffs where applicable.
+
+The trusted supervisor supplies these checks. Each must return exact `True`
+within its cutoff.
+
+- `authorize_source(revision_id, page, cutoff)` checks current processing,
+  render and source access before any original read or render and across
+  the operation.
+- `authorize(work, phase, cutoff)` approves the exact work for the applicable
+  `retain`, `infer` or `reopen` phase.
+- `authorize_inspection(work, manifest_id, cutoff)` separately approves
+  private readback of that exact work and retained manifest.
+
+```python
+from slaif_raggedized_helper.private_page_inspection import (
+    PageInspection,
+    prepare_page_inspection,
+)
+from slaif_raggedized_helper.private_scan_restart import ApprovedScanProducer
+
+
+def inspect_approved_stored_page(
+    originals_root, revision_id, page, *, derived_root, attempt_root,
+    tool_sha256, runtime_sha256, producer: ApprovedScanProducer, request_id,
+    config, transport, budget, authorize_source, authorize, authorize_inspection, end,
+) -> PageInspection:
+    return prepare_page_inspection(
+        originals_root, revision_id, page, derived_root=derived_root,
+        attempt_root=attempt_root, tool_sha256=tool_sha256,
+        runtime_sha256=runtime_sha256, producer=producer, request_id=request_id,
+        config=config, transport=transport, budget=budget,
+        authorize_source=authorize_source, authorize=authorize,
+        authorize_inspection=authorize_inspection, end=end,
+    )
+```
+
+Keep the returned `PageInspection` in the trusted supervisor. Compare its
+`observation.transcription` against its full original-page `png`, using
+`revision` and `work` to identify the exact source and producer. The
+`PageObservation` contains provisional visual transcription. Table and
+arrow relationships in layout observations have visual interpretation
+origin and need separate verification against the page.
+
+Use the `PreparedPage` receipt for its `work_key`, `manifest_id`, status,
+original `request_id` and original nullable `usage`. On `reused` the
+receipt still identifies the original retained request and usage. Known
+zero remains zero. Reuse and unresolved work allow no second POST.
+
+Current source access and inspection approval must still hold after
+readback. A denial then withholds the inspection, even if a preparation
+attempt has already been retained. Ordinary refusal raises the content-free
+`ValueError("private page inspection refused")`. Nonordinary interruptions
+propagate. A refusal after dispatch can still incur usage.
+
+The inspection grants neither fidelity approval nor a place in a serving
+roster. Continue with the [independent fidelity review](#inspect-project-or-retain-manually)
+and [reviewed roster restart steps](reviewed-scan-answers.md#rebuild-a-reviewed-roster-after-restart)
+when separately approved.
+
 #### Observe one page under supervision
+
+The following lower-level recipes remain available as a reference for
+supervisors who already hold approved renderer output.
 
 In a build that includes the private observation helper, trusted supervisor
 code can use `private_page_transcription.observe_page` for one specifically
