@@ -1,0 +1,50 @@
+{
+  "decision": "MERGED",
+  "pr": 119,
+  "identifier": "M002-a",
+  "branch": "oap/m002-reader-withdrawal",
+  "base": "fb1c952f7894089ab8cd18c345bcaf37a88bf844",
+  "accepted_head": "398dfe416a76da3fd6113086ab2974c668fa4079",
+  "implementation": "f28a708fb5057b3488500d3b4451717d7802c595",
+  "report_sha256": "cbe8632dd5bbb1375cb2ae570e321a5b74e3ad3c16a77b73e46983df0c4282eb",
+  "merge_commit": "41eb76c835f358b4b9542de95e6ebceb03960326",
+  "merged_at": "2027-01-02T14:10:04Z",
+  "decision_at": "2027-01-02T14:10:03Z",
+  "review": "Development acceptance for #119 at 398dfe416a76da3fd6113086ab2974c668fa4079. Fresh review_m002 and m002_report confirmed exact test tree and report-only topology, source bindings, stable old cases and untouched product. Local two-version inventories grew by precisely two tests. Both PR heads passed all five jobs with verified checkout, steps and raw inventories. Strongest objection is that the refusal proves an invalidated admission after a changed publication, without showing new request grant evaluation. The tests and guide explicitly isolate that boundary, distinguish counter exposure from sends, and demonstrate refusal even on retry with unchanged document membership. No changes to product behavior, CI, licensing or release state. No unresolved threads or D1. Product 014-am remains paused.",
+  "ci": [
+    {
+      "phase": "implementation",
+      "head": "f28a708fb5057b3488500d3b4451717d7802c595",
+      "checkout": "c1434c2b0192216e73cd36f511108a18ab7e2faa",
+      "run": 53294364591,
+      "attempt": 1,
+      "created": "2027-01-02T12:00:45Z",
+      "updated": "2027-01-02T13:09:48Z",
+      "jobs": 5,
+      "oap_cases_per_job": 129
+    },
+    {
+      "phase": "report",
+      "head": "398dfe416a76da3fd6113086ab2974c668fa4079",
+      "checkout": "ebdb3fd41c21729615e48c5a849e0d83286441b9",
+      "run": 53302189355,
+      "attempt": 1,
+      "created": "2027-01-02T13:12:38Z",
+      "updated": "2027-01-02T14:08:42Z",
+      "jobs": 5,
+      "oap_cases_per_job": 129
+    },
+    {
+      "phase": "main",
+      "head": "41eb76c835f358b4b9542de95e6ebceb03960326",
+      "checkout": "41eb76c835f358b4b9542de95e6ebceb03960326",
+      "run": 53308501533,
+      "attempt": 1,
+      "created": "2027-01-02T14:10:07Z",
+      "updated": "2027-01-02T15:27:26Z",
+      "jobs": 5,
+      "oap_cases_per_job": 129
+    }
+  ],
+  "verified_at": "2027-01-02T15:29:04.141055+00:00"
+}
