@@ -22,6 +22,8 @@ can read, asks Qwen through SLAIF API Gateway, and links the answer to
 the exact passage in the retained original. You can also search directly
 and inspect the sources yourself.
 
+[Trace permission withdrawal before model dispatch, deletion limits and citation provenance](docs/security-traces.md)
+
 ## Get started
 
 - **[Quickstart](QUICKSTART.md)** — check the bundled configuration without a

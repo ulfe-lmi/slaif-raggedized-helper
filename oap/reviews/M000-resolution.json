@@ -1,0 +1,50 @@
+{
+  "decision": "MERGED",
+  "pr": 117,
+  "identifier": "M000-a",
+  "branch": "oap/m000-maintenance-track",
+  "base": "b0c8b26591d78d60ea617eb49a1a0c84ed5240c7",
+  "accepted_head": "77038bba3585fbc351aa053e877559bf96a2bdfc",
+  "implementation": "e654f6a95ffa6de3a46f36b68c3b3a9aa1df0c91",
+  "report_sha256": "9fb72d7662d3b482eec37724602951392c9a9ca85566835f418cf1dbf1e8dca7",
+  "merge_commit": "3123bb24d5ea125bb8ed13339fecccdd01b8483d",
+  "merged_at": "2027-01-02T07:11:56Z",
+  "decision_at": "2027-01-02T07:11:54Z",
+  "review": "Development acceptance for #117 at 77038bba3585fbc351aa053e877559bf96a2bdfc. Independent track_review2 inspected the exact implementation after two corrections. Independent m000_report verified the complete diff, SELF topology, source hashes and 71 manifest entries. The standalone authority for this work is the January 2 maintenance delegation. 014 remains paused and unresolved. No application behavior, interfaces, deployment, workflow, rights, license or register changes. No open review objections. Implementation and report runs passed with exact checkout, steps and inventories per live.json and verified.json. Strongest objection is that the helper permits multiple maintenance resolution paths. No review file changed here and the independent strategic gate enforces exact next-resolution addition only. Product runtime remains separate. These conditions support a development merge with the expected head. No release or hardware qualification.",
+  "ci": [
+    {
+      "phase": "implementation",
+      "head": "e654f6a95ffa6de3a46f36b68c3b3a9aa1df0c91",
+      "checkout": "26ba03d06ab6c5046b536fcfdaaf199ddf218745",
+      "run": 53252396629,
+      "attempt": 1,
+      "created": "2027-01-02T05:10:12Z",
+      "updated": "2027-01-02T06:08:55Z",
+      "jobs": 5,
+      "oap_cases_per_job": 129
+    },
+    {
+      "phase": "report",
+      "head": "77038bba3585fbc351aa053e877559bf96a2bdfc",
+      "checkout": "0e934ac86c73146170dadb8b92d7fb0b42025799",
+      "run": 53258583363,
+      "attempt": 1,
+      "created": "2027-01-02T06:12:21Z",
+      "updated": "2027-01-02T07:10:52Z",
+      "jobs": 5,
+      "oap_cases_per_job": 129
+    },
+    {
+      "phase": "main",
+      "head": "3123bb24d5ea125bb8ed13339fecccdd01b8483d",
+      "checkout": "3123bb24d5ea125bb8ed13339fecccdd01b8483d",
+      "run": 53264615536,
+      "attempt": 1,
+      "created": "2027-01-02T07:11:59Z",
+      "updated": "2027-01-02T08:20:15Z",
+      "jobs": 5,
+      "oap_cases_per_job": 129
+    }
+  ],
+  "verified_at": "2027-01-02T08:20:52.575593+00:00"
+}
