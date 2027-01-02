@@ -96,6 +96,7 @@ import os
 import time
 
 from . import (
+    private_policy_snapshot,
     provenance_records as records,
     query_embedding,
     raw_lexical_search,
@@ -146,38 +147,19 @@ def _still_within(end) -> None:
 
 
 def _validated_restrictions(restrictions):
-    # The existing authority bounder: an exact Restrictions DTO or None,
-    # nothing wider; a ValueError refuses before any observation.  The
-    # returned snapshot is the normalized narrowed-authority identity,
-    # and an explicit empty Restrictions stays distinct from None.
-    if restrictions is None:
-        return None
-    try:
-        _grants, snapshot = raw_lexical_search._authority(None, restrictions)
-    except Exception:
-        raise _Refused() from None
-    return snapshot
+    return private_policy_snapshot.validated_restrictions(
+        restrictions, raw_lexical_search, _Refused
+    )
 
 
 def _bounded_admission(value):
-    # The existing bounded DTO admission for one authority value.
-    try:
-        snapshot, _ = raw_lexical_search._authority(value, None)
-    except Exception:
-        raise _Refused() from None
-    return snapshot
+    return private_policy_snapshot.bounded_admission(value, raw_lexical_search, _Refused)
 
 
 def _admitted_principal_grants(policy, principal_id):
-    # The exact admitted principal grant of the verified isolated policy
-    # snapshot for the admitted principal ID: the anchor for the
-    # admission's detached nominal authority value.
-    if type(policy) is not supplied_policy.SuppliedPolicy:
-        raise _Refused()
-    for admitted in policy.principals:
-        if admitted.principal_id == principal_id:
-            return admitted.grants
-    raise _Refused()
+    return private_policy_snapshot.admitted_principal_grants(
+        policy, principal_id, supplied_policy, _Refused
+    )
 
 
 def _admitted_principal_operations(policy, principal_id):
@@ -193,42 +175,13 @@ def _admitted_principal_operations(policy, principal_id):
 
 
 def _isolated_policy_snapshot(admission):
-    # One bounded coherent in-memory isolated snapshot of the retained
-    # selected policy: the genuine closed supplied-policy admission over
-    # its principal and document rules, with the existing bounds and
-    # canonical hash, verified against the exact semantic identity bound
-    # by the original admission.  Its fresh re-admission of every exposed
-    # nominal DTO is the only policy object this provider uses, so no
-    # stored policy bytes are re-opened and no detached copy anchors
-    # authority.
-    try:
-        principals = tuple(
-            supplied_policy.PrincipalSpec(
-                admitted.principal_id, admitted.verifier, admitted.operations, admitted.grants
-            )
-            for admitted in admission.policy.principals
-        )
-        documents = tuple(
-            supplied_policy.DocumentRule(admitted.document_id, admitted.admitted)
-            for admitted in admission.policy.documents
-        )
-        snapshot = supplied_policy.admit_policy(principals, documents)
-    except Exception:
-        raise _Refused() from None
-    if snapshot.policy_id != admission.policy_id:
-        raise _Refused()
-    return snapshot
+    return private_policy_snapshot.isolated_policy_snapshot(admission, supplied_policy, _Refused)
 
 
 def _bound_grants(admission, anchor_snapshot):
-    # Bind the detached nominal authority value to the selected policy's
-    # admitted principal through the existing bounded DTO admission; a
-    # changed or invalid detached value releases no authority, and the
-    # bound snapshot is exactly the admitted principal grant (no widen).
-    candidate = _bounded_admission(admission.grants)
-    if candidate is None or candidate != anchor_snapshot:
-        raise _Refused()
-    return candidate
+    return private_policy_snapshot.bound_grants(
+        admission, anchor_snapshot, _bounded_admission, _Refused
+    )
 
 
 def _genuine_recheck(admission, end) -> None:

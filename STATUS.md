@@ -112,14 +112,14 @@ Order by risk to a named guarantee and difficulty of inspecting its evidence. Ea
 
 | Priority | Evidence and scope | Required separation |
 |---|---|---|
-| 1 | Authorization before dispatch. Pin reader-only changes separately from document removal. Nine identical top-level functions span private_online_query_authority 138–255 and private_policy_pin_eligibility 166–293. Begin with isolated policy reconstruction. | Keep module-specific refusal, clocks, operations, pin membership, borrowing, enrichment and recheck lifetimes. Shorten repeated route prose separately. |
+| 1 | Authorization before dispatch. M002 showed that a reader-only publication change stops dispatch on an existing admission. Evaluate grants on fresh requests separately. M003 shares [policy reconstruction and grant checks](docs/security-traces.md#which-grants-count-for-an-existing-admission). | Keep module-specific refusal, clocks, operations, pin membership, borrowing, enrichment and recheck lifetimes. Shorten repeated route prose separately. |
 | 2 | Reviewed citations. Split private_scan_profile at its existing support checks (452–523). Two pairs of support_matches and final_approval closures obscure review. | Literal and layout proof differ. Borrowed approval uses the open store (547–550). Owned approval follows release (562–569). |
 | 3 | Approval documentation. private_scan_selection_profile 37–39 says a slot is pending although private_scan_profile 78 and private_scan_plan 67 declare it. | Preserve class-level presence detection, access failures, callable identity and launch rechecks. Remove a shim only with equivalence evidence. |
 | 4 | Durable reads. Exact line comparison with difflib.SequenceMatcher and autojunk=False finds 53 matching lines including whitespace at jobs 1012 and embedding_job_journal 440. | Review the 524,288-byte read cap first. Keep validation, thread ownership, revision conflicts, pending cleanup and interruption precedence local. |
 | 5 | Test readability. Exact groups include _render_selection (29), _write_private (28), encode_principal (22) and encode_policy (15 and 6). Start with one fixture family. | Preserve independent framing in test_private_citation_source 205–254 and fixed expected bytes. No production serializers in test builders. |
 | 6 | Explain diagnostic stage boundaries and qualification labels in separate changes if still confusing. | No new telemetry, altered errors or changed counts. |
 
-Cross-copy erasure, exception retention, reader-only withdrawal behavior and real-hardware evaluation require separate evidence. Never fold a behavior change into this queue. Stop after two successive passes without improvement in both trace time and defect count.
+Cross-copy erasure, exception retention, fresh-request grant evaluation and real-hardware evaluation require separate evidence. Never fold a behavior change into this queue. Stop after two successive passes without improvement in both trace time and defect count.
 
 
 ### M001 merged checkpoint and dispatch review
@@ -145,3 +145,17 @@ Using the baseline method on Python 3.14, the 753 tracked Python test files have
 Both affected files passed all seven cases locally on Python 3.12 and 3.14. The five existing IDs remain. The two new cases change one byte in the answer reader’s version grant while preserving document membership. Both observed a successful pre-exposure check, then dispatch refusal, zero Gateway receipts and no registration. The stable retry delivered once. In an isolated copy where dispatch refusal no longer stopped transport, both new cases failed as expected. First-count observed two attempts instead of one. Retry-count observed two transport calls instead of one.
 
 [These loopback observations](docs/security-traces.md#what-reached-the-loopback-gateway) cover two publication times on the checked text route. Selection bytes changed and invalidated the admission. The counter already saw the prompt. Grant evaluation on a new request, continuous monitoring, recall and real-hardware qualification remain outside this test.
+
+### M002 merged checkpoint
+
+[PR #119](https://github.com/ulfe-lmi/slaif-raggedized-helper/pull/119) passed all five jobs on [implementation](https://github.com/ulfe-lmi/slaif-raggedized-helper/actions/runs/53294364591), [report](https://github.com/ulfe-lmi/slaif-raggedized-helper/actions/runs/53302189355) and [main](https://github.com/ulfe-lmi/slaif-raggedized-helper/actions/runs/53308501533). Main took 77m19s. Each job ran 129 OAP cases. Both product jobs passed 5,933 unit and 7,935 integration cases. Two additions and zero removals matched independent collection. No new failure observed.
+
+At 41eb76c8, the fresh reader found the answer in 12 seconds and confirmed it in 17 (14:10:34–14:10:51 UTC). The guide resolved both the optional callback and attempt-count questions. No dead ends. Confirmation times were 45 → 24 → 23 → 17 seconds. The fixed-panel skim took 60 seconds with STATUS visible. Raw findings were 5 → 5 → 7 → 7. These timings describe agents, not human auditability.
+
+The ranked findings were incomplete original blob inventory (source_admission 523–549, 595–602), refusal lifetime wording (private_online_route_admission 245–255), repeated pin sequencing (raw_snapshot_pin 292–373, 910–1016), stale reader status in the early queue, catalog versus registry IDs (evidence_citation_pack 95–129), fixed-error stage documentation and missing timing terminology. The current queue now distinguishes existing admission withdrawal from fresh-request grant evaluation. Investigate retained exception frames separately.
+
+### M003 policy reconstruction
+
+Using the baseline method on Python 3.14, 348 tracked source files have 139,281 lines, 2,284 module-level functions and 69 identical AST groups covering 186 functions. The 754 Python test files have 341,663 lines, 9,842 module-level functions and 307 groups covering 1,037 functions.
+
+At 41eb76c8 nine identical functions spanned private_online_query_authority 138–255 and private_policy_pin_eligibility 166–293. Five pairs are now one-call wrappers preserving local bindings. Four pairs still handle time, selection and borrowing locally. The AST group count stays level because the wrappers also match. Sharing the five rules removed 31 source lines overall and adds a call frame per wrapper.
