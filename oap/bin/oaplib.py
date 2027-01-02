@@ -18,6 +18,8 @@ import tempfile
 import time
 
 ID_RE = re.compile(r'[0-9]{3}-[a-z]{1,2}')
+TRACKS = {'product': (ID_RE, 'oap/active'),
+          'maintenance': (re.compile('M'+ID_RE.pattern), 'oap/maintenance/active')}
 CRIT_RE = re.compile(r'^## (CRIT-[0-9]{4}) — .+$', re.M)
 SECTIONS = ('Objective', 'Dependencies and current state', 'Allowed paths and scope',
             'Non-goals', 'Acceptance criteria', 'Verification and negative evidence',
@@ -139,8 +141,21 @@ def section(text, heading, level=2):
     require(len(matches)==1 and matches[0].strip(), f'Missing/duplicate/empty section: {heading}')
     return matches[0].strip()
 
-def identifier(value):
-    require(ID_RE.fullmatch(value) is not None, 'Invalid objective identifier')
+def track_spec(track):
+    require(type(track) is str and track in TRACKS, 'Unknown OAP track')
+    return TRACKS[track]
+
+def check_runtime_track(config,track):
+    track_spec(track)
+    require(isinstance(config,dict), 'Runtime must be an object')
+    selected=config.get('track','product')
+    require(type(selected) is str and selected==track, 'Runtime track mismatch')
+
+def identifier(value,track='product'):
+    pattern,_=track_spec(track)
+    if track=='maintenance':
+        require(type(value) is str, 'Literal maintenance identifier required')
+    require(pattern.fullmatch(value) is not None, 'Invalid objective identifier')
     return value
 
 def successor_suffix(value):
@@ -150,15 +165,16 @@ def successor_suffix(value):
     require(value!='zz', 'Suffix range exhausted; explicit protocol revision required')
     return value[0]+chr(ord(value[1])+1) if value[1]!='z' else chr(ord(value[0])+1)+'a'
 
-def active(repo):
-    path=safe_path(repo,'oap/active')
+def active(repo,track='product'):
+    pattern,pointer=track_spec(track)
+    path=safe_path(repo,pointer)
     if not path.exists(): return None
     data=read_bytes(path)
-    require(re.fullmatch(rb'[0-9]{3}-[a-z]{1,2}\n',data) is not None, 'Active must be one valid ID followed by one LF')
+    require(re.fullmatch(pattern.pattern.encode()+b'\n',data) is not None, 'Active must be one valid ID followed by one LF')
     return data[:-1].decode('ascii')
 
-def unique(repo, directory, ident, required=True):
-    identifier(ident)
+def unique(repo, directory, ident, required=True, *, track='product'):
+    identifier(ident,track)
     base=safe_path(repo,f'oap/{directory}')
     paths=list(base.glob(ident+'-*.md')) if base.exists() else []
     require(len(paths)<=1, f'Ambiguous {directory} for {ident}')
@@ -211,25 +227,46 @@ def validate_critical_entry(payload, ident, pr_number, objective):
     require(section(text,'Human disposition',3).startswith('PENDING') and section(text,'Resolution',3).startswith('PENDING'), 'Agents cannot pre-accept human judgment')
     require('HUMAN ADJUDICATION' not in plain.replace('OPEN — HUMAN ADJUDICATION REQUIRED',''), 'Human disposition cannot be smuggled into entry')
 
-def validate_order(repo,path,check_current=True):
-    data=read_bytes(path); text=data.decode('utf-8'); m=metadata(text)
+def check_maintenance_predecessor(ident,expected):
+    objective,suffix=ident.split('-')
+    if expected=='NONE':
+        require(ident=='M000-a', 'Wrong first maintenance objective')
+        return
+    prior,previous=expected.split('-')
+    if suffix=='a':
+        require(int(objective[1:])==int(prior[1:])+1, 'Expected preceding maintenance objective')
+    else:
+        require(objective==prior and successor_suffix(previous)==suffix, 'Expected preceding maintenance suffix')
+
+def validate_order(repo,path,check_current=True, *, track='product'):
+    return parse_order(repo,path,read_bytes(path),check_current,track)
+
+def parse_order(repo,path,data,check_current,track):
+    text=data.decode('utf-8'); m=metadata(text)
     require(m.get('Status')=='FINAL', 'Draft/non-final orders are not executable')
     require('DRAFT UNTIL STRATEGIC RECONCILIATION' not in text, 'Draft marker remains')
     for key in ('Identifier','PR mode','Branch','Base commit','PR number','Expected active','Provenance','Architecture SHA256','Governance SHA256'):
         require(key in m and 'UNRESOLVED' not in m[key], f'Unresolved metadata: {key}')
-    ident=identifier(m['Identifier'])
+    ident=identifier(m['Identifier'],track)
     require(text.splitlines()[0]=='# OAP Work Order — '+ident, 'Order heading/ID mismatch')
     require(path.name.startswith(ident+'-') and path.suffix=='.md', 'Order filename/ID mismatch')
     commit_id(repo,m['Base commit'])
-    require(re.fullmatch(r'oap/'+ident[:3]+r'-[a-z0-9][a-z0-9-]*',m['Branch']) is not None, 'Wrong objective branch')
+    require(re.fullmatch(r'oap/'+ident.split('-')[0].lower()+r'-[a-z0-9][a-z0-9-]*',m['Branch']) is not None, 'Wrong objective branch')
     mode='CREATE_NEW_PR' if ident.endswith('-a') else 'AMEND_EXISTING_PR'
     require(m['PR mode']==mode, 'Wrong PR mode for suffix')
     require(m['PR number']=='NEW' if mode=='CREATE_NEW_PR' else re.fullmatch(r'[1-9][0-9]*',m['PR number']) is not None, 'Wrong PR number declaration')
     require(re.search(r'(^|[; ])(?:H|A|E|I|C)\b',m['Provenance']) is not None, 'Missing H/A/E/I/C provenance')
-    require(m['Expected active']=='NONE' or ID_RE.fullmatch(m['Expected active']), 'Invalid expected active')
+    require(m['Expected active']=='NONE' or track_spec(track)[0].fullmatch(m['Expected active']), 'Invalid expected active')
     governance=verify_governance(repo)
     for key in ('Architecture SHA256','Governance SHA256'):
         require(re.fullmatch(r'[0-9a-f]{64}',m[key]),'Invalid source digest')
+    if track=='maintenance':
+        check_maintenance_predecessor(ident,m['Expected active'])
+        # The candidate can change the manifest. Its order must still name the base bytes.
+        for key,relative in [('Architecture SHA256','ARCHITECTURE.md'),
+                             ('Governance SHA256','oap/governance/MANIFEST.json')]:
+            original=command(['git','-C',str(repo),'show',m['Base commit']+':'+relative])
+            require(m[key]==digest(original), 'Order source differs from activation base')
     if check_current:
         require(m['Architecture SHA256']==digest(read_bytes(repo/'ARCHITECTURE.md')), 'Order source architecture is stale')
         require(m['Governance SHA256']==governance['manifest_sha256'], 'Order governance identity is stale')
@@ -239,6 +276,7 @@ def validate_order(repo,path,check_current=True):
     lines=re.findall(r'^- Decision: (.+)$',declaration,re.M)
     require(len(lines)==1, 'Exactly one DHA declaration required')
     decision=lines[0]
+    require(track!='maintenance' or decision=='NONE', 'Maintenance requires DHA NONE')
     if decision=='NONE':
         require('OAP-CRITICAL-BEGIN' not in text, 'NONE cannot hide a critical append')
     else:
@@ -255,74 +293,141 @@ def remote_prs(repository):
     require(len(prs)<1000, 'PR list truncated; paginate explicitly before using this harness')
     return prs
 
-def remote_transition(repo,m,repository):
-    ident=m['Identifier']; prior=active(repo); expected=m['Expected active']
+def objective_prs(prs,ident):
+    prefix='oap/'+ident.split('-')[0].lower()+'-'
+    return [p for p in prs if p['headRefName'].startswith(prefix)]
+
+def strict_object(pairs):
+    require(len(dict(pairs))==len(pairs), 'Duplicate JSON field')
+    return dict(pairs)
+
+def remote_transition(repo,m,repository, *, track='product'):
+    ident=identifier(m['Identifier'],track); prior=active(repo,track); expected=m['Expected active']
     require((prior or 'NONE')==expected or prior==ident, 'Active changed since order reconciliation')
     main=gh('api',f'repos/{repository}/git/ref/heads/main')['object']['sha']
     prs=remote_prs(repository)
-    candidates=[p for p in prs if p['headRefName'].startswith('oap/'+ident[:3]+'-')]
+    candidates=objective_prs(prs,ident)
     require(len(candidates)<=1, 'Duplicate objective PRs')
     other_open=[p for p in prs if p['state']=='OPEN' and p['headRefName'].startswith('oap/') and p not in candidates]
     require(not other_open, 'Another OAP objective PR is unresolved')
     for p in candidates:
         require(p['headRefName']==m['Branch'] and p['baseRefName']=='main' and p['state']=='OPEN', 'Objective PR branch/base/state mismatch or already terminal')
+    if track=='maintenance':
+        # Recheck the declared predecessor even on an identical partial publication.
+        prior=None if expected=='NONE' else identifier(expected,track)
     if ident.endswith('-a'):
+        if track=='maintenance':
+            require(not candidates, 'Existing maintenance PR requires recovery without republication')
         require(m['Base commit']==main, 'New objective must use current verified main')
         if prior is None:
-            require(ident=='000-a', 'First objective must be 000-a')
-        elif prior!=ident:
-            require(int(ident[:3])==int(prior[:3])+1, 'New objective must follow current numeric objective')
-            resolution=json.loads(read_bytes(safe_path(repo,f'oap/reviews/{prior[:3]}-resolution.json')))
-            previous=[p for p in prs if p['headRefName'].startswith('oap/'+prior[:3]+'-')]
+            first='M000-a' if track=='maintenance' else '000-a'
+            require(ident==first, f'First objective must be {first}')
+        elif prior!=ident or track=='maintenance':
+            objective=prior.split('-')[0]
+            require(int(ident.split('-')[0][-3:])==int(objective[-3:])+1, 'New objective must follow current numeric objective')
+            data=read_bytes(safe_path(repo,f'oap/reviews/{objective}-resolution.json'))
+            resolution=json.loads(data,object_pairs_hook=strict_object if track=='maintenance' else None)
+            previous=objective_prs(prs,prior)
+            if track=='maintenance':
+                require(isinstance(resolution,dict) and type(resolution.get('pr')) is int
+                        and resolution.get('decision') in ('MERGED','ABANDONED')
+                        and len(previous)==1 and previous[0]['baseRefName']=='main'
+                        and previous[0]['headRefName']==validate_order(
+                            repo,unique(repo,'orders',prior,track=track),False,track=track)['Branch'],
+                        'Invalid maintenance resolution or prior branch')
+                if resolution.get('decision')=='ABANDONED':
+                    reason=resolution.get('dependency_reassessment')
+                    require(type(reason) is str and reason.strip(), 'Written dependency reassessment required')
             require(len(previous)==1 and previous[0]['number']==resolution['pr'], 'Prior resolution/PR mismatch')
+            if track=='maintenance' and resolution.get('decision')=='MERGED':
+                for key in ('accepted_head','merge_commit'):
+                    require(type(resolution.get(key)) is str, 'Missing resolution commit')
+                    commit_id(repo,resolution[key])
             if resolution['decision']=='MERGED':
                 require(previous[0]['state']=='MERGED' and resolution.get('accepted_head')==previous[0]['headRefOid'], 'Prior merge/head is not verified')
                 merged=gh('pr','view',str(previous[0]['number']),'--repo',repository,'--json','mergeCommit')
+                if track=='maintenance':
+                    require(isinstance(merged.get('mergeCommit'),dict), 'Missing live merge commit')
                 require(merged['mergeCommit']['oid']==resolution.get('merge_commit'), 'Prior merge commit mismatch')
             else:
                 require(resolution['decision']=='ABANDONED' and previous[0]['state']=='CLOSED' and not previous[0]['mergedAt'] and resolution.get('dependency_reassessment'), 'Prior abandonment requires closed PR and dependency reassessment')
     else:
-        require(prior is not None and prior[:3]==ident[:3], 'Continuation must stay on same objective')
-        if prior!=ident:
+        require(prior is not None and prior.split('-')[0]==ident.split('-')[0], 'Continuation must stay on same objective')
+        if track=='maintenance':
+            require(len(candidates)==1, 'Missing continuation PR')
+        if prior!=ident or track=='maintenance':
             require(successor_suffix(prior.split('-')[1])==ident.split('-')[1], 'Continuation suffix must advance exactly once')
-            verify_report(repo,repository,prior)
+            # On retry the new pointer may already be visible. The prior proof
+            # still binds its implementation pointer to the predecessor ID.
+            if track=='product':
+                verify_report(repo,repository,prior)
+            else:
+                proof=_verify_report(repo,repository,prior,track)
+                require(proof['report_commit']==m['Base commit']==candidates[0]['headRefOid'],
+                        'Continuation base must be the prior report head')
         require(len(candidates)==1 and str(candidates[0]['number'])==m['PR number'], 'Continuation PR identity mismatch')
     return {'main':main,'objective_pr':candidates[0]['number'] if candidates else None}
 
-def load_runtime(path,repo,operational=False):
-    config=json.loads(read_bytes(Path(path)))
+def invalid_constant(value):
+    raise ProtocolError('Non-finite JSON constant')
+
+def load_runtime(path,repo,operational=False, *, track='product'):
+    data=read_bytes(Path(path))
+    config=(json.loads(data,object_pairs_hook=strict_object,parse_constant=invalid_constant)
+            if track=='maintenance' else json.loads(data))
+    check_runtime_track(config,track)
     require(Path(config['repo_root'])==repo, 'Runtime repository mismatch')
     strategic=resolved_root(config['strategic_home'])
     require(repo!=strategic and repo not in strategic.parents and strategic not in repo.parents, 'Roots must be distinct and non-nested')
     require(re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',config['github_repository']), 'Invalid repository identity')
     if operational:
+        if track=='maintenance':
+            authority=config.get('activation_authority_reference')
+            require(type(authority) is str and authority.strip(), 'Written activation authority required')
+            require(config.get('human_stopped') is False, 'Explicit maintenance human_stopped false required')
         require(config.get('activation_enabled') is True and bool(config.get('activation_authority_reference')), 'Operational activation disabled or authority reference absent')
         require(not config.get('human_stopped',False), 'Human stop is active; no resurrection')
         require(config.get('client_qualification_status')=='QUALIFIED', 'Actual client startup/fresh-context qualification is pending')
     config['_runtime_path']=str(Path(path).absolute())
     return config
 
-def publish_order(repo,source,config,dry_run=False):
-    m=validate_order(repo,source); ident=m['Identifier']; expected=m['Expected active']
-    current=active(repo)
+def publish_order(repo,source,config,dry_run=False, *, track='product'):
+    check_runtime_track(config,track)
+    data=read_bytes(source)
+    m=parse_order(repo,source,data,True,track); ident=m['Identifier']; expected=m['Expected active']
+    current=active(repo,track)
     require(current in (None if expected=='NONE' else expected, ident), 'Active compare-and-set failed')
-    existing=unique(repo,'orders',ident,False)
-    if existing: require(read_bytes(existing)==read_bytes(source), 'Activated orders are immutable')
-    require(unique(repo,'reports',ident,False) is None, 'Reported/completed round cannot be reactivated')
-    facts=remote_transition(repo,m,config['github_repository'])
+    if track=='maintenance':
+        require(git(repo,'rev-parse','HEAD')==m['Base commit'], 'Publication checkout differs from base')
+    existing=unique(repo,'orders',ident,False,track=track)
+    if track=='maintenance' and current==ident:
+        require(existing is not None, 'Active maintenance order missing')
+    if existing:
+        require((track=='product' or existing.name==source.name) and read_bytes(existing)==data,
+                'Activated orders are immutable')
+    require(unique(repo,'reports',ident,False,track=track) is None, 'Reported/completed round cannot be reactivated')
+    facts=remote_transition(repo,m,config['github_repository'],track=track)
     if dry_run: return {'status':'VALID_DRY_RUN','identifier':ident,'remote':facts}
     state=safe_path(repo,'.oap-state')
     with lock(state/'publication.lock'):
-        require(active(repo)==current, 'Concurrent active transition')
+        require(active(repo,track)==current, 'Concurrent active transition')
+        require(unique(repo,'orders',ident,False,track=track)==existing and
+                unique(repo,'reports',ident,False,track=track) is None, 'Concurrent transcript change')
         target=safe_path(repo,'oap/orders/'+source.name)
-        atomic_write(target,read_bytes(source),immutable=True)
-        atomic_write(safe_path(repo,'oap/active'),(ident+'\n').encode())
-        require(active(repo)==ident and read_bytes(target)==read_bytes(source), 'Publication read-back mismatch')
+        atomic_write(target,data,immutable=True)
+        atomic_write(safe_path(repo,track_spec(track)[1]),(ident+'\n').encode())
+        require(active(repo,track)==ident and read_bytes(target)==data, 'Publication read-back mismatch')
     return {'status':'UNCHANGED' if current==ident and existing else 'PUBLISHED','identifier':ident,'remote':facts}
 
-def verify_report(repo,repository,ident):
-    order=unique(repo,'orders',ident); om=metadata(order.read_text())
-    report=unique(repo,'reports',ident); data=read_bytes(report); m=metadata(data.decode())
+def verify_report(repo,repository,ident, *, track='product'):
+    if track=='maintenance':
+        require(active(repo,track)==identifier(ident,track), 'Maintenance report is not active')
+    return _verify_report(repo,repository,ident,track)
+
+def _verify_report(repo,repository,ident,track):
+    order=unique(repo,'orders',ident,track=track)
+    om=validate_order(repo,order,False,track=track) if track=='maintenance' else metadata(order.read_text())
+    report=unique(repo,'reports',ident,track=track); data=read_bytes(report); m=metadata(data.decode())
     require(m.get('Identifier')==ident and m.get('Repository')==repository, 'Report identity mismatch')
     require(m.get('Report publication commit')=='SELF', 'Report publication field must be SELF')
     require(m.get('Result') in ('COMPLETE','PARTIAL','BLOCKED','FAILED'), 'Invalid report result')
@@ -330,16 +435,40 @@ def verify_report(repo,repository,ident):
     require(re.fullmatch(r'[1-9][0-9]*',m.get('PR number','')), 'Literal report PR required')
     pr=gh('pr','view',m['PR number'],'--repo',repository,'--json','number,state,headRefName,baseRefName,headRefOid')
     require(pr['state']=='OPEN' and pr['baseRefName']=='main' and pr['headRefName']==om['Branch']==m.get('Branch'), 'Report remote PR mismatch')
-    duplicates=[p for p in remote_prs(repository) if p['headRefName'].startswith('oap/'+ident[:3]+'-')]
+    prs=remote_prs(repository)
+    duplicates=objective_prs(prs,ident)
     require(len(duplicates)==1 and duplicates[0]['number']==pr['number'], 'Report objective PR is not unique')
+    if track=='maintenance':
+        require(str(pr['number'])==m['PR number'] and om['PR number'] in ('NEW',m['PR number'])
+                and m.get('Base branch')=='main' and data.decode().splitlines()[0]=='# OAP Coding Report — '+ident,
+                'Maintenance report header mismatch')
+        require(all(duplicates[0][key]==pr[key] for key in ('state','baseRefName','headRefName','headRefOid')),
+                'Remote PR changed during verification')
+        require(not any(p['state']=='OPEN' and p['headRefName'].startswith('oap/') and p not in duplicates
+                        for p in prs), 'Another OAP objective PR is unresolved')
+        base=om['Base commit']
+        git(repo,'merge-base','--is-ancestor',base,impl)
+        changed=git(repo,'diff','--name-only',base,impl,'--','oap/active','oap/orders','oap/reports','CRITICAL.md')
+        require(changed==str(order.relative_to(repo)), 'Unexpected transcript or register change')
+        reviews=git(repo,'diff','--no-renames','--name-only',base,impl,'--','oap/reviews')
+        require(all(re.fullmatch(r'oap/reviews/M[0-9]{3}-resolution\.json',path)
+                    for path in reviews.splitlines()), 'Unexpected product review change')
+        require(git(repo,'diff','--diff-filter=A','--name-only',base,impl,'--','oap/orders')==changed,
+                'Implementation must add a new order')
     head=commit_id(repo,pr['headRefOid']); parents=git(repo,'show','-s','--format=%P',head).split()
     require(parents==[impl], 'Report-only commit must have implementation as its sole parent')
     rel=str(report.relative_to(repo))
     changed=git(repo,'diff-tree','--no-commit-id','--name-only','-r',head).splitlines()
     require(changed==[rel], 'Report publication commit must change only its new report')
     require(command(['git','-C',str(repo),'show',head+':'+rel])==data, 'Remote head report bytes differ')
-    for path in ('oap/active',str(order.relative_to(repo))):
-        require(command(['git','-C',str(repo),'show',impl+':'+path])==read_bytes(repo/path), 'Implementation does not contain exact strategic activation')
+    if track=='maintenance':
+        require(git(repo,'diff','--diff-filter=A','--name-only',impl,head)==rel, 'Report must be new')
+    pointer=track_spec(track)[1]
+    activation=command(['git','-C',str(repo),'show',impl+':'+pointer])
+    expected=(ident+'\n').encode() if track=='maintenance' else read_bytes(repo/pointer)
+    require(activation==expected, 'Implementation active identifier mismatch')
+    require(command(['git','-C',str(repo),'show',impl+':'+str(order.relative_to(repo))])==read_bytes(order),
+            'Implementation does not contain exact strategic activation')
     return {'identifier':ident,'pr':pr['number'],'implementation':impl,'report_commit':head,
             'report_sha256':digest(data),'verified_at':now(),'ci':'NOT CERTIFIED BY THIS CHECK'}
 
@@ -374,21 +503,26 @@ def append_critical(repo,ident,dry_run=False):
         atomic_write(path,old+payload)
     return {'status':'APPENDED','critical_id':cid,'sha256':digest(old+payload)}
 
-def check_state(repo,config=None):
-    governance=verify_governance(repo); ident=active(repo)
-    order=unique(repo,'orders',ident) if ident else None
-    if order: validate_order(repo,order,check_current=False)
+def check_state(repo,config=None, *, track='product'):
+    if config is not None: check_runtime_track(config,track)
+    governance=verify_governance(repo); ident=active(repo,track)
+    order=unique(repo,'orders',ident,track=track) if ident else None
+    if order: validate_order(repo,order,check_current=False,track=track)
     for directory in ('orders','reports'):
         seen=set()
         for path in safe_path(repo,'oap/'+directory).glob('*.md'):
             if path.name=='README.md': continue
-            match=re.match(r'([0-9]{3}-[a-z]{1,2})-',path.name)
+            match=re.match(r'(M?[0-9]{3}-[a-z]{1,2})-',path.name)
             require(match is not None,'Unexpected transcript filename')
             require(match.group(1) not in seen,'Duplicate transcript identifier')
             seen.add(match.group(1))
+    if track=='maintenance' and order:
+        report=unique(repo,'reports',ident,False,track=track)
+        if report:
+            require(metadata(read_bytes(report).decode()).get('Identifier')==ident, 'Report identifier mismatch')
     return {'state':'ACTIVE' if ident else 'INACTIVE','active':ident,
             'order':str(order) if order else None,
-            'report':str(unique(repo,'reports',ident,False)) if ident else None,
+            'report':str(unique(repo,'reports',ident,False,track=track)) if ident else None,
             'activation_matches_current_governance':(metadata(order.read_text())['Governance SHA256']==governance['manifest_sha256']) if order else None,
             'source_note':'An authorized candidate governance change may differ from activation. Review against accepted base; do not rewrite immutable order.',
             'governance':governance,'critical':critical_state(repo,config),
@@ -485,6 +619,7 @@ def receipt(config,name,payload):
     atomic_write(target,(json.dumps(payload,indent=2)+'\n').encode(),immutable=True,mode=0o600)
 
 def wait_control(repo,config,timeout=None,dry_run=False):
+    check_runtime_track(config,'product')
     validate_pane(config,'coding'); fifo_stat(Path(config['strategic_home'])/'control.fifo')
     if dry_run: return {'status':'VALID_DRY_RUN','action':'one control consumer, then fresh coding wake'}
     state=Path(config['strategic_home'])/'.oap-state'
@@ -498,6 +633,7 @@ def wait_control(repo,config,timeout=None,dry_run=False):
     return {'status':'CONTROL_OK_CONSUMED_AND_WAKE_SENT','identifier':ident}
 
 def signal_wait(repo,config,ident,timeout=None,dry_run=False):
+    check_runtime_track(config,'product')
     require(active(repo)==ident,'Signal identifier is not active')
     validate_order(repo,unique(repo,'orders',ident)); validate_pane(config,'strategic'); validate_pane(config,'coding')
     home=Path(config['strategic_home']); fifo_stat(home/'control.fifo'); fifo_stat(home/'response.fifo')
@@ -516,6 +652,7 @@ def signal_wait(repo,config,ident,timeout=None,dry_run=False):
     return {'status':'RESPONSE_OK_VERIFIED_AND_WAKE_SENT',**verified}
 
 def respond(repo,config,ident,timeout=None,dry_run=False):
+    check_runtime_track(config,'product')
     require(active(repo)==ident,'Response identifier is not active')
     verified=verify_report(repo,config['github_repository'],ident)
     home=Path(config['strategic_home']); state=home/'.oap-state'; fifo_stat(home/'response.fifo')
@@ -585,6 +722,7 @@ def main(argv=None):
     parser.add_argument('operation',choices=['check','validate-order','publish-order','verify-report','append-critical','wait-control','signal-wait','respond','verify-human'])
     parser.add_argument('--repo-root',required=True)
     parser.add_argument('--runtime')
+    parser.add_argument('--track',choices=TRACKS,default='product')
     parser.add_argument('--role',choices=['STRATEGIC','CODING','BOOTSTRAP','AUDIT'],default='BOOTSTRAP')
     parser.add_argument('--source',type=Path); parser.add_argument('--identifier')
     parser.add_argument('--statement',type=Path); parser.add_argument('--signature',type=Path)
@@ -593,16 +731,18 @@ def main(argv=None):
     try:
         repo=resolved_root(args.repo_root)
         op=args.operation
+        require(args.track=='product' or op in ('check','validate-order','publish-order','verify-report'),
+                'Operation unavailable on maintenance track')
         operational=op in ('publish-order','wait-control','signal-wait','respond') and not args.dry_run
-        config=load_runtime(args.runtime,repo,operational) if args.runtime else None
-        if op=='check': result=check_state(repo,config)
-        elif op=='validate-order': require(args.source is not None,'--source required'); result=validate_order(repo,args.source)
+        config=load_runtime(args.runtime,repo,operational,track=args.track) if args.runtime else None
+        if op=='check': result=check_state(repo,config,track=args.track)
+        elif op=='validate-order': require(args.source is not None,'--source required'); result=validate_order(repo,args.source,track=args.track)
         elif op=='publish-order':
             require(args.role=='STRATEGIC' and config is not None and args.source is not None,'Strategic role/runtime/source required')
-            result=publish_order(repo,args.source,config,args.dry_run)
+            result=publish_order(repo,args.source,config,args.dry_run,track=args.track)
         elif op=='verify-report':
             require(config is not None and args.identifier is not None,'Runtime and identifier required')
-            result=verify_report(repo,config['github_repository'],args.identifier)
+            result=verify_report(repo,config['github_repository'],args.identifier,track=args.track)
         elif op=='append-critical':
             require(args.role=='CODING' and args.identifier is not None,'Coding role and identifier required')
             result=append_critical(repo,args.identifier,args.dry_run)

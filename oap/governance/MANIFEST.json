@@ -26,6 +26,7 @@
     "SOURCE-MAP.md": "dfba5a5bb6542f0346a58d85391afa96ed0240ca2e2627b557cd549e535867c4",
     "TESTING.md": "b84fd5c63384bd3a3778599d19f87cf916f567a82e3a64865b4279f6ae6eea8f",
     "docs/DECISION-POLICY.md": "8915f2e78c5ac64a66c3b5901795e42de57a3fa840fd51e137f76b9ff997f274",
+    "docs/OAP-RUNBOOK.md": "1b7005cfa43b6143bde68eba47323c6a498eaf86c3cc72bcca1fbbdf299c90e7",
     "docs/READINESS.md": "eeceb97751a45e6f4980a76587db3d3db449c17f1a814be4fce85675ac0542c1",
     "docs/RUNTIME-CONSTRAINTS.md": "e9742b16396a7156ef6c1a4ee6db02d68099feaf383f6a0d47bba04718a94805",
     "docs/sources/IMPLEMENTATION-UPDATE-2026-11-01.md": "fd60fbae2a20b58acecef2f97f550366f7a1160abb385eed42499550a3cfb773",
@@ -41,7 +42,7 @@
     "oap/bin/check_state.py": "4f4abd0d62afc156ee2f369146b672f92afa2945361b9ad0095f986581c0604c",
     "oap/bin/materialize.py": "e7add8e5410859a8ee1a520795feb0c8f3577dae1cb1672c800bace0f2a13e69",
     "oap/bin/oap.py": "1e8751cd271605480350aaf8a714bb7e9837a56fd6f9a731866c85bcc56529a4",
-    "oap/bin/oaplib.py": "74aa59ae22d6937012fbcf7068eb3582de248fa98b231f023cdd89c113610058",
+    "oap/bin/oaplib.py": "f1ff5b522e7cbdd1a0d1d5de780ebb3de6c004fa900b6c578fa7817176f8af98",
     "oap/bin/publish_order.py": "9ded2cb87cc8aff60b10c05cb2b840c464e7048e06997189b5140a0818bc9f5b",
     "oap/bin/setup.py": "f54b8b4aeb5daf032ea1c899f16dc1ed1920e29e29309ffe9eaba62b9887886f",
     "oap/bin/start_waiter.py": "e52eb5246fc720d72bfc2532a39db8a9e7386a3edb8103d68cce3f816b7d67c7",
@@ -85,7 +86,8 @@
     "oap/templates/order.md": "4d55f18dae128a75136d498db2bbd25c7d0f2c1dad30785364eebd29618010f2",
     "oap/templates/report.md": "e1065ec9af381a94132a07e077af0c81d323e9221c0050a253944e7260101f84",
     "oap/templates/review.md": "df87efe8fec918821c0a75072dbcf176605318fe68698aaf2340ea14204e2e7d",
-    "tests/oap/test_harness.py": "1ed4ac0d1930b57c10ed54db9805ab5df893c40a41b600bc101d95883d08e803"
+    "tests/oap/test_harness.py": "1ed4ac0d1930b57c10ed54db9805ab5df893c40a41b600bc101d95883d08e803",
+    "tests/oap/test_maintenance.py": "5f3a3fde30735a8c44441002e2335f3eb48456c31f3dc1beb8d57bc861321416"
   },
   "schema": 1
 }
