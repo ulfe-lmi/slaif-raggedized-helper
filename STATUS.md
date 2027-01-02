@@ -38,3 +38,85 @@ The [status archive through 009-av](docs/history/status-through-009-av.md)
 preserves the earlier file verbatim. Its dates, open work and “current”
 labels describe those rounds. For later work see the [implementation reports](oap/reports/)
 and [requirement coverage](oap/COMPLETENESS.md).
+
+## Traceability
+
+Measured 2027-01-02 at [b0c8b265](https://github.com/ulfe-lmi/slaif-raggedized-helper/commit/b0c8b26591d78d60ea617eb49a1a0c84ed5240c7) after #116. [Guarantees and tests](docs/security-traces.md) · [Data boundaries, limitations and process](docs/data-boundaries.md). Phase 0 changes Markdown only. Human auditability remains unverified.
+
+### Size and behavior baseline
+
+| Tracked Python | Files | Physical lines | Module-level functions | Identical AST groups | Functions in groups |
+|---|---:|---:|---:|---:|---:|
+| src | 347 | 139,312 | 2,279 | 69 | 186 |
+| tests | 752 | 341,097 | 9,832 | 307 | 1,037 |
+
+For each tree separately, enumerate tracked .py files with git ls-files. Count LF bytes plus a nonempty unterminated last line. Group direct module-body FunctionDef and AsyncFunctionDef nodes by ast.dump with include_attributes=False. Count groups of size two or more. Names, docstrings and decorators matter. Comments and global bindings are invisible. Methods and nested functions are excluded. The docs pass leaves these counts unchanged.
+
+A targeted reading sample found **three functions spanning at least 200 lines** in nine modules. Measure end_lineno minus lineno plus one across all function nodes including nested bodies. This is a review aid for this sample only.
+
+| Package module and function | Lines | Question for review |
+|---|---:|---|
+| private_scan_profile._stage_profile_answer, 195–575 | 381 | Which of 21 nested functions approves literal or layout support, and who holds the store? |
+| private_online_answer_owner._execute, 291–618 | 328 | When does dispatch require a fresh policy check? |
+| private_citation_source._open_historical_cited_original_source, 593–816 | 224 | Which historical bytes can still be released? |
+
+The other six were private_online_query_authority, private_policy_pin_eligibility, private_evidence_generation, private_online_source_route, raw_snapshot_pin and model_clients/gateway.
+
+[Hosted main run 53170057087](https://github.com/ulfe-lmi/slaif-raggedized-helper/actions/runs/53170057087) took 49m52s from creation to update on January 1 (17:02:01–17:51:53 UTC). Five successful jobs, each with 108 OAP cases. Each installed product wheel on Python 3.12 and 3.14 passed 5,933 unit and 7,933 integration cases. These are baseline results. No new hosted run for the local documentation pass.
+
+One known historical timing-sensitive case in the reviewed window was test_answer_custody_keeps_one_pending_pair_and_the_existing_full_slot_priority in [answer store pair](tests/integration/test_private_online_serving_answer_store_pair.py#L1814). The #115 clock change addressed wall-time sensitivity under contention. No failure observed in the cited run. No repeated identical-environment sample for a flake rate.
+
+### Maintenance tooling checkpoint
+
+[PR #117](https://github.com/ulfe-lmi/slaif-raggedized-helper/pull/117) added 397 lines to one new OAP test file. At [3123bb24](https://github.com/ulfe-lmi/slaif-raggedized-helper/commit/3123bb24d5ea125bb8ed13339fecccdd01b8483d), tests total 753 Python files and 341,494 lines. All module-level function and duplicate counts above are unchanged. The application and product tests were unchanged. This tooling checkpoint is excluded from product trace comparisons.
+
+All five jobs passed on the [implementation](https://github.com/ulfe-lmi/slaif-raggedized-helper/actions/runs/53252396629) (58m43s), [report](https://github.com/ulfe-lmi/slaif-raggedized-helper/actions/runs/53258583363) (58m31s) and [main](https://github.com/ulfe-lmi/slaif-raggedized-helper/actions/runs/53264615536) (68m16s). Each job ran 129 OAP tests. Both product inventories matched the baseline. A local run during edits saw a stale manifest and a disposable pipe fixture timeout. A stable local run passed all 129 cases. The timeout remains an observation without an established rate or cause.
+
+### Fresh reader measurements
+
+Start at README and trace whether reader permission withdrawal stops an indexed source reaching the answer model. Allow 12 minutes. Record first supported answer and confirmation against source and a named test. Each run used a different fresh agent with repository-only access. Times include tool latency.
+
+| UTC on Jan 2 | First answer | Confirmed | Navigation obstacles |
+|---|---:|---:|---|
+| Baseline 04:50:46–04:51:31 | 29 s | 45 s | 6 |
+| Phase 0 guide 04:55:39–04:56:03 | 14 s | 24 s | 0 unresolved |
+
+Baseline obstacles, at baseline line numbers, were competing README routes (91, 96–97), API scoring and citation detours (docs/api.md 61, 133), reopening instead of dispatch (docs/evidence-contract.md 191–205), a later withdrawal test (test_private_online_answer_route.py 1381–1406), an optional check with a distant owner (private_evidence_generation.py 565, 666), and a filename-only withdrawal match (test_private_online_serving_dispatch_withdrawal.py 49). The second reader resolved the optional default via the guide and also checked test_private_evidence_dispatch_authority.py 296–299. Both readers found the same reader-only coverage gap. The 21-second difference is one paired observation across agents. Repeat before attributing the difference to the guide.
+
+### Skeptical review
+
+Use a 60-minute ceiling, a fresh agent and the four guarantees plus storage and tests. Draw five paths using random.Random(116).sample over sorted tracked src Python paths. The fixed panel is raw_snapshot_pin, qualification/analysis, private_online_route_admission, bundle_source_records and source_bound_text_support. Preserve a fixed panel for comparisons and rotate a separate sample in future passes. Record actual elapsed time. These simulations do not represent an hour of human inspection.
+
+The baseline skim took 108 seconds and raised five ranked findings.
+
+1. Dispatch is optional in the generic interface (private_evidence_generation 565, 634–676). The caller requirement is now documented in the [dispatch trace](docs/security-traces.md).
+2. Repeated assurances obscure the order of observations (raw_snapshot_pin 804–832, 927–976 and private_online_route_admission 30–69, 232–306).
+3. Five imported test modules obscure what the scripted overlap journey verifies (test_private_online_overlap_citation_journey 15–25, 313–427).
+4. Distinct failures converge on fixed errors (bundle_source_records 54–167 and source_bound_text_support 82–374). Preserve public refusals and document the internal stages.
+5. Missing terminal timing is called invalid in group counts and missing in stages (qualification/analysis 133–186, 204 and tests/unit/test_qualification.py 522–538). Preserve the measured classification.
+
+The second skim took 102 seconds (04:56:58–04:58:40 UTC). It reported five items, including an incomplete STATUS link during editing. The completed document now has the anchor. Four substantive findings remained at sampling time.
+
+| Rank | Location | Disposition |
+|---|---|---|
+| 1 | test_private_online_serving_published_source_journey 125–146 and test_private_online_answer_route 430–456 | The fixture supplies grants. The citation trace now explains the limit of this proof. |
+| 2 | derived_store 609–613 and tests/unit/test_derived_store 387–406, 529–544 | Added evidence of readable manifests and residual staging files after refusal. |
+| 3 | raw_snapshot_pin 323–375, 927–963, private_online_route_admission 260–341 and the two fixed-error paths above | The repeated contracts and collapsed internal stages remain difficult to inspect. |
+| 4 | qualification/analysis 16–19, 59–66, 231–237 and qualification/contracts 209–214 | Invalid numeric values are rejected before aggregation. The missing-value test comment suggests wider coverage than it supplies. |
+
+Raw counts were **5 → 5**. Grouping changed between reviewers, so the four substantive items do not establish a downward trend. Recheck the two guide corrections before marking them resolved. Track exception lifetime separately from reviewability.
+
+### Architectural review queue
+
+Order by risk to a named guarantee and difficulty of inspecting its evidence. Each row may require several individually gated PRs. Avoid shared code where runtime bindings or exception contracts differ.
+
+| Priority | Evidence and scope | Required separation |
+|---|---|---|
+| 1 | Authorization before dispatch. Pin reader-only changes separately from document removal. Nine identical top-level functions span private_online_query_authority 138–255 and private_policy_pin_eligibility 166–293. Begin with isolated policy reconstruction. | Keep module-specific refusal, clocks, operations, pin membership, borrowing, enrichment and recheck lifetimes. Shorten repeated route prose separately. |
+| 2 | Reviewed citations. Split private_scan_profile at its existing support checks (452–523). Two pairs of support_matches and final_approval closures obscure review. | Literal and layout proof differ. Borrowed approval uses the open store (547–550). Owned approval follows release (562–569). |
+| 3 | Approval documentation. private_scan_selection_profile 37–39 says a slot is pending although private_scan_profile 78 and private_scan_plan 67 declare it. | Preserve class-level presence detection, access failures, callable identity and launch rechecks. Remove a shim only with equivalence evidence. |
+| 4 | Durable reads. Exact line comparison with difflib.SequenceMatcher and autojunk=False finds 53 matching lines including whitespace at jobs 1012 and embedding_job_journal 440. | Review the 524,288-byte read cap first. Keep validation, thread ownership, revision conflicts, pending cleanup and interruption precedence local. |
+| 5 | Test readability. Exact groups include _render_selection (29), _write_private (28), encode_principal (22) and encode_policy (15 and 6). Start with one fixture family. | Preserve independent framing in test_private_citation_source 205–254 and fixed expected bytes. No production serializers in test builders. |
+| 6 | Explain diagnostic stage boundaries and qualification labels in separate changes if still confusing. | No new telemetry, altered errors or changed counts. |
+
+Cross-copy erasure, exception retention, reader-only withdrawal behavior and real-hardware evaluation require separate evidence. Never fold a behavior change into this queue. Stop after two successive passes without improvement in both trace time and defect count.

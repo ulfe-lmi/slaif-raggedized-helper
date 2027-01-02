@@ -4,6 +4,8 @@ Start with the [project overview](../README.md), [quickstart](../QUICKSTART.md)
 or [installation guide](../INSTALL.md). Check [project status](../STATUS.md)
 for the current software boundary before interpreting earlier reports.
 
+[Trace permission withdrawal before model dispatch, deletion limits and citation provenance](security-traces.md)
+
 ## Readers and client developers
 
 - [Text and PDF walkthroughs](parallel/text-demo.md) — compare the answer
