@@ -49,7 +49,7 @@ support = plan.support
 lifetime = plan.lifetime
 
 
-def _installed_withdrawal(fixture):
+def _installed_withdrawal(fixture, *, reader_only=False):
     source = checked.source_fixture.journey
     principals = [
         answer.ANSWER_PRINCIPAL,
@@ -63,12 +63,21 @@ def _installed_withdrawal(fixture):
     member, = [entry for entry in entries if entry.revision_id == revision.revision_id]
     target = (revision.revision_id, member.source_scope_sha256)
     original_docs = answer._policy_documents(entries)
-    withdrawn_docs = answer._policy_documents(entries, withdraw=("a", target))
     assert answer.encode_policy(principals, original_docs) == fixture.policy_payload
-    assert {("a", target)} == {
-        (doc, pair) for doc, pairs in original_docs for pair in pairs
-    } - {(doc, pair) for doc, pairs in withdrawn_docs for pair in pairs}
-    payload = answer.encode_policy(principals, withdrawn_docs)
+    if reader_only:
+        identity, verifier, operations, corpora, versions, labels = answer.ANSWER_PRINCIPAL
+        assert versions == ("1",)
+        assert target in dict(original_docs)["a"]
+        reader = (identity, verifier, operations, corpora, ("2",), labels)
+        payload = answer.encode_policy([reader, *principals[1:]], original_docs)
+        assert [(a, b) for a, b in zip(fixture.policy_payload, payload, strict=True)
+                if a != b] == [(ord("1"), ord("2"))]
+    else:
+        withdrawn_docs = answer._policy_documents(entries, withdraw=("a", target))
+        assert {("a", target)} == {
+            (doc, pair) for doc, pairs in original_docs for pair in pairs
+        } - {(doc, pair) for doc, pairs in withdrawn_docs for pair in pairs}
+        payload = answer.encode_policy(principals, withdrawn_docs)
     receipt = policy_payload.install_policy_payload(
         payload, directory=str(fixture.policy_root), deadline_ms=30_000,
     )

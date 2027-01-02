@@ -1,0 +1,50 @@
+{
+  "decision": "MERGED",
+  "pr": 118,
+  "identifier": "M001-a",
+  "branch": "oap/m001-security-traces",
+  "base": "3123bb24d5ea125bb8ed13339fecccdd01b8483d",
+  "accepted_head": "bcd9ec54269732ee20e644f8417c89e571d2c5ba",
+  "implementation": "eecbc6402ce58f2e27013d7832f8f930a1c28278",
+  "report_sha256": "59ce0e889a78378ab3a9410f3665d6357695d14a58eb0d58ccc681120292adfd",
+  "merge_commit": "fb1c952f7894089ab8cd18c345bcaf37a88bf844",
+  "merged_at": "2027-01-02T10:45:32Z",
+  "decision_at": "2027-01-02T10:45:30Z",
+  "review": "Development acceptance for #118 at bcd9ec54269732ee20e644f8417c89e571d2c5ba. Fresh trace_review1 checked the exact implementation tree and m001_report reviewed the full diff, links, ordered hashes, previous resolution and report-only topology. All five jobs, steps and raw inventories on both PR heads verified. Strongest objection is that the headline could imply direct reader-only withdrawal proof. The guide explicitly distinguishes inferred behavior from the actual document withdrawal, pre-send transport failure and prior counter exposure. It reports erasure and grounding gaps. No application, license, law or test changes, no unresolved threads or D1. No release or hardware conclusion. Product 014-am remains paused.",
+  "ci": [
+    {
+      "phase": "implementation",
+      "head": "eecbc6402ce58f2e27013d7832f8f930a1c28278",
+      "checkout": "0c1d97f61d0bc896dff5688f76be0adb127ac6a8",
+      "run": 53271894327,
+      "attempt": 1,
+      "created": "2027-01-02T08:24:26Z",
+      "updated": "2027-01-02T09:23:22Z",
+      "jobs": 5,
+      "oap_cases_per_job": 129
+    },
+    {
+      "phase": "report",
+      "head": "bcd9ec54269732ee20e644f8417c89e571d2c5ba",
+      "checkout": "c73c5aec4ee820ab27d381e60a28e142cca7ab3a",
+      "run": 53278243610,
+      "attempt": 1,
+      "created": "2027-01-02T09:26:06Z",
+      "updated": "2027-01-02T10:44:19Z",
+      "jobs": 5,
+      "oap_cases_per_job": 129
+    },
+    {
+      "phase": "main",
+      "head": "fb1c952f7894089ab8cd18c345bcaf37a88bf844",
+      "checkout": "fb1c952f7894089ab8cd18c345bcaf37a88bf844",
+      "run": 53286482994,
+      "attempt": 1,
+      "created": "2027-01-02T10:45:34Z",
+      "updated": "2027-01-02T11:51:37Z",
+      "jobs": 5,
+      "oap_cases_per_job": 129
+    }
+  ],
+  "verified_at": "2027-01-02T11:52:34.194194+00:00"
+}
