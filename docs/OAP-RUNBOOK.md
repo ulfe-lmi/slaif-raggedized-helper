@@ -129,3 +129,73 @@ order/report/remote state. Published report + lost response resumes review witho
 No report + consumed control resumes same order explicitly after proving old worker stopped.
 Terminate only recorded owned waiter PID after checking identity, or deliberately stop its
 owned process. No daemon/cron/restart policy is installed. Human quit is respected.
+
+## Separate maintenance track
+
+The default remains product. Product 014-am is paused and unresolved at maintenance
+bootstrap. Its prior PRs do not satisfy maintenance dependencies. A maintenance
+resolution cannot advance product. Both tracks exclude any other open OAP PR.
+
+Strategy uses an isolated checkout with full Git history, a dedicated external JSON
+runtime with `"track": "maintenance"`, its canonical `repo_root`, separate
+`strategic_home` and the same `github_repository`. An omitted runtime track means
+product. Explicit maintenance selection is required on every command. Publication
+requires `activation_enabled: true`, a nonblank string `activation_authority_reference`,
+`client_qualification_status: "QUALIFIED"` and explicit `human_stopped: false`.
+Use unique JSON keys and finite values.
+A runtime file cannot authorize an assignment.
+
+Maintenance starts with `M000-a`, expected active `NONE`. The LF-terminated pointer
+is `oap/maintenance/active`. Orders and reports use
+`oap/{orders,reports}/MNNN-suffix-slug.md`. Use branch `oap/mNNN-slug` and DHA
+NONE. Each objective has one PR targeting main. A new number through M999 takes
+the current main base and increments by one. Every maintenance `-a` publication,
+including an identical retry, requires zero matching PRs. If a PR already exists,
+reconcile the remote report or resume that unfinished round without republishing.
+A successor also requires the previous
+`oap/reviews/MNNN-resolution.json` with the live PR number and either MERGED
+with matching accepted head and merge commit or ABANDONED with a closed unmerged
+PR and written dependency reassessment. Corrections advance a..z, aa..zz once,
+on that same open PR, from its verified SELF report head. Fetch the exact objects
+and reconcile the checkout, changed paths and approvals before publication.
+
+```sh
+python3 -B oap/bin/oap.py validate-order --repo-root . --track maintenance --source "$order"
+python3 -B oap/bin/publish_order.py --repo-root . --track maintenance --runtime "$maintenance_runtime" --role STRATEGIC --source "$order" --dry-run
+```
+
+After successful reconciliation strategy repeats publication without `--dry-run`.
+The publisher writes the immutable order and then the pointer under lock.
+At bootstrap the old helper only understood product. Strategy independently
+verified the base and original source hashes, published those two files under
+lock and verified their bytes. The new helper applies identical checks to all
+maintenance IDs. Activation hashes stay anchored to the order's base even when
+the implementation updates the manifest.
+
+Strategy owns the isolated transport. Under the supervisor lock, create one
+immutable control record with exact ASCII `OK` (two bytes, no LF), bind its
+one-use consumed receipt to the ID, order digest and checkout before waking one
+fresh assigned coding subagent. After independent remote verification record the
+separate one-use response `OK` and consumed receipt under lock with the PR,
+implementation and report heads. Keep these records private outside Git. A lost
+wake or response requires reconciliation of receipts, files and remote state.
+Resume the same unfinished assignment or review its published report. Never
+replay a consumed control, start a product waiter or use product prompts, panes
+or FIFOs for maintenance.
+
+Reviewers inspect the active order and report paths, then verify the exact
+remote report on the current open PR with the matching checkout and runtime.
+
+```sh
+python3 -B oap/bin/check_state.py --repo-root . --track maintenance
+python3 -B oap/bin/verify_report.py --repo-root . --track maintenance --runtime "$maintenance_runtime" --identifier M000-a
+```
+
+The default `check_state.py --repo-root .` still inspects product in shallow CI.
+Missing base objects require a full fetch. A stale digest at publication, wrong
+track, duplicate PR or transcript, changed predecessor, or unexpected pointer
+requires reconciliation before retry. Use the report template with the exact ID,
+`Base branch: main`, full implementation SHA and SELF. Only the new report belongs
+in its publication commit. Report verification checks activation bytes and ancestry.
+Strategy separately reviews actual scope, current checks, human gates and the
+expected head before any development merge.
