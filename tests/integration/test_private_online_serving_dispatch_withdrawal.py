@@ -45,13 +45,22 @@ def retry_plan(request, monkeypatch):
         return request.getfixturevalue("answer_plan")
 
 
-@pytest.mark.parametrize("cut", ("first-count", "retry-count", "stable-retry"))
-def test_checked_plan_rechecks_dispatch_authority(retry_plan, monkeypatch, caplog, cut):
+@pytest.mark.parametrize(("cut", "by_reader"), [
+    pytest.param("first-count", False, id="first-count"),
+    pytest.param("retry-count", False, id="retry-count"),
+    pytest.param("stable-retry", False, id="stable-retry"),
+    pytest.param("first-count", True, id="reader-first-count"),
+    pytest.param("retry-count", True, id="reader-retry-count"),
+])
+def test_checked_plan_rechecks_dispatch_authority(retry_plan, monkeypatch, caplog, cut, by_reader):
     fixture = retry_plan
     checked, support = plan.checked, plan.support
     stable = cut == "stable-retry"
     publish_on_count = {"first-count": 1, "retry-count": 2}.get(cut)
-    withdrawn = withdrawal._installed_withdrawal(fixture) if publish_on_count else None
+    withdrawn = (
+        withdrawal._installed_withdrawal(fixture, reader_only=by_reader)
+        if publish_on_count else None
+    )
     gateway = fixture.gateway_server
     responses_path = plan.answer_fixture.RESPONSES_PATH
     original_count = fixture.gateway_count.count_bytes

@@ -120,3 +120,28 @@ Order by risk to a named guarantee and difficulty of inspecting its evidence. Ea
 | 6 | Explain diagnostic stage boundaries and qualification labels in separate changes if still confusing. | No new telemetry, altered errors or changed counts. |
 
 Cross-copy erasure, exception retention, reader-only withdrawal behavior and real-hardware evaluation require separate evidence. Never fold a behavior change into this queue. Stop after two successive passes without improvement in both trace time and defect count.
+
+
+### M001 merged checkpoint and dispatch review
+
+[PR #118](https://github.com/ulfe-lmi/slaif-raggedized-helper/pull/118) changed guides and OAP records only. Size and AST counts match #117. All five jobs passed on the [implementation](https://github.com/ulfe-lmi/slaif-raggedized-helper/actions/runs/53271894327), [report](https://github.com/ulfe-lmi/slaif-raggedized-helper/actions/runs/53278243610) and [main](https://github.com/ulfe-lmi/slaif-raggedized-helper/actions/runs/53286482994). Main took 66m03s with unchanged inventories. No new failure observed.
+
+At fb1c952f the fresh dispatch trace took 13 seconds to first answer and 23 seconds to confirmation (10:46:06–10:46:29 UTC). No dead ends. The reader reconciled the optional generic callback, the provider adapter at private_evidence_answer 87–105 and the older baseline revision in the guide. Reader-only withdrawal was still an inference. Confirmation times were 45 → 24 → 23 seconds.
+
+The fixed-panel skim took 61 seconds. The reviewer could see prior findings in STATUS. Raw counts went 5 → 5 → 7. The completed guide resolved the missing anchor and clarified the two storage and fixture caveats. Different grouping and new findings preclude a claim of overall improvement.
+
+1. Refusal wording at private_online_route_admission 245–255 promises more about retained content than the visible error test proves. Investigate exception retention separately.
+2. schema 238–250 leaves attempts ambiguous. Distinguish counts, transport calls and actual deliveries in the dispatch trace.
+3. source_admission 539–547, 595–602 can publish a blob before its revision. An inventory limited to revisions can miss original bytes.
+4. raw_snapshot_pin 325–372, 927–971 obscures when rechecks surround descriptor replacement.
+5. evidence_citation_pack 99–129 uses two identities. See test_evidence_citation_pack 181–205 separately from the grant-injecting journey.
+6. The two fixed-error paths still need internal stage descriptions.
+7. Qualification missing and invalid timing terminology remains ambiguous.
+
+### M002 reader withdrawal evidence
+
+Using the baseline method on Python 3.14, the 753 tracked Python test files have 341,512 physical lines, 9,832 module-level functions and 307 identical AST groups covering 1,037 functions. The two withdrawal files grew by 18 lines from #118 to 327 dispatch and 489 plan lines. Product source is unchanged.
+
+Both affected files passed all seven cases locally on Python 3.12 and 3.14. The five existing IDs remain. The two new cases change one byte in the answer reader’s version grant while preserving document membership. Both observed a successful pre-exposure check, then dispatch refusal, zero Gateway receipts and no registration. The stable retry delivered once. In an isolated copy where dispatch refusal no longer stopped transport, both new cases failed as expected. First-count observed two attempts instead of one. Retry-count observed two transport calls instead of one.
+
+[These loopback observations](docs/security-traces.md#what-reached-the-loopback-gateway) cover two publication times on the checked text route. Selection bytes changed and invalidated the admission. The counter already saw the prompt. Grant evaluation on a new request, continuous monitoring, recall and real-hardware qualification remain outside this test.
